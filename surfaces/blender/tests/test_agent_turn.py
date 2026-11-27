@@ -98,6 +98,102 @@ class AgentTurnTests(unittest.TestCase):
                          SOURCE.read_text(encoding="utf-8"))
         self.assertEqual(bad, [])
 
+    # fix batch s1
+    def test_world_and_export_are_refused_in_edit_mode_render_is_not(self):
+        self.bpy.mesh.mode = "EDIT"
+        for action, fields in (("setWorld", {}), ("exportGltf", {"filepath": "o.glb"})):
+            receipt = self.run_action(action=action, **fields)
+            self.assertEqual(receipt["status"], "denied", action)
+            self.assertIn("Edit Mode", receipt["message"])
+        self.assertEqual(self.bpy.exported, [])
+        self.assertEqual(self.bpy.undo.pushes, [])
+        self.assertEqual(self.run_action(action="renderStill", outputPath="r.png", engine="CYCLES")["status"], "accepted")
+
+    def test_export_and_render_push_no_undo_step(self):
+        self.assertEqual(self.run_action(action="exportGltf", filepath="o.glb")["status"], "accepted")
+        receipt = self.run_action(action="renderStill", outputPath="r.png", engine="CYCLES")
+        self.assertEqual(receipt["status"], "accepted")
+        self.assertEqual(receipt["undoLabel"], "")
+        self.assertEqual(self.bpy.undo.pushes, [])
+
+    def test_returned_failed_receipt_pushes_nothing(self):
+        receipt = self.run_action(action="setObjectTransform", objectName="NoSuchObject", location=[1, 2, 3])
+        self.assertEqual(receipt["status"], "failed")
+        self.assertEqual(self.bpy.undo.pushes, [])
+
+    def test_denied_id_is_recorded_as_receipted(self):
+        self.bpy.mesh.mode = "EDIT"
+        self.assertEqual(self.run_action(action="createObject", objectType="EMPTY", commandId="denied-1")["status"], "denied")
+        self.bpy.mesh.mode = "OBJECT"
+        again = self.run_action(action="createObject", objectType="EMPTY", commandId="denied-1")
+        self.assertEqual(again["status"], "denied")
+        self.assertIn("single-use", again["message"])
+        self.assertEqual(self.bpy.created, [])
+
+    def test_undo_push_runs_under_the_first_window(self):
+        self.run_action(action="createObject", objectType="EMPTY")
+        self.assertEqual(self.bpy.undo.overrides, [{"window": self.bpy.undo.window}])
+
+    def test_push_failure_is_a_failed_receipt_and_never_reruns(self):
+        def broken(message):
+            raise RuntimeError("no undo stack")
+        self.bpy.ops.ed.undo_push = broken
+        receipt = self.run_action(action="createObject", objectType="EMPTY", commandId="push-fail-1")
+        self.assertEqual(receipt["status"], "failed")
+        self.assertIn("no undo stack", receipt["message"])
+        self.assertEqual(receipt["undoLabel"], "")
+        again = self.run_action(action="createObject", objectType="EMPTY", commandId="push-fail-1")
+        self.assertEqual(again["status"], "denied")
+        self.assertEqual(len(self.bpy.created), 1)
+
+
+class FakeNode:
+    """The node database drain_commands reads: intents, receipts, and what it puts and deletes."""
+    def __init__(self, intents, receipts=()):
+        self.docs = {bt.COMMAND_INTENT_SCHEMA: dict(intents), bt.COMMAND_RECEIPT_SCHEMA: dict(receipts)}
+        self.puts = []
+        self.deleted = []
+        self.database = self
+
+    def snapshot(self):
+        return {k: dict(v) for k, v in self.docs.items()}
+
+    def put(self, document, key, value):
+        self.puts.append((key, value))
+
+    def delete(self, document, key):
+        self.deleted.append(key)
+
+
+class DrainTests(unittest.TestCase):
+    setUp = ts.ActionTests.setUp
+    run_action = ts.ActionTests.run_action
+
+    def drain(self, node):
+        docs = {"command_intent": "i", "command_receipt": "r"}
+        with unittest.mock.patch.object(self.target, "_open_node", return_value=(node, docs)):
+            return self.target.drain_commands(self.context, "cache", "src")
+
+    def intent(self, cid, **fields):
+        return {"commandId": cid, "requestedBy": "nibu/hands", "action": "createObject", "objectType": "EMPTY", **fields}
+
+    def test_drain_seeds_receipted_from_persisted_receipts(self):
+        old = {"blender/receipts/old-1": {"commandId": "old-1", "status": "accepted"}}
+        node = FakeNode({"blender/commands/old-1": self.intent("old-1")}, old)
+        receipts = self.drain(node)
+        self.assertEqual(receipts[0]["status"], "denied")
+        self.assertEqual(self.bpy.created, [])
+
+    def test_reused_id_never_overwrites_the_original_receipt(self):
+        node = FakeNode({"blender/commands/a": self.intent("dup-1"), "blender/commands/b": self.intent("dup-1")})
+        self.drain(node)
+        keys = [k for k, _ in node.puts]
+        self.assertEqual(keys.count("blender/receipts/dup-1"), 1)
+        self.assertEqual(dict(node.puts)["blender/receipts/dup-1"]["status"], "accepted")
+        denial = dict(node.puts)["blender/receipts/dup-1.denied"]
+        self.assertEqual(denial["status"], "denied")
+        self.assertEqual(sorted(node.deleted), ["blender/commands/a", "blender/commands/b"])
+
 
 if __name__ == "__main__":
     unittest.main()

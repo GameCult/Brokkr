@@ -51,9 +51,13 @@ MUTATING_ACTIONS = (
     "setObjectCustomProperty", "selectObject", "assignMaterial", "importGltf", "exportGltf",
     "setCamera", "setLight", "setWorld", "renderStill",
 )
-# While an object is in Edit Mode, undo steps are edit-mesh steps and an object-level write is not
-# reverted by one undo (brokkr-live:ruling:object-intents-refused-in-edit-mode). These touch no object.
-EDIT_MODE_SAFE_ACTIONS = ("setWorld", "exportGltf", "renderStill")
+# Actions that change no scene state: they push no undo step (exportGltf restores its selection;
+# renderStill restores its settings).
+NO_SCENE_CHANGE_ACTIONS = ("exportGltf", "renderStill")
+# While an object is in Edit Mode, undo steps are edit-mesh steps, so a scene write is not reverted by
+# one undo, and some operators leave Edit Mode (brokkr-live:ruling:object-intents-refused-in-edit-mode).
+# Anything that writes scene state or changes her mode is refused; renderStill does neither.
+EDIT_MODE_SAFE_ACTIONS = ("renderStill",)
 REQUESTED_BY_SHAPE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 NOTE_LIMIT = 200
 
@@ -153,8 +157,12 @@ class BrokkrBlenderTarget:
             r.get("commandId", "") for r in snapshot.get(COMMAND_RECEIPT_SCHEMA, {}).values())
 
         for command_key, command in sorted(commands.items()):
+            reused = command.get("commandId") in self._receipted
             receipt = self.run_intent(context, command)
-            self.publish_receipt(cache_path, cultlib_py_src, receipt, debug_mirror_root)
+            # Receipts are write-once: a reused id's denial goes under '<id>.denied', never over the
+            # original. The sender learns of it by reading that key (and the drain's returned list).
+            self.publish_receipt(cache_path, cultlib_py_src, receipt, debug_mirror_root,
+                                 key_suffix=".denied" if reused else "")
             node.database.delete(documents["command_intent"], command_key)
             receipts.append(receipt)
 
@@ -166,8 +174,9 @@ class BrokkrBlenderTarget:
         cultlib_py_src: str,
         receipt: dict[str, Any],
         debug_mirror_root: str = "",
+        key_suffix: str = "",
     ) -> None:
-        command_id = receipt.get("commandId") or uuid.uuid4().hex
+        command_id = (receipt.get("commandId") or uuid.uuid4().hex) + key_suffix
         node, documents = self._open_node(cache_path, cultlib_py_src)
         node.database.put(documents["command_receipt"], f"blender/receipts/{command_id}", receipt)
         if debug_mirror_root:
@@ -529,7 +538,7 @@ class BrokkrBlenderTarget:
             return self._receipt(command, "denied", denial, "")
 
         label = f"Brokkr {requested_by}: {action} {command_id[:8]}"
-        push = action not in READ_ACTIONS
+        push = action not in READ_ACTIONS and action not in NO_SCENE_CHANGE_ACTIONS
         self.agent_turn = True
         try:
             try:
@@ -542,8 +551,14 @@ class BrokkrBlenderTarget:
                 label += " (failed)"
                 receipt = self._receipt(command, "failed", str(error), "")
             if push:
-                self._push_undo(label)
-                receipt["undoLabel"] = label
+                try:
+                    self._push_undo(label)
+                    receipt["undoLabel"] = label
+                except Exception as error:  # the write stands; the intent is receipted, never re-run
+                    receipt = self._receipt(
+                        command, "failed",
+                        f"{receipt['message']} The undo step could not be pushed ({error}); the change stands "
+                        "but is not one undo step.", receipt["objectName"])
         finally:
             self.agent_turn = False
         self._receipted.add(command_id)

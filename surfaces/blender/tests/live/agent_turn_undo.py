@@ -11,6 +11,7 @@ Exit status is not meaningful in a GUI session: read the "ok" fields of the resu
 import json
 import os
 import sys
+import tempfile
 import traceback
 import types
 from pathlib import Path
@@ -27,6 +28,8 @@ OUT = sys.argv[sys.argv.index("--") + 1]
 R = {"blender": bpy.app.version_string, "background": bpy.app.background, "checks": [], "steps": []}
 target = bt.BrokkrBlenderTarget(bpy)
 N = [0]
+OUTDIR = tempfile.mkdtemp(prefix="brokkr-live2-")
+target.configure_action_dirs("", OUTDIR)
 
 
 def check(name, ok, detail=None):
@@ -136,6 +139,21 @@ def s_edit_agent():
           and loc("Cube") == S["loc0"] and bpy.context.mode == "EDIT_MESH", R["editMode"])
 
 
+def s_edit_others():
+    """Anything that writes scene state or changes her mode is refused in Edit Mode; renderStill does neither."""
+    world0 = bpy.context.scene.world
+    rw = intent(action="setWorld", color=[1, 0, 0], strength=2.0)
+    rx = intent(action="exportGltf", filepath="edit.glb")
+    rr = intent(action="renderStill", outputPath="edit.png", engine="CYCLES", resolutionX=8, resolutionY=8)
+    R["editMode"].update(setWorld=rw["status"], exportGltf=rx["status"], renderStill=rr["status"],
+                         mode_after_others=bpy.context.mode)
+    check("edit mode: setWorld and exportGltf denied, world untouched, no file written",
+          rw["status"] == "denied" and rx["status"] == "denied" and bpy.context.scene.world == world0
+          and "edit.glb" not in os.listdir(OUTDIR), R["editMode"])
+    check("edit mode: renderStill accepted, pushes nothing, her mode kept",
+          rr["status"] == "accepted" and rr["undoLabel"] == "" and bpy.context.mode == "EDIT_MESH", R["editMode"])
+
+
 def s_edit_undo():
     """One undo must revert her edit-mesh step: a step pushed by the refused intent would have taken it."""
     undo()
@@ -150,8 +168,22 @@ def s_exit():
             bpy.ops.object.mode_set(mode="OBJECT")
 
 
+def s_noop_setup():
+    intent(action="createObject", objectType="MESH", name="AgentCube3", location=[0, -5, 0])
+    rx = intent(action="exportGltf", filepath="object.glb")
+    rr = intent(action="renderStill", outputPath="object.png", engine="CYCLES", resolutionX=8, resolutionY=8)
+    check("exportGltf and renderStill accepted with no undoLabel",
+          rx["status"] == "accepted" and rr["status"] == "accepted" and rx["undoLabel"] == "" and rr["undoLabel"] == "",
+          [rx["message"], rr["message"]])
+
+
+def s_noop_undo():
+    undo()
+    check("no-op actions pushed no step: one undo removes the preceding createObject", "AgentCube3" not in names(), names())
+
+
 steps = [s_baseline, s_create, s_transform, s_undo_transform, s_undo_create, s_denied_setup, s_denied_undo,
-         s_edit_enter, s_edit_agent, s_edit_undo, s_exit]
+         s_edit_enter, s_edit_agent, s_edit_others, s_edit_undo, s_exit, s_noop_setup, s_noop_undo]
 i = 0
 
 

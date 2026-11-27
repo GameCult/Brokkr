@@ -1,0 +1,196 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "queue: createObject drained by the add-on timer, accepted, labelled, attributed",
+   "ok": true,
+   "detail": {
+    "action": "createObject",
+    "commandId": "aaaaaaaa-0001",
+    "message": "Blender object created.",
+    "note": "queue test",
+    "objectName": "QCube",
+    "observedAt": "2026-11-27T18:07:31.682454+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "status": "accepted",
+    "undoLabel": "Brokkr nibu/hands: createObject aaaaaaaa"
+   }
+  },
+  {
+   "name": "queue: intent removed from the queue after the drain",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "queue: reused id leaves the original receipt untouched (write-once)",
+   "ok": true,
+   "detail": {
+    "action": "createObject",
+    "commandId": "aaaaaaaa-0001",
+    "message": "Blender object created.",
+    "note": "queue test",
+    "objectName": "QCube",
+    "observedAt": "2026-11-27T18:07:31.682454+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "status": "accepted",
+    "undoLabel": "Brokkr nibu/hands: createObject aaaaaaaa"
+   }
+  },
+  {
+   "name": "queue: reused id reported under <id>.denied, nothing created",
+   "ok": true,
+   "detail": {
+    "action": "createObject",
+    "commandId": "aaaaaaaa-0001",
+    "message": "commandId 'aaaaaaaa-0001' was already receipted; ids are single-use.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T18:07:33.680885+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "status": "denied",
+    "undoLabel": ""
+   }
+  },
+  {
+   "name": "queue: intent without requestedBy denied, scene unchanged",
+   "ok": true,
+   "detail": {
+    "action": "createObject",
+    "commandId": "aaaaaaaa-0003",
+    "message": "Intent has no requestedBy of the form '<mind>/<agent>'.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T18:07:35.693748+00:00",
+    "requestedBy": "",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "status": "denied",
+    "undoLabel": ""
+   }
+  },
+  {
+   "name": "queue: two intents drained together are two undo steps, last first",
+   "ok": true,
+   "detail": [
+    [
+     "Camera",
+     "Cube",
+     "Light",
+     "QCube",
+     "QOne"
+    ],
+    [
+     "Camera",
+     "Cube",
+     "Light",
+     "QCube"
+    ]
+   ]
+  },
+  {
+   "name": "queue: in Edit Mode setWorld, exportGltf and an object write are all denied, her mode kept",
+   "ok": true,
+   "detail": [
+    "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
+    "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
+    "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed."
+   ]
+  },
+  {
+   "name": "queue: add-on drain reports no error",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "receipts": {
+  "q1": {
+   "action": "createObject",
+   "commandId": "aaaaaaaa-0001",
+   "message": "Blender object created.",
+   "note": "queue test",
+   "objectName": "QCube",
+   "observedAt": "2026-11-27T18:07:31.682454+00:00",
+   "requestedBy": "nibu/hands",
+   "schema": "brokkr.blender.command_receipt.v0",
+   "status": "accepted",
+   "undoLabel": "Brokkr nibu/hands: createObject aaaaaaaa"
+  },
+  "q2_original": {
+   "action": "createObject",
+   "commandId": "aaaaaaaa-0001",
+   "message": "Blender object created.",
+   "note": "queue test",
+   "objectName": "QCube",
+   "observedAt": "2026-11-27T18:07:31.682454+00:00",
+   "requestedBy": "nibu/hands",
+   "schema": "brokkr.blender.command_receipt.v0",
+   "status": "accepted",
+   "undoLabel": "Brokkr nibu/hands: createObject aaaaaaaa"
+  },
+  "q2_denial": {
+   "action": "createObject",
+   "commandId": "aaaaaaaa-0001",
+   "message": "commandId 'aaaaaaaa-0001' was already receipted; ids are single-use.",
+   "note": "",
+   "objectName": "",
+   "observedAt": "2026-11-27T18:07:33.680885+00:00",
+   "requestedBy": "nibu/hands",
+   "schema": "brokkr.blender.command_receipt.v0",
+   "status": "denied",
+   "undoLabel": ""
+  },
+  "q3": {
+   "action": "createObject",
+   "commandId": "aaaaaaaa-0003",
+   "message": "Intent has no requestedBy of the form '<mind>/<agent>'.",
+   "note": "",
+   "objectName": "",
+   "observedAt": "2026-11-27T18:07:35.693748+00:00",
+   "requestedBy": "",
+   "schema": "brokkr.blender.command_receipt.v0",
+   "status": "denied",
+   "undoLabel": ""
+  },
+  "q5": [
+   {
+    "action": "setWorld",
+    "commandId": "aaaaaaaa-0006",
+    "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T18:07:39.773004+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "status": "denied",
+    "undoLabel": ""
+   },
+   {
+    "action": "exportGltf",
+    "commandId": "aaaaaaaa-0007",
+    "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T18:07:39.867526+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "status": "denied",
+    "undoLabel": ""
+   },
+   {
+    "action": "setObjectTransform",
+    "commandId": "aaaaaaaa-0008",
+    "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T18:07:39.950112+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "status": "denied",
+    "undoLabel": ""
+   }
+  ]
+ },
+ "ok": true
+}

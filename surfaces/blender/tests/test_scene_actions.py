@@ -74,7 +74,10 @@ class FakeUndo:
     """What run_intent needs of bpy: a window to override and ed.undo_push, recorded."""
     def __init__(self, bpy):
         self.pushes = []
-        bpy.context = NS(window_manager=NS(windows=[object()]), temp_override=lambda **kw: contextlib.nullcontext())
+        self.overrides = []
+        self.window = object()
+        bpy.context = NS(window_manager=NS(windows=[self.window]),
+                         temp_override=lambda **kw: (self.overrides.append(kw), contextlib.nullcontext())[1])
         ops = getattr(bpy, "ops", None) or NS()
         ops.ed = NS(undo_push=lambda message: self.pushes.append(message))
         bpy.ops = ops
