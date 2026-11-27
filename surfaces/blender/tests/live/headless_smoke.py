@@ -43,7 +43,7 @@ results = []
 def run(label, **cmd):
     cmd.setdefault("commandId", label)
     try:
-        r = target.execute_command(bpy.context, cmd)
+        r = target.run_intent(bpy.context, dict(cmd, requestedBy="test/driver"))
     except Exception:
         r = {"status": "EXCEPTION", "message": traceback.format_exc()}
     print("RESULT", label, r["status"], r.get("message", "").replace("\n", " | ")[:400], flush=True)

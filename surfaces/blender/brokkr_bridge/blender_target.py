@@ -5,6 +5,7 @@ import functools
 import json
 import math
 import os
+import re
 import sys
 import uuid
 from array import array
@@ -42,6 +43,16 @@ CREATABLE_OBJECT_TYPES = ("MESH", "LIGHT", "CAMERA", "EMPTY")
 # process inside bpy.ops.render.render for these (no receipt); CYCLES renders on the CPU.
 GL_RENDER_ENGINES = ("BLENDER_WORKBENCH", "BLENDER_EEVEE", "BLENDER_EEVEE_NEXT")
 GL_RUNTIME_LIBRARY = "libEGL.so.1"
+
+# Actions that only read the scene and so push no undo step (live-5 adds look).
+READ_ACTIONS: tuple[str, ...] = ()
+MUTATING_ACTIONS = (
+    "createObject", "deleteObject", "setObjectTransform", "setObjectVisibility", "setObjectParent",
+    "setObjectCustomProperty", "selectObject", "assignMaterial", "importGltf", "exportGltf",
+    "setCamera", "setLight", "setWorld", "renderStill",
+)
+REQUESTED_BY_SHAPE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+NOTE_LIMIT = 200
 
 EVALUATED_POSITION_CAP = 256
 EVALUATED_VERTEX_LIMIT = 1_000_000
@@ -92,6 +103,8 @@ class BrokkrBlenderTarget:
         self.import_dir: str = ""
         self.output_dir: str = ""
         self.nodes = na.NodeActions(bpy_module)
+        self.agent_turn = False  # true only inside run_intent
+        self._receipted: set[str] = set()
 
     def configure_action_dirs(self, import_dir: str, output_dir: str) -> None:
         """The directories importGltf and renderStill may touch; empty leaves that action disabled."""
@@ -133,9 +146,11 @@ class BrokkrBlenderTarget:
         snapshot = node.database.snapshot()
         commands = snapshot.get(COMMAND_INTENT_SCHEMA, {})
         receipts: list[dict[str, Any]] = []
+        self._receipted.update(
+            r.get("commandId", "") for r in snapshot.get(COMMAND_RECEIPT_SCHEMA, {}).values())
 
         for command_key, command in sorted(commands.items()):
-            receipt = self.execute_command(context, command)
+            receipt = self.run_intent(context, command)
             self.publish_receipt(cache_path, cultlib_py_src, receipt, debug_mirror_root)
             node.database.delete(documents["command_intent"], command_key)
             receipts.append(receipt)
@@ -488,45 +503,89 @@ class BrokkrBlenderTarget:
             "collections": [self._collection_snapshot(collection) for collection in bpy.data.collections],
         }
 
-    def execute_command(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+    def run_intent(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+        """The one agent turn: admit, run with operator undo off, push one labelled undo step, receipt."""
+        command_id = command.get("commandId")
+        requested_by = command.get("requestedBy")
         action = command.get("action", "")
+        denial = ""
+        if not isinstance(command_id, str) or not command_id:
+            denial = "Intent has no commandId."
+        elif command_id in self._receipted:
+            denial = f"commandId {command_id!r} was already receipted; ids are single-use."
+        elif not isinstance(requested_by, str) or not REQUESTED_BY_SHAPE.match(requested_by):
+            denial = "Intent has no requestedBy of the form '<mind>/<agent>'."
+        elif action not in MUTATING_ACTIONS and action not in READ_ACTIONS                 and action not in na.NodeActions.ACTIONS:
+            denial = f"Unsupported Blender command action: {action}"
+        if denial:
+            if isinstance(command_id, str) and command_id:
+                self._receipted.add(command_id)
+            return self._receipt(command, "denied", denial, "")
+
+        label = f"Brokkr {requested_by}: {action} {command_id[:8]}"
+        push = action not in READ_ACTIONS
+        self.agent_turn = True
         try:
-            if action == "createObject":
-                return self._create_object(context, command)
-            if action == "deleteObject":
-                return self._delete_object(context, command)
-            if action == "setObjectTransform":
-                return self._set_object_transform(context, command)
-            if action == "setObjectVisibility":
-                return self._set_object_visibility(context, command)
-            if action == "setObjectParent":
-                return self._set_object_parent(context, command)
-            if action == "setObjectCustomProperty":
-                return self._set_object_custom_property(context, command)
-            if action == "selectObject":
-                return self._select_object(context, command)
-            if action == "assignMaterial":
-                return self._assign_material(context, command)
-            if action == "importGltf":
-                return self._import_gltf(context, command)
-            if action == "exportGltf":
-                return self._export_gltf(context, command)
-            if action == "setCamera":
-                return self._set_camera(context, command)
-            if action == "setLight":
-                return self._set_light(context, command)
-            if action == "setWorld":
-                return self._set_world(context, command)
-            if action == "renderStill":
-                return self._render_still(context, command)
-            if action in na.NodeActions.ACTIONS:
-                message, name = self.nodes.execute(action, command)
-                return self._receipt(command, "accepted", message, name)
-            return self._receipt(command, "failed", f"Unsupported Blender command action: {action}", "")
-        except sa.ActionRefused as error:
-            return self._receipt(command, "failed", str(error), "")
-        except Exception as error:
-            return self._receipt(command, "failed", str(error), "")
+            try:
+                receipt = self._dispatch(context, command)
+                if receipt["status"] != "accepted":
+                    push = False  # returned a refusal: it wrote nothing
+            except sa.ActionRefused as error:  # raised before any write: nothing to push
+                receipt, push = self._receipt(command, "failed", str(error), ""), False
+            except Exception as error:  # a partial write is one undoable step, not part of her next action
+                label += " (failed)"
+                receipt = self._receipt(command, "failed", str(error), "")
+            if push:
+                self._push_undo(label)
+                receipt["undoLabel"] = label
+        finally:
+            self.agent_turn = False
+        self._receipted.add(command_id)
+        return receipt
+
+    def _push_undo(self, label: str) -> None:
+        windows = self.bpy.context.window_manager.windows
+        if windows:
+            with self.bpy.context.temp_override(window=windows[0]):
+                self.bpy.ops.ed.undo_push(message=label)
+        else:
+            self.bpy.ops.ed.undo_push(message=label)
+
+    def _dispatch(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+        """The action table. Only run_intent calls it; it owns refusal, failure and the undo step."""
+        action = command.get("action", "")
+        if action == "createObject":
+            return self._create_object(context, command)
+        if action == "deleteObject":
+            return self._delete_object(context, command)
+        if action == "setObjectTransform":
+            return self._set_object_transform(context, command)
+        if action == "setObjectVisibility":
+            return self._set_object_visibility(context, command)
+        if action == "setObjectParent":
+            return self._set_object_parent(context, command)
+        if action == "setObjectCustomProperty":
+            return self._set_object_custom_property(context, command)
+        if action == "selectObject":
+            return self._select_object(context, command)
+        if action == "assignMaterial":
+            return self._assign_material(context, command)
+        if action == "importGltf":
+            return self._import_gltf(context, command)
+        if action == "exportGltf":
+            return self._export_gltf(context, command)
+        if action == "setCamera":
+            return self._set_camera(context, command)
+        if action == "setLight":
+            return self._set_light(context, command)
+        if action == "setWorld":
+            return self._set_world(context, command)
+        if action == "renderStill":
+            return self._render_still(context, command)
+        if action in na.NodeActions.ACTIONS:
+            message, name = self.nodes.execute(action, command)
+            return self._receipt(command, "accepted", message, name)
+        return self._receipt(command, "failed", f"Unsupported Blender command action: {action}", "")
 
     def _create_object(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         object_type = command.get("objectType", "EMPTY")
@@ -542,13 +601,13 @@ class BrokkrBlenderTarget:
         location = _vector(command.get("location"), 3, (0.0, 0.0, 0.0))
 
         if object_type == "MESH":
-            self.bpy.ops.mesh.primitive_cube_add(size=float(command.get("size", 1.0)), location=location)
+            self.bpy.ops.mesh.primitive_cube_add("EXEC_DEFAULT", False, size=float(command.get("size", 1.0)), location=location)
         elif object_type == "LIGHT":
-            self.bpy.ops.object.light_add(type=command.get("lightType", "POINT"), location=location)
+            self.bpy.ops.object.light_add("EXEC_DEFAULT", False, type=command.get("lightType", "POINT"), location=location)
         elif object_type == "CAMERA":
-            self.bpy.ops.object.camera_add(location=location)
+            self.bpy.ops.object.camera_add("EXEC_DEFAULT", False, location=location)
         else:  # EMPTY
-            self.bpy.ops.object.empty_add(type=command.get("emptyDisplayType", "PLAIN_AXES"), location=location)
+            self.bpy.ops.object.empty_add("EXEC_DEFAULT", False, type=command.get("emptyDisplayType", "PLAIN_AXES"), location=location)
 
         obj = context.object
         obj.name = name
@@ -662,7 +721,7 @@ class BrokkrBlenderTarget:
                 (sa.fingerprint([path]), sa.fingerprint(existing)) != checked:
             raise sa.ActionRefused("Import file changed while it was being checked.")
         before = set(self.bpy.data.objects.keys())
-        self.bpy.ops.import_scene.gltf(filepath=str(path))
+        self.bpy.ops.import_scene.gltf("EXEC_DEFAULT", False, filepath=str(path))
         added = sorted(set(self.bpy.data.objects.keys()) - before)
         return self._receipt(command, "accepted", f"Imported {len(added)} object(s) from {path.name}.", added[0] if added else "")
 
@@ -708,7 +767,7 @@ class BrokkrBlenderTarget:
         try:
             for obj in objects:
                 obj.select_set(obj in chosen)
-            result = self.bpy.ops.export_scene.gltf(
+            result = self.bpy.ops.export_scene.gltf("EXEC_DEFAULT", False,
                 filepath=str(path), export_format="GLB" if suffix == ".glb" else "GLTF_SEPARATE",
                 use_selection=bool(chosen), **options)
         finally:
@@ -848,7 +907,7 @@ class BrokkrBlenderTarget:
             path.parent.mkdir(parents=True, exist_ok=True)
             if sa.resolve_inside(self.output_dir, name, "output", new_file=True) != path:
                 raise sa.ActionRefused("Output path changed while it was being checked.")
-            self.bpy.ops.render.render(write_still=True)
+            self.bpy.ops.render.render("EXEC_DEFAULT", False, write_still=True)
         finally:
             (render.engine, render.resolution_x, render.resolution_y, render.filepath,
              render.image_settings.file_format, scene.camera) = saved
@@ -1013,6 +1072,9 @@ class BrokkrBlenderTarget:
             "status": status,
             "message": message,
             "objectName": object_name,
+            "requestedBy": command["requestedBy"] if isinstance(command.get("requestedBy"), str) else "",
+            "note": command["note"][:NOTE_LIMIT] if isinstance(command.get("note"), str) else "",
+            "undoLabel": "",
             "observedAt": _now(),
         }
 

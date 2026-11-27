@@ -1,0 +1,167 @@
+{
+ "blender": "5.3.0",
+ "background": false,
+ "checks": [
+  {
+   "name": "createObject accepted with undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: createObject 00000001"
+  },
+  {
+   "name": "transform applied",
+   "ok": true,
+   "detail": [
+    3.0,
+    2.0,
+    0.0
+   ]
+  },
+  {
+   "name": "one undo reverts only the transform step",
+   "ok": true,
+   "detail": {
+    "objects": [
+     "AgentCube",
+     "Camera",
+     "Cube",
+     "Light"
+    ],
+    "loc": [
+     3.0,
+     0.0,
+     0.0
+    ]
+   }
+  },
+  {
+   "name": "one undo reverts createObject (cube_add, rename, location) together",
+   "ok": true,
+   "detail": [
+    "Camera",
+    "Cube",
+    "Light"
+   ]
+  },
+  {
+   "name": "denied intent: status denied, scene unchanged",
+   "ok": true,
+   "detail": "denied"
+  },
+  {
+   "name": "denied intent: no undoLabel",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "denied intent pushed nothing: one undo removes the preceding accepted intent",
+   "ok": true,
+   "detail": [
+    "Camera",
+    "Cube",
+    "Light"
+   ]
+  },
+  {
+   "name": "edit mode: agent transform applied",
+   "ok": true,
+   "detail": [
+    0.0,
+    0.0,
+    5.0
+   ]
+  },
+  {
+   "name": "edit mode: one undo reverts the agent transform",
+   "ok": false,
+   "detail": {
+    "mode_before": "EDIT_MESH",
+    "loc_before": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "mode_after_intent": "EDIT_MESH",
+    "loc_after_intent": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "receipt": "accepted",
+    "undoLabel": "Brokkr nibu/hands: setObjectTransform 00000005",
+    "mode_after_undo": "EDIT_MESH",
+    "loc_after_undo": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "mode_after_second_undo": "OBJECT",
+    "loc_after_second_undo": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "intent": "createObject",
+   "status": "accepted",
+   "undoLabel": "Brokkr nibu/hands: createObject 00000001",
+   "message": "Blender object created."
+  },
+  {
+   "intent": "setObjectTransform",
+   "status": "accepted",
+   "undoLabel": "Brokkr nibu/hands: setObjectTransform 00000002",
+   "message": "Blender object transform updated."
+  },
+  {
+   "intent": "createObject",
+   "status": "accepted",
+   "undoLabel": "Brokkr nibu/hands: createObject 00000003",
+   "message": "Blender object created."
+  },
+  {
+   "intent": "createObject",
+   "status": "denied",
+   "undoLabel": "",
+   "message": "Intent has no requestedBy of the form '<mind>/<agent>'."
+  },
+  {
+   "intent": "setObjectTransform",
+   "status": "accepted",
+   "undoLabel": "Brokkr nibu/hands: setObjectTransform 00000005",
+   "message": "Blender object transform updated."
+  }
+ ],
+ "ok": false,
+ "editMode": {
+  "mode_before": "EDIT_MESH",
+  "loc_before": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "mode_after_intent": "EDIT_MESH",
+  "loc_after_intent": [
+   0.0,
+   0.0,
+   5.0
+  ],
+  "receipt": "accepted",
+  "undoLabel": "Brokkr nibu/hands: setObjectTransform 00000005",
+  "mode_after_undo": "EDIT_MESH",
+  "loc_after_undo": [
+   0.0,
+   0.0,
+   5.0
+  ],
+  "mode_after_second_undo": "OBJECT",
+  "loc_after_second_undo": [
+   0.0,
+   0.0,
+   0.0
+  ]
+ }
+}

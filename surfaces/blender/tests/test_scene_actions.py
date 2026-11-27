@@ -4,6 +4,7 @@ Run: python3 -m unittest discover -s surfaces/blender/tests -v
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import struct
@@ -69,6 +70,16 @@ class Objects(dict):
     """bpy.data.objects: a mapping with keys() and get()."""
 
 
+class FakeUndo:
+    """What run_intent needs of bpy: a window to override and ed.undo_push, recorded."""
+    def __init__(self, bpy):
+        self.pushes = []
+        bpy.context = NS(window_manager=NS(windows=[object()]), temp_override=lambda **kw: contextlib.nullcontext())
+        ops = getattr(bpy, "ops", None) or NS()
+        ops.ed = NS(undo_push=lambda message: self.pushes.append(message))
+        bpy.ops = ops
+
+
 class FakeBpy:
     def __init__(self):
         self.imported = []
@@ -95,14 +106,16 @@ class FakeBpy:
             o.selected = o is self.mesh
             o.select_get = (lambda o=o: o.selected)
             o.select_set = (lambda state, o=o: setattr(o, "selected", state))
-        add = lambda kind: (lambda **kw: self.add_object(kind, kw))
+        add = lambda kind: (lambda mode, undo, **kw: self.add_object(kind, kw, (mode, undo)))
         self.ops = NS(import_scene=NS(gltf=self.import_gltf), render=NS(render=self.render_still),
                       export_scene=NS(gltf=self.export_gltf),
                       mesh=NS(primitive_cube_add=add("MESH")), object=NS(light_add=add("LIGHT"),
                       camera_add=add("CAMERA"), empty_add=add("EMPTY")))
         self.on_add = lambda obj: None
+        self.undo = FakeUndo(self)
 
-    def add_object(self, kind, kwargs):
+    def add_object(self, kind, kwargs, call=("EXEC_DEFAULT", False)):
+        assert call == ("EXEC_DEFAULT", False), call  # operators run with undo off
         self.created.append((kind, kwargs))
         obj = NS(name=kind.title(), type=kind)
         self.data.objects[obj.name] = obj
@@ -115,18 +128,21 @@ class FakeBpy:
         world.background = background
         return world
 
-    def import_gltf(self, filepath):
+    def import_gltf(self, mode, undo, filepath):
+        assert (mode, undo) == ("EXEC_DEFAULT", False)
         self.imported.append(filepath)
         self.data.objects["Imported"] = NS(name="Imported", type="MESH", data=None)
 
-    def export_gltf(self, **kwargs):
+    def export_gltf(self, mode, undo, **kwargs):
+        assert (mode, undo) == ("EXEC_DEFAULT", False)
         kwargs["selected_at_call"] = sorted(o.name for o in self.data.objects.values() if o.selected)
         self.exported.append(kwargs)
         if self.export_writes:
             Path(kwargs["filepath"]).write_bytes(b"x" * 10)
         return self.export_result
 
-    def render_still(self, write_still):
+    def render_still(self, mode, undo, write_still):
+        assert (mode, undo) == ("EXEC_DEFAULT", False)
         r = self.scene.render
         self.rendered.append((r.engine, r.resolution_x, r.resolution_y, r.filepath,
                               r.image_settings.file_format, self.scene.camera))
@@ -149,8 +165,10 @@ class ActionTests(unittest.TestCase):
         self.bpy.on_add = lambda obj: setattr(self.context, "object", obj)
 
     def run_action(self, **command):
-        command.setdefault("commandId", "c1")
-        return self.target.execute_command(self.context, command)
+        self.n = getattr(self, "n", 0) + 1
+        command.setdefault("commandId", f"c{self.n:07d}")
+        command.setdefault("requestedBy", "nibu/hands")
+        return self.target.run_intent(self.context, command)
 
     # importGltf
     def test_import_inside_the_import_dir_runs(self):
@@ -289,7 +307,7 @@ class ActionTests(unittest.TestCase):
         self.assertFalse((self.root / "out" / "b.glb").exists())
 
     def test_export_selection_restored_when_the_exporter_raises(self):
-        def boom(**kw):
+        def boom(*a, **kw):
             raise RuntimeError("exporter blew up")
         self.bpy.ops.export_scene.gltf = boom
         receipt = self.run_action(action="exportGltf", filepath="a.glb", selection=["Cam"])
@@ -362,7 +380,7 @@ class ActionTests(unittest.TestCase):
         self.assertIsNone(self.bpy.scene.camera)
 
     def test_render_still_restores_settings_when_the_render_fails(self):
-        def boom(write_still):
+        def boom(*a, **kw):
             raise RuntimeError("render failed")
         self.bpy.ops.render.render = boom
         self.assertEqual(self.run_action(action="renderStill", outputPath="a.png", engine="CYCLES")["status"], "failed")

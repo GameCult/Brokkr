@@ -5,6 +5,8 @@ The real API is exercised by tests/live/gn_actions.py.
 """
 from __future__ import annotations
 
+import contextlib
+
 import sys
 import types
 import unittest
@@ -168,9 +170,20 @@ class Obj:
         self.custom = (key, value)
 
 
+class FakeUndo:
+    """What run_intent needs of bpy: a window to override and ed.undo_push, recorded."""
+    def __init__(self, bpy):
+        self.pushes = []
+        bpy.context = NS(window_manager=NS(windows=[object()]), temp_override=lambda **kw: contextlib.nullcontext())
+        ops = getattr(bpy, "ops", None) or NS()
+        ops.ed = NS(undo_push=lambda message: self.pushes.append(message))
+        bpy.ops = ops
+
+
 class FakeBpy:
     def __init__(self):
         self.data = NS(node_groups=Groups(), objects={"Host": Obj("Host")})
+        self.undo = FakeUndo(self)
 
 
 class NodeActionTests(unittest.TestCase):
@@ -182,7 +195,8 @@ class NodeActionTests(unittest.TestCase):
     def run_action(self, **command):
         self.n += 1
         command.setdefault("commandId", f"c{self.n}")
-        return self.target.execute_command(None, command)
+        command.setdefault("requestedBy", "nibu/hands")
+        return self.target.run_intent(None, command)
 
     def accepted(self, **command):
         receipt = self.run_action(**command)

@@ -100,7 +100,9 @@ resident service on that number); reading a record's stored version through Aeth
 in the add-on: admit (sink enabled, `requestedBy` present, id unused, action typed and
 valid), run the action with every operator called `undo=False`, push exactly one undo
 step labelled `Brokkr <requestedBy>: <action> <commandId[:8]>`, write the receipt. A
-refusal or a failure pushes nothing and leaves the scene unchanged. There is no second
+refusal caught before any write pushes nothing and leaves the scene unchanged; an action
+that fails after writing pushes one step labelled `(failed)`, so the partial write is one
+undoable step. There is no second
 writer and no script action (`no-free-form-python`): what the typed actions do not
 cover waits for a new typed action.
 
