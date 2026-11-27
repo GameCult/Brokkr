@@ -1,0 +1,298 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "window up: the region capture, source named",
+   "ok": true,
+   "detail": {
+    "commandId": "01a21f023e60712180b8b5afee5b2621",
+    "action": "look",
+    "captureSource": "region",
+    "editSelection": [],
+    "editedSinceLook": [],
+    "editedSinceLookCoarse": false,
+    "editedSinceLookNote": "",
+    "humanEditSeq": 0,
+    "humanEditsSinceLook": 0,
+    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21f023e60712180b8b5afee5b2621.png",
+    "message": "Captured the 3D view to look/01a21f023e60712180b8b5afee5b2621.png.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T21:56:11.107854+00:00",
+    "requestedBy": "nibu/hands",
+    "sceneUpdateSeq": 0,
+    "schema": "brokkr.blender.command_receipt.v0",
+    "sessionId": "4385c8bd86ec421db23676bc4d03569f",
+    "status": "accepted",
+    "undoLabel": ""
+   }
+  },
+  {
+   "name": "the Blender window is minimised (IsIconic)",
+   "ok": true,
+   "detail": [
+    true
+   ]
+  },
+  {
+   "name": "minimised: both looks are accepted and say they were rendered offscreen",
+   "ok": true,
+   "detail": [
+    "offscreen",
+    "offscreen"
+   ]
+  },
+  {
+   "name": "minimised: the Cube moved by her shows in the next look (the pictures differ, in a box)",
+   "ok": true,
+   "detail": [
+    711,
+    248,
+    975,
+    529
+   ]
+  },
+  {
+   "name": "minimised: sceneUpdateSeq advanced between the two looks",
+   "ok": true,
+   "detail": [
+    0,
+    1
+   ]
+  },
+  {
+   "name": "minimised: size equals the 3D region",
+   "ok": true,
+   "detail": [
+    1574,
+    888
+   ]
+  },
+  {
+   "name": "minimised: the agent's own move is in its next look",
+   "ok": true,
+   "detail": [
+    656,
+    248,
+    975,
+    581
+   ]
+  },
+  {
+   "name": "restored: back to the region capture",
+   "ok": true,
+   "detail": "region"
+  },
+  {
+   "name": "after her link of an object: the receipt says the attribution is coarse",
+   "ok": true,
+   "detail": {
+    "commandId": "01a21f02711f7571991decbd06059938",
+    "action": "look",
+    "captureSource": "region",
+    "editSelection": [],
+    "editedSinceLook": [
+     "Camera",
+     "Cube",
+     "Follower",
+     "Light"
+    ],
+    "editedSinceLookCoarse": true,
+    "editedSinceLookNote": "Coarse: all objects flagged; editedSinceLook may name objects she did not touch.",
+    "humanEditSeq": 4,
+    "humanEditsSinceLook": 1,
+    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21f02711f7571991decbd06059938.png",
+    "message": "Captured the 3D view to look/01a21f02711f7571991decbd06059938.png.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T21:56:23.908406+00:00",
+    "requestedBy": "nibu/hands",
+    "sceneUpdateSeq": 5,
+    "schema": "brokkr.blender.command_receipt.v0",
+    "sessionId": "4385c8bd86ec421db23676bc4d03569f",
+    "status": "accepted",
+    "undoLabel": ""
+   }
+  },
+  {
+   "name": "after a plain move: not coarse, only the Cube named",
+   "ok": true,
+   "detail": {
+    "commandId": "01a21f027a1873a1a21df913136a4d49",
+    "action": "look",
+    "captureSource": "region",
+    "editSelection": [],
+    "editedSinceLook": [
+     "Cube"
+    ],
+    "editedSinceLookCoarse": false,
+    "editedSinceLookNote": "",
+    "humanEditSeq": 5,
+    "humanEditsSinceLook": 1,
+    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21f027a1873a1a21df913136a4d49.png",
+    "message": "Captured the 3D view to look/01a21f027a1873a1a21df913136a4d49.png.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T21:56:26.306053+00:00",
+    "requestedBy": "nibu/hands",
+    "sceneUpdateSeq": 6,
+    "schema": "brokkr.blender.command_receipt.v0",
+    "sessionId": "4385c8bd86ec421db23676bc4d03569f",
+    "status": "accepted",
+    "undoLabel": ""
+   }
+  },
+  {
+   "name": "after her undo: coarse",
+   "ok": true,
+   "detail": {
+    "commandId": "01a21f027ec27dd0bda5c62b0974531a",
+    "action": "look",
+    "captureSource": "region",
+    "editSelection": [],
+    "editedSinceLook": [
+     "Camera",
+     "Cube",
+     "Light"
+    ],
+    "editedSinceLookCoarse": true,
+    "editedSinceLookNote": "Coarse: all objects flagged; editedSinceLook may name objects she did not touch.",
+    "humanEditSeq": 7,
+    "humanEditsSinceLook": 2,
+    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21f027ec27dd0bda5c62b0974531a.png",
+    "message": "Captured the 3D view to look/01a21f027ec27dd0bda5c62b0974531a.png.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T21:56:27.505456+00:00",
+    "requestedBy": "nibu/hands",
+    "sceneUpdateSeq": 7,
+    "schema": "brokkr.blender.command_receipt.v0",
+    "sessionId": "4385c8bd86ec421db23676bc4d03569f",
+    "status": "accepted",
+    "undoLabel": ""
+   }
+  },
+  {
+   "name": "1M vertices: the totals are the mesh's own and the lists are capped at 4096",
+   "ok": true,
+   "detail": [
+    1002001,
+    2002000,
+    1000000
+   ]
+  },
+  {
+   "name": "1M vertices: the read is several times faster than the full scan (medians in notes)",
+   "ok": true,
+   "detail": {
+    "new": [
+     221,
+     191,
+     185,
+     197,
+     193
+    ],
+    "old": [
+     977,
+     950,
+     974,
+     1059,
+     956
+    ],
+    "new_median": 193,
+    "old_median": 974
+   }
+  },
+  {
+   "name": "no add-on drain error",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "notes": {
+  "iconic_after_minimise": [
+   true
+  ],
+  "minimised": {
+   "a": {
+    "commandId": "01a21f02458877a186fe6a31fe3b32d6",
+    "action": "look",
+    "captureSource": "offscreen",
+    "editSelection": [],
+    "editedSinceLook": [],
+    "editedSinceLookCoarse": false,
+    "editedSinceLookNote": "",
+    "humanEditSeq": 0,
+    "humanEditsSinceLook": 0,
+    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21f02458877a186fe6a31fe3b32d6.png",
+    "message": "Captured the 3D view to look/01a21f02458877a186fe6a31fe3b32d6.png.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T21:56:13.275722+00:00",
+    "requestedBy": "nibu/hands",
+    "sceneUpdateSeq": 0,
+    "schema": "brokkr.blender.command_receipt.v0",
+    "sessionId": "4385c8bd86ec421db23676bc4d03569f",
+    "status": "accepted",
+    "undoLabel": ""
+   },
+   "b": {
+    "commandId": "01a21f024b1876d0a4ec6281a49404a2",
+    "action": "look",
+    "captureSource": "offscreen",
+    "editSelection": [],
+    "editedSinceLook": [
+     "Cube"
+    ],
+    "editedSinceLookCoarse": false,
+    "editedSinceLookNote": "",
+    "humanEditSeq": 1,
+    "humanEditsSinceLook": 1,
+    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21f024b1876d0a4ec6281a49404a2.png",
+    "message": "Captured the 3D view to look/01a21f024b1876d0a4ec6281a49404a2.png.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T21:56:14.485857+00:00",
+    "requestedBy": "nibu/hands",
+    "sceneUpdateSeq": 1,
+    "schema": "brokkr.blender.command_receipt.v0",
+    "sessionId": "4385c8bd86ec421db23676bc4d03569f",
+    "status": "accepted",
+    "undoLabel": ""
+   },
+   "diff_box": [
+    711,
+    248,
+    975,
+    529
+   ]
+  },
+  "verts": 1002001,
+  "edit_selection_parts_ms": {
+   "from_edit_mesh": 0.0,
+   "totals": 0.0,
+   "verts": 24.7,
+   "edges": 79.6,
+   "faces": 33.2
+  },
+  "edit_selection_ms": {
+   "new": [
+    221,
+    191,
+    185,
+    197,
+    193
+   ],
+   "old": [
+    977,
+    950,
+    974,
+    1059,
+    956
+   ],
+   "new_median": 193,
+   "old_median": 974
+  }
+ },
+ "ok": true
+}
