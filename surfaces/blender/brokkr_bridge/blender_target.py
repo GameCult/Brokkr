@@ -6,8 +6,10 @@ import json
 import math
 import os
 import re
+import struct
 import sys
 import uuid
+import zlib
 from array import array
 from collections import deque
 from datetime import datetime, timedelta, timezone
@@ -45,8 +47,8 @@ CREATABLE_OBJECT_TYPES = ("MESH", "LIGHT", "CAMERA", "EMPTY")
 GL_RENDER_ENGINES = ("BLENDER_WORKBENCH", "BLENDER_EEVEE", "BLENDER_EEVEE_NEXT")
 GL_RUNTIME_LIBRARY = "libEGL.so.1"
 
-# Actions that only read the scene and so push no undo step (live-5 adds look).
-READ_ACTIONS: tuple[str, ...] = ()
+# Actions that only read the scene and so push no undo step.
+READ_ACTIONS = ("look",)
 MUTATING_ACTIONS = (
     "createObject", "deleteObject", "setObjectTransform", "setObjectVisibility", "setObjectParent",
     "setObjectCustomProperty", "selectObject", "assignMaterial", "importGltf", "exportGltf",
@@ -57,8 +59,11 @@ MUTATING_ACTIONS = (
 NO_SCENE_CHANGE_ACTIONS = ("exportGltf", "renderStill")
 # While an object is in Edit Mode, undo steps are edit-mesh steps, so a scene write is not reverted by
 # one undo, and some operators leave Edit Mode (brokkr-live:ruling:object-intents-refused-in-edit-mode).
-# Anything that writes scene state or changes her mode is refused; renderStill does neither.
-EDIT_MODE_SAFE_ACTIONS = ("renderStill",)
+# Anything that writes scene state or changes her mode is refused; renderStill and look do neither.
+EDIT_MODE_SAFE_ACTIONS = ("renderStill", "look")
+LOOK_DIR = "look"  # under the output directory: scratch captures named by command id (brush-tree:ruling:look-files-are-scratch)
+LOOK_KEPT = 20  # the newest captures that stay after each look
+EDIT_SELECTION_CAP = 4096  # indices listed per element kind and object; the total stays true beside the list
 REQUESTED_BY_SHAPE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 # A commandId becomes part of a receipt key, so it is a short string of key-safe characters ('.' is left
 # out: it separates the '<id>.denied' suffix).
@@ -121,6 +126,13 @@ class BrokkrBlenderTarget:
         self._recent: deque[dict[str, Any]] = deque(maxlen=RECEIPTS_KEPT)  # display cache of the node's receipts
         self._receipts_loaded = False
         self.pending_count = 0  # display cache: intents queued in the node
+        # What she did, as observed: nothing reads these back to admit or refuse an intent (scene-last-writer-wins).
+        self.session_id = uuid.uuid4().hex
+        self.human_edit_seq = 0
+        self._last_human_edit: dict[str, int] = {}  # object name -> human_edit_seq when she last changed it
+        self._looked: dict[str, int] = {}  # requestedBy -> human_edit_seq at that agent's last look
+        self.scene_update_seq = 0  # every depsgraph update, hers or the agent's: what a capture reflects
+        self._coarse = {"seq": 0, "why": ""}  # the latest human edit whose per-object stamps are not precise
 
     def configure_action_dirs(self, import_dir: str, output_dir: str) -> None:
         """The directories importGltf and renderStill may touch; empty leaves that action disabled."""
@@ -593,6 +605,9 @@ class BrokkrBlenderTarget:
             "activeScene": active_scene,
             "activeObjectName": active_object,
             "mode": context.mode,
+            "sessionId": self.session_id,
+            "humanEditSeq": self.human_edit_seq,
+            "editSelection": self.edit_selection(),
             "selectedObjectNames": selected,
             "sceneCount": len(bpy.data.scenes),
             "objectCount": len(bpy.data.objects),
@@ -702,6 +717,8 @@ class BrokkrBlenderTarget:
             return self._set_world(context, command)
         if action == "renderStill":
             return self._render_still(context, command)
+        if action == "look":
+            return self._look(context, command)
         if action in na.NodeActions.ACTIONS:
             message, name = self.nodes.execute(action, command)
             self._wrote = self.nodes.changed
@@ -1034,6 +1051,179 @@ class BrokkrBlenderTarget:
              render.image_settings.file_format, scene.camera) = saved
         return self._receipt(command, "accepted", f"Rendered still to {path.name}.", scene.name)
 
+    # ---- perception: what she sees and what she did ----------------------------------------------------------
+
+    def renew_session(self) -> None:
+        """A new session id and zeroed counters: names mean something else in a freshly loaded file."""
+        self.session_id = uuid.uuid4().hex
+        self.human_edit_seq = 0
+        self._last_human_edit.clear()
+        self._looked.clear()
+        self.scene_update_seq = 0
+        self._coarse = {"seq": 0, "why": ""}
+
+    def track_human_edits(self, depsgraph: Any) -> None:
+        """A depsgraph update outside an agent turn is hers. What changed is read from each update's flags, never
+        from presence in the list: an update also names what only depends on the change."""
+        self.scene_update_seq += 1
+        if self.agent_turn:
+            return
+        changed = [u.id.name for u in depsgraph.updates
+                   if u.id.id_type == "OBJECT" and (u.is_updated_transform or u.is_updated_geometry or u.is_updated_shading)]
+        if not changed:
+            return
+        self.human_edit_seq += 1
+        for name in changed:
+            self._last_human_edit[name] = self.human_edit_seq
+        if len(changed) >= 2 and len(changed) == len(self.bpy.data.objects):
+            self._coarse = {"seq": self.human_edit_seq, "why": "all objects flagged"}  # an add or a link does this
+
+    def note_undo_redo(self) -> None:
+        """An undo or redo cannot be narrowed to objects from its updates, so it moves the session counter only."""
+        self.human_edit_seq += 1
+        self._coarse = {"seq": self.human_edit_seq, "why": "undo or redo flags all objects"}
+
+    def last_human_edit_seq(self, name: str) -> int:
+        return self._last_human_edit.get(name, 0)
+
+    def edit_selection(self) -> list[dict[str, Any]]:
+        """Her selection in every object in Edit Mode, read live from the edit mesh without leaving the mode."""
+        editing = [obj for obj in self.bpy.data.objects if getattr(obj, "mode", "OBJECT") == "EDIT"]
+        entries: list[dict[str, Any]] = []
+        if not editing:
+            return entries
+        import bmesh  # exists only inside Blender; nothing is imported when no object is being edited
+        for obj in editing:
+            if obj.type != "MESH":
+                entries.append({"name": obj.name, "type": obj.type, "unsupported": True})
+                continue
+            mesh = bmesh.from_edit_mesh(obj.data)
+            entry: dict[str, Any] = {"name": obj.name, "type": obj.type}
+            # The totals are the mesh's own counts; the scan stops at the cap or when every selected one is found.
+            for key, elements, total in (("vertices", mesh.verts, obj.data.total_vert_sel),
+                                         ("edges", mesh.edges, obj.data.total_edge_sel),
+                                         ("faces", mesh.faces, obj.data.total_face_sel)):
+                chosen: list[int] = []
+                want = min(total, EDIT_SELECTION_CAP)
+                if want:
+                    for index, element in enumerate(elements):
+                        if element.select:
+                            chosen.append(index)
+                            if len(chosen) == want:
+                                break
+                entry[key] = chosen
+                entry[key + "Total"] = total
+            entries.append(entry)
+        return entries
+
+    def _viewport(self) -> tuple[Any, Any, Any]:
+        """The window, area and WINDOW region of the largest 3D view: the only pixels look may read."""
+        best = None
+        for window in self.bpy.context.window_manager.windows:
+            for area in window.screen.areas:
+                if area.type == "VIEW_3D" and (best is None or area.width * area.height > best[1].width * best[1].height):
+                    best = (window, area)
+        region = next((r for r in best[1].regions if r.type == "WINDOW"), None) if best else None
+        if region is None:
+            raise sa.ActionRefused("No 3D viewport is open to look at.")
+        return best[0], best[1], region
+
+    def _look(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+        """Capture her 3D view to <output_dir>/look/<commandId>.png. screenshot_area reads Blender's own framebuffer
+        for the area it is overridden to, so the desktop and other applications are never in the picture; a menu or
+        popup Blender draws over the view is, as she sees it."""
+        name = f"{LOOK_DIR}/{command['commandId']}.png"
+        path = sa.resolve_inside(self.output_dir, name, "output", new_file=True)
+        window, area, region = self._viewport()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if sa.resolve_inside(self.output_dir, name, "output", new_file=True) != path:
+            raise sa.ActionRefused("Output path changed while it was being checked.")
+        source = "region" if self._windows_drawn() else "offscreen"
+        if source == "region":
+            with self.bpy.context.temp_override(window=window, area=area, region=region):
+                result = self.bpy.ops.screen.screenshot_area("EXEC_DEFAULT", False, filepath=str(path))
+            if "FINISHED" not in result or not path.is_file():
+                raise sa.ActionRefused("Blender did not write the capture.")
+        else:  # a minimised window stops redrawing, so its framebuffer is a stale frame: draw the view itself
+            try:
+                width, height, rgba = self._render_view_offscreen(window, area, region)
+                path.write_bytes(_png_bytes(width, height, rgba))
+            except Exception:
+                path.unlink(missing_ok=True)
+                raise sa.ActionRefused("Blender is not drawing its window and the view could not be rendered offscreen.") from None
+        self._prune_looks(path.parent)
+        requested_by = command["requestedBy"]
+        since = self._looked.get(requested_by, 0)
+        self._looked[requested_by] = self.human_edit_seq
+        coarse = self._coarse["seq"] > since
+        receipt = self._receipt(command, "accepted", f"Captured the 3D view to {LOOK_DIR}/{path.name}.", "")
+        receipt.update({
+            "lookPath": str(path),
+            "captureSource": source,
+            "sceneUpdateSeq": self.scene_update_seq,
+            "sessionId": self.session_id,
+            "humanEditSeq": self.human_edit_seq,
+            "humanEditsSinceLook": self.human_edit_seq - since,
+            "editedSinceLook": sorted(n for n, seq in self._last_human_edit.items() if seq > since),
+            "editedSinceLookCoarse": coarse,
+            "editedSinceLookNote": (f"Coarse: {self._coarse['why']}; editedSinceLook may name objects she did not touch."
+                                    if coarse else ""),
+            "editSelection": self.edit_selection(),
+        })
+        self._wrote = False
+        return receipt
+
+    def _windows_drawn(self) -> bool:
+        """False when every Blender window of this process is minimised, so none is redrawing. Only Windows can
+        say; elsewhere a window is taken as drawn."""
+        if sys.platform != "win32":
+            return True
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        iconic: list[bool] = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def visit(hwnd, _lparam):
+            owner = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            name = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(hwnd, name, 64)
+            if owner.value == os.getpid() and name.value == "GHOST_WindowClass" and user32.IsWindowVisible(hwnd):
+                iconic.append(bool(user32.IsIconic(hwnd)))
+            return True
+
+        user32.EnumWindows(visit, 0)
+        return not iconic or not all(iconic)
+
+    def _render_view_offscreen(self, window: Any, area: Any, region: Any) -> tuple[int, int, bytes]:
+        """The 3D view's own viewpoint drawn into an offscreen buffer of the region's size: RGBA bytes, bottom row
+        first. Overlays and popups are not drawn."""
+        import gpu  # only inside Blender
+        space = area.spaces.active
+        rv3d = space.region_3d
+        width, height = region.width, region.height
+        context = self.bpy.context
+        offscreen = gpu.types.GPUOffScreen(width, height)
+        try:
+            offscreen.draw_view3d(context.scene, context.view_layer, space, region, rv3d.view_matrix,
+                                  rv3d.window_matrix, do_color_management=True)
+            with offscreen.bind():
+                buffer = gpu.state.active_framebuffer_get().read_color(0, 0, width, height, 4, 0, "UBYTE")
+            return width, height, bytes(buffer)
+        finally:
+            offscreen.free()
+
+    @staticmethod
+    def _prune_looks(directory: Path) -> None:
+        """Keep the newest LOOK_KEPT captures: plain .png files directly in the look directory, nothing else."""
+        found = []
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.name.lower().endswith(".png") and entry.is_file(follow_symlinks=False):
+                    found.append((entry.stat(follow_symlinks=False).st_mtime_ns, entry.name, entry.path))
+        for _mtime, _name, old in sorted(found)[:-LOOK_KEPT]:
+            os.unlink(old)
+
     def _resolve_object(self, command: dict[str, Any]) -> Any:
         name = command.get("targetObjectName") or command.get("objectName")
         return self.bpy.data.objects.get(name) if name else None
@@ -1061,6 +1251,7 @@ class BrokkrBlenderTarget:
             "scale": _to_list(obj.scale),
             "visible": bool(obj.visible_get()),
             "selected": bool(obj.select_get()),
+            "lastHumanEditSeq": self.last_human_edit_seq(obj.name),
             "parentName": obj.parent.name if obj.parent else "",
             "collections": [collection.name for collection in obj.users_collection],
             "materials": [slot.material.name for slot in obj.material_slots if slot.material],
@@ -1196,6 +1387,7 @@ class BrokkrBlenderTarget:
             "requestedBy": command["requestedBy"] if isinstance(command.get("requestedBy"), str) else "",
             "note": command["note"][:NOTE_LIMIT] if isinstance(command.get("note"), str) else "",
             "undoLabel": "",
+            "lookPath": "",
             "observedAt": _now(),
         }
 
@@ -1342,6 +1534,18 @@ def _parse_time(value: Any) -> datetime | None:
     except (TypeError, ValueError):
         return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _png_bytes(width: int, height: int, rgba: bytes) -> bytes:
+    """An 8-bit RGBA PNG of bottom-row-first pixels, written top row first."""
+    stride = width * 4
+    rows = b"".join(b"\x00" + rgba[y * stride:(y + 1) * stride] for y in range(height - 1, -1, -1))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
 
 
 def _now() -> str:

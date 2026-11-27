@@ -67,7 +67,10 @@ def fake_render():
 
 
 class Objects(dict):
-    """bpy.data.objects: a mapping with keys() and get()."""
+    """bpy.data.objects: a mapping with keys() and get(); like bpy_prop_collection, iterating it yields the objects."""
+
+    def __iter__(self):
+        return iter(self.values())
 
 
 class FakeUndo:

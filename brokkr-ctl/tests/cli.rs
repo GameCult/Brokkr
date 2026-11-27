@@ -80,6 +80,53 @@ fn send_writes_a_pullable_intent() {
     assert!(envelopes.iter().any(|e| e.key == "blender/receipts/seed"), "other records survive the write");
 }
 
+/// `look` is `send look`: one intent, no fields, the same receipt wait.
+#[test]
+fn look_sends_the_look_action_and_prints_the_receipts_look_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[("seed", "accepted")]);
+    let output = ctl(&path, &["look", "--agent", "hands", "--note", "checking the view", "--no-wait"], Some("nibu"));
+    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    let id = stdout(&output).trim().strip_prefix("commandId: ").unwrap().to_string();
+    let envelopes = SingleFileMessagePackBackingStore::new(&path).pull_all().unwrap();
+    let intent = envelopes.iter().find(|e| e.key == format!("blender/commands/{id}")).expect("intent key");
+    let payload: Value = cultcache_rs::decode_payload(&intent.payload).unwrap();
+    assert_eq!(
+        payload,
+        json!({"schema": INTENT, "commandId": id, "action": "look", "requestedBy": "nibu/hands",
+               "note": "checking the view"})
+    );
+    // the add-on's receipt for it prints like any other: lookPath and the perception fields are plain lines
+    let mut store = SingleFileMessagePackBackingStore::new(&path);
+    let receipt = json!({"schema": RECEIPT, "commandId": id, "status": "accepted", "lookPath": "C:/out/look/x.png",
+                         "humanEditSeq": 3, "editSelection": [{"name": "Cube", "vertices": [0, 2]}]});
+    store.push(&envelope(RECEIPT, &format!("blender/receipts/{id}"), &receipt)).unwrap();
+    let waited = ctl(&path, &["wait", &id, "--timeout", "5"], None);
+    assert_eq!(waited.status.code(), Some(0));
+    let text = stdout(&waited);
+    assert!(text.contains("lookPath: C:/out/look/x.png"), "{text}");
+    assert!(text.contains("humanEditSeq: 3") && text.contains("\"vertices\":[0,2]"), "{text}");
+}
+
+#[test]
+fn look_takes_no_fields_and_no_second_action() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[("seed", "accepted")]);
+    for extra in [vec!["--set", "x=1"], vec!["createObject"]] {
+        let mut args = vec!["look", "--agent", "hands", "--no-wait"];
+        args.extend(extra.iter());
+        assert_eq!(ctl(&path, &args, Some("nibu")).status.code(), Some(1), "{extra:?}");
+    }
+    let store = SingleFileMessagePackBackingStore::new(&path).pull_all().unwrap();
+    assert!(!store.iter().any(|e| e.key.starts_with("blender/commands/")), "a refused look writes nothing");
+}
+
+#[test]
+fn the_group_help_names_look() {
+    let output = Command::new(env!("CARGO_BIN_EXE_brokkr-ctl")).args(["blender", "--help"]).output().unwrap();
+    assert!(stdout(&output).contains("look"));
+}
+
 #[test]
 fn an_intent_without_instance_or_agent_is_refused_and_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();

@@ -672,6 +672,30 @@ def _auto_capture(scene, depsgraph):
     )
 
 
+# Human-edit tracking is always on and reads no preference: it must not depend on auto_capture. Persistent, so
+# opening another file does not drop them.
+@bpy.app.handlers.persistent
+def _track_human_edits(scene, depsgraph):
+    target().track_human_edits(depsgraph)
+
+
+@bpy.app.handlers.persistent
+def _track_undo_redo(scene, *_):
+    target().note_undo_redo()
+
+
+@bpy.app.handlers.persistent
+def _new_session(*_):
+    target().renew_session()
+
+
+_PERCEPTION_HANDLERS = (
+    ("depsgraph_update_post", _track_human_edits),
+    ("undo_post", _track_undo_redo),
+    ("redo_post", _track_undo_redo),
+    ("load_post", _new_session),
+)
+
 BUSY_INTERVAL = 0.05  # one intent per tick: Stop is a UI event, and it lands between two intents
 IDLE_INTERVAL = 1.0
 
@@ -733,6 +757,9 @@ def register():
         bpy.utils.register_class(cls)
     if _auto_capture not in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.append(_auto_capture)
+    for name, handler in _PERCEPTION_HANDLERS:
+        if handler not in getattr(bpy.app.handlers, name):
+            getattr(bpy.app.handlers, name).append(handler)
     if not bpy.app.timers.is_registered(_auto_drain_commands):
         bpy.app.timers.register(_auto_drain_commands, first_interval=1.0, persistent=True)
 
@@ -740,6 +767,9 @@ def register():
 def unregister():
     if _auto_capture in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.remove(_auto_capture)
+    for name, handler in _PERCEPTION_HANDLERS:
+        if handler in getattr(bpy.app.handlers, name):
+            getattr(bpy.app.handlers, name).remove(handler)
     if bpy.app.timers.is_registered(_auto_drain_commands):
         bpy.app.timers.unregister(_auto_drain_commands)
     global _target

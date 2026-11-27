@@ -119,7 +119,13 @@ pub fn run(args: &[String]) -> Result<i32> {
         return Ok(0);
     }
     match sub.as_str() {
-        "send" => send(&options),
+        "send" => send(&options, one_positional(&options, "send <action> [--set key=json]...")?),
+        "look" => {
+            if !options.positional.is_empty() || !options.sets.is_empty() {
+                bail!("usage: brokkr-ctl blender look [--note text] [--agent name] [--no-wait] [--timeout secs]");
+            }
+            send(&options, "look")
+        }
         "wait" => {
             let id = one_positional(&options, "wait <commandId>")?;
             let store = open_store(&options)?;
@@ -232,8 +238,7 @@ fn build_intent(
     Ok(Value::Object(map))
 }
 
-fn send(options: &Options) -> Result<i32> {
-    let action = one_positional(options, "send <action> [--set key=json]...")?;
+fn send(options: &Options, action: &str) -> Result<i32> {
     let requested_by = requested_by(options)?;
     let mut store = open_store(options)?;
     let command_id = uuid::Uuid::now_v7().simple().to_string();
@@ -399,6 +404,9 @@ brokkr-ctl blender: send typed intents to the live Blender add-on and read what 
 
   send <action> [--set key=json]... [--note text] [--agent name] [--no-wait] [--timeout secs]
       Write one intent, then wait for its receipt and print it. `send --help` lists actions.
+  look [--note text] [--agent name] [--no-wait] [--timeout secs]
+      `send look`: capture the 3D view she is looking at. The receipt prints lookPath (a PNG), her
+      Edit Mode selection, and how many edits she made since this agent last looked.
   wait <commandId> [--timeout secs]   Wait for a receipt and print it.
   receipts [--last n]                 Print stored receipts, oldest first.
   status                              Print the host snapshot summary, agentCommandsEnabled included.
@@ -544,6 +552,7 @@ const ACTIONS: &[(&str, &[Field])] = &[
             ("cameraName", "string", ""),
         ],
     ),
+    ("look", &[]),
     (
         "createNodeGroup",
         &[

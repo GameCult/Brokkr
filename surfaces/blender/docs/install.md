@@ -175,6 +175,7 @@ Admitted command actions:
 - `setLight`
 - `setWorld`
 - `renderStill`
+- `look`
 
 Scene action fields (all other keys are ignored; a refused intent changes nothing and
 gets a `failed` receipt whose message names the rule):
@@ -226,6 +227,29 @@ gets a `failed` receipt whose message names the rule):
   rendering would abort the whole process with no receipt; `CYCLES` renders on the
   CPU. The check applies to the scene's engine when `engine` is omitted. No such
   check runs on Windows or macOS.
+
+- `look`: no fields. Captures the 3D view she is looking at (the largest 3D view across the windows, its
+  main region) to `<Render Output Directory>/look/<commandId>.png` and puts the absolute path in the receipt's
+  `lookPath`; refused when the output directory is unset or no 3D view is open. It reads Blender's own
+  framebuffer for that one region, so her desktop and other applications are never in the picture; a menu,
+  popup or the splash Blender draws over the view is, as she sees it. It is a read: no undo step, and it runs in
+  Edit Mode. The capture blocks her UI for about 70 ms. `captureSource` says how it was taken: `region`, or
+  `offscreen` when every Blender window is minimised (Windows only; a minimised window stops redrawing, so its
+  framebuffer is a stale frame) and the view's own viewpoint is drawn offscreen at the region's size instead, with
+  her popups and menus not drawn; an offscreen failure is a refusal, never a stale picture. `sceneUpdateSeq` is the
+  count of depsgraph updates, hers and the agent's, that the picture reflects. The look directory keeps the newest 20 PNGs (scratch,
+  never read back). The receipt also carries `sessionId`, `humanEditSeq`, `humanEditsSinceLook` and
+  `editedSinceLook` (object names), counted for the sending `requestedBy` since its previous look in this
+  session, and `editSelection`: for each object in Edit Mode its selected vertex, edge and face indices (each
+  list capped at 4096, the true count beside it as `verticesTotal` and so on; non-mesh objects say
+  `unsupported`). The host snapshot carries the same `sessionId`, `humanEditSeq`, `editSelection` and each
+  object's `lastHumanEditSeq`. The sequences come from depsgraph updates outside an agent turn, counted per
+  flagged object (transform, geometry or shading) and from undo and redo; opening a file starts a new session. An
+  update also flags objects that only depend on what she changed (a constrained follower), and adding or
+  linking an object flags all of them, so `editedSinceLook` can name more than she touched; the receipt then
+  says so: `editedSinceLookCoarse` is true, with the reason in `editedSinceLookNote` (an update that flagged every
+  object, or an undo or redo). Selection totals are the mesh's own counts and the index scan stops at the cap. They are
+  observations: no intent is refused because of them.
 
 The scene actions were run against Blender 5.2.3 LTS headless with
 `surfaces/blender/tests/live/headless_smoke.py` (usage in its docstring). One real

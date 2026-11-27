@@ -220,6 +220,7 @@ All Blender writes use `brokkr.blender.command_intent.v0` and receive
 - `setLight`
 - `setWorld`
 - `renderStill`
+- `look` (a read: a PNG of her 3D view under the output directory's `look/`, her Edit Mode selection and her edit counters in the receipt)
 - `createNodeGroup`, `addNode`, `removeNode`, `linkSockets`, `unlinkSockets`, `addModifier`,
   `removeModifier`, `setModifierInput` (Geometry Nodes graphs; fields in
   `surfaces/blender/docs/node-actions.md`)
