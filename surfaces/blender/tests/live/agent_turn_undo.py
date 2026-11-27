@@ -15,6 +15,7 @@ import traceback
 import types
 from pathlib import Path
 
+import bmesh
 import bpy
 
 ADDON = Path(os.environ["BROKKR_ADDON"]).resolve()
@@ -68,6 +69,11 @@ def names():
 S = {}
 
 
+def vz():
+    bm = bmesh.from_edit_mesh(bpy.data.objects["Cube"].data); bm.verts.ensure_lookup_table()
+    return round(bm.verts[0].co.z, 3)
+
+
 def s_baseline():
     push("driver baseline")
     S["objects0"] = names()
@@ -114,25 +120,28 @@ def s_edit_enter():
         bpy.ops.object.mode_set(mode="EDIT")
     S["loc0"] = loc("Cube")
     push("driver edit-mode baseline")
+    S["z0"] = vz()
+    bm = bmesh.from_edit_mesh(cube.data); bm.verts.ensure_lookup_table(); bm.verts[0].co.z += 5.0
+    bmesh.update_edit_mesh(cube.data)
+    push("her edit-mesh edit")
     R["editMode"] = {"mode_before": bpy.context.mode, "loc_before": S["loc0"]}
 
 
 def s_edit_agent():
     r = intent(action="setObjectTransform", objectName="Cube", location=[0, 0, 5])
-    R["editMode"].update(mode_after_intent=bpy.context.mode, loc_after_intent=loc("Cube"), receipt=r["status"], undoLabel=r["undoLabel"])
-    check("edit mode: agent transform applied", loc("Cube") == [0.0, 0.0, 5.0], loc("Cube"))
+    R["editMode"].update(mode_after_intent=bpy.context.mode, loc_after_intent=loc("Cube"), receipt=r["status"],
+                         message=r["message"], undoLabel=r["undoLabel"])
+    check("edit mode: object-level intent refused, scene and her mode unchanged",
+          r["status"] == "denied" and "Edit Mode" in r["message"] and r["undoLabel"] == ""
+          and loc("Cube") == S["loc0"] and bpy.context.mode == "EDIT_MESH", R["editMode"])
 
 
 def s_edit_undo():
+    """One undo must revert her edit-mesh step: a step pushed by the refused intent would have taken it."""
     undo()
-    R["editMode"].update(mode_after_undo=bpy.context.mode, loc_after_undo=loc("Cube"))
-    check("edit mode: one undo reverts the agent transform", loc("Cube") == S["loc0"], R["editMode"])
-
-
-def s_edit_undo_again():
-    """Diagnostic, not a check: where does the object-level write sit relative to Edit Mode steps?"""
-    undo()
-    R["editMode"].update(mode_after_second_undo=bpy.context.mode, loc_after_second_undo=loc("Cube"))
+    R["editMode"].update(mode_after_undo=bpy.context.mode, loc_after_undo=loc("Cube"), z_before=S["z0"] + 5.0, z_after_undo=vz())
+    check("edit mode: undo stack unchanged by the refused intent (one undo reverts her edit-mesh step)",
+          vz() == S["z0"] and loc("Cube") == S["loc0"], R["editMode"])
 
 
 def s_exit():
@@ -142,7 +151,7 @@ def s_exit():
 
 
 steps = [s_baseline, s_create, s_transform, s_undo_transform, s_undo_create, s_denied_setup, s_denied_undo,
-         s_edit_enter, s_edit_agent, s_edit_undo, s_edit_undo_again, s_exit]
+         s_edit_enter, s_edit_agent, s_edit_undo, s_exit]
 i = 0
 
 

@@ -62,17 +62,8 @@
    ]
   },
   {
-   "name": "edit mode: agent transform applied",
+   "name": "edit mode: object-level intent refused, scene and her mode unchanged",
    "ok": true,
-   "detail": [
-    0.0,
-    0.0,
-    5.0
-   ]
-  },
-  {
-   "name": "edit mode: one undo reverts the agent transform",
-   "ok": false,
    "detail": {
     "mode_before": "EDIT_MESH",
     "loc_before": [
@@ -84,22 +75,48 @@
     "loc_after_intent": [
      0.0,
      0.0,
-     5.0
+     0.0
     ],
-    "receipt": "accepted",
-    "undoLabel": "Brokkr nibu/hands: setObjectTransform 00000005",
+    "receipt": "denied",
+    "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
+    "undoLabel": "",
     "mode_after_undo": "EDIT_MESH",
     "loc_after_undo": [
      0.0,
      0.0,
-     5.0
+     0.0
     ],
-    "mode_after_second_undo": "OBJECT",
-    "loc_after_second_undo": [
+    "z_before": 6.0,
+    "z_after_undo": 1.0
+   }
+  },
+  {
+   "name": "edit mode: undo stack unchanged by the refused intent (one undo reverts her edit-mesh step)",
+   "ok": true,
+   "detail": {
+    "mode_before": "EDIT_MESH",
+    "loc_before": [
      0.0,
      0.0,
      0.0
-    ]
+    ],
+    "mode_after_intent": "EDIT_MESH",
+    "loc_after_intent": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "receipt": "denied",
+    "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
+    "undoLabel": "",
+    "mode_after_undo": "EDIT_MESH",
+    "loc_after_undo": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "z_before": 6.0,
+    "z_after_undo": 1.0
    }
   }
  ],
@@ -130,12 +147,12 @@
   },
   {
    "intent": "setObjectTransform",
-   "status": "accepted",
-   "undoLabel": "Brokkr nibu/hands: setObjectTransform 00000005",
-   "message": "Blender object transform updated."
+   "status": "denied",
+   "undoLabel": "",
+   "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed."
   }
  ],
- "ok": false,
+ "ok": true,
  "editMode": {
   "mode_before": "EDIT_MESH",
   "loc_before": [
@@ -147,21 +164,18 @@
   "loc_after_intent": [
    0.0,
    0.0,
-   5.0
+   0.0
   ],
-  "receipt": "accepted",
-  "undoLabel": "Brokkr nibu/hands: setObjectTransform 00000005",
+  "receipt": "denied",
+  "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
+  "undoLabel": "",
   "mode_after_undo": "EDIT_MESH",
   "loc_after_undo": [
    0.0,
    0.0,
-   5.0
-  ],
-  "mode_after_second_undo": "OBJECT",
-  "loc_after_second_undo": [
-   0.0,
-   0.0,
    0.0
-  ]
+  ],
+  "z_before": 6.0,
+  "z_after_undo": 1.0
  }
 }

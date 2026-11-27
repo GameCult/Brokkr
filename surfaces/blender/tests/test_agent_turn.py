@@ -26,6 +26,19 @@ class AgentTurnTests(unittest.TestCase):
         self.assertEqual(receipt["status"], "denied")
         self.assertEqual(self.bpy.created, [])
 
+    def test_object_intent_is_refused_while_an_object_is_in_edit_mode(self):
+        self.bpy.mesh.mode = "EDIT"
+        receipt = self.run_action(action="setObjectTransform", objectName="Cube", location=[0, 0, 5])
+        self.assertEqual(receipt["status"], "denied")
+        self.assertIn("Edit Mode", receipt["message"])
+        self.assertEqual(receipt["undoLabel"], "")
+        self.assertEqual(self.bpy.undo.pushes, [])
+        self.assertEqual(self.bpy.created, [])
+        self.assertEqual(self.bpy.mesh.mode, "EDIT")  # the agent never changes her mode
+        self.assertEqual(self.run_action(action="renderStill", outputPath="r.png", engine="CYCLES")["status"], "accepted")
+        self.bpy.mesh.mode = "OBJECT"
+        self.assertEqual(self.run_action(action="createObject", objectType="EMPTY")["status"], "accepted")
+
     def test_unknown_action_is_denied(self):
         self.assertEqual(self.run_action(action="runPython")["status"], "denied")
         self.assertEqual(self.bpy.undo.pushes, [])

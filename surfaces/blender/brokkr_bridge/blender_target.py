@@ -51,6 +51,9 @@ MUTATING_ACTIONS = (
     "setObjectCustomProperty", "selectObject", "assignMaterial", "importGltf", "exportGltf",
     "setCamera", "setLight", "setWorld", "renderStill",
 )
+# While an object is in Edit Mode, undo steps are edit-mesh steps and an object-level write is not
+# reverted by one undo (brokkr-live:ruling:object-intents-refused-in-edit-mode). These touch no object.
+EDIT_MODE_SAFE_ACTIONS = ("setWorld", "exportGltf", "renderStill")
 REQUESTED_BY_SHAPE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 NOTE_LIMIT = 200
 
@@ -517,6 +520,9 @@ class BrokkrBlenderTarget:
             denial = "Intent has no requestedBy of the form '<mind>/<agent>'."
         elif action not in MUTATING_ACTIONS and action not in READ_ACTIONS                 and action not in na.NodeActions.ACTIONS:
             denial = f"Unsupported Blender command action: {action}"
+        elif action not in EDIT_MODE_SAFE_ACTIONS and self._edit_mode_object() is not None:
+            denial = (f"Object {self._edit_mode_object()!r} is in Edit Mode: object-level intents are refused "
+                      "until she leaves it; nothing was changed.")
         if denial:
             if isinstance(command_id, str) and command_id:
                 self._receipted.add(command_id)
@@ -542,6 +548,12 @@ class BrokkrBlenderTarget:
             self.agent_turn = False
         self._receipted.add(command_id)
         return receipt
+
+    def _edit_mode_object(self) -> str | None:
+        for obj in self.bpy.data.objects.values():
+            if getattr(obj, "mode", "OBJECT") == "EDIT":
+                return obj.name
+        return None
 
     def _push_undo(self, label: str) -> None:
         windows = self.bpy.context.window_manager.windows
