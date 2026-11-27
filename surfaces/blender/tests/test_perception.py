@@ -33,21 +33,40 @@ def window(*areas):
 
 
 class Element:
-    def __init__(self, selected):
-        self.select = selected
+    def __init__(self, selected, fake):
+        self._select, self._fake = selected, fake
+
+    @property
+    def select(self):
+        self._fake.touched += 1  # every look at an element's flag costs a Python call in the real thing
+        return self._select
+
+
+class Elements:
+    """A lazy sequence: a million of them without a million objects."""
+    def __init__(self, fake, flags):
+        self.fake, self.flags = fake, flags
+
+    def __iter__(self):
+        for flag in self.flags:
+            yield Element(flag, self.fake)
 
 
 class FakeBmesh:
-    """bmesh.from_edit_mesh(mesh) -> a mesh with verts, edges and faces that carry .select."""
+    """bmesh.from_edit_mesh(mesh) -> verts, edges, faces that carry .select. The mesh carries
+    total_vert_sel and friends, as Mesh does in Edit Mode; a test may set them apart from the flags."""
     def __init__(self, meshes):
         self.meshes = meshes
         self.reads = 0
+        self.touched = 0
+        self.totals = None  # override: (verts, edges, faces) the mesh claims
 
     def from_edit_mesh(self, mesh):
         self.reads += 1
         verts, edges, faces = self.meshes[id(mesh)]
-        return NS(verts=[Element(s) for s in verts], edges=[Element(s) for s in edges],
-                  faces=[Element(s) for s in faces])
+        counts = self.totals or tuple(sum(1 for f in kind if f) for kind in (verts, edges, faces))
+        mesh.total_vert_sel, mesh.total_edge_sel, mesh.total_face_sel = counts
+        return NS(verts=Elements(self, verts), edges=Elements(self, edges), faces=Elements(self, faces))
 
 
 class PerceptionFixture(unittest.TestCase):
@@ -221,6 +240,215 @@ def rich(obj):
     return obj
 
 
+class _All:
+    """Endless selected flags: a scan that does not stop at the cap would never return."""
+    def __iter__(self):
+        return iter([True] * 5_000_000)
+
+
+class _First:
+    """A huge mesh whose first n elements are selected: reading past them would show in the touches."""
+    def __init__(self, n):
+        self.n = n
+
+    def __iter__(self):
+        for i in range(10_000_000):
+            yield i < self.n
+
+
+class LookFreshnessTests(PerceptionFixture):
+    """A minimised Blender stops redrawing, so a region capture is a stale frame. Then the view is drawn offscreen."""
+
+    def setUp(self):
+        super().setUp()
+        self.drawn = True
+        self.target._windows_drawn = lambda: self.drawn
+        self.offscreen_calls = []
+        self.pixels = bytes([10, 20, 30, 255, 40, 50, 60, 255,  # bottom row first, as GL reads it
+                             70, 80, 90, 255, 100, 110, 120, 255])
+
+        def render(window, area, region):
+            self.offscreen_calls.append((window, area, region))
+            return 2, 2, self.pixels
+
+        self.target._render_view_offscreen = render
+
+    def test_a_drawn_window_is_captured_from_the_region_and_says_so(self):
+        receipt = self.look()
+        self.assertEqual((receipt["captureSource"], len(self.shots), self.offscreen_calls), ("region", 1, []))
+
+    def test_a_window_that_is_not_drawn_is_rendered_offscreen_and_says_so(self):
+        self.drawn = False
+        receipt = self.look(commandId="look-off")
+        self.assertEqual(receipt["status"], "accepted", receipt["message"])
+        self.assertEqual(receipt["captureSource"], "offscreen")
+        self.assertEqual(self.shots, [])  # the stale framebuffer is never read
+        window, area, region = self.offscreen_calls[0]
+        self.assertIs(window, self.windows[0])
+        self.assertIs(area, self.view)
+        self.assertEqual(region.type, "WINDOW")
+        self.assertEqual(Path(receipt["lookPath"]), self.look_dir() / "look-off.png")
+
+    def test_the_offscreen_file_is_a_png_of_the_pixels_top_row_first(self):
+        import struct
+        import zlib
+        self.drawn = False
+        data = Path(self.look()["lookPath"]).read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        chunks, at = {}, 8
+        while at < len(data):
+            size, kind = struct.unpack(">I4s", data[at:at + 8])
+            chunks[kind] = data[at + 8:at + 8 + size]
+            at += 12 + size
+        self.assertEqual(struct.unpack(">IIBBBBB", chunks[b"IHDR"]), (2, 2, 8, 6, 0, 0, 0))
+        raw = zlib.decompress(chunks[b"IDAT"])
+        rows = [raw[i:i + 9] for i in range(0, len(raw), 9)]  # a filter byte, then 2 RGBA pixels
+        self.assertEqual([r[0] for r in rows], [0, 0])
+        self.assertEqual(rows[0][1:], self.pixels[8:])  # the top of the picture is the last row GL read
+        self.assertEqual(rows[1][1:], self.pixels[:8])
+
+    def test_an_offscreen_failure_is_a_refusal_never_a_stale_picture(self):
+        self.drawn = False
+
+        def boom(*a):
+            raise RuntimeError("no gpu")
+
+        self.target._render_view_offscreen = boom
+        receipt = self.look()
+        self.assertEqual((receipt["status"], receipt["lookPath"]), ("failed", ""))
+        self.assertEqual(self.shots, [])
+        self.assertEqual(list(self.look_dir().glob("*.png")) if self.look_dir().exists() else [], [])
+
+    def test_the_receipt_names_the_scene_update_the_picture_reflects(self):
+        first = self.look()["sceneUpdateSeq"]
+        self.target.track_human_edits(depsgraph(update("Cube", transform=True)))
+        self.assertEqual(self.look()["sceneUpdateSeq"], first + 1)
+
+    def test_agent_turn_updates_move_the_scene_update_sequence_too(self):
+        # it counts every update, hers or the agent's: what the capture reflects is the whole scene
+        before = self.target.scene_update_seq
+        self.target.agent_turn = True
+        self.target.track_human_edits(depsgraph(update("Cube", transform=True)))
+        self.target.agent_turn = False
+        self.assertEqual((self.target.scene_update_seq, self.target.human_edit_seq), (before + 1, 0))
+
+    def test_an_update_without_flags_still_counts_as_a_scene_update(self):
+        before = self.target.scene_update_seq
+        self.target.track_human_edits(depsgraph(update("Cube")))
+        self.assertEqual(self.target.scene_update_seq, before + 1)
+
+    def test_a_new_session_restarts_the_scene_update_sequence(self):
+        self.target.track_human_edits(depsgraph(update("Cube")))
+        self.target.renew_session()
+        self.assertEqual(self.target.scene_update_seq, 0)
+
+    def test_the_default_window_check_assumes_drawn_off_windows(self):
+        target = bt.BrokkrBlenderTarget(self.bpy)
+        with unittest.mock.patch.object(bt.sys, "platform", "linux"):
+            self.assertTrue(target._windows_drawn())
+
+
+class LookPathTests(PerceptionFixture):
+    def test_a_path_that_changes_after_the_directory_is_made_is_refused_and_nothing_is_captured(self):
+        # the second check is the guard for the gap between the first check and the capture
+        real = bt.sa.resolve_inside
+        calls = []
+
+        def swapped(root, candidate, label, **kw):
+            path = real(root, candidate, label, **kw)
+            calls.append(path)
+            return path if len(calls) == 1 else path.with_name("elsewhere.png")
+
+        with unittest.mock.patch.object(bt.sa, "resolve_inside", swapped):
+            receipt = self.look()
+        self.assertEqual((receipt["status"], len(calls)), ("failed", 2))
+        self.assertIn("changed", receipt["message"])
+        self.assertEqual((self.shots, receipt["lookPath"]), ([], ""))
+
+    def test_the_prune_does_not_follow_a_link_to_a_file(self):
+        # a link named *.png is not a plain file: it is never counted or removed through
+        removed = []
+
+        class Entry:
+            def __init__(self, name, mtime, link):
+                self.name, self.path, self._mtime, self._link = name, "dir/" + name, mtime, link
+
+            def is_file(self, follow_symlinks=True):
+                return follow_symlinks or not self._link  # a link is a file only when followed
+
+            def stat(self, follow_symlinks=True):
+                return NS(st_mtime_ns=self._mtime)
+
+        entries = [Entry(f"f{n:02d}.png", n, False) for n in range(21)] + [Entry("link.png", 0, True)]
+
+        class Scan:
+            def __enter__(self):
+                return iter(entries)
+
+            def __exit__(self, *a):
+                return False
+
+        with unittest.mock.patch.object(bt.os, "scandir", lambda d: Scan()), \
+                unittest.mock.patch.object(bt.os, "unlink", removed.append):
+            bt.BrokkrBlenderTarget._prune_looks(Path("dir"))
+        self.assertEqual(removed, ["dir/f00.png"])
+
+
+class CoarseAttributionTests(PerceptionFixture):
+    NOTE_WORDS = ("all objects flagged",)
+
+    def edits(self, since_look="nibu/hands"):
+        return self.look(requestedBy=since_look)
+
+    def test_a_precise_edit_is_not_marked_coarse(self):
+        self.edits()
+        self.target.track_human_edits(depsgraph(update("Cube", transform=True)))
+        receipt = self.edits()
+        self.assertEqual((receipt["editedSinceLookCoarse"], receipt["editedSinceLookNote"]), (False, ""))
+
+    def test_an_update_that_flags_every_object_is_marked_coarse_and_says_why(self):
+        self.edits()
+        self.target.track_human_edits(depsgraph(*[update(n, transform=True, geometry=True) for n in ("Cube", "Lamp", "Cam")]))
+        receipt = self.edits()
+        self.assertTrue(receipt["editedSinceLookCoarse"])
+        self.assertIn("all objects flagged", receipt["editedSinceLookNote"])
+        self.assertEqual(receipt["editedSinceLook"], ["Cam", "Cube", "Lamp"])  # the semantics are unchanged
+
+    def test_an_undo_or_redo_is_coarse(self):
+        self.edits()
+        self.target.note_undo_redo()
+        receipt = self.edits()
+        self.assertTrue(receipt["editedSinceLookCoarse"])
+        self.assertIn("undo", receipt["editedSinceLookNote"])
+
+    def test_coarse_clears_with_the_next_look_and_comes_back_only_for_a_new_coarse_edit(self):
+        self.edits()
+        self.target.note_undo_redo()
+        self.assertTrue(self.edits()["editedSinceLookCoarse"])
+        self.assertFalse(self.edits()["editedSinceLookCoarse"])
+        self.target.track_human_edits(depsgraph(update("Cube", transform=True)))
+        self.assertFalse(self.edits()["editedSinceLookCoarse"])
+
+    def test_each_agent_has_its_own_coarse_since_its_last_look(self):
+        self.edits("nibu/hands")
+        self.target.note_undo_redo()
+        self.edits("nibu/hands")
+        self.assertTrue(self.edits("nibu/soul")["editedSinceLookCoarse"])  # soul has not looked since
+
+    def test_a_new_session_forgets_coarse(self):
+        self.target.note_undo_redo()
+        self.target.renew_session()
+        self.assertFalse(self.edits()["editedSinceLookCoarse"])
+
+    def test_one_object_in_a_scene_of_one_is_not_coarse(self):
+        # nothing to over-attribute when there is only one object to name
+        for name in ("Cam", "Lamp"):
+            del self.bpy.data.objects[name]
+        self.edits()
+        self.target.track_human_edits(depsgraph(update("Cube", transform=True)))
+        self.assertFalse(self.edits()["editedSinceLookCoarse"])
+
+
 class EditSelectionTests(PerceptionFixture):
     def snapshot(self):
         for obj in self.bpy.data.objects:
@@ -258,6 +486,23 @@ class EditSelectionTests(PerceptionFixture):
         self.assertEqual(entry["vertices"][:3], [0, 1, 2])
         self.assertEqual((entry["edges"], entry["edgesTotal"]), ([5000], 1))
         self.assertEqual((len(entry["faces"]), entry["facesTotal"]), (4096, 4096))
+
+    def test_totals_come_from_the_mesh_and_the_scan_stops_at_the_cap(self):
+        # a million selected of each kind: the totals are the mesh's own counts, and each kind is read only up to the cap
+        self.bpy.mesh.mode = "EDIT"
+        self.bmesh.meshes[id(self.bpy.mesh_data)] = (_All(), _All(), _All())
+        self.bmesh.totals = (1_000_000, 2_000_000, 3_000_000)
+        entry = self.target.edit_selection()[0]
+        self.assertEqual((entry["verticesTotal"], entry["edgesTotal"], entry["facesTotal"]), (1_000_000, 2_000_000, 3_000_000))
+        self.assertEqual([len(entry[k]) for k in ("vertices", "edges", "faces")], [4096] * 3)
+        self.assertEqual(self.bmesh.touched, 3 * 4096)
+
+    def test_a_small_selection_in_a_big_mesh_stops_when_every_selected_element_is_found(self):
+        self.bpy.mesh.mode = "EDIT"
+        self.bmesh.meshes[id(self.bpy.mesh_data)] = (_First(3), _First(2), _First(0))
+        entry = self.target.edit_selection()[0]
+        self.assertEqual((entry["vertices"], entry["edges"], entry["faces"]), ([0, 1, 2], [0, 1], []))
+        self.assertEqual(self.bmesh.touched, 3 + 2)  # no scan past the last selected one, none at all when the total is zero
 
     def test_every_object_in_edit_mode_is_listed_and_a_non_mesh_says_unsupported(self):
         self.bpy.mesh.mode = "EDIT"
