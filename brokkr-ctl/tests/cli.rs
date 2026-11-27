@@ -326,12 +326,12 @@ fn receipts_sort_by_observed_time_not_by_key() {
 fn status_prints_the_snapshot_summary() {
     let dir = tempfile::tempdir().unwrap();
     let path = store_with_receipts(dir.path(), &[]);
-    let snapshot = json!({"mode": "OBJECT", "activeScene": "Scene", "objectCount": 3, "selectedObjectNames": ["Cube"], "sink": {"enabled": true}});
+    let snapshot = json!({"mode": "OBJECT", "activeScene": "Scene", "objectCount": 3, "selectedObjectNames": ["Cube"], "agentCommandsEnabled": false});
     push(&path, &[envelope_at("brokkr.blender.host_snapshot.v0", "blender/host/current", &snapshot)]);
     let output = ctl(&path, &["status"], None);
     assert_eq!(output.status.code(), Some(0));
     let text = stdout(&output);
-    for line in ["mode: OBJECT", "activeScene: Scene", "objectCount: 3", "selectedObjectNames: [\"Cube\"]", "sink: {\"enabled\":true}"] {
+    for line in ["mode: OBJECT", "activeScene: Scene", "objectCount: 3", "selectedObjectNames: [\"Cube\"]", "agentCommandsEnabled: false"] {
         assert!(text.contains(line), "{line} in {text}");
     }
 }

@@ -236,6 +236,10 @@ class FakeNode:
         self.puts = []
         self.deleted = []
         self.database = self
+        self.runtime_id = "fake"
+
+    def pull(self):
+        pass
 
     def snapshot(self):
         return {k: dict(v) for k, v in self.docs.items()}

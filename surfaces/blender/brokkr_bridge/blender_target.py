@@ -9,13 +9,14 @@ import re
 import sys
 import uuid
 from array import array
-from datetime import datetime, timezone
+from collections import deque
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
 from . import node_actions as na
 from . import scene_actions as sa
-from .server_guard import BindRefused, SessionGuard, check_bind, guarded_server_class, is_loopback_host, purge_command_intents
+from .server_guard import BindRefused, SessionGuard, check_bind, guarded_server_class, is_loopback_host, stop_pending
 
 PROVIDER_ID = "brokkr.blender_editor"
 TOOL_KIND = "blender-editor"
@@ -63,6 +64,9 @@ REQUESTED_BY_SHAPE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 # out: it separates the '<id>.denied' suffix).
 COMMAND_ID_SHAPE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 NOTE_LIMIT = 200
+ACTIVE_AGENT_WINDOW = timedelta(minutes=5)  # an agent is active when a receipt of its own is this recent
+RECEIPTS_SHOWN = 8
+RECEIPTS_KEPT = 64  # the display cache; the node holds the receipts
 
 EVALUATED_POSITION_CAP = 256
 EVALUATED_VERTEX_LIMIT = 1_000_000
@@ -99,7 +103,6 @@ class BrokkrBlenderTarget:
     def __init__(self, bpy_module: Any):
         self.bpy = bpy_module
         self.last_snapshot: dict[str, Any] | None = None
-        self.last_receipt: dict[str, Any] | None = None
         self.last_sync_receipt: dict[str, Any] | None = None
         self.last_auto_drain_error: str = ""
         self._node_key: tuple[str, str, str] | None = None
@@ -115,6 +118,9 @@ class BrokkrBlenderTarget:
         self.agent_turn = False  # true only inside run_intent
         self._wrote = True  # run_intent: false when an accepted action changed nothing
         self._receipted: set[str] = set()
+        self._recent: deque[dict[str, Any]] = deque(maxlen=RECEIPTS_KEPT)  # display cache of the node's receipts
+        self._receipts_loaded = False
+        self.pending_count = 0  # display cache: intents queued in the node
 
     def configure_action_dirs(self, import_dir: str, output_dir: str) -> None:
         """The directories importGltf and renderStill may touch; empty leaves that action disabled."""
@@ -133,8 +139,9 @@ class BrokkrBlenderTarget:
         cache_path: str,
         cultlib_py_src: str,
         debug_mirror_root: str = "",
+        agent_commands_enabled: bool = False,
     ) -> dict[str, Any]:
-        snapshot = self.capture_snapshot(context)
+        snapshot = self.capture_snapshot(context, agent_commands_enabled)
         node, documents = self._open_node(cache_path, cultlib_py_src)
         node.database.put(documents["host_snapshot"], "blender/host/current", snapshot)
         if debug_mirror_root:
@@ -148,16 +155,16 @@ class BrokkrBlenderTarget:
         cache_path: str,
         cultlib_py_src: str,
         debug_mirror_root: str = "",
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
+        """Run queued intents, oldest key first: all of them, or at most `limit`, the rest staying queued."""
         node, documents = self._open_node(cache_path, cultlib_py_src)
         snapshot = node.database.snapshot()
         commands = snapshot.get(COMMAND_INTENT_SCHEMA, {})
         receipts: list[dict[str, Any]] = []
-        self._receipted.update(
-            r["commandId"] for r in snapshot.get(COMMAND_RECEIPT_SCHEMA, {}).values()
-            if isinstance(r.get("commandId"), str))
+        self._seed_receipted(snapshot)
 
-        for command_key, command in sorted(commands.items()):
+        for command_key, command in sorted(commands.items())[:limit]:
             command_id = command.get("commandId")
             valid = _valid_command_id(command_id)
             reused = valid and command_id in self._receipted
@@ -183,12 +190,86 @@ class BrokkrBlenderTarget:
         debug_mirror_root: str = "",
         key_suffix: str = "",
     ) -> None:
-        command_id = (receipt.get("commandId") or uuid.uuid4().hex) + key_suffix
         node, documents = self._open_node(cache_path, cultlib_py_src)
+        self._put_receipt(node, documents, receipt, debug_mirror_root, key_suffix)
+
+    def _put_receipt(self, node: Any, documents: dict[str, Any], receipt: dict[str, Any],
+                     debug_mirror_root: str = "", key_suffix: str = "") -> None:
+        """The one place a receipt is written: the node, the debug export, and the panel's display cache."""
+        command_id = (receipt.get("commandId") or uuid.uuid4().hex) + key_suffix
         node.database.put(documents["command_receipt"], f"blender/receipts/{command_id}", receipt)
         if debug_mirror_root:
             self._write_debug_document(debug_mirror_root, f"blender/receipts/{command_id}.json", receipt)
-        self.last_receipt = receipt
+        self.note_receipt(receipt)
+
+    def _seed_receipted(self, snapshot: dict[str, Any]) -> None:
+        self._receipted.update(
+            r["commandId"] for r in snapshot.get(COMMAND_RECEIPT_SCHEMA, {}).values()
+            if isinstance(r.get("commandId"), str))
+
+    def stop_pending(self, reason: str, cache_path: str, cultlib_py_src: str, debug_mirror_root: str = "") -> int:
+        """The Stop button's path: every queued intent gets a 'stopped' receipt and leaves the queue unrun."""
+        node, documents = self._open_node(cache_path, cultlib_py_src)
+        return self._stop_pending(node, documents, reason, debug_mirror_root)
+
+    def _stop_pending(self, node: Any, documents: dict[str, Any], reason: str, debug_mirror_root: str = "") -> int:
+        """Stop, server start and server stop all take intents off the queue here and nowhere else."""
+        if node is None:
+            return 0
+        self._seed_receipted(node.database.snapshot())
+
+        def write(queue_key: str, intent: dict[str, Any], why: str) -> None:
+            valid = _valid_command_id(intent.get("commandId"))
+            reused = valid and intent["commandId"] in self._receipted
+            receipt = self._receipt(intent, "stopped", f"Stopped ({why}); the intent was not run and nothing was changed.", "")
+            if not valid:
+                receipt["message"] += f" (queue key {queue_key})"
+            self._put_receipt(node, documents, receipt, debug_mirror_root, ".stopped" if reused else "")
+            if valid:
+                self._receipted.add(intent["commandId"])  # the id is spent: the sender resends under a new one
+
+        return stop_pending(node, documents["command_intent"], COMMAND_INTENT_SCHEMA, write, reason)
+
+    def note_receipt(self, receipt: dict[str, Any]) -> None:
+        self._recent.append(receipt)
+
+    def recent_receipts(self) -> list[dict[str, Any]]:
+        """The last few receipts, newest first."""
+        return list(self._recent)[::-1][:RECEIPTS_SHOWN]
+
+    def active_agents(self) -> list[str]:
+        """Distinct requestedBy among receipts from the last five minutes, in order of first appearance."""
+        cutoff = datetime.now(timezone.utc) - ACTIVE_AGENT_WINDOW
+        agents: dict[str, None] = {}
+        for item in self._recent:
+            who, seen = item.get("requestedBy"), _parse_time(item.get("observedAt"))
+            if who and seen is not None and seen >= cutoff:
+                agents[who] = None
+        return list(agents)
+
+    def load_recent_receipts(self, cache_path: str, cultlib_py_src: str) -> None:
+        """Rebuild the display cache from the node's receipts, once: it replaces what this session noted, since each of those was written to the node."""
+        if self._receipts_loaded:
+            return
+        node, _documents = self._open_node(cache_path, cultlib_py_src)
+        stored = sorted(node.database.snapshot().get(COMMAND_RECEIPT_SCHEMA, {}).values(),
+                        key=lambda r: str(r.get("observedAt", "")))
+        self._recent = deque(stored, maxlen=RECEIPTS_KEPT)  # the node holds every receipt this session noted
+        self._receipts_loaded = True
+
+    def count_pending(self, cache_path: str, cultlib_py_src: str) -> int:
+        node, _documents = self._open_node(cache_path, cultlib_py_src)
+        node.database.pull()
+        self.pending_count = len(node.database.snapshot().get(COMMAND_INTENT_SCHEMA, {}))
+        return self.pending_count
+
+    @property
+    def receipts_loaded(self) -> bool:
+        return self._receipts_loaded
+
+    @property
+    def node_open(self) -> bool:
+        return self._node is not None
 
     def refresh_sync_receipt(
         self,
@@ -387,7 +468,7 @@ class BrokkrBlenderTarget:
 
         self.stop_server()
         self._cultmesh_module = ""
-        purge_command_intents(node, documents["command_intent"], COMMAND_INTENT_SCHEMA)
+        self._stop_pending(node, documents, "server started")
         cultmesh, _cultcache = _load_cultmesh(cultlib_py_src)
         self._cultmesh_module = str(getattr(cultmesh, "__file__", "") or "")
         verse_catalog = cultmesh.CultMesh.create_verse_catalog()
@@ -458,7 +539,7 @@ class BrokkrBlenderTarget:
             finally:
                 try:
                     if was_running and self._node is not None:
-                        purge_command_intents(self._node, self._documents["command_intent"], COMMAND_INTENT_SCHEMA)
+                        self._stop_pending(self._node, self._documents, "server stopped")
                 finally:
                     self._server = None
                     self._server_key = None
@@ -490,7 +571,7 @@ class BrokkrBlenderTarget:
             "cultmeshModule": self._cultmesh_module,
         }
 
-    def capture_snapshot(self, context: Any) -> dict[str, Any]:
+    def capture_snapshot(self, context: Any, agent_commands_enabled: bool) -> dict[str, Any]:
         bpy = self.bpy
         scan = self._instance_scan() if any(o.type == "MESH" and len(o.modifiers) for o in bpy.data.objects) else None
         selected = [item.name for item in context.selected_objects if item is not None]
@@ -513,6 +594,7 @@ class BrokkrBlenderTarget:
             "collectionCount": len(bpy.data.collections),
             "materialCount": len(bpy.data.materials),
             "imageCount": len(bpy.data.images),
+            "agentCommandsEnabled": bool(agent_commands_enabled),
             "capabilities": list(CAPABILITIES),
             "scenes": [self._scene_snapshot(scene) for scene in bpy.data.scenes],
             "objects": [self._object_snapshot(obj, scan) for obj in bpy.data.objects],
@@ -1247,6 +1329,14 @@ def missing_gl_library() -> str | None:
     except OSError:
         return GL_RUNTIME_LIBRARY
     return None
+
+
+def _parse_time(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
 def _now() -> str:

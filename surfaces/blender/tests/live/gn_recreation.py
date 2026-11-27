@@ -104,7 +104,7 @@ getattr(hob.modifiers["GN"].properties.inputs, ident).__setattr__("value", 5)   
 before = len(evaluated_verts(hob))
 r = act(t, action="setObjectCustomProperty", targetObjectName="ParamHost", propertyName=ident, value=12)
 after = len(evaluated_verts(hob))
-snap = t.capture_snapshot(bpy.context)
+snap = t.capture_snapshot(bpy.context, False)
 ho = [o for o in snap["objects"] if o["name"] == "ParamHost"][0]
 gap("custom_property_does_not_drive_modifier", receipt=r["status"], verts_before=before, verts_after=after, identifier=ident,
     snapshot_modifier=ho["modifiers"], snapshot_mesh=ho["mesh"],
@@ -153,7 +153,7 @@ g.links.new(grid.outputs["Mesh"], dis.inputs["Mesh"]); g.links.new(dis.outputs["
 g.links.new(cone.outputs["Mesh"], iop.inputs["Instance"]); g.links.new(iop.outputs["Instances"], gout.inputs["Geometry"])
 ob = host("ScatterHost", g); native = sorted(evaluated_instances(ob))
 # what Brokkr can see of that object
-snap = t.capture_snapshot(bpy.context); so = [o for o in snap["objects"] if o["name"] == "ScatterHost"][0]
+snap = t.capture_snapshot(bpy.context, False); so = [o for o in snap["objects"] if o["name"] == "ScatterHost"][0]
 gap("snapshot_not_evaluated", brokkr_sees=so["mesh"], modifiers=so["modifiers"], evaluated_instances=len(native),
     repro="host object with Distribute->InstanceOnPoints: snapshot mesh.vertexCount=0, no instance count, no positions")
 # (a) replay the native points through actions (needs a side channel that is not Brokkr)

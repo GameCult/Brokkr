@@ -31,6 +31,22 @@ def target():
     return _target
 
 
+def _sink_changed(prefs):
+    """The sink toggle moved: the stored host snapshot says so, so brokkr-ctl status never reads a stale toggle.
+    A node nothing has opened yet holds no snapshot to correct."""
+    adapter = target()
+    if adapter.node_open:
+        adapter.publish_snapshot(bpy.context, prefs.cultmesh_cache_path, prefs.cultlib_py_src,
+                                 prefs.debug_mirror_root, prefs.auto_drain_commands)
+
+
+def _redraw():
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type == "VIEW_3D":
+                area.tag_redraw()
+
+
 class BrokkrPreferences(bpy.types.AddonPreferences):
     bl_idname = __name__
 
@@ -84,7 +100,9 @@ class BrokkrPreferences(bpy.types.AddonPreferences):
     auto_drain_commands: bpy.props.BoolProperty(
         name="Auto Drain Commands",
         default=False,
-        description="Poll and execute pending Brokkr Blender command intents on a timer",
+        update=lambda self, context: _sink_changed(self),
+        description="The command sink: poll and run queued agent intents on a timer. Only the operator turns it on, "
+                    "and Stop agents turns it off; no agent intent can write it",
     )
 
     serve_host: bpy.props.StringProperty(
@@ -333,6 +351,10 @@ class BROKKR_PT_status(bpy.types.Panel):
         prefs = context.preferences.addons[__name__].preferences
         adapter = target()
 
+        stop = layout.row()
+        stop.scale_y = 1.6
+        stop.operator("brokkr.stop_agents", icon="CANCEL")
+
         layout.label(text=f"Provider: {PROVIDER_ID}")
         layout.label(text=f"Tool: {TOOL_KIND}")
         layout.label(text=f"Broker: {prefs.broker_uri}")
@@ -409,10 +431,20 @@ class BROKKR_PT_status(bpy.types.Panel):
             layout.label(text=f"Materials: {adapter.last_snapshot.get('materialCount', 0)}")
             layout.label(text=f"Selected: {len(adapter.last_snapshot.get('selectedObjectNames', []))}")
 
-        if adapter.last_receipt:
-            layout.separator()
-            layout.label(text=f"Last receipt: {adapter.last_receipt.get('status', '')}")
-            layout.label(text=adapter.last_receipt.get("message", ""))
+        if adapter.node_open and not adapter.receipts_loaded:
+            adapter.load_recent_receipts(prefs.cultmesh_cache_path, prefs.cultlib_py_src)
+        agents_box = layout.box()
+        agents_box.label(text="Agents")
+        agents_box.label(text=f"Agent commands: {'on' if prefs.auto_drain_commands else 'off'}")
+        active = adapter.active_agents()
+        agents_box.label(text=f"Active: {', '.join(active)}" if active else "Active: none in the last 5 minutes")
+        agents_box.label(text=f"Pending: {adapter.pending_count}")
+        for item in adapter.recent_receipts():
+            agents_box.label(text=f"{item.get('requestedBy') or '?'} {item.get('action', '')} {item.get('status', '')}")
+            if item.get("note"):
+                agents_box.label(text=f"    {item['note']}")
+            if item.get("undoLabel"):
+                agents_box.label(text=f"    {item['undoLabel']}")
 
         if adapter.last_auto_drain_error:
             layout.separator()
@@ -438,8 +470,28 @@ class BROKKR_OT_capture_snapshot(bpy.types.Operator):
             prefs.cultmesh_cache_path,
             prefs.cultlib_py_src,
             prefs.debug_mirror_root,
+            prefs.auto_drain_commands,
         )
         self.report({"INFO"}, f"Brokkr mirrored Blender snapshot: {snapshot['observedAt']}")
+        return {"FINISHED"}
+
+
+class BROKKR_OT_stop_agents(bpy.types.Operator):
+    bl_idname = "brokkr.stop_agents"
+    bl_label = "Stop agents"
+    bl_description = ("Turn agent commands off and give every pending intent a 'stopped' receipt without running it. "
+                      "An action already running finishes as one undo step; Ctrl+Z takes it back")
+
+    def execute(self, context):
+        prefs = context.preferences.addons[__name__].preferences
+        prefs.auto_drain_commands = False
+        try:
+            stopped = target().stop_pending("stopped by the operator", prefs.cultmesh_cache_path,
+                                            prefs.cultlib_py_src, prefs.debug_mirror_root)
+        except Exception as exc:
+            self.report({"ERROR"}, f"Agent commands are off, but pending intents could not be stopped: {exc}")
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"Agent commands off; {stopped} pending intent(s) stopped.")
         return {"FINISHED"}
 
 
@@ -616,7 +668,12 @@ def _auto_capture(scene, depsgraph):
         prefs.preferences.cultmesh_cache_path,
         prefs.preferences.cultlib_py_src,
         prefs.preferences.debug_mirror_root,
+        prefs.preferences.auto_drain_commands,
     )
+
+
+BUSY_INTERVAL = 0.05  # one intent per tick: Stop is a UI event, and it lands between two intents
+IDLE_INTERVAL = 1.0
 
 
 def _auto_drain_commands():
@@ -624,31 +681,36 @@ def _auto_drain_commands():
     addon = context.preferences.addons.get(__name__)
     adapter = target()
     if not addon:
-        return 1.0
+        return IDLE_INTERVAL
 
     prefs = addon.preferences
-    if not prefs.auto_drain_commands:
-        adapter.last_auto_drain_error = ""
-        return 1.0
-
+    ran = 0
+    pending_before = adapter.pending_count
     try:
-        adapter.configure_action_dirs(prefs.import_dir, prefs.output_dir)
-        adapter.drain_commands(
-            context,
-            prefs.cultmesh_cache_path,
-            prefs.cultlib_py_src,
-            prefs.debug_mirror_root,
-        )
+        if adapter.node_open:
+            adapter.count_pending(prefs.cultmesh_cache_path, prefs.cultlib_py_src)
+        if prefs.auto_drain_commands:
+            adapter.configure_action_dirs(prefs.import_dir, prefs.output_dir)
+            ran = len(adapter.drain_commands(
+                context,
+                prefs.cultmesh_cache_path,
+                prefs.cultlib_py_src,
+                prefs.debug_mirror_root,
+                limit=1,
+            ))
         adapter.last_auto_drain_error = ""
     except Exception as exc:
         adapter.last_auto_drain_error = str(exc)
 
-    return 1.0
+    if ran or adapter.pending_count != pending_before:
+        _redraw()
+    return BUSY_INTERVAL if ran else IDLE_INTERVAL
 
 
 classes = (
     BrokkrPreferences,
     BROKKR_PT_status,
+    BROKKR_OT_stop_agents,
     BROKKR_OT_capture_snapshot,
     BROKKR_OT_drain_commands,
     BROKKR_OT_start_server,
