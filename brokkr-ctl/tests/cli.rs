@@ -152,3 +152,171 @@ fn send_help_lists_the_actions() {
         assert!(text.contains(action), "{action}");
     }
 }
+
+fn envelope_at(schema: &str, key: &str, payload: &Value) -> CultCacheEnvelope {
+    envelope(schema, key, payload)
+}
+
+fn push(path: &Path, entries: &[CultCacheEnvelope]) {
+    let mut store = SingleFileMessagePackBackingStore::new(path);
+    for entry in entries {
+        store.push(entry).unwrap();
+    }
+}
+
+#[test]
+fn intents_sent_in_order_sort_in_send_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[("seed", "accepted")]);
+    let mut sent = Vec::new();
+    for _ in 0..8 {
+        let output = ctl(&path, &["send", "createObject", "--agent", "hands", "--no-wait"], Some("nibu"));
+        assert_eq!(output.status.code(), Some(0));
+        sent.push(format!("blender/commands/{}", stdout(&output).trim().strip_prefix("commandId: ").unwrap()));
+    }
+    let mut sorted = sent.clone();
+    sorted.sort();
+    assert_eq!(sent, sorted, "the add-on drains by sorted key");
+}
+
+#[test]
+fn an_absurd_timeout_is_a_usage_error_not_a_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[("a", "accepted")]);
+    for value in ["1e300", "inf", "nan", "-1", "abc"] {
+        let output = ctl(&path, &["wait", "x", "--timeout", value], None);
+        assert_eq!(output.status.code(), Some(1), "{value}");
+    }
+}
+
+#[test]
+fn help_words_as_option_values_do_not_swallow_the_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[("a", "accepted")]);
+    let output = ctl(
+        &path,
+        &["send", "createObject", "--note", "-h", "--agent", "--help", "--no-wait"],
+        Some("nibu"),
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    let id = stdout(&output).trim().strip_prefix("commandId: ").unwrap().to_string();
+    let found = SingleFileMessagePackBackingStore::new(&path).pull_all().unwrap();
+    let intent = found.iter().find(|e| e.key == format!("blender/commands/{id}")).unwrap();
+    let payload: Value = serde_json::from_slice(&intent.payload).unwrap();
+    assert_eq!(payload["note"], "-h");
+    assert_eq!(payload["requestedBy"], "nibu/--help");
+    // a real help flag still prints help and sends nothing
+    let help = ctl(&path, &["send", "createObject", "--help"], Some("nibu"));
+    assert_eq!(help.status.code(), Some(0));
+    assert!(stdout(&help).contains("actions:"));
+}
+
+#[test]
+fn a_relative_store_path_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[("a", "accepted")]);
+    let output = Command::new(env!("CARGO_BIN_EXE_brokkr-ctl"))
+        .current_dir(dir.path())
+        .args(["blender", "receipts", "--store", path.file_name().unwrap().to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("absolute"));
+}
+
+#[test]
+fn a_symlinked_store_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[("a", "accepted")]);
+    let link = dir.path().join("link.ccmp");
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(&path, &link);
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(&path, &link);
+    if made.is_err() {
+        eprintln!("skipped: no symlink privilege");
+        return;
+    }
+    assert_eq!(ctl(&link, &["receipts"], None).status.code(), Some(1));
+}
+
+#[test]
+fn receipts_only_come_from_the_receipt_keys_and_type() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[("real", "accepted")]);
+    let fake = json!({"commandId": "fake", "status": "accepted"});
+    push(
+        &path,
+        &[
+            envelope_at(RECEIPT, "elsewhere/fake", &fake),
+            envelope_at(INTENT, "blender/receipts/wrongtype", &fake),
+        ],
+    );
+    let listed = stdout(&ctl(&path, &["receipts"], None));
+    assert!(listed.contains("commandId: real"));
+    assert!(!listed.contains("fake"), "{listed}");
+    let waited = ctl(&path, &["wait", "wrongtype", "--timeout", "0.3"], None);
+    assert_eq!(waited.status.code(), Some(4));
+}
+
+#[test]
+fn receipts_sort_by_observed_time_not_by_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[]);
+    push(
+        &path,
+        &[
+            envelope_at(RECEIPT, "blender/receipts/a", &json!({"commandId": "a", "observedAt": "2026-11-27T10:00:02+00:00"})),
+            envelope_at(RECEIPT, "blender/receipts/b", &json!({"commandId": "b", "observedAt": "2026-11-27T10:00:01+00:00"})),
+        ],
+    );
+    let text = stdout(&ctl(&path, &["receipts"], None));
+    assert!(text.find("commandId: b").unwrap() < text.find("commandId: a").unwrap(), "{text}");
+}
+
+#[test]
+fn status_prints_the_snapshot_summary() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[]);
+    let snapshot = json!({"mode": "OBJECT", "activeScene": "Scene", "objectCount": 3, "selectedObjectNames": ["Cube"], "sink": {"enabled": true}});
+    push(&path, &[envelope_at("brokkr.blender.host_snapshot.v0", "blender/host/current", &snapshot)]);
+    let output = ctl(&path, &["status"], None);
+    assert_eq!(output.status.code(), Some(0));
+    let text = stdout(&output);
+    for line in ["mode: OBJECT", "activeScene: Scene", "objectCount: 3", "selectedObjectNames: [\"Cube\"]", "sink: {\"enabled\":true}"] {
+        assert!(text.contains(line), "{line} in {text}");
+    }
+}
+
+/// A pin, not a copy: every action the add-on dispatches is in `send --help`, and every help field
+/// name is a string the add-on source mentions. The add-on has no machine-readable action table.
+#[test]
+fn help_names_every_dispatched_action_and_only_fields_the_addon_mentions() {
+    let addon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../surfaces/blender/brokkr_bridge");
+    let source: String = ["blender_target.py", "node_actions.py", "scene_actions.py"]
+        .iter()
+        .map(|file| std::fs::read_to_string(addon.join(file)).unwrap())
+        .collect();
+    let help = stdout(
+        &Command::new(env!("CARGO_BIN_EXE_brokkr-ctl")).args(["blender", "send", "--help"]).output().unwrap(),
+    );
+    let mut dispatched: Vec<String> = source
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("if action == \""))
+        .filter_map(|rest| rest.split('"').next())
+        .map(String::from)
+        .collect();
+    let actions_line = source.lines().find(|l| l.contains("ACTIONS = (\"")).unwrap();
+    dispatched.extend(actions_line.split('"').skip(1).step_by(2).map(String::from));
+    assert!(dispatched.len() >= 20, "{dispatched:?}");
+    let listed: Vec<&str> = help.lines().filter_map(|l| l.strip_prefix("  ")).filter(|l| !l.starts_with(' ')).collect();
+    for action in &dispatched {
+        assert!(listed.contains(&action.as_str()), "help lacks {action}");
+    }
+    for action in &listed {
+        assert!(dispatched.iter().any(|d| d == action) || *action == "actions:", "help lists unknown {action}");
+    }
+    for field in help.lines().filter_map(|l| l.strip_prefix("      ")).filter_map(|l| l.split(':').next()) {
+        assert!(source.contains(&format!("\"{field}\"")), "add-on never mentions {field}");
+    }
+}

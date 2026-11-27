@@ -15,8 +15,11 @@ const INTENT_PREFIX: &str = "blender/commands/";
 const RECEIPT_PREFIX: &str = "blender/receipts/";
 const SNAPSHOT_KEY: &str = "blender/host/current";
 const RESERVED: [&str; 5] = ["schema", "commandId", "action", "requestedBy", "note"];
-const DEFAULT_TIMEOUT_SECS: f64 = 60.0;
+const DEFAULT_TIMEOUT_SECS: u64 = 60;
 const POLL: Duration = Duration::from_millis(200);
+const MAX_TIMEOUT: Duration = Duration::from_secs(24 * 3600);
+/// Even when the file looks unchanged, read it again this often.
+const RECHECK: Duration = Duration::from_secs(5);
 
 /// What a receipt (or its absence) says; the exit code derives from it and from nothing else.
 pub enum Outcome {
@@ -52,7 +55,8 @@ struct Options {
     note: String,
     sets: Vec<String>,
     no_wait: bool,
-    timeout: Option<f64>,
+    timeout: Option<Duration>,
+    help: bool,
     last: Option<usize>,
     positional: Vec<String>,
 }
@@ -72,15 +76,20 @@ fn parse(args: &[String]) -> Result<Options> {
             "--note" => options.note = value("--note")?,
             "--set" => options.sets.push(value("--set")?),
             "--no-wait" => options.no_wait = true,
+            "--help" | "-h" => options.help = true,
             "--timeout" => {
                 let raw = value("--timeout")?;
                 let secs: f64 = raw
                     .parse()
                     .map_err(|_| anyhow!("--timeout wants seconds, got {raw:?}"))?;
-                if !secs.is_finite() || secs < 0.0 {
-                    bail!("--timeout wants a non-negative number of seconds");
-                }
-                options.timeout = Some(secs);
+                options.timeout = Some(
+                    Duration::try_from_secs_f64(secs)
+                        .ok()
+                        .filter(|limit| *limit <= MAX_TIMEOUT)
+                        .ok_or_else(|| {
+                            anyhow!("--timeout wants seconds between 0 and {}", MAX_TIMEOUT.as_secs())
+                        })?,
+                );
             }
             "--last" => {
                 let raw = value("--last")?;
@@ -106,11 +115,11 @@ pub fn run(args: &[String]) -> Result<i32> {
         print!("{}", group_help());
         return Ok(0);
     }
-    if rest.iter().any(|arg| arg == "--help" || arg == "-h") {
+    let options = parse(rest)?;
+    if options.help {
         print!("{}", if sub == "send" { send_help() } else { group_help() });
         return Ok(0);
     }
-    let options = parse(rest)?;
     match sub.as_str() {
         "send" => send(&options),
         "wait" => {
@@ -132,7 +141,7 @@ fn one_positional<'a>(options: &'a Options, usage: &str) -> Result<&'a str> {
 }
 
 fn timeout(options: &Options) -> Duration {
-    Duration::from_secs_f64(options.timeout.unwrap_or(DEFAULT_TIMEOUT_SECS))
+    options.timeout.unwrap_or(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
 }
 
 /// The add-on creates its store; naming a path that is not there is a typo, not a request
@@ -143,11 +152,17 @@ fn open_store(options: &Options) -> Result<SingleFileMessagePackBackingStore> {
         .clone()
         .or_else(|| std::env::var_os("BROKKR_BLENDER_STORE").map(PathBuf::from))
         .ok_or_else(|| anyhow!("no store: pass --store <path> or set BROKKR_BLENDER_STORE"))?;
-    if !path.is_file() {
-        bail!("store {} does not exist; the add-on creates it", path.display());
+    // The add-on resolves its store against the blend file; ctl cannot know that, so it takes none.
+    if !path.is_absolute() {
+        bail!("store {} must be an absolute path", path.display());
     }
-    // The store library stages writes beside the file and fails on a bare file name.
-    Ok(SingleFileMessagePackBackingStore::new(std::path::absolute(path)?))
+    // A staged replace swaps the path itself, which would turn a link into a diverged copy.
+    let meta = std::fs::symlink_metadata(&path)
+        .map_err(|_| anyhow!("store {} does not exist; the add-on creates it", path.display()))?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        bail!("store {} must be the add-on's regular file, not a link", path.display());
+    }
+    Ok(SingleFileMessagePackBackingStore::new(path))
 }
 
 fn requested_by(options: &Options) -> Result<String> {
@@ -197,7 +212,7 @@ fn send(options: &Options) -> Result<i32> {
     let action = one_positional(options, "send <action> [--set key=json]...")?;
     let requested_by = requested_by(options)?;
     let mut store = open_store(options)?;
-    let command_id = uuid::Uuid::new_v4().simple().to_string();
+    let command_id = uuid::Uuid::now_v7().simple().to_string();
     let intent = build_intent(action, &command_id, &requested_by, &options.note, &options.sets)?;
     store.push(&CultCacheEnvelope {
         key: format!("{INTENT_PREFIX}{command_id}"),
@@ -229,7 +244,16 @@ fn wait_for_receipt(
     limit: Duration,
 ) -> Result<i32> {
     let started = Instant::now();
+    let mut gate = ChangeGate::new(store.path());
     loop {
+        if !gate.should_read() {
+            if started.elapsed() >= limit {
+                println!("status: timeout");
+                return Ok(Outcome::Timeout.code());
+            }
+            thread::sleep(POLL);
+            continue;
+        }
         if let Some(receipt) = read_receipt(store, id)? {
             print_fields(&receipt);
             let status = receipt.get("status").and_then(Value::as_str).unwrap_or("");
@@ -240,6 +264,32 @@ fn wait_for_receipt(
             return Ok(Outcome::Timeout.code());
         }
         thread::sleep(POLL);
+    }
+}
+
+/// Polling must not hold the store: a read takes the shared lock and an open handle, and on
+/// Windows that can make the add-on's replace fail. So the file's stat is polled and the store
+/// is read only after it changed (and every RECHECK as a backstop).
+pub struct ChangeGate {
+    path: PathBuf,
+    seen: Option<(u64, Option<SystemTime>)>,
+    last_read: Option<Instant>,
+}
+
+impl ChangeGate {
+    pub fn new(path: &std::path::Path) -> Self {
+        Self { path: path.to_path_buf(), seen: None, last_read: None }
+    }
+
+    pub fn should_read(&mut self) -> bool {
+        let stamp = std::fs::metadata(&self.path).ok().map(|m| (m.len(), m.modified().ok()));
+        let stale = self.last_read.is_none_or(|at| at.elapsed() >= RECHECK);
+        if self.seen.is_none() || stamp != self.seen || stale {
+            self.seen = stamp;
+            self.last_read = Some(Instant::now());
+            return true;
+        }
+        false
     }
 }
 
@@ -576,6 +626,22 @@ mod tests {
             );
         }
         assert!(build_intent("../x", "abc", "a/b", "", &[]).is_err());
+    }
+
+    #[test]
+    fn the_gate_reads_first_then_only_after_the_file_changes() {
+        let dir = std::env::temp_dir().join(format!("brokkr-gate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("s.ccmp");
+        std::fs::write(&file, b"one").unwrap();
+        let mut gate = ChangeGate::new(&file);
+        assert!(gate.should_read());
+        assert!(!gate.should_read());
+        assert!(!gate.should_read());
+        std::fs::write(&file, b"three").unwrap();
+        assert!(gate.should_read());
+        assert!(!gate.should_read());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
