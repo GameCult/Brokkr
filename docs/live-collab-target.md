@@ -160,10 +160,11 @@ the three records and their stored versions, builds the tagged collections, and 
 on the binding the version of each record it read. Nothing reads a `.cc` by scraping
 envelopes (operator 2026-11-17).
 
-**A push is one AetherDb call, dry-run then apply.** The surface writes the authoring
+**A push is one AetherDb call, dry-run then apply.** The surface pipes the authoring
 state of its tagged collections (the manifest vocabulary, plus the record versions it
-opened at) to a scratch request file and calls `AetherDb ship-authoring push <ship.cc>
-<request>`. Without `apply` AetherDb loads the store, derives the records the request
+opened at) as a structural JSON dump on stdin to `AetherDb ship-authoring push <ship.cc>`,
+as the material path does (`aetheria-release:ruling:blender-dump-stdin`): never written
+to disk, parsed and judged only in C#, so the schema exists once. Without `apply` AetherDb loads the store, derives the records the request
 describes, validates them, and prints the per-record, per-field changes; nothing is
 written. With `apply` it does the same and writes under compare-exchange on each
 record's stored version (`Expect`). One CLI call per push is the starting shape; a
@@ -226,11 +227,11 @@ are the primitive for the push.
   owns the sink toggle, Stop and undo. Phase two: the `ship.cc` owns the ship;
   AetherDb's ship-authoring code alone derives and writes its records.
 - **Inputs.** Intent documents and the sink toggle (phase one). The tagged collections,
-  the binding's opened versions and the request file (phase two).
+  the binding's opened versions and the stdin dump (phase two).
 - **Outputs.** One undo step per accepted mutating intent; one receipt per intent; the
   refreshed snapshot; look PNG paths; AetherDb's dry-run diff or its write.
 - **Derived state.** Presence; human-edit sequences; look PNGs; the scene's mapped
-  collections (an edit buffer over the `.cc`); the request file.
+  collections (an edit buffer over the `.cc`); the stdin dump (a pipe, not state).
 - **Forbidden writers.** `execute_command` called around the primitive; operators run
   with undo on inside an agent action; unpushed agent writes; `ed.undo`/`ed.redo` from
   add-on code; any agent-sent Python; the debug-mirror JSON import as a door for intents
@@ -262,7 +263,6 @@ are the primitive for the push.
 | Authoring binding | A custom property on the Blender scene: the `ship.cc` path relative to the `.blend`, the ship id, and the record versions opened at | Set on Open; versions replaced after each successful apply; cleared on Detach or reopen. Lives in the `.blend`. | Open, apply and Detach (human buttons or agent actions through the primitive) alone write it. |
 | Collection role | A custom property on a collection: hull, hardpoints, lines or anchors | Set when the surface builds or the author tags a collection; removed on Detach. | The author; the surface's Open builds the defaults. |
 | Hardpoint row identity | `aetheria.id` on the row's object, equal to `HardpointData.Id` (`[CultElementId]`) | Minted when the row is created; survives renames and moves; removing the object removes the row on the next push. | AetherDb mints for a new row; the surface carries it. |
-| Push request | `<scratch>/authoring/{commandId}.json`, manifest vocabulary plus opened versions | Written per push; pruned by count; never read back as state. | The surface writes; AetherDb alone interprets it. |
 
 ## Not in scope
 
