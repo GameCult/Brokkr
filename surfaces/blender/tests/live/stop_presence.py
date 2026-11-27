@@ -5,6 +5,7 @@
   BROKKR_ADDON_MODULE=<default bl_ext.user_default.brokkr_bridge, the extension install>
   BROKKR_CULTLIB=<CultLib packages dir>
     blender --factory-startup --python stop_presence.py -- <out>
+  Run a second Blender on the same store with BROKKR_PHASE=closed for the sink-off, node-closed answer.
 
 The driver stands in for the operator's hands only: it ticks the sink preference on and runs the add-on's own
 "Stop agents" operator. Every intent is sent by brokkr-ctl; the add-on's timer drains them. Undo is read only here.
@@ -109,18 +110,30 @@ BURST = 20
 
 
 def s_setup():
+    """A default install: no server, no snapshot, Auto Capture off, sink off. An idle session makes no store."""
+    check("setup: default install, no node open and no store file", not adapter.node_open and not Path(CACHE).exists(),
+          [adapter.node_open, Path(CACHE).exists()])
+
+
+def s_idle_check():
+    check("idle: with the sink off and no store, the timer has still opened no node and made no store",
+          not adapter.node_open and not Path(CACHE).exists(), [adapter.node_open, Path(CACHE).exists()])
+    prefs.auto_drain_commands = True  # the operator ticks the sink
+
+
+def node_opened():
+    return adapter.node_open
+
+
+def s_open():
+    check("sink on with the node closed: the timer opened the node itself (an empty node writes no file until something is put)", adapter.node_open, None)
     with win():
-        bpy.ops.brokkr.start_server()
-        bpy.ops.brokkr.capture_snapshot()
+        bpy.ops.brokkr.capture_snapshot()  # she presses Capture, so brokkr-ctl status has a snapshot to read
     code, out = ctl("status")
-    check("setup: server up, sink off, brokkr-ctl status shows agentCommandsEnabled: false",
-          adapter.server_status()["running"] and code == 0 and "agentCommandsEnabled: false" in out, out)
+    check("the stored snapshot says agentCommandsEnabled: true", code == 0 and "agentCommandsEnabled: true" in out, out)
 
 
 def s_burst():
-    prefs.auto_drain_commands = True  # the operator ticks the sink
-    code, out = ctl("status")
-    check("sink on: the stored snapshot follows the toggle (agentCommandsEnabled: true)", "agentCommandsEnabled: true" in out, out)
     S["procs"] = [spawn(f"B{n:02d}", "burst") for n in range(BURST)]
 
 
@@ -227,6 +240,11 @@ def s_panel():
     prefs.auto_drain_commands = True
 
 
+def s_server_up():
+    with win():
+        bpy.ops.brokkr.start_server()
+
+
 def s_server_stop():
     S["ids2"] = [send(f"S{n}", "server-stop") for n in range(3)]  # the sender blocks Blender's thread: they cannot drain yet
     check("server stop: three intents queued behind a running server, sink on", len(pending()) == 3, len(pending()))
@@ -279,8 +297,11 @@ def runner():
                 s_stop()
                 i += 1
             return 0.005
-        if step in ("wait-done", "wait-late"):
-            if (finished if step == "wait-done" else late_done)():
+        if step in ("wait-done", "wait-late", "wait-store", "wait-idle"):
+            if step == "wait-idle":
+                S["idle"] = S.get("idle", 0) + 1
+            if {"wait-done": finished, "wait-late": late_done, "wait-store": node_opened,
+                "wait-idle": lambda: S.get("idle", 0) >= 15}[step]():
                 i += 1
             return 0.1
         step()
@@ -294,6 +315,23 @@ def runner():
         return None
 
 
-steps = [s_setup, s_burst, "wait-two", "wait-done", s_after_stop, s_late, "wait-late", s_late_check, s_reenabled, s_panel,
-         s_server_stop, s_server_start, s_final]
+if os.environ.get("BROKKR_PHASE") == "closed":
+    # Phase two, a fresh Blender on the phase-one store: sink off, no node opened, a store on disk. A send must
+    # be answered stopped within a tick.
+    def s_closed():
+        check("phase two: a store on disk from phase one, sink off, no snapshot published this session",
+              Path(CACHE).exists() and not prefs.auto_drain_commands and adapter.last_snapshot is None, None)
+        S["late_began"] = time.time()
+        S["late"] = subprocess.Popen([CTL, "blender", *SEND, "--set", 'name="Closed"', "--note", "closed", "--timeout", "10"],
+                                     env=ENV, stdout=subprocess.PIPE, text=True)
+
+    def s_closed_check():
+        out, code, took = S["late"].stdout.read(), S["late"].returncode, time.time() - S["late_began"]
+        R["notes"]["closed"] = {"exit": code, "seconds": round(took, 2), "out": out}
+        check("phase two: a send to a sink-off Blender with a closed node is answered stopped at once (exit 3)",
+              code == 3 and took < 5 and "agent commands are off" in out and not empties("Closed"), [code, took, out])
+    steps = [s_closed, "wait-late", s_closed_check]
+else:
+    steps = [s_setup, "wait-idle", s_idle_check, "wait-store", s_open, s_burst, "wait-two", "wait-done", s_after_stop, s_late, "wait-late", s_late_check, s_reenabled, s_panel,
+             s_server_up, s_server_stop, s_server_start, s_final]
 bpy.app.timers.register(runner, first_interval=3.0)

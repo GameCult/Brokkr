@@ -1,0 +1,28 @@
+{
+ "blender": "5.3.0",
+ "module": "bl_ext.user_default.brokkr_bridge",
+ "checks": [
+  {
+   "name": "phase two: a store on disk from phase one, sink off, no snapshot published this session",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "phase two: a send to a sink-off Blender with a closed node is answered stopped at once (exit 3)",
+   "ok": true,
+   "detail": [
+    3,
+    1.2883892059326172,
+    "commandId: 01a21ed2b9747d53bc380f32f2057a09\naction: createObject\ncommandId: 01a21ed2b9747d53bc380f32f2057a09\nmessage: Stopped (agent commands are off); the intent was not run and nothing was changed.\nnote: closed\nobjectName: \nobservedAt: 2026-11-27T21:04:17.259806+00:00\nrequestedBy: nibu/hands\nschema: brokkr.blender.command_receipt.v0\nstatus: stopped\nundoLabel: \n"
+   ]
+  }
+ ],
+ "notes": {
+  "closed": {
+   "exit": 3,
+   "seconds": 1.29,
+   "out": "commandId: 01a21ed2b9747d53bc380f32f2057a09\naction: createObject\ncommandId: 01a21ed2b9747d53bc380f32f2057a09\nmessage: Stopped (agent commands are off); the intent was not run and nothing was changed.\nnote: closed\nobjectName: \nobservedAt: 2026-11-27T21:04:17.259806+00:00\nrequestedBy: nibu/hands\nschema: brokkr.blender.command_receipt.v0\nstatus: stopped\nundoLabel: \n"
+  }
+ },
+ "ok": true
+}

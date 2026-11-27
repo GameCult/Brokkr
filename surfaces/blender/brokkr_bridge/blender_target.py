@@ -265,6 +265,9 @@ class BrokkrBlenderTarget:
         self.pending_count = len(node.database.snapshot().get(COMMAND_INTENT_SCHEMA, {}))
         return self.pending_count
 
+    def store_exists(self, cache_path: str) -> bool:
+        return Path(self.resolve_cache_path(cache_path)).is_file()
+
     @property
     def receipts_loaded(self) -> bool:
         return self._receipts_loaded

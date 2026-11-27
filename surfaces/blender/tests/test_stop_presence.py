@@ -4,6 +4,7 @@ the panel's agent activity is derived from receipts. A fake bpy and a fake node 
 from __future__ import annotations
 
 import re
+import tempfile
 import types
 import unittest
 import unittest.mock
@@ -331,10 +332,30 @@ class TimerTests(unittest.TestCase):
         self.assertEqual(self.drains, [])
         self.assertEqual([call[0] for call in self.stops], ["agent commands are off"])
 
-    def test_with_the_sink_off_and_no_node_open_the_timer_opens_nothing(self):
+    def test_with_the_sink_on_and_no_node_open_the_timer_still_drains(self):
+        self.target._node = None
+        self.ran = 1
+        addon._auto_drain_commands()
+        self.assertEqual(len(self.drains), 1)
+
+    def test_with_the_sink_off_and_an_existing_store_a_closed_node_still_answers_stopped(self):
         self.prefs.auto_drain_commands = False
         self.target._node = None
-        addon._auto_drain_commands()
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "node.ccmp"
+            store.write_bytes(b"")
+            self.prefs.cultmesh_cache_path = str(store)
+            addon._auto_drain_commands()
+        self.assertEqual([call[0] for call in self.stops], ["agent commands are off"])
+
+    def test_an_idle_session_creates_no_store_and_answers_nothing(self):
+        self.prefs.auto_drain_commands = False
+        self.target._node = None
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "node.ccmp"
+            self.prefs.cultmesh_cache_path = str(store)
+            addon._auto_drain_commands()
+            self.assertFalse(store.exists())
         self.assertEqual((self.stops, self.drains, self.counts), ([], [], []))
 
 

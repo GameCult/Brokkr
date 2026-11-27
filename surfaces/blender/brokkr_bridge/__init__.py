@@ -687,7 +687,9 @@ def _auto_drain_commands():
     ran = 0
     pending_before = adapter.pending_count
     try:
-        if adapter.node_open:
+        # The sink on, a node open, or a store already on disk: any running Blender answers within a tick, and
+        # an idle session never creates a store.
+        if prefs.auto_drain_commands or adapter.node_open or adapter.store_exists(prefs.cultmesh_cache_path):
             if prefs.auto_drain_commands:
                 adapter.configure_action_dirs(prefs.import_dir, prefs.output_dir)
                 ran = len(adapter.drain_commands(
