@@ -144,48 +144,29 @@ class FakeNode:
 
 
 class PurgeTests(unittest.TestCase):
-    def make_debug_root(self, tmp):
-        commands = Path(tmp) / "blender" / "commands"
-        commands.mkdir(parents=True)
-        (commands / "a.json").write_text("{}")
-        (commands / "b.json").write_text("{}")
-        (commands / "note.txt").write_text("keep")
-        receipts = Path(tmp) / "blender" / "receipts"
-        receipts.mkdir()
-        (receipts / "r.json").write_text("{}")
-        return commands, receipts
+    def test_purge_removes_queued_intents(self):
+        node = FakeNode(["c1", "c2"])
+        removed = sg.purge_command_intents(node, "DOC", bt.COMMAND_INTENT_SCHEMA)
+        self.assertEqual(removed, 2)
+        self.assertEqual(node.database.deleted, [("DOC", "c1"), ("DOC", "c2")])
 
-    def test_purge_removes_queued_intents_and_debug_command_files_only(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            commands, receipts = self.make_debug_root(tmp)
-            node = FakeNode(["c1", "c2"])
-            removed = sg.purge_command_intents(node, "DOC", bt.COMMAND_INTENT_SCHEMA, tmp)
-            self.assertEqual(removed, 4)
-            self.assertEqual(node.database.deleted, [("DOC", "c1"), ("DOC", "c2")])
-            self.assertEqual(sorted(p.name for p in commands.iterdir()), ["note.txt"])
-            self.assertTrue((receipts / "r.json").exists())
-
-    def test_purge_without_a_debug_root_or_node_is_quiet(self):
-        self.assertEqual(sg.purge_command_intents(None, "DOC", bt.COMMAND_INTENT_SCHEMA, ""), 0)
+    def test_purge_without_a_node_is_quiet(self):
+        self.assertEqual(sg.purge_command_intents(None, "DOC", bt.COMMAND_INTENT_SCHEMA), 0)
 
     def test_stop_server_purges_and_revokes(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            commands, _ = self.make_debug_root(tmp)
-            target = bt.BrokkrBlenderTarget(types.SimpleNamespace())
-            stopped = []
-            target._server = types.SimpleNamespace(stop=lambda: stopped.append(True))
-            target._guard = sg.SessionGuard()
-            guard = target._guard
-            old = guard.token
-            target._node = FakeNode(["c1"])
-            target._documents = {"command_intent": "DOC"}
-            target._debug_mirror_root = tmp
-            target.stop_server()
-            self.assertEqual(stopped, [True])
-            self.assertEqual(target._node.database.keys, [])
-            self.assertEqual(sorted(p.name for p in commands.iterdir()), ["note.txt"])
-            self.assertFalse(guard.admits({sg.TOKEN_FIELD: old}))
-            self.assertEqual(target.session_token, "")
+        target = bt.BrokkrBlenderTarget(types.SimpleNamespace())
+        stopped = []
+        target._server = types.SimpleNamespace(stop=lambda: stopped.append(True))
+        target._guard = sg.SessionGuard()
+        guard = target._guard
+        old = guard.token
+        target._node = FakeNode(["c1"])
+        target._documents = {"command_intent": "DOC"}
+        target.stop_server()
+        self.assertEqual(stopped, [True])
+        self.assertEqual(target._node.database.keys, [])
+        self.assertFalse(guard.admits({sg.TOKEN_FIELD: old}))
+        self.assertEqual(target.session_token, "")
 
     def test_stop_server_revokes_and_purges_even_when_the_socket_stop_raises(self):
         target = bt.BrokkrBlenderTarget(types.SimpleNamespace())
@@ -229,24 +210,19 @@ class RealServerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.debug = str(Path(self.tmp.name) / "debug")
-        commands = Path(self.debug) / "blender" / "commands"
-        commands.mkdir(parents=True)
-        (commands / "stale.json").write_text("{}")
         self.cache = str(Path(self.tmp.name) / "node.ccmp")
         self.target = bt.BrokkrBlenderTarget(types.SimpleNamespace(
             path=types.SimpleNamespace(abspath=lambda p: p)))
         self.addCleanup(self.target.stop_server)
 
     def start(self, **kwargs):
-        return self.target.start_server(self.cache, PACKAGES, "127.0.0.1", 0, 100, 1 << 20, self.debug, **kwargs)
+        return self.target.start_server(self.cache, PACKAGES, "127.0.0.1", 0, 100, 1 << 20, **kwargs)
 
-    def test_default_start_has_no_token_and_purges_stale_debug_commands(self):
+    def test_default_start_has_no_token(self):
         status = self.start()
         self.assertTrue(status["running"])
         self.assertFalse(status["tokenRequired"])
         self.assertEqual(self.target.session_token, "")
-        self.assertEqual(list((Path(self.debug) / "blender" / "commands").glob("*.json")), [])
         self.assertTrue(status["cultmeshModule"].endswith("__init__.py"))
         self.assertIn("cultmesh_py", status["cultmeshModule"])
         self.assertTrue(status["loopback"])
@@ -311,17 +287,17 @@ class RealServerTests(unittest.TestCase):
         self.assertEqual(self.queued(self.cache), [])
 
     def test_allow_true_goes_through_start_server_and_unticking_stops_it(self):
-        status = self.target.start_server(self.cache, PACKAGES, "0.0.0.0", 0, 100, 1 << 20, self.debug,
+        status = self.target.start_server(self.cache, PACKAGES, "0.0.0.0", 0, 100, 1 << 20,
                                           allow_non_loopback=True)
         self.assertTrue(status["running"])
         self.assertFalse(status["loopback"])
         with self.assertRaises(sg.BindRefused):
-            self.target.start_server(self.cache, PACKAGES, "0.0.0.0", 0, 100, 1 << 20, self.debug,
+            self.target.start_server(self.cache, PACKAGES, "0.0.0.0", 0, 100, 1 << 20,
                                      allow_non_loopback=False)
         self.assertFalse(self.target.server_status()["running"])
 
     def test_unticking_the_allow_stops_a_running_non_loopback_server(self):
-        self.target.start_server(self.cache, PACKAGES, "0.0.0.0", 0, 100, 1 << 20, self.debug,
+        self.target.start_server(self.cache, PACKAGES, "0.0.0.0", 0, 100, 1 << 20,
                                  allow_non_loopback=True)
         self.target.enforce_bind_policy(False)
         self.assertFalse(self.target.server_status()["running"])
@@ -378,7 +354,7 @@ class RealServerTests(unittest.TestCase):
 
     def test_non_loopback_bind_is_refused_before_anything_starts(self):
         with self.assertRaises(sg.BindRefused):
-            self.target.start_server(self.cache, PACKAGES, "0.0.0.0", 0, 100, 1 << 20, self.debug)
+            self.target.start_server(self.cache, PACKAGES, "0.0.0.0", 0, 100, 1 << 20)
         self.assertFalse(self.target.server_status()["running"])
 
 

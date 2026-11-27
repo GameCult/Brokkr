@@ -10,7 +10,8 @@ are drained by the add-on's own 1 s timer as one undo step each, with write-once
                  leave unset to prove a stock install>
     blender --factory-startup --python agent_turn_queue.py -- <out>
 
-Intents are put into the node database as brokkr-ctl does (no debug-mirror files). Writes
+Intents are put into the node database as brokkr-ctl does; a command JSON dropped under the debug
+root is never an intent. Writes
 <out>.result.json, then quits Blender. Undo is read only here, by this driver.
 """
 import importlib
@@ -43,7 +44,7 @@ except ImportError:
 prefs = bpy.context.preferences.addons[MODULE].preferences
 CACHE = str(SCRATCH / "queue.ccmp")
 prefs.cultmesh_cache_path = CACHE
-prefs.debug_mirror_root = ""          # the debug-mirror door is not used here
+prefs.debug_mirror_root = str(SCRATCH / "debug")   # export only: q1 drops a command file there and it must stay inert
 prefs.output_dir = str(SCRATCH / "out")
 prefs.import_dir = ""
 prefs.auto_drain_commands = True
@@ -130,6 +131,10 @@ def drained(*ids):
 
 def q1():
     push("driver baseline")
+    door = SCRATCH / "debug" / "blender" / "commands"
+    door.mkdir(parents=True, exist_ok=True)
+    (door / "door-0001.json").write_text(json.dumps(
+        {"commandId": "door-0001", "requestedBy": "nibu/hands", "action": "createObject", "objectType": "MESH", "name": "QDoor"}))
     queue("aaaaaaaa-0001", action="createObject", objectType="MESH", name="QCube", location=[4, 0, 0],
           requestedBy="nibu/hands", note="queue test")
 
@@ -141,6 +146,10 @@ def q1_check():
     check("queue: createObject drained by the add-on timer, accepted, labelled, attributed",
           r and r["status"] == "accepted" and r["undoLabel"] == "Brokkr nibu/hands: createObject aaaaaaaa"
           and r["requestedBy"] == "nibu/hands" and r["note"] == "queue test" and "QCube" in names(), r)
+    check("queue: a command JSON under the debug root is inert (kept, never run, never receipted); the receipt export still lands",
+          (SCRATCH / "debug" / "blender" / "commands" / "door-0001.json").exists() and "QDoor" not in names()
+          and receipt("door-0001") is None and (SCRATCH / "debug" / "blender" / "receipts" / "aaaaaaaa-0001.json").exists(),
+          names())
     check("queue: intent removed from the queue after the drain", "blender/commands/aaaaaaaa-0001" not in pending(), list(pending()))
 
 

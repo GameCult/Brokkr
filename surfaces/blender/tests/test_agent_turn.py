@@ -164,6 +164,44 @@ class AgentTurnTests(unittest.TestCase):
         self.assertEqual(self.bpy.created, [])
         self.assertEqual(self.bpy.undo.pushes, [])
 
+    def test_trailing_newline_does_not_pass_the_id_shapes(self):
+        self.assertFalse(bt._valid_command_id("okid\n"))
+        receipt = self.run_action(action="createObject", objectType="EMPTY", commandId="okid\n")
+        self.assertEqual(receipt["status"], "denied")
+        receipt = self.run_action(action="createObject", objectType="EMPTY", requestedBy="nibu/hands\n")
+        self.assertEqual(receipt["status"], "denied")
+        self.assertEqual(self.bpy.created, [])
+
+    def test_load_cultmesh_pins_its_own_package_set(self):
+        # an unrelated module named like a CultLib package is a missing dependency, not "CultLib is absent"
+        self.assertEqual(bt.CULTLIB_PY_PACKAGES, ("cultcache-py", "cultnet-py", "cultmesh-py"))
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(root, ignore_errors=True))
+        src = root / "cultmesh-py" / "src" / "cultmesh_py"
+        src.mkdir(parents=True)
+        (src / "__init__.py").write_text("import cultnet_py")  # an own package that is absent here
+        saved = {k: sys.modules.pop(k) for k in ("cultmesh_py", "cultcache_py", "cultnet_py") if k in sys.modules}
+        saved_path = list(sys.path)
+        self.addCleanup(lambda: (sys.modules.update(saved), sys.path.__setitem__(slice(None), saved_path)))
+        with self.assertRaises(RuntimeError) as caught:
+            bt._load_cultmesh(str(root))
+        self.assertIn("requires CultLib's Python packages", str(caught.exception))
+
+    def test_debug_command_file_is_not_executed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            commands = Path(tmp) / "blender" / "commands"
+            commands.mkdir(parents=True)
+            door = commands / "door-1.json"
+            door.write_text('{"commandId": "door-1", "requestedBy": "nibu/hands", "action": "createObject", "objectType": "EMPTY"}')
+            node = FakeNode({})
+            docs = {"command_intent": "i", "command_receipt": "r"}
+            with unittest.mock.patch.object(self.target, "_open_node", return_value=(node, docs)):
+                receipts = self.target.drain_commands(self.context, "cache", "src", tmp)
+            self.assertEqual(receipts, [])
+            self.assertEqual(node.puts, [])
+            self.assertEqual(self.bpy.created, [])
+            self.assertTrue(door.exists())
+
     def test_load_cultmesh_names_the_missing_module(self):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(root, ignore_errors=True))

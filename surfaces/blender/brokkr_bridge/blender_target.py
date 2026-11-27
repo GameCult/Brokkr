@@ -109,11 +109,11 @@ class BrokkrBlenderTarget:
         self._server: Any | None = None
         self._guard: SessionGuard | None = None
         self._cultmesh_module: str = ""
-        self._debug_mirror_root: str = ""
         self.import_dir: str = ""
         self.output_dir: str = ""
         self.nodes = na.NodeActions(bpy_module)
         self.agent_turn = False  # true only inside run_intent
+        self._wrote = True  # run_intent: false when an accepted action changed nothing
         self._receipted: set[str] = set()
 
     def configure_action_dirs(self, import_dir: str, output_dir: str) -> None:
@@ -150,9 +150,6 @@ class BrokkrBlenderTarget:
         debug_mirror_root: str = "",
     ) -> list[dict[str, Any]]:
         node, documents = self._open_node(cache_path, cultlib_py_src)
-        if debug_mirror_root:
-            self._import_debug_command_files(node, documents["command_intent"], debug_mirror_root)
-
         snapshot = node.database.snapshot()
         commands = snapshot.get(COMMAND_INTENT_SCHEMA, {})
         receipts: list[dict[str, Any]] = []
@@ -365,7 +362,6 @@ class BrokkrBlenderTarget:
         port: int,
         max_snapshot_documents: int,
         max_snapshot_bytes: int,
-        debug_mirror_root: str = "",
         allow_non_loopback: bool = False,
         require_token: bool = False,
     ) -> dict[str, Any]:
@@ -391,8 +387,7 @@ class BrokkrBlenderTarget:
 
         self.stop_server()
         self._cultmesh_module = ""
-        self._debug_mirror_root = self.resolve_debug_mirror_root(debug_mirror_root) if debug_mirror_root else ""
-        purge_command_intents(node, documents["command_intent"], COMMAND_INTENT_SCHEMA, self._debug_mirror_root)
+        purge_command_intents(node, documents["command_intent"], COMMAND_INTENT_SCHEMA)
         cultmesh, _cultcache = _load_cultmesh(cultlib_py_src)
         self._cultmesh_module = str(getattr(cultmesh, "__file__", "") or "")
         verse_catalog = cultmesh.CultMesh.create_verse_catalog()
@@ -463,7 +458,7 @@ class BrokkrBlenderTarget:
             finally:
                 try:
                     if was_running and self._node is not None:
-                        purge_command_intents(self._node, self._documents["command_intent"], COMMAND_INTENT_SCHEMA, self._debug_mirror_root)
+                        purge_command_intents(self._node, self._documents["command_intent"], COMMAND_INTENT_SCHEMA)
                 finally:
                     self._server = None
                     self._server_key = None
@@ -535,7 +530,7 @@ class BrokkrBlenderTarget:
             denial = "Intent has no commandId of 1 to 128 letters, digits, '_' or '-'."
         elif command_id in self._receipted:
             denial = f"commandId {command_id!r} was already receipted; ids are single-use."
-        elif not isinstance(requested_by, str) or not REQUESTED_BY_SHAPE.match(requested_by):
+        elif not isinstance(requested_by, str) or not REQUESTED_BY_SHAPE.fullmatch(requested_by):
             denial = "Intent has no requestedBy of the form '<mind>/<agent>'."
         elif action not in MUTATING_ACTIONS and action not in READ_ACTIONS                 and action not in na.NodeActions.ACTIONS:
             denial = f"Unsupported Blender command action: {action}"
@@ -550,11 +545,12 @@ class BrokkrBlenderTarget:
         label = f"Brokkr {requested_by}: {action} {command_id[:8]}"
         push = action not in READ_ACTIONS and action not in NO_SCENE_CHANGE_ACTIONS
         self.agent_turn = True
+        self._wrote = True
         try:
             try:
                 receipt = self._dispatch(context, command)
-                if receipt["status"] != "accepted":
-                    push = False  # returned a refusal: it wrote nothing
+                if receipt["status"] != "accepted" or not self._wrote:
+                    push = False  # a refusal, or an accepted no-op: it wrote nothing
             except sa.ActionRefused as error:  # raised before any write: nothing to push
                 receipt, push = self._receipt(command, "failed", str(error), ""), False
             except Exception as error:  # a partial write is one undoable step, not part of her next action
@@ -621,6 +617,7 @@ class BrokkrBlenderTarget:
             return self._render_still(context, command)
         if action in na.NodeActions.ACTIONS:
             message, name = self.nodes.execute(action, command)
+            self._wrote = self.nodes.changed
             return self._receipt(command, "accepted", message, name)
         return self._receipt(command, "failed", f"Unsupported Blender command action: {action}", "")
 
@@ -1136,17 +1133,6 @@ class BrokkrBlenderTarget:
         self._documents = documents
         return node, documents
 
-    def _import_debug_command_files(self, node: Any, command_document: Any, debug_mirror_root: str) -> None:
-        commands_root = Path(self.resolve_debug_mirror_root(debug_mirror_root)) / "blender" / "commands"
-        for command_path in sorted(commands_root.glob("*.json")):
-            with command_path.open("r", encoding="utf-8") as handle:
-                command = json.load(handle)
-            command_id = command.get("commandId") or command_path.stem
-            command["schema"] = command.get("schema") or COMMAND_INTENT_SCHEMA
-            command["commandId"] = command_id
-            node.database.put(command_document, f"blender/commands/{command_id}", command)
-            command_path.unlink(missing_ok=True)
-
     def _write_debug_document(self, debug_mirror_root: str, relative_path: str, document: dict[str, Any]) -> None:
         path = Path(self.resolve_debug_mirror_root(debug_mirror_root)) / relative_path
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1272,7 +1258,7 @@ def _to_list(value: Any) -> list[float]:
 
 
 def _valid_command_id(value: Any) -> bool:
-    return isinstance(value, str) and COMMAND_ID_SHAPE.match(value) is not None
+    return isinstance(value, str) and COMMAND_ID_SHAPE.fullmatch(value) is not None
 
 
 def _vector(value: Any, size: int, fallback: Any) -> tuple[float, ...]:

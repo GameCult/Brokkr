@@ -58,7 +58,7 @@ class BrokkrPreferences(bpy.types.AddonPreferences):
         name="Debug Export Root",
         subtype="DIR_PATH",
         default=DEFAULT_DEBUG_MIRROR_ROOT,
-        description="Optional JSON debug export/import root; CultMesh remains the mirror owner",
+        description="Optional JSON debug export root (export only); CultMesh remains the mirror owner",
     )
 
     import_dir: bpy.props.StringProperty(
@@ -476,7 +476,6 @@ class BROKKR_OT_start_server(bpy.types.Operator):
                 prefs.serve_port,
                 prefs.max_snapshot_documents,
                 prefs.max_snapshot_bytes,
-                prefs.debug_mirror_root,
                 prefs.allow_non_loopback,
                 prefs.require_session_token,
             )

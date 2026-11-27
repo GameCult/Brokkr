@@ -30,7 +30,7 @@ broker.
 
 - `surfaces/unity/Packages/com.gamecult.brokkr`: Unity editor package scaffold.
 - `surfaces/blender/brokkr_bridge`: Blender add-on target backed by
-  CultLib's Python CultMesh node/server, with optional debug export/import
+  CultLib's Python CultMesh node/server, with an optional debug export
   probes.
 - `brokkr-command`: .NET CLI that writes one Unity command intent through the
   project's directory store and reports the editor's receipt (`docs/provider-contract.md`).

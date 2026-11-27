@@ -236,8 +236,8 @@ are the primitive for the push.
   collections (an edit buffer over the `.cc`); the stdin dump (a pipe, not state).
 - **Forbidden writers.** `execute_command` called around the primitive; operators run
   with undo on inside an agent action; unpushed agent writes; `ed.undo`/`ed.redo` from
-  add-on code; any agent-sent Python; the debug-mirror JSON import as a door for intents
-  (`blender_target.py` `_import_debug_command_files`); `brokkr-ctl` deciding anything;
+  add-on code; any agent-sent Python; any reader that turns a file under
+  the debug-mirror root into an intent (removed in cut-live-1); `brokkr-ctl` deciding anything;
   `ship_cc.py`'s envelope writes and any other direct `.cc` writer; `layout_revision`
   as a revision.
 - **Shared paths.** brokkr-ctl intents, panel buttons that act on the scene, sync-organ
