@@ -5,6 +5,9 @@ The real API is exercised by tests/live/material_colour.py.
 """
 from __future__ import annotations
 
+import contextlib
+import itertools
+
 import sys
 import types
 import unittest
@@ -50,11 +53,25 @@ class Materials(dict):
         return self[name]
 
 
+IDS = itertools.count()
+
+
+class FakeUndo:
+    """What run_intent needs of bpy: a window to override and ed.undo_push, recorded."""
+    def __init__(self, bpy):
+        self.pushes = []
+        bpy.context = NS(window_manager=NS(windows=[object()]), temp_override=lambda **kw: contextlib.nullcontext())
+        ops = getattr(bpy, "ops", None) or NS()
+        ops.ed = NS(undo_push=lambda message: self.pushes.append(message))
+        bpy.ops = ops
+
+
 class FakeBpy:
     def __init__(self):
         self.mesh = NS(name="Cube", type="MESH", data=NS(materials=[]))
         self.empty = NS(name="Empty", type="EMPTY", data=None)
         self.data = NS(objects={"Cube": self.mesh, "Empty": self.empty}, materials=Materials())
+        self.undo = FakeUndo(self)
 
 
 class MaterialTests(unittest.TestCase):
@@ -63,7 +80,7 @@ class MaterialTests(unittest.TestCase):
         self.target = bt.BrokkrBlenderTarget(self.bpy)
 
     def assign(self, **fields):
-        return self.target.execute_command(NS(), {"commandId": "c1", "action": "assignMaterial",
+        return self.target.run_intent(NS(), {"commandId": f"c{next(IDS)}", "requestedBy": "nibu/hands", "action": "assignMaterial",
                                                   "targetObjectName": "Cube", **fields})
 
     def base_color(self, name="oxide red"):
@@ -137,7 +154,7 @@ class MaterialTests(unittest.TestCase):
         self.assertEqual(self.base_color("bare"), (0.2, 0.3, 0.4, 1.0))
 
     def test_object_without_material_slots_is_refused(self):
-        receipt = self.target.execute_command(NS(), {"commandId": "c", "action": "assignMaterial",
+        receipt = self.target.run_intent(NS(), {"commandId": f"c{next(IDS)}", "requestedBy": "nibu/hands", "action": "assignMaterial",
                                                      "targetObjectName": "Empty", "color": [1, 0, 0]})
         self.assertEqual(receipt["status"], "failed")
         self.assertEqual(dict(self.bpy.data.materials), {})

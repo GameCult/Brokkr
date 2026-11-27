@@ -12,7 +12,6 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import secrets
-from pathlib import Path
 from typing import Any
 
 PUT_SCHEMA_VERSIONS = ("cultnet.document_put_raw.v0", "cultnet.document_delete.v0")
@@ -91,17 +90,12 @@ def guarded_server_class(base: type, guard: SessionGuard) -> type:
     return GuardedServer
 
 
-def purge_command_intents(node: Any, command_document: Any, command_schema: str, debug_mirror_root: str) -> int:
-    """Delete every queued command intent from the node and every command JSON under
-    <debug_mirror_root>/blender/commands. Returns how many were removed."""
+def purge_command_intents(node: Any, command_document: Any, command_schema: str) -> int:
+    """Delete every queued command intent from the node. Returns how many were removed."""
     removed = 0
     if node is not None:
         node.database.pull()
         for key in list(node.database.snapshot().get(command_schema, {})):
             node.database.delete(command_document, key)
-            removed += 1
-    if debug_mirror_root:
-        for path in (Path(debug_mirror_root) / "blender" / "commands").glob("*.json"):
-            path.unlink(missing_ok=True)
             removed += 1
     return removed

@@ -5,6 +5,8 @@ The real API is exercised by tests/live/gn_actions.py.
 """
 from __future__ import annotations
 
+import contextlib
+
 import sys
 import types
 import unittest
@@ -168,9 +170,20 @@ class Obj:
         self.custom = (key, value)
 
 
+class FakeUndo:
+    """What run_intent needs of bpy: a window to override and ed.undo_push, recorded."""
+    def __init__(self, bpy):
+        self.pushes = []
+        bpy.context = NS(window_manager=NS(windows=[object()]), temp_override=lambda **kw: contextlib.nullcontext())
+        ops = getattr(bpy, "ops", None) or NS()
+        ops.ed = NS(undo_push=lambda message: self.pushes.append(message))
+        bpy.ops = ops
+
+
 class FakeBpy:
     def __init__(self):
         self.data = NS(node_groups=Groups(), objects={"Host": Obj("Host")})
+        self.undo = FakeUndo(self)
 
 
 class NodeActionTests(unittest.TestCase):
@@ -182,7 +195,8 @@ class NodeActionTests(unittest.TestCase):
     def run_action(self, **command):
         self.n += 1
         command.setdefault("commandId", f"c{self.n}")
-        return self.target.execute_command(None, command)
+        command.setdefault("requestedBy", "nibu/hands")
+        return self.target.run_intent(None, command)
 
     def accepted(self, **command):
         receipt = self.run_action(**command)
@@ -530,8 +544,11 @@ class NodeActionTests(unittest.TestCase):
         tree = self.chain()
         self.accepted(action="removeNode", treeKey="G", id="b")
         self.assertEqual([n.get("brokkr_id") for n in tree.nodes], ["gin", "gout", "a", "c"])
+        pushes = len(self.bpy.undo.pushes)
         again = self.accepted(action="removeNode", treeKey="G", id="b")
         self.assertIn("already absent", again["message"])
+        self.assertEqual(len(self.bpy.undo.pushes), pushes)  # nothing changed: no undo step
+        self.assertEqual(again["undoLabel"], "")
         for keep in ("gin", "gout"):
             self.refused(action="removeNode", treeKey="G", id=keep)
         self.refused(action="removeNode", treeKey="Nope", id="a")
@@ -561,7 +578,11 @@ class NodeActionTests(unittest.TestCase):
         self.accepted(action="removeModifier", objectName="Host", modifierName="GN")
         self.assertEqual([m.name for m in host.modifiers], ["Sub"])
         self.assertEqual(host.tagged, tags + 1)
-        self.assertIn("already absent", self.accepted(action="removeModifier", objectName="Host", modifierName="GN")["message"])
+        pushes = len(self.bpy.undo.pushes)
+        again = self.accepted(action="removeModifier", objectName="Host", modifierName="GN")
+        self.assertIn("already absent", again["message"])
+        self.assertEqual(len(self.bpy.undo.pushes), pushes)
+        self.assertEqual(again["undoLabel"], "")
         self.refused(action="removeModifier", objectName="Nope", modifierName="GN")
         for bad in (["x"], "x" * 256, "a\0b", 5):
             self.refused(action="removeModifier", objectName="Host", modifierName=bad)

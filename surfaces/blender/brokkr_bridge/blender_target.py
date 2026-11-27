@@ -5,6 +5,7 @@ import functools
 import json
 import math
 import os
+import re
 import sys
 import uuid
 from array import array
@@ -42,6 +43,26 @@ CREATABLE_OBJECT_TYPES = ("MESH", "LIGHT", "CAMERA", "EMPTY")
 # process inside bpy.ops.render.render for these (no receipt); CYCLES renders on the CPU.
 GL_RENDER_ENGINES = ("BLENDER_WORKBENCH", "BLENDER_EEVEE", "BLENDER_EEVEE_NEXT")
 GL_RUNTIME_LIBRARY = "libEGL.so.1"
+
+# Actions that only read the scene and so push no undo step (live-5 adds look).
+READ_ACTIONS: tuple[str, ...] = ()
+MUTATING_ACTIONS = (
+    "createObject", "deleteObject", "setObjectTransform", "setObjectVisibility", "setObjectParent",
+    "setObjectCustomProperty", "selectObject", "assignMaterial", "importGltf", "exportGltf",
+    "setCamera", "setLight", "setWorld", "renderStill",
+)
+# Actions that change no scene state: they push no undo step (exportGltf restores its selection;
+# renderStill restores its settings).
+NO_SCENE_CHANGE_ACTIONS = ("exportGltf", "renderStill")
+# While an object is in Edit Mode, undo steps are edit-mesh steps, so a scene write is not reverted by
+# one undo, and some operators leave Edit Mode (brokkr-live:ruling:object-intents-refused-in-edit-mode).
+# Anything that writes scene state or changes her mode is refused; renderStill does neither.
+EDIT_MODE_SAFE_ACTIONS = ("renderStill",)
+REQUESTED_BY_SHAPE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+# A commandId becomes part of a receipt key, so it is a short string of key-safe characters ('.' is left
+# out: it separates the '<id>.denied' suffix).
+COMMAND_ID_SHAPE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+NOTE_LIMIT = 200
 
 EVALUATED_POSITION_CAP = 256
 EVALUATED_VERTEX_LIMIT = 1_000_000
@@ -88,10 +109,12 @@ class BrokkrBlenderTarget:
         self._server: Any | None = None
         self._guard: SessionGuard | None = None
         self._cultmesh_module: str = ""
-        self._debug_mirror_root: str = ""
         self.import_dir: str = ""
         self.output_dir: str = ""
         self.nodes = na.NodeActions(bpy_module)
+        self.agent_turn = False  # true only inside run_intent
+        self._wrote = True  # run_intent: false when an accepted action changed nothing
+        self._receipted: set[str] = set()
 
     def configure_action_dirs(self, import_dir: str, output_dir: str) -> None:
         """The directories importGltf and renderStill may touch; empty leaves that action disabled."""
@@ -127,16 +150,26 @@ class BrokkrBlenderTarget:
         debug_mirror_root: str = "",
     ) -> list[dict[str, Any]]:
         node, documents = self._open_node(cache_path, cultlib_py_src)
-        if debug_mirror_root:
-            self._import_debug_command_files(node, documents["command_intent"], debug_mirror_root)
-
         snapshot = node.database.snapshot()
         commands = snapshot.get(COMMAND_INTENT_SCHEMA, {})
         receipts: list[dict[str, Any]] = []
+        self._receipted.update(
+            r["commandId"] for r in snapshot.get(COMMAND_RECEIPT_SCHEMA, {}).values()
+            if isinstance(r.get("commandId"), str))
 
         for command_key, command in sorted(commands.items()):
-            receipt = self.execute_command(context, command)
-            self.publish_receipt(cache_path, cultlib_py_src, receipt, debug_mirror_root)
+            command_id = command.get("commandId")
+            valid = _valid_command_id(command_id)
+            reused = valid and command_id in self._receipted
+            receipt = self.run_intent(context, command)
+            if not valid:
+                # No safe key exists for this id: the denial is receipted under a fresh key and names the
+                # queue key, so the intent leaves the queue and its sender can still find the refusal.
+                receipt["message"] += f" (queue key {command_key})"
+            # Receipts are write-once: a reused id's denial goes under '<id>.denied', never over the
+            # original. The sender learns of it by reading that key (and the drain's returned list).
+            self.publish_receipt(cache_path, cultlib_py_src, receipt, debug_mirror_root,
+                                 key_suffix=".denied" if reused else "")
             node.database.delete(documents["command_intent"], command_key)
             receipts.append(receipt)
 
@@ -148,8 +181,9 @@ class BrokkrBlenderTarget:
         cultlib_py_src: str,
         receipt: dict[str, Any],
         debug_mirror_root: str = "",
+        key_suffix: str = "",
     ) -> None:
-        command_id = receipt.get("commandId") or uuid.uuid4().hex
+        command_id = (receipt.get("commandId") or uuid.uuid4().hex) + key_suffix
         node, documents = self._open_node(cache_path, cultlib_py_src)
         node.database.put(documents["command_receipt"], f"blender/receipts/{command_id}", receipt)
         if debug_mirror_root:
@@ -328,7 +362,6 @@ class BrokkrBlenderTarget:
         port: int,
         max_snapshot_documents: int,
         max_snapshot_bytes: int,
-        debug_mirror_root: str = "",
         allow_non_loopback: bool = False,
         require_token: bool = False,
     ) -> dict[str, Any]:
@@ -354,8 +387,7 @@ class BrokkrBlenderTarget:
 
         self.stop_server()
         self._cultmesh_module = ""
-        self._debug_mirror_root = self.resolve_debug_mirror_root(debug_mirror_root) if debug_mirror_root else ""
-        purge_command_intents(node, documents["command_intent"], COMMAND_INTENT_SCHEMA, self._debug_mirror_root)
+        purge_command_intents(node, documents["command_intent"], COMMAND_INTENT_SCHEMA)
         cultmesh, _cultcache = _load_cultmesh(cultlib_py_src)
         self._cultmesh_module = str(getattr(cultmesh, "__file__", "") or "")
         verse_catalog = cultmesh.CultMesh.create_verse_catalog()
@@ -426,7 +458,7 @@ class BrokkrBlenderTarget:
             finally:
                 try:
                     if was_running and self._node is not None:
-                        purge_command_intents(self._node, self._documents["command_intent"], COMMAND_INTENT_SCHEMA, self._debug_mirror_root)
+                        purge_command_intents(self._node, self._documents["command_intent"], COMMAND_INTENT_SCHEMA)
                 finally:
                     self._server = None
                     self._server_key = None
@@ -488,45 +520,106 @@ class BrokkrBlenderTarget:
             "collections": [self._collection_snapshot(collection) for collection in bpy.data.collections],
         }
 
-    def execute_command(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+    def run_intent(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+        """The one agent turn: admit, run with operator undo off, push one labelled undo step, receipt."""
+        command_id = command.get("commandId")
+        requested_by = command.get("requestedBy")
         action = command.get("action", "")
+        denial = ""
+        if not _valid_command_id(command_id):
+            denial = "Intent has no commandId of 1 to 128 letters, digits, '_' or '-'."
+        elif command_id in self._receipted:
+            denial = f"commandId {command_id!r} was already receipted; ids are single-use."
+        elif not isinstance(requested_by, str) or not REQUESTED_BY_SHAPE.fullmatch(requested_by):
+            denial = "Intent has no requestedBy of the form '<mind>/<agent>'."
+        elif action not in MUTATING_ACTIONS and action not in READ_ACTIONS                 and action not in na.NodeActions.ACTIONS:
+            denial = f"Unsupported Blender command action: {action}"
+        elif action not in EDIT_MODE_SAFE_ACTIONS and self._edit_mode_object() is not None:
+            denial = (f"Object {self._edit_mode_object()!r} is in Edit Mode: object-level intents are refused "
+                      "until she leaves it; nothing was changed.")
+        if denial:
+            if _valid_command_id(command_id):
+                self._receipted.add(command_id)
+            return self._receipt(command, "denied", denial, "")
+
+        label = f"Brokkr {requested_by}: {action} {command_id[:8]}"
+        push = action not in READ_ACTIONS and action not in NO_SCENE_CHANGE_ACTIONS
+        self.agent_turn = True
+        self._wrote = True
         try:
-            if action == "createObject":
-                return self._create_object(context, command)
-            if action == "deleteObject":
-                return self._delete_object(context, command)
-            if action == "setObjectTransform":
-                return self._set_object_transform(context, command)
-            if action == "setObjectVisibility":
-                return self._set_object_visibility(context, command)
-            if action == "setObjectParent":
-                return self._set_object_parent(context, command)
-            if action == "setObjectCustomProperty":
-                return self._set_object_custom_property(context, command)
-            if action == "selectObject":
-                return self._select_object(context, command)
-            if action == "assignMaterial":
-                return self._assign_material(context, command)
-            if action == "importGltf":
-                return self._import_gltf(context, command)
-            if action == "exportGltf":
-                return self._export_gltf(context, command)
-            if action == "setCamera":
-                return self._set_camera(context, command)
-            if action == "setLight":
-                return self._set_light(context, command)
-            if action == "setWorld":
-                return self._set_world(context, command)
-            if action == "renderStill":
-                return self._render_still(context, command)
-            if action in na.NodeActions.ACTIONS:
-                message, name = self.nodes.execute(action, command)
-                return self._receipt(command, "accepted", message, name)
-            return self._receipt(command, "failed", f"Unsupported Blender command action: {action}", "")
-        except sa.ActionRefused as error:
-            return self._receipt(command, "failed", str(error), "")
-        except Exception as error:
-            return self._receipt(command, "failed", str(error), "")
+            try:
+                receipt = self._dispatch(context, command)
+                if receipt["status"] != "accepted" or not self._wrote:
+                    push = False  # a refusal, or an accepted no-op: it wrote nothing
+            except sa.ActionRefused as error:  # raised before any write: nothing to push
+                receipt, push = self._receipt(command, "failed", str(error), ""), False
+            except Exception as error:  # a partial write is one undoable step, not part of her next action
+                label += " (failed)"
+                receipt = self._receipt(command, "failed", str(error), "")
+            if push:
+                try:
+                    self._push_undo(label)
+                    receipt["undoLabel"] = label
+                except Exception as error:  # the write stands; the intent is receipted, never re-run
+                    receipt = self._receipt(
+                        command, "failed",
+                        f"{receipt['message']} The undo step could not be pushed ({error}); the change stands "
+                        "but is not one undo step.", receipt["objectName"])
+        finally:
+            self.agent_turn = False
+        self._receipted.add(command_id)
+        return receipt
+
+    def _edit_mode_object(self) -> str | None:
+        for obj in self.bpy.data.objects.values():
+            if getattr(obj, "mode", "OBJECT") == "EDIT":
+                return obj.name
+        return None
+
+    def _push_undo(self, label: str) -> None:
+        windows = self.bpy.context.window_manager.windows
+        if windows:
+            with self.bpy.context.temp_override(window=windows[0]):
+                self.bpy.ops.ed.undo_push(message=label)
+        else:
+            self.bpy.ops.ed.undo_push(message=label)
+
+    def _dispatch(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+        """The action table. Only run_intent calls it; it owns refusal, failure and the undo step."""
+        action = command.get("action", "")
+        if action == "createObject":
+            return self._create_object(context, command)
+        if action == "deleteObject":
+            return self._delete_object(context, command)
+        if action == "setObjectTransform":
+            return self._set_object_transform(context, command)
+        if action == "setObjectVisibility":
+            return self._set_object_visibility(context, command)
+        if action == "setObjectParent":
+            return self._set_object_parent(context, command)
+        if action == "setObjectCustomProperty":
+            return self._set_object_custom_property(context, command)
+        if action == "selectObject":
+            return self._select_object(context, command)
+        if action == "assignMaterial":
+            return self._assign_material(context, command)
+        if action == "importGltf":
+            return self._import_gltf(context, command)
+        if action == "exportGltf":
+            return self._export_gltf(context, command)
+        if action == "setCamera":
+            return self._set_camera(context, command)
+        if action == "setLight":
+            return self._set_light(context, command)
+        if action == "setWorld":
+            return self._set_world(context, command)
+        if action == "renderStill":
+            return self._render_still(context, command)
+        if action in na.NodeActions.ACTIONS:
+            message, name = self.nodes.execute(action, command)
+            self._wrote = self.nodes.changed
+            return self._receipt(command, "accepted", message, name)
+        return self._receipt(command, "failed", f"Unsupported Blender command action: {action}", "")
 
     def _create_object(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         object_type = command.get("objectType", "EMPTY")
@@ -542,13 +635,13 @@ class BrokkrBlenderTarget:
         location = _vector(command.get("location"), 3, (0.0, 0.0, 0.0))
 
         if object_type == "MESH":
-            self.bpy.ops.mesh.primitive_cube_add(size=float(command.get("size", 1.0)), location=location)
+            self.bpy.ops.mesh.primitive_cube_add("EXEC_DEFAULT", False, size=float(command.get("size", 1.0)), location=location)
         elif object_type == "LIGHT":
-            self.bpy.ops.object.light_add(type=command.get("lightType", "POINT"), location=location)
+            self.bpy.ops.object.light_add("EXEC_DEFAULT", False, type=command.get("lightType", "POINT"), location=location)
         elif object_type == "CAMERA":
-            self.bpy.ops.object.camera_add(location=location)
+            self.bpy.ops.object.camera_add("EXEC_DEFAULT", False, location=location)
         else:  # EMPTY
-            self.bpy.ops.object.empty_add(type=command.get("emptyDisplayType", "PLAIN_AXES"), location=location)
+            self.bpy.ops.object.empty_add("EXEC_DEFAULT", False, type=command.get("emptyDisplayType", "PLAIN_AXES"), location=location)
 
         obj = context.object
         obj.name = name
@@ -662,7 +755,7 @@ class BrokkrBlenderTarget:
                 (sa.fingerprint([path]), sa.fingerprint(existing)) != checked:
             raise sa.ActionRefused("Import file changed while it was being checked.")
         before = set(self.bpy.data.objects.keys())
-        self.bpy.ops.import_scene.gltf(filepath=str(path))
+        self.bpy.ops.import_scene.gltf("EXEC_DEFAULT", False, filepath=str(path))
         added = sorted(set(self.bpy.data.objects.keys()) - before)
         return self._receipt(command, "accepted", f"Imported {len(added)} object(s) from {path.name}.", added[0] if added else "")
 
@@ -708,7 +801,7 @@ class BrokkrBlenderTarget:
         try:
             for obj in objects:
                 obj.select_set(obj in chosen)
-            result = self.bpy.ops.export_scene.gltf(
+            result = self.bpy.ops.export_scene.gltf("EXEC_DEFAULT", False,
                 filepath=str(path), export_format="GLB" if suffix == ".glb" else "GLTF_SEPARATE",
                 use_selection=bool(chosen), **options)
         finally:
@@ -848,7 +941,7 @@ class BrokkrBlenderTarget:
             path.parent.mkdir(parents=True, exist_ok=True)
             if sa.resolve_inside(self.output_dir, name, "output", new_file=True) != path:
                 raise sa.ActionRefused("Output path changed while it was being checked.")
-            self.bpy.ops.render.render(write_still=True)
+            self.bpy.ops.render.render("EXEC_DEFAULT", False, write_still=True)
         finally:
             (render.engine, render.resolution_x, render.resolution_y, render.filepath,
              render.image_settings.file_format, scene.camera) = saved
@@ -1008,11 +1101,14 @@ class BrokkrBlenderTarget:
     def _receipt(self, command: dict[str, Any], status: str, message: str, object_name: str) -> dict[str, Any]:
         return {
             "schema": COMMAND_RECEIPT_SCHEMA,
-            "commandId": command.get("commandId") or uuid.uuid4().hex,
+            "commandId": command["commandId"] if _valid_command_id(command.get("commandId")) else uuid.uuid4().hex,
             "action": command.get("action", ""),
             "status": status,
             "message": message,
             "objectName": object_name,
+            "requestedBy": command["requestedBy"] if isinstance(command.get("requestedBy"), str) else "",
+            "note": command["note"][:NOTE_LIMIT] if isinstance(command.get("note"), str) else "",
+            "undoLabel": "",
             "observedAt": _now(),
         }
 
@@ -1036,17 +1132,6 @@ class BrokkrBlenderTarget:
         self._node = node
         self._documents = documents
         return node, documents
-
-    def _import_debug_command_files(self, node: Any, command_document: Any, debug_mirror_root: str) -> None:
-        commands_root = Path(self.resolve_debug_mirror_root(debug_mirror_root)) / "blender" / "commands"
-        for command_path in sorted(commands_root.glob("*.json")):
-            with command_path.open("r", encoding="utf-8") as handle:
-                command = json.load(handle)
-            command_id = command.get("commandId") or command_path.stem
-            command["schema"] = command.get("schema") or COMMAND_INTENT_SCHEMA
-            command["commandId"] = command_id
-            node.database.put(command_document, f"blender/commands/{command_id}", command)
-            command_path.unlink(missing_ok=True)
 
     def _write_debug_document(self, debug_mirror_root: str, relative_path: str, document: dict[str, Any]) -> None:
         path = Path(self.resolve_debug_mirror_root(debug_mirror_root)) / relative_path
@@ -1133,9 +1218,15 @@ def _load_cultmesh(cultlib_py_src: str) -> tuple[Any, Any]:
         import cultmesh_py  # type: ignore
         import cultcache_py  # type: ignore
     except ModuleNotFoundError as exc:
+        own = {name.replace("-", "_") for name in CULTLIB_PY_PACKAGES}
+        if exc.name in own:
+            raise RuntimeError(
+                "Brokkr Blender target requires CultLib's Python packages. Set CultLib Python Source "
+                "to the CultLib packages directory or install cultcache-py, cultnet-py and cultmesh-py into Blender's Python."
+            ) from exc
         raise RuntimeError(
-            "Brokkr Blender target requires CultLib's Python packages. Set CultLib Python Source "
-            "to the CultLib packages directory or install cultcache-py, cultnet-py and cultmesh-py into Blender's Python."
+            f"A CultLib Python package needs the module {exc.name!r}, which Blender's Python does not have. "
+            "Install the add-on as an extension (it bundles msgpack) or install that module into Blender's Python."
         ) from exc
     if not hasattr(cultcache_py, "convert"):
         raise RuntimeError(
@@ -1164,6 +1255,10 @@ def _now() -> str:
 
 def _to_list(value: Any) -> list[float]:
     return [float(item) for item in value]
+
+
+def _valid_command_id(value: Any) -> bool:
+    return isinstance(value, str) and COMMAND_ID_SHAPE.fullmatch(value) is not None
 
 
 def _vector(value: Any, size: int, fallback: Any) -> tuple[float, ...]:

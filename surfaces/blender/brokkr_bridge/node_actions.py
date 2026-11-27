@@ -121,8 +121,10 @@ class NodeActions:
 
     def __init__(self, bpy_module: Any):
         self.bpy = bpy_module
+        self.changed = False  # whether the last execute wrote anything: an absent-target removal does not
 
     def execute(self, action: str, command: dict[str, Any]) -> tuple[str, str]:
+        self.changed = True
         return getattr(self, "_" + action)(command)
 
     # tree and node lookup
@@ -236,6 +238,7 @@ class NodeActions:
             raise ActionRefused(f"{node_id!r} is the group's own input/output node and stays.")
         node = next((n for n in tree.nodes if n.get("brokkr_id") == node_id), None)
         if node is None:
+            self.changed = False
             return f"Node {node_id!r} was already absent.", node_id
         tree.nodes.remove(node)  # Blender drops the node's links with it
         return "Node removed.", node_id
@@ -305,6 +308,7 @@ class NodeActions:
             raise ActionRefused("modifierName must be a string of at most 255 characters.")
         modifier = obj.modifiers.get(name)
         if modifier is None:
+            self.changed = False
             return f"Modifier {name!r} was already absent.", obj.name
         if modifier.type != "NODES":
             raise ActionRefused(f"{name!r} is not a Geometry Nodes modifier; only those are removed here.")

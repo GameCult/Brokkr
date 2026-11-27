@@ -4,7 +4,7 @@
     blender -b --factory-startup --python gn_recreation.py -- result.json
 
 Each setup is built twice: natively (geometry-nodes tree via bpy, evaluated) and through
-BrokkrBlenderTarget.execute_command using only the actions that exist. Prints GAP lines where an
+BrokkrBlenderTarget.run_intent using only the actions that exist. Prints GAP lines where an
 action that would be needed is refused or has no effect. Not part of the unittest run (needs Blender).
 """
 import bpy, sys, os, json, types, math, random
@@ -25,7 +25,7 @@ def reset():
 
 def act(t, **cmd):
     cmd.setdefault("commandId", "c%d" % act.n); act.n += 1
-    return t.execute_command(bpy.context, cmd)
+    return t.run_intent(bpy.context, dict(cmd, requestedBy="test/driver"))
 act.n = 0
 
 def gap(key, **detail):

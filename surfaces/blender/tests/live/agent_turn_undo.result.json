@@ -1,0 +1,312 @@
+{
+ "blender": "5.3.0",
+ "background": false,
+ "checks": [
+  {
+   "name": "createObject accepted with undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: createObject 00000001"
+  },
+  {
+   "name": "transform applied",
+   "ok": true,
+   "detail": [
+    3.0,
+    2.0,
+    0.0
+   ]
+  },
+  {
+   "name": "one undo reverts only the transform step",
+   "ok": true,
+   "detail": {
+    "objects": [
+     "AgentCube",
+     "Camera",
+     "Cube",
+     "Light"
+    ],
+    "loc": [
+     3.0,
+     0.0,
+     0.0
+    ]
+   }
+  },
+  {
+   "name": "one undo reverts createObject (cube_add, rename, location) together",
+   "ok": true,
+   "detail": [
+    "Camera",
+    "Cube",
+    "Light"
+   ]
+  },
+  {
+   "name": "denied intent: status denied, scene unchanged",
+   "ok": true,
+   "detail": "denied"
+  },
+  {
+   "name": "denied intent: no undoLabel",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "denied intent pushed nothing: one undo removes the preceding accepted intent",
+   "ok": true,
+   "detail": [
+    "Camera",
+    "Cube",
+    "Light"
+   ]
+  },
+  {
+   "name": "edit mode: object-level intent refused, scene and her mode unchanged",
+   "ok": true,
+   "detail": {
+    "mode_before": "EDIT_MESH",
+    "loc_before": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "mode_after_intent": "EDIT_MESH",
+    "loc_after_intent": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "receipt": "denied",
+    "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
+    "undoLabel": "",
+    "setWorld": "denied",
+    "exportGltf": "denied",
+    "renderStill": "accepted",
+    "mode_after_others": "EDIT_MESH",
+    "mode_after_undo": "EDIT_MESH",
+    "loc_after_undo": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "z_before": 6.0,
+    "z_after_undo": 1.0
+   }
+  },
+  {
+   "name": "edit mode: setWorld and exportGltf denied, world untouched, no file written",
+   "ok": true,
+   "detail": {
+    "mode_before": "EDIT_MESH",
+    "loc_before": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "mode_after_intent": "EDIT_MESH",
+    "loc_after_intent": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "receipt": "denied",
+    "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
+    "undoLabel": "",
+    "setWorld": "denied",
+    "exportGltf": "denied",
+    "renderStill": "accepted",
+    "mode_after_others": "EDIT_MESH",
+    "mode_after_undo": "EDIT_MESH",
+    "loc_after_undo": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "z_before": 6.0,
+    "z_after_undo": 1.0
+   }
+  },
+  {
+   "name": "edit mode: renderStill accepted, pushes nothing, her mode kept",
+   "ok": true,
+   "detail": {
+    "mode_before": "EDIT_MESH",
+    "loc_before": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "mode_after_intent": "EDIT_MESH",
+    "loc_after_intent": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "receipt": "denied",
+    "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
+    "undoLabel": "",
+    "setWorld": "denied",
+    "exportGltf": "denied",
+    "renderStill": "accepted",
+    "mode_after_others": "EDIT_MESH",
+    "mode_after_undo": "EDIT_MESH",
+    "loc_after_undo": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "z_before": 6.0,
+    "z_after_undo": 1.0
+   }
+  },
+  {
+   "name": "edit mode: undo stack unchanged by the refused intent (one undo reverts her edit-mesh step)",
+   "ok": true,
+   "detail": {
+    "mode_before": "EDIT_MESH",
+    "loc_before": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "mode_after_intent": "EDIT_MESH",
+    "loc_after_intent": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "receipt": "denied",
+    "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
+    "undoLabel": "",
+    "setWorld": "denied",
+    "exportGltf": "denied",
+    "renderStill": "accepted",
+    "mode_after_others": "EDIT_MESH",
+    "mode_after_undo": "EDIT_MESH",
+    "loc_after_undo": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "z_before": 6.0,
+    "z_after_undo": 1.0
+   }
+  },
+  {
+   "name": "exportGltf and renderStill accepted with no undoLabel",
+   "ok": true,
+   "detail": [
+    "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-live2-_y_dg6ko\\object.glb (3484 bytes).",
+    "Rendered still to object.png."
+   ]
+  },
+  {
+   "name": "no-op actions pushed no step: one undo removes the preceding createObject",
+   "ok": true,
+   "detail": [
+    "Camera",
+    "Cube",
+    "Light"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "intent": "createObject",
+   "status": "accepted",
+   "undoLabel": "Brokkr nibu/hands: createObject 00000001",
+   "message": "Blender object created."
+  },
+  {
+   "intent": "setObjectTransform",
+   "status": "accepted",
+   "undoLabel": "Brokkr nibu/hands: setObjectTransform 00000002",
+   "message": "Blender object transform updated."
+  },
+  {
+   "intent": "createObject",
+   "status": "accepted",
+   "undoLabel": "Brokkr nibu/hands: createObject 00000003",
+   "message": "Blender object created."
+  },
+  {
+   "intent": "createObject",
+   "status": "denied",
+   "undoLabel": "",
+   "message": "Intent has no requestedBy of the form '<mind>/<agent>'."
+  },
+  {
+   "intent": "setObjectTransform",
+   "status": "denied",
+   "undoLabel": "",
+   "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed."
+  },
+  {
+   "intent": "setWorld",
+   "status": "denied",
+   "undoLabel": "",
+   "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed."
+  },
+  {
+   "intent": "exportGltf",
+   "status": "denied",
+   "undoLabel": "",
+   "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed."
+  },
+  {
+   "intent": "renderStill",
+   "status": "accepted",
+   "undoLabel": "",
+   "message": "Rendered still to edit.png."
+  },
+  {
+   "intent": "createObject",
+   "status": "accepted",
+   "undoLabel": "Brokkr nibu/hands: createObject 00000009",
+   "message": "Blender object created."
+  },
+  {
+   "intent": "exportGltf",
+   "status": "accepted",
+   "undoLabel": "",
+   "message": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-live2-_y_dg6ko\\object.glb (3484 bytes)."
+  },
+  {
+   "intent": "renderStill",
+   "status": "accepted",
+   "undoLabel": "",
+   "message": "Rendered still to object.png."
+  }
+ ],
+ "ok": true,
+ "editMode": {
+  "mode_before": "EDIT_MESH",
+  "loc_before": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "mode_after_intent": "EDIT_MESH",
+  "loc_after_intent": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "receipt": "denied",
+  "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
+  "undoLabel": "",
+  "setWorld": "denied",
+  "exportGltf": "denied",
+  "renderStill": "accepted",
+  "mode_after_others": "EDIT_MESH",
+  "mode_after_undo": "EDIT_MESH",
+  "loc_after_undo": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "z_before": 6.0,
+  "z_after_undo": 1.0
+ }
+}

@@ -28,6 +28,27 @@ py -3 -c "import sys; sys.path.insert(0, r'<brokkr>/surfaces/blender/brokkr_brid
 
 The command prints the record count and leaves the source unwritten. Records a new daemon already appended (MessagePack) are carried into the new file.
 
+### msgpack for a stock Blender
+
+CultLib's `cultnet-py` and `cultcache-py` import `msgpack`, and Blender's Python does
+not ship it. Install Brokkr as an extension so Blender installs it for you:
+`surfaces/blender/brokkr_bridge/blender_manifest.toml` lists the bundled wheel
+`wheels/msgpack-1.2.2-cp313-cp313-win_amd64.whl`, which Blender unpacks into the extension's own
+site-packages when the extension is enabled. Build and install it:
+
+```text
+blender --command extension build --source-dir surfaces/blender/brokkr_bridge --output-dir <dist>
+blender --command extension install-file --repo user_default --enable <dist>/brokkr_bridge-0.2.0.zip
+```
+
+The bundled wheel is msgpack 1.2.2 for CPython 3.13 on Windows x64 (Blender 5.3's Python),
+repacked from the installed package with its Apache-2.0 licence; the extension is therefore
+declared `windows-x64`, Blender 5.3 or newer. The C extension matters: CultLib at `baf4ecf7`
+fails on msgpack's pure-Python fallback. Linux and macOS wheels are not bundled yet: there,
+or in a plain add-on directory install, put `msgpack` into Blender's Python yourself. A
+CultLib package missing a module is reported by that module's name, not as a missing
+CultLib package.
+
 The default node cache is:
 
 ```text
@@ -44,8 +65,7 @@ after `Start Server`.
 Always on:
 
 - `Start Server` and `Stop Server` purge queued command intents: every
-  `brokkr.blender.command_intent.v0` record in the node and every
-  `blender/commands/*.json` under `Debug Export Root`. Intents queued before a
+  `brokkr.blender.command_intent.v0` record in the node. Intents queued before a
   start never run under the new session.
 - After `Start Server` the panel shows the bind address, port and the file
   `cultmesh_py` was actually loaded from (its `__file__`, not the preference).
@@ -75,9 +95,11 @@ Run the tests (no Blender needed; `CULTLIB_PACKAGES` adds the real-server tests)
 CULTLIB_PACKAGES=F:/Projects/CultLib/packages python -m unittest discover -s surfaces/blender/tests -v
 ```
 
-`Debug Export Root` may still emit readable JSON probe files under
-`.brokkr/blender-editor-debug`, but those files are debug/import glue. CultMesh
-owns the mirror state.
+`Debug Export Root` may still emit readable JSON snapshot and receipt files under
+`.brokkr/blender-editor-debug`. They are export only: nothing reads them back, and
+a JSON file placed there is never an intent. CultMesh owns the mirror state, and
+intents enter only through the node (`brokkr-ctl blender send`, a served peer, the
+sync organ).
 
 ## Local Smoke
 
@@ -85,11 +107,13 @@ owns the mirror state.
 2. Open `View3D > Sidebar > Brokkr`.
 3. Click `Capture Snapshot`.
 4. Inspect `.brokkr/blender-editor.ccmp`.
-5. Drop a command intent JSON file into
-   `.brokkr/blender-editor-debug/blender/commands/{commandId}.json`.
+5. Send an intent into the node:
+   `brokkr-ctl blender send createObject --set objectType='"EMPTY"' --agent <name> --no-wait`
+   (needs `EUREKA_INSTANCE` and `--store <abs path to .brokkr/blender-editor.ccmp>`).
 6. Click `Drain Commands`, or enable `Auto Drain Commands` to poll command
    intents once per second while the add-on is loaded.
-7. Inspect `.brokkr/blender-editor.ccmp` or the optional debug export
+7. Read the receipt with `brokkr-ctl blender wait <commandId> --store <path>`, or
+   inspect `.brokkr/blender-editor.ccmp` or the optional debug export
    at `.brokkr/blender-editor-debug/blender/receipts/{commandId}.json`.
 8. Click `Start Server`.
 9. Use the reported `cultnet://host:port` endpoint from a CultMesh/CultNet

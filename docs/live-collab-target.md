@@ -100,7 +100,9 @@ resident service on that number); reading a record's stored version through Aeth
 in the add-on: admit (sink enabled, `requestedBy` present, id unused, action typed and
 valid), run the action with every operator called `undo=False`, push exactly one undo
 step labelled `Brokkr <requestedBy>: <action> <commandId[:8]>`, write the receipt. A
-refusal or a failure pushes nothing and leaves the scene unchanged. There is no second
+refusal caught before any write pushes nothing and leaves the scene unchanged; an action
+that fails after writing pushes one step labelled `(failed)`, so the partial write is one
+undoable step. There is no second
 writer and no script action (`no-free-form-python`): what the typed actions do not
 cover waits for a new typed action.
 
@@ -234,8 +236,8 @@ are the primitive for the push.
   collections (an edit buffer over the `.cc`); the stdin dump (a pipe, not state).
 - **Forbidden writers.** `execute_command` called around the primitive; operators run
   with undo on inside an agent action; unpushed agent writes; `ed.undo`/`ed.redo` from
-  add-on code; any agent-sent Python; the debug-mirror JSON import as a door for intents
-  (`blender_target.py` `_import_debug_command_files`); `brokkr-ctl` deciding anything;
+  add-on code; any agent-sent Python; any reader that turns a file under
+  the debug-mirror root into an intent (removed in cut-live-1); `brokkr-ctl` deciding anything;
   `ship_cc.py`'s envelope writes and any other direct `.cc` writer; `layout_revision`
   as a revision.
 - **Shared paths.** brokkr-ctl intents, panel buttons that act on the scene, sync-organ

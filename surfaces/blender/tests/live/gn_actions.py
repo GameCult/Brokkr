@@ -4,7 +4,7 @@
     blender -b --factory-startup --python gn_actions.py -- result.json
 
 Each native tree is built with bpy as the reference and evaluated with the depsgraph. The Brokkr side
-uses BrokkrBlenderTarget.execute_command for every build step and capture_snapshot().objects[].evaluated
+uses BrokkrBlenderTarget.run_intent for every build step and capture_snapshot().objects[].evaluated
 for every read: no bpy call touches the Brokkr-built scene except the harness's own reference trees.
 Exit status is non-zero if any check fails.
 """
@@ -29,7 +29,7 @@ def fresh():
 N = [0]
 def act(t, **cmd):
     N[0] += 1; cmd.setdefault("commandId", "c%d" % N[0])
-    r = t.execute_command(bpy.context, cmd)
+    r = t.run_intent(bpy.context, dict(cmd, requestedBy="test/driver"))
     if r["status"] != "accepted": print("REFUSED", cmd["action"], r["message"], flush=True)
     return r
 

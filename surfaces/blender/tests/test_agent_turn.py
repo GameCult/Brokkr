@@ -1,0 +1,284 @@
+"""run_intent: admission, one labelled undo step, receipts. A fake bpy records ops calls."""
+from __future__ import annotations
+
+import re
+import sys
+import tempfile
+import unittest
+import unittest.mock
+from pathlib import Path
+
+import test_scene_actions as ts
+
+bt = ts.bt
+SOURCE = Path(bt.__file__)
+
+
+class AgentTurnTests(unittest.TestCase):
+    """Reuses the scene fixture (fake bpy, temp import/output dirs)."""
+    setUp = ts.ActionTests.setUp
+    run_action = ts.ActionTests.run_action
+
+    def test_intent_without_requested_by_is_denied(self):
+        receipt = self.run_action(action="createObject", objectType="EMPTY", requestedBy="")
+        self.assertEqual(receipt["status"], "denied")
+        self.assertEqual(self.bpy.created, [])
+        self.assertEqual(self.bpy.undo.pushes, [])
+        receipt = self.run_action(action="createObject", objectType="EMPTY", requestedBy="nibu")
+        self.assertEqual(receipt["status"], "denied")
+        self.assertEqual(self.bpy.created, [])
+
+    def test_object_intent_is_refused_while_an_object_is_in_edit_mode(self):
+        self.bpy.mesh.mode = "EDIT"
+        receipt = self.run_action(action="setObjectTransform", objectName="Cube", location=[0, 0, 5])
+        self.assertEqual(receipt["status"], "denied")
+        self.assertIn("Edit Mode", receipt["message"])
+        self.assertEqual(receipt["undoLabel"], "")
+        self.assertEqual(self.bpy.undo.pushes, [])
+        self.assertEqual(self.bpy.created, [])
+        self.assertEqual(self.bpy.mesh.mode, "EDIT")  # the agent never changes her mode
+        self.assertEqual(self.run_action(action="renderStill", outputPath="r.png", engine="CYCLES")["status"], "accepted")
+        self.bpy.mesh.mode = "OBJECT"
+        self.assertEqual(self.run_action(action="createObject", objectType="EMPTY")["status"], "accepted")
+
+    def test_unknown_action_is_denied(self):
+        self.assertEqual(self.run_action(action="runPython")["status"], "denied")
+        self.assertEqual(self.bpy.undo.pushes, [])
+
+    def test_reused_command_id_is_denied(self):
+        first = self.run_action(action="createObject", objectType="EMPTY", commandId="same-id-1")
+        self.assertEqual(first["status"], "accepted")
+        second = self.run_action(action="createObject", objectType="EMPTY", commandId="same-id-1")
+        self.assertEqual(second["status"], "denied")
+        self.assertEqual(len(self.bpy.created), 1)
+        self.assertEqual(len(self.bpy.undo.pushes), 1)
+
+    def test_accepted_receipt_carries_undo_label(self):
+        receipt = self.run_action(action="createObject", objectType="EMPTY",
+                                  commandId="abcdef0123456789", requestedBy="nibu/hands", note="x" * 300)
+        label = "Brokkr nibu/hands: createObject abcdef01"
+        self.assertEqual(self.bpy.undo.pushes, [label])
+        self.assertEqual(receipt["undoLabel"], label)
+        self.assertEqual(receipt["requestedBy"], "nibu/hands")
+        self.assertEqual(len(receipt["note"]), 200)
+
+    def test_refusal_pushes_nothing(self):
+        receipt = self.run_action(action="createObject", objectType="BOGUS")
+        self.assertEqual(receipt["status"], "failed")
+        self.assertEqual(receipt["undoLabel"], "")
+        self.assertEqual(self.bpy.undo.pushes, [])
+
+    def test_read_action_pushes_nothing(self):
+        with unittest.mock.patch.object(bt, "READ_ACTIONS", ("createObject",)):
+            self.run_action(action="createObject", objectType="EMPTY")
+        self.assertEqual(self.bpy.undo.pushes, [])
+
+    def test_raise_after_admission_pushes_failed_step(self):
+        def boom(*a, **kw):
+            raise RuntimeError("half done")
+        self.bpy.ops.object.empty_add = boom
+        receipt = self.run_action(action="createObject", objectType="EMPTY", commandId="deadbeef99")
+        self.assertEqual(receipt["status"], "failed")
+        self.assertEqual(self.bpy.undo.pushes, ["Brokkr nibu/hands: createObject deadbeef (failed)"])
+
+    def test_agent_turn_flag_is_scoped(self):
+        seen = []
+        original = self.bpy.ops.object.empty_add
+        self.bpy.ops.object.empty_add = lambda *a, **kw: (seen.append(self.target.agent_turn), original(*a, **kw))[1]
+        self.run_action(action="createObject", objectType="EMPTY")
+        self.assertEqual(seen, [True])
+        self.assertFalse(self.target.agent_turn)
+
+    def test_operators_called_with_undo_false(self):
+        self.assertEqual(self.run_action(action="exportGltf", filepath="o.glb")["status"], "accepted")
+        self.assertEqual(self.run_action(action="importGltf", filepath="model.glb")["status"], "accepted")
+        self.assertEqual(self.run_action(action="renderStill", outputPath="r.png", engine="CYCLES")["status"], "accepted")
+        for kind in ("MESH", "LIGHT", "CAMERA", "EMPTY"):
+            self.assertEqual(self.run_action(action="createObject", objectType=kind)["status"], "accepted")
+        # the fake ops assert ("EXEC_DEFAULT", False); the source pattern pins the spelling too
+        bad = re.findall(r'bpy\.ops\.(?:mesh|object|import_scene|export_scene|render)\.[a-z_]+\((?!"EXEC_DEFAULT", False)',
+                         SOURCE.read_text(encoding="utf-8"))
+        self.assertEqual(bad, [])
+
+    # fix batch s1
+    def test_world_and_export_are_refused_in_edit_mode_render_is_not(self):
+        self.bpy.mesh.mode = "EDIT"
+        for action, fields in (("setWorld", {}), ("exportGltf", {"filepath": "o.glb"})):
+            receipt = self.run_action(action=action, **fields)
+            self.assertEqual(receipt["status"], "denied", action)
+            self.assertIn("Edit Mode", receipt["message"])
+        self.assertEqual(self.bpy.exported, [])
+        self.assertEqual(self.bpy.undo.pushes, [])
+        self.assertEqual(self.run_action(action="renderStill", outputPath="r.png", engine="CYCLES")["status"], "accepted")
+
+    def test_export_and_render_push_no_undo_step(self):
+        self.assertEqual(self.run_action(action="exportGltf", filepath="o.glb")["status"], "accepted")
+        receipt = self.run_action(action="renderStill", outputPath="r.png", engine="CYCLES")
+        self.assertEqual(receipt["status"], "accepted")
+        self.assertEqual(receipt["undoLabel"], "")
+        self.assertEqual(self.bpy.undo.pushes, [])
+
+    def test_returned_failed_receipt_pushes_nothing(self):
+        receipt = self.run_action(action="setObjectTransform", objectName="NoSuchObject", location=[1, 2, 3])
+        self.assertEqual(receipt["status"], "failed")
+        self.assertEqual(self.bpy.undo.pushes, [])
+
+    def test_denied_id_is_recorded_as_receipted(self):
+        self.bpy.mesh.mode = "EDIT"
+        self.assertEqual(self.run_action(action="createObject", objectType="EMPTY", commandId="denied-1")["status"], "denied")
+        self.bpy.mesh.mode = "OBJECT"
+        again = self.run_action(action="createObject", objectType="EMPTY", commandId="denied-1")
+        self.assertEqual(again["status"], "denied")
+        self.assertIn("single-use", again["message"])
+        self.assertEqual(self.bpy.created, [])
+
+    def test_undo_push_runs_under_the_first_window(self):
+        self.run_action(action="createObject", objectType="EMPTY")
+        self.assertEqual(self.bpy.undo.overrides, [{"window": self.bpy.undo.window}])
+
+    def test_push_failure_is_a_failed_receipt_and_never_reruns(self):
+        def broken(message):
+            raise RuntimeError("no undo stack")
+        self.bpy.ops.ed.undo_push = broken
+        receipt = self.run_action(action="createObject", objectType="EMPTY", commandId="push-fail-1")
+        self.assertEqual(receipt["status"], "failed")
+        self.assertIn("no undo stack", receipt["message"])
+        self.assertEqual(receipt["undoLabel"], "")
+        again = self.run_action(action="createObject", objectType="EMPTY", commandId="push-fail-1")
+        self.assertEqual(again["status"], "denied")
+        self.assertEqual(len(self.bpy.created), 1)
+
+    # fix batch s2
+    def test_no_scene_change_set_is_exactly_export_and_render(self):
+        self.assertEqual(bt.NO_SCENE_CHANGE_ACTIONS, ("exportGltf", "renderStill"))
+        receipt = self.run_action(action="setWorld", color=[0.1, 0.2, 0.3])
+        self.assertEqual(receipt["status"], "accepted")
+        self.assertEqual(len(self.bpy.undo.pushes), 1)
+
+    def test_malformed_command_ids_are_denied_without_raising(self):
+        for bad in (["x"], 7, 1.5, {"a": 1}, "", "a/b", "x.denied", "has space", "a" * 200, None, True):
+            receipt = self.run_action(action="createObject", objectType="EMPTY", commandId=bad)
+            self.assertEqual(receipt["status"], "denied", repr(bad))
+            self.assertIsInstance(receipt["commandId"], str)
+            self.assertRegex(receipt["commandId"], bt.COMMAND_ID_SHAPE.pattern, repr(bad))
+        self.assertEqual(self.bpy.created, [])
+        self.assertEqual(self.bpy.undo.pushes, [])
+
+    def test_trailing_newline_does_not_pass_the_id_shapes(self):
+        self.assertFalse(bt._valid_command_id("okid\n"))
+        receipt = self.run_action(action="createObject", objectType="EMPTY", commandId="okid\n")
+        self.assertEqual(receipt["status"], "denied")
+        receipt = self.run_action(action="createObject", objectType="EMPTY", requestedBy="nibu/hands\n")
+        self.assertEqual(receipt["status"], "denied")
+        self.assertEqual(self.bpy.created, [])
+
+    def test_load_cultmesh_pins_its_own_package_set(self):
+        # an unrelated module named like a CultLib package is a missing dependency, not "CultLib is absent"
+        self.assertEqual(bt.CULTLIB_PY_PACKAGES, ("cultcache-py", "cultnet-py", "cultmesh-py"))
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(root, ignore_errors=True))
+        src = root / "cultmesh-py" / "src" / "cultmesh_py"
+        src.mkdir(parents=True)
+        (src / "__init__.py").write_text("import cultnet_py")  # an own package that is absent here
+        saved = {k: sys.modules.pop(k) for k in ("cultmesh_py", "cultcache_py", "cultnet_py") if k in sys.modules}
+        saved_path = list(sys.path)
+        self.addCleanup(lambda: (sys.modules.update(saved), sys.path.__setitem__(slice(None), saved_path)))
+        with self.assertRaises(RuntimeError) as caught:
+            bt._load_cultmesh(str(root))
+        self.assertIn("requires CultLib's Python packages", str(caught.exception))
+
+    def test_debug_command_file_is_not_executed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            commands = Path(tmp) / "blender" / "commands"
+            commands.mkdir(parents=True)
+            door = commands / "door-1.json"
+            door.write_text('{"commandId": "door-1", "requestedBy": "nibu/hands", "action": "createObject", "objectType": "EMPTY"}')
+            node = FakeNode({})
+            docs = {"command_intent": "i", "command_receipt": "r"}
+            with unittest.mock.patch.object(self.target, "_open_node", return_value=(node, docs)):
+                receipts = self.target.drain_commands(self.context, "cache", "src", tmp)
+            self.assertEqual(receipts, [])
+            self.assertEqual(node.puts, [])
+            self.assertEqual(self.bpy.created, [])
+            self.assertTrue(door.exists())
+
+    def test_load_cultmesh_names_the_missing_module(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(root, ignore_errors=True))
+        src = root / "cultmesh-py" / "src" / "cultmesh_py"
+        src.mkdir(parents=True)
+        (src / "__init__.py").write_text("import brokkr_no_such_dependency_xyz")
+        saved = {k: sys.modules.pop(k) for k in ("cultmesh_py", "cultcache_py") if k in sys.modules}
+        saved_path = list(sys.path)
+        self.addCleanup(lambda: (sys.modules.update(saved), sys.path[:] == saved_path or sys.path.__setitem__(slice(None), saved_path)))
+        with self.assertRaises(RuntimeError) as caught:
+            bt._load_cultmesh(str(root))
+        self.assertIn("brokkr_no_such_dependency_xyz", str(caught.exception))
+        self.assertNotIn("requires CultLib's Python packages", str(caught.exception))
+
+
+class FakeNode:
+    """The node database drain_commands reads: intents, receipts, and what it puts and deletes."""
+    def __init__(self, intents, receipts=()):
+        self.docs = {bt.COMMAND_INTENT_SCHEMA: dict(intents), bt.COMMAND_RECEIPT_SCHEMA: dict(receipts)}
+        self.puts = []
+        self.deleted = []
+        self.database = self
+
+    def snapshot(self):
+        return {k: dict(v) for k, v in self.docs.items()}
+
+    def put(self, document, key, value):
+        self.puts.append((key, value))
+
+    def delete(self, document, key):
+        self.deleted.append(key)
+
+
+class DrainTests(unittest.TestCase):
+    setUp = ts.ActionTests.setUp
+    run_action = ts.ActionTests.run_action
+
+    def drain(self, node):
+        docs = {"command_intent": "i", "command_receipt": "r"}
+        with unittest.mock.patch.object(self.target, "_open_node", return_value=(node, docs)):
+            return self.target.drain_commands(self.context, "cache", "src")
+
+    def intent(self, cid, **fields):
+        return {"commandId": cid, "requestedBy": "nibu/hands", "action": "createObject", "objectType": "EMPTY", **fields}
+
+    def test_malformed_ids_in_the_queue_never_wedge_the_drain(self):
+        node = FakeNode({
+            "blender/commands/a-list": self.intent(["x"]),
+            "blender/commands/b-int": self.intent(7),
+            "blender/commands/c-good": self.intent("good-1"),
+        })
+        receipts = self.drain(node)  # must not raise
+        self.assertEqual(sorted(node.deleted), sorted(node.docs[bt.COMMAND_INTENT_SCHEMA]))
+        self.assertEqual([r["status"] for r in receipts], ["denied", "denied", "accepted"])
+        keys = [k for k, _ in node.puts]
+        self.assertTrue(all(isinstance(k, str) and "[" not in k for k in keys), keys)
+        self.assertIn("blender/receipts/good-1", keys)
+        bad = [v for k, v in node.puts if k != "blender/receipts/good-1"]
+        self.assertTrue(all("blender/commands/" in v["message"] for v in bad), [v["message"] for v in bad])
+
+    def test_drain_seeds_receipted_from_persisted_receipts(self):
+        old = {"blender/receipts/old-1": {"commandId": "old-1", "status": "accepted"}}
+        node = FakeNode({"blender/commands/old-1": self.intent("old-1")}, old)
+        receipts = self.drain(node)
+        self.assertEqual(receipts[0]["status"], "denied")
+        self.assertEqual(self.bpy.created, [])
+
+    def test_reused_id_never_overwrites_the_original_receipt(self):
+        node = FakeNode({"blender/commands/a": self.intent("dup-1"), "blender/commands/b": self.intent("dup-1")})
+        self.drain(node)
+        keys = [k for k, _ in node.puts]
+        self.assertEqual(keys.count("blender/receipts/dup-1"), 1)
+        self.assertEqual(dict(node.puts)["blender/receipts/dup-1"]["status"], "accepted")
+        denial = dict(node.puts)["blender/receipts/dup-1.denied"]
+        self.assertEqual(denial["status"], "denied")
+        self.assertEqual(sorted(node.deleted), ["blender/commands/a", "blender/commands/b"])
+
+
+if __name__ == "__main__":
+    unittest.main()

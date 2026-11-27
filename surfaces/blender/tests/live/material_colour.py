@@ -26,7 +26,7 @@ cube = bpy.context.active_object
 N = [0]
 def act(**cmd):
     N[0] += 1; cmd.setdefault("commandId", "c%d" % N[0]); cmd["action"] = "assignMaterial"; cmd["targetObjectName"] = cube.name
-    return t.execute_command(bpy.context, cmd)
+    return t.run_intent(bpy.context, dict(cmd, requestedBy="test/driver"))
 
 def base():
     return tuple(round(c, 6) for c in bpy.data.materials["oxide red"].node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value)
