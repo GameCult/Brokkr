@@ -33,7 +33,7 @@ The command prints the record count and leaves the source unwritten. Records a n
 CultLib's `cultnet-py` and `cultcache-py` import `msgpack`, and Blender's Python does
 not ship it. Install Brokkr as an extension so Blender installs it for you:
 `surfaces/blender/brokkr_bridge/blender_manifest.toml` lists the bundled wheel
-`wheels/msgpack-1.2.2-cp313-cp313-win_amd64.whl`, which Blender unpacks into the extension's own
+`wheels/msgpack-1.2.2-py3-none-any.whl`, which Blender unpacks into the extension's own
 site-packages when the extension is enabled. Build and install it:
 
 ```text
@@ -41,12 +41,21 @@ blender --command extension build --source-dir surfaces/blender/brokkr_bridge --
 blender --command extension install-file --repo user_default --enable <dist>/brokkr_bridge-0.2.0.zip
 ```
 
-The bundled wheel is msgpack 1.2.2 for CPython 3.13 on Windows x64 (Blender 5.3's Python),
-repacked from the installed package with its Apache-2.0 licence; the extension is therefore
-declared `windows-x64`, Blender 5.3 or newer. The C extension matters: CultLib at `baf4ecf7`
-fails on msgpack's pure-Python fallback. Linux and macOS wheels are not bundled yet: there,
-or in a plain add-on directory install, put `msgpack` into Blender's Python yourself. A
-CultLib package missing a module is reported by that module's name, not as a missing
+The wheel is one pure-Python msgpack, so the extension carries no platform restriction (Blender 5.3 or
+newer, any OS). msgpack then runs its pure-Python fallback, which CultLib `9fc4bdda` (PR #180) decodes.
+
+Wheel provenance: msgpack 1.2.2 as installed on the build host (CPython 3.13, the PyPI release; nothing
+was downloaded), repacked by `tools/build-msgpack-wheel.py` from its `msgpack/__init__.py`, `exceptions.py`,
+`ext.py` and `fallback.py` (the `_cmsgpack` C extension is left out) with the package's METADATA and
+Apache-2.0 `COPYING`. The repack is deterministic; rebuild and compare:
+
+```text
+python tools/build-msgpack-wheel.py <out-dir>
+sha256  0b53d2ea2e21782a670fc152bb104d97623cfa337940518016a6b7ded369af42  msgpack-1.2.2-py3-none-any.whl
+```
+
+In a plain add-on directory install the wheel is not unpacked: put `msgpack` into Blender's Python
+yourself. A CultLib package missing a module is reported by that module's name, not as a missing
 CultLib package.
 
 The default node cache is:

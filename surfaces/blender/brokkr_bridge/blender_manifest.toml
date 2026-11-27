@@ -6,10 +6,8 @@ tagline = "Brokkr command intents, receipts and snapshots over CultMesh"
 maintainer = "GameCult <noreply@gamecult.org>"
 type = "add-on"
 blender_version_min = "5.3.0"
-platforms = ["windows-x64"]
 license = ["SPDX:GPL-3.0-or-later"]
-# CultLib's cultnet-py and cultcache-py import msgpack; Blender's Python does not ship it. The wheel is
-# the installed msgpack 1.2.2 CPython 3.13 Windows build (Blender 5.3 runs Python 3.13). The C extension
-# matters: CultLib at baf4ecf7 fails on msgpack's pure-Python fallback (object_pairs_hook gets a generator).
-# Linux and macOS wheels are not bundled yet.
-wheels = ["./wheels/msgpack-1.2.2-cp313-cp313-win_amd64.whl"]
+# CultLib's cultnet-py and cultcache-py import msgpack; Blender's Python does not ship it. The wheel is one
+# pure-Python msgpack 1.2.2 (no C extension), so the extension is platform-independent; CultLib 9fc4bdda
+# (PR #180) decodes under msgpack's pure-Python fallback. Source and hash: docs/install.md.
+wheels = ["./wheels/msgpack-1.2.2-py3-none-any.whl"]

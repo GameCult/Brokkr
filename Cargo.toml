@@ -6,5 +6,5 @@ members = [
 ]
 
 [workspace.dependencies]
-cultcache-rs = { git = "https://github.com/GameCult/CultLib.git", rev = "baf4ecf78fae634fafef956d3b85420162c074bb", package = "cultcache-rs" }
+cultcache-rs = { git = "https://github.com/GameCult/CultLib.git", rev = "9fc4bdda6a8620f846b58e89ddf476f4676d3e89", package = "cultcache-rs" }
 

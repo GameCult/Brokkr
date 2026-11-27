@@ -136,7 +136,7 @@ dependencies = [
 [[package]]
 name = "cultcache-rs"
 version = "0.3.1"
-source = "git+https://github.com/GameCult/CultLib.git?rev=baf4ecf78fae634fafef956d3b85420162c074bb#baf4ecf78fae634fafef956d3b85420162c074bb"
+source = "git+https://github.com/GameCult/CultLib.git?rev=9fc4bdda6a8620f846b58e89ddf476f4676d3e89#9fc4bdda6a8620f846b58e89ddf476f4676d3e89"
 dependencies = [
  "anyhow",
  "chrono",
@@ -157,7 +157,7 @@ dependencies = [
 [[package]]
 name = "cultcache-rs-derive"
 version = "0.2.0"
-source = "git+https://github.com/GameCult/CultLib.git?rev=baf4ecf78fae634fafef956d3b85420162c074bb#baf4ecf78fae634fafef956d3b85420162c074bb"
+source = "git+https://github.com/GameCult/CultLib.git?rev=9fc4bdda6a8620f846b58e89ddf476f4676d3e89#9fc4bdda6a8620f846b58e89ddf476f4676d3e89"
 dependencies = [
  "proc-macro2",
  "quote",
