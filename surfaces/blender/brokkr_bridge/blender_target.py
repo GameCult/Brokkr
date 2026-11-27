@@ -228,7 +228,9 @@ class BrokkrBlenderTarget:
             if valid:
                 self._receipted.add(intent["commandId"])  # the id is spent: the sender resends under a new one
 
-        return stop_pending(node, documents["command_intent"], COMMAND_INTENT_SCHEMA, write, reason)
+        stopped = stop_pending(node, documents["command_intent"], COMMAND_INTENT_SCHEMA, write, reason)
+        self.pending_count = 0
+        return stopped
 
     def note_receipt(self, receipt: dict[str, Any]) -> None:
         self._recent.append(receipt)

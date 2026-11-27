@@ -195,6 +195,24 @@ class PresenceTests(StopFixture):
         self.target.load_recent_receipts("cache", "src")
         self.assertEqual([r["commandId"] for r in self.target.recent_receipts()], ["n1"])
 
+    def test_many_agents_inside_the_window_are_all_active_beyond_eight_receipts(self):
+        for n in range(20):
+            self.target.note_receipt(receipt(f"nibu/a{n}", "createObject", "accepted", 1, key=f"m{n}"))
+        self.assertEqual(len(self.target.active_agents()), 20)
+
+    def test_a_receipt_time_without_a_zone_is_read_as_utc(self):
+        fresh = receipt("nibu/naive", "createObject", "accepted", 1)
+        fresh["observedAt"] = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+        self.target.note_receipt(fresh)
+        self.assertEqual(self.target.active_agents(), ["nibu/naive"])
+
+    def test_pending_reads_zero_the_moment_stop_returns(self):
+        node = tat.FakeNode({"blender/commands/a": self.intent("a-1"), "blender/commands/b": self.intent("b-1")})
+        self.patched(node)
+        self.assertEqual(self.target.count_pending("cache", "src"), 2)
+        self.target.stop_pending("stopped by the operator", "cache", "src")
+        self.assertEqual(self.target.pending_count, 0)
+
     def test_pending_count_comes_from_the_node(self):
         node = tat.FakeNode({"blender/commands/a": self.intent("a"), "blender/commands/b": self.intent("b")})
         self.patched(node)
@@ -259,6 +277,11 @@ class PanelAndOperatorTests(unittest.TestCase):
         texts = [str(c.kwargs.get("text", "")) for c in layout.mock_calls if c.kwargs]
         joined = "\n".join(texts)
         self.assertIn("Agents", joined)
+        agents_at = [i for i, c in enumerate(layout.mock_calls) if c.kwargs.get("text") == "Agents"][0]
+        first_sync = [i for i, c in enumerate(layout.mock_calls) if c.args[:1] == ("brokkr.publish_object_sync",)][0]
+        first_other = [i for i, c in enumerate(layout.mock_calls) if str(c.kwargs.get("text", "")).startswith("Provider")][0]
+        self.assertLess(agents_at, first_other)  # directly under Stop agents, above everything else
+        self.assertLess(agents_at, first_sync)
         self.assertIn("nibu/hands", joined)
         self.assertIn("nibu/soul setLight stopped", joined)
         self.assertIn("nibu/hands createObject accepted", joined)
@@ -279,10 +302,13 @@ class TimerTests(unittest.TestCase):
         self.redraws = patch.start()
         self.addCleanup(patch.stop)
         addon.bpy.context = NS(preferences=NS(addons=NS(get=lambda name: NS(preferences=self.prefs))))
-        self.drains = []
+        self.drains, self.counts, self.stops = [], [], []
+        self.ran = 0
         self.target.drain_commands = lambda *a, **k: self.drains.append(k) or [1] * self.ran
-        self.target.count_pending = lambda *a: 0
+        self.target.count_pending = lambda *a: self.counts.append(a) or 0
+        self.target.stop_pending = lambda *a: self.stops.append(a) or 0
         self.target.configure_action_dirs = lambda *a: None
+        self.target._node = object()
 
     def test_the_timer_drains_one_intent_per_tick_so_stop_lands_between_them(self):
         self.ran = 1
@@ -294,11 +320,22 @@ class TimerTests(unittest.TestCase):
         self.ran = 0
         self.assertEqual(addon._auto_drain_commands(), 1.0)
 
-    def test_with_the_sink_off_the_timer_runs_nothing(self):
+    def test_with_the_sink_on_the_timer_keeps_the_pending_count_moving(self):
+        addon._auto_drain_commands()
+        self.assertEqual(len(self.counts), 1)
+
+    def test_with_the_sink_off_every_arriving_intent_is_answered_stopped_not_queued(self):
         self.prefs.auto_drain_commands = False
         self.ran = 1
         self.assertEqual(addon._auto_drain_commands(), 1.0)
         self.assertEqual(self.drains, [])
+        self.assertEqual([call[0] for call in self.stops], ["agent commands are off"])
+
+    def test_with_the_sink_off_and_no_node_open_the_timer_opens_nothing(self):
+        self.prefs.auto_drain_commands = False
+        self.target._node = None
+        addon._auto_drain_commands()
+        self.assertEqual((self.stops, self.drains, self.counts), ([], [], []))
 
 
 class NoPreferenceWritesTests(unittest.TestCase):

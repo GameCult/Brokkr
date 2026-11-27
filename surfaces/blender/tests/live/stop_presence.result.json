@@ -5,55 +5,53 @@
   {
    "name": "setup: server up, sink off, brokkr-ctl status shows agentCommandsEnabled: false",
    "ok": true,
-   "detail": "observedAt: 2026-11-27T20:37:49.797904+00:00\nblenderVersion: 5.3.0\nprojectPath: \nmode: OBJECT\nactiveScene: Scene\nactiveObjectName: Cube\nselectedObjectNames: [\"Cube\"]\nobjectCount: 3\nagentCommandsEnabled: false\n"
-  },
-  {
-   "name": "burst: 12 brokkr-ctl sends queue while the sink is off; nothing ran",
-   "ok": true,
-   "detail": [
-    12,
-    []
-   ]
+   "detail": "observedAt: 2026-11-27T20:52:54.171327+00:00\nblenderVersion: 5.3.0\nprojectPath: \nmode: OBJECT\nactiveScene: Scene\nactiveObjectName: Cube\nselectedObjectNames: [\"Cube\"]\nobjectCount: 3\nagentCommandsEnabled: false\n"
   },
   {
    "name": "sink on: the stored snapshot follows the toggle (agentCommandsEnabled: true)",
    "ok": true,
-   "detail": "observedAt: 2026-11-27T20:37:51.169335+00:00\nblenderVersion: 5.3.0\nprojectPath: \nmode: OBJECT\nactiveScene: Scene\nactiveObjectName: Cube\nselectedObjectNames: [\"Cube\"]\nobjectCount: 3\nagentCommandsEnabled: true\n"
+   "detail": "observedAt: 2026-11-27T20:52:54.505375+00:00\nblenderVersion: 5.3.0\nprojectPath: \nmode: OBJECT\nactiveScene: Scene\nactiveObjectName: Cube\nselectedObjectNames: [\"Cube\"]\nobjectCount: 3\nagentCommandsEnabled: true\n"
   },
   {
-   "name": "stop: every one of the 12 intents has a receipt, each accepted or stopped, none missing",
+   "name": "stop: every one of the 20 intents has a receipt, each accepted or stopped, none missing",
    "ok": true,
    "detail": {
-    "01a21eba859d7b21aa7e23791e640a17": "accepted",
-    "01a21eba85d175a083c1e8e542bbed1d": "accepted",
-    "01a21eba860f74f1b73c707054d48792": "stopped",
-    "01a21eba864b7881ba64c540fc461d4d": "stopped",
-    "01a21eba86a97292a71e1ca6d8acb2d8": "stopped",
-    "01a21eba86f2722093b458840f45af3a": "stopped",
-    "01a21eba87577fc1b50a0de908986e13": "stopped",
-    "01a21eba87b87f919b2dfac978be3b57": "stopped",
-    "01a21eba881c7a9286a621369083ac7b": "stopped",
-    "01a21eba886a7833ae7ff3224cdc4e29": "stopped",
-    "01a21eba88d978f3b5db769bb462f99b": "stopped",
-    "01a21eba897772009d540695cd6453cc": "stopped"
+    "01a21ec852a07e139e33eba7c8c21251": "accepted",
+    "01a21ec852b27442b17daac0eef61b81": "accepted",
+    "01a21ec852b47ae08561010021792ee2": "stopped",
+    "01a21ec852b77eb393c0f081d680b1d3": "stopped",
+    "01a21ec852ce78c0b66a2c2ce666f185": "stopped",
+    "01a21ec852cd7d30b8ec875ee4a9272e": "stopped",
+    "01a21ec852ce7582bff08d6a81921ee4": "stopped",
+    "01a21ec852e57a009ad0e186af6f0cfa": "stopped",
+    "01a21ec852e57cb3859bf2d738ef586a": "stopped",
+    "01a21ec852ec72c0bfd939a5bb39fde3": "stopped",
+    "01a21ec852ec78c28d7e16c9edc4cc07": "stopped",
+    "01a21ec8530772339db47b279044d6f5": "stopped",
+    "01a21ec853237550b1855dd0f0f27269": "stopped",
+    "01a21ec853347ac1b822f5d61ae8afcb": "stopped",
+    "01a21ec853457d418b3bd09272666916": "stopped",
+    "01a21ec853447c328eac215160e935d8": "stopped",
+    "01a21ec8535375309be1eec02df779f4": "stopped",
+    "01a21ec853577ba393761e10d99a14d5": "stopped",
+    "01a21ec853617913965abb873a2228b9": "stopped",
+    "01a21ec853617d41884613d8831720fe": "stopped"
    }
   },
   {
-   "name": "stop: the queue is empty and the sink is off",
+   "name": "stop: the queue is empty, the sink is off, Pending read 0 the moment Stop returned",
    "ok": true,
    "detail": [
     [],
-    "{'FINISHED'}"
+    "{'FINISHED'}",
+    0
    ]
   },
   {
-   "name": "stop: exactly the accepted intents ran, in key order, and the stopped ones left no object",
+   "name": "stop: exactly the accepted intents ran and the stopped ones left no object",
    "ok": true,
    "detail": [
-    [
-     "B00",
-     "B01"
-    ],
+    2,
     2
    ]
   },
@@ -61,15 +59,15 @@
    "name": "stop: each accepted intent is one labelled undo step the receipt names",
    "ok": true,
    "detail": [
-    "Brokkr nibu/hands: createObject 1e640a17",
-    "Brokkr nibu/hands: createObject 42bbed1d"
+    "Brokkr nibu/hands: createObject c8c21251",
+    "Brokkr nibu/hands: createObject eef61b81"
    ]
   },
   {
-   "name": "stop: stopped receipts say who, what and why, and were never given an undo label",
+   "name": "stop: stopped receipts say who, what and why, and never carry an undo label",
    "ok": true,
    "detail": [
-    "Stopped (stopped by the operator); the intent was not run and nothing was changed."
+    "Stopped (stopped by the operator); the intent was "
    ]
   },
   {
@@ -89,7 +87,25 @@
   {
    "name": "stop: brokkr-ctl status now reads agentCommandsEnabled: false",
    "ok": true,
-   "detail": "observedAt: 2026-11-27T20:37:52.309838+00:00\nblenderVersion: 5.3.0\nprojectPath: \nmode: OBJECT\nactiveScene: Scene\nactiveObjectName: B01\nselectedObjectNames: [\"B01\"]\nobjectCount: 5\nagentCommandsEnabled: false\n"
+   "detail": "observedAt: 2026-11-27T20:52:55.144050+00:00\nblenderVersion: 5.3.0\nprojectPath: \nmode: OBJECT\nactiveScene: Scene\nactiveObjectName: B01\nselectedObjectNames: [\"B01\"]\nobjectCount: 5\nagentCommandsEnabled: false\n"
+  },
+  {
+   "name": "sink off: a send after Stop is answered stopped at once (wait exit 3, 'agent commands are off'), nothing queued",
+   "ok": true,
+   "detail": [
+    3,
+    0.6096086502075195,
+    "commandId: 01a21ec8598f754383d402238c3af85d\naction: createObject\ncommandId: 01a21ec8598f754383d402238c3af85d\nmessage: Stopped (agent commands are off); the intent was not run and nothing was changed.\nnote: late\nobjectName: \nobservedAt: 2026-11-27T20:52:56.732437+00:00\nrequestedBy: nibu/hands\nschema: brokkr.blender.command_receipt.v0\nstatus: stopped\nundoLabel: \n"
+   ]
+  },
+  {
+   "name": "re-enable: nothing queued fires; the late intent never runs",
+   "ok": true,
+   "detail": [
+    [],
+    [],
+    0
+   ]
   },
   {
    "name": "stop + Ctrl+Z: one undo takes back the last agent step, nothing else",
@@ -100,9 +116,9 @@
    ]
   },
   {
-   "name": "panel mid-burst: the agent is active, intents are pending, accepted receipts show note and undo label",
+   "name": "panel mid-burst: Agents is first under Stop, the agent is active, accepted receipts show note and undo label, each once",
    "ok": true,
-   "detail": "Provider: brokkr.blender_editor\nTool: blender-editor\nBroker: cultmesh://brokkr\nNode: F:\\aeth-wt\\live3-proof\\scratch\\stop.ccmp\nServer: cultnet://127.0.0.1:53223\nBind: 127.0.0.1:53223\ncultmesh_py loaded from: F:\\aeth-wt\\brokkr-pins-cultlib\\packages\\cultmesh-py\\src\\cultmesh_py\\__init__.py\nObject Sync\nTimeline / Cinemachine\nAd Hoc Sync Var\nObjects: 3\nMaterials: 2\nSelected: 1\nAgents\nAgent commands: on\nActive: nibu/hands\nPending: 11\nnibu/hands createObject accepted\n    burst\n    Brokkr nibu/hands: createObject 42bbed1d\nnibu/hands createObject accepted\n    burst\n    Brokkr nibu/hands: createObject 1e640a17"
+   "detail": "Agents\nAgent commands: on\nActive: nibu/hands\nPending: 18\nnibu/hands createObject accepted\n    burst\n    Brokkr nibu/hands: createObject eef61b81\nnibu/hands createObject accepted\n    burst\n    Brokkr nibu/hands: createObject c8c21251\nProvider: brokkr.blender_editor\nTool: blender-editor\nBroker: cultmesh://brokkr\nNode: F:\\aeth-wt\\live3-proof\\scratch\\stop.ccmp\nServer: cultnet://127.0.0.1:55445\nBind: 127.0.0.1:55445\ncultmesh_py loaded from: F:\\aeth-wt\\brokkr-pins-cultlib\\packages\\cultmesh-py\\src\\cultmesh_py\\__init__.py\nObject Sync\nTimeline / Cinemachine\nAd Hoc Sync Var\nObjects: 3\nMaterials: 2\nSelected: 1"
   },
   {
    "name": "panel after Stop: Stop agents is the first operator drawn",
@@ -116,12 +132,12 @@
   {
    "name": "panel after Stop: commands off, pending 0, the stopped receipts listed with who and what",
    "ok": true,
-   "detail": "Provider: brokkr.blender_editor\nTool: blender-editor\nBroker: cultmesh://brokkr\nNode: F:\\aeth-wt\\live3-proof\\scratch\\stop.ccmp\nServer: cultnet://127.0.0.1:53223\nBind: 127.0.0.1:53223\ncultmesh_py loaded from: F:\\aeth-wt\\brokkr-pins-cultlib\\packages\\cultmesh-py\\src\\cultmesh_py\\__init__.py\nObject Sync\nTimeline / Cinemachine\nAd Hoc Sync Var\nObjects: 5\nMaterials: 2\nSelected: 1\nAgents\nAgent commands: off\nActive: nibu/hands\nPending: 0\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst"
+   "detail": "Agents\nAgent commands: off\nActive: nibu/hands\nPending: 0\nnibu/hands createObject stopped\n    late\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nProvider: brokkr.blender_editor\nTool: blender-editor\nBroker: cultmesh://brokkr\nNode: F:\\aeth-wt\\live3-proof\\scratch\\stop.ccmp\nServer: cultnet://127.0.0.1:55445\nBind: 127.0.0.1:55445\ncultmesh_py loaded from: F:\\aeth-wt\\brokkr-pins-cultlib\\packages\\cultmesh-py\\src\\cultmesh_py\\__init__.py\nObject Sync\nTimeline / Cinemachine\nAd Hoc Sync Var\nObjects: 4\nMaterials: 2\nSelected: 1"
   },
   {
-   "name": "server stop: three intents queued behind a running server, sink off",
+   "name": "server stop: three intents queued behind a running server, sink on",
    "ok": true,
-   "detail": null
+   "detail": 3
   },
   {
    "name": "server stop: the same path gives each a stopped receipt naming 'server stopped'",
@@ -151,115 +167,149 @@
  ],
  "notes": {
   "states": {
-   "01a21eba859d7b21aa7e23791e640a17": "accepted",
-   "01a21eba85d175a083c1e8e542bbed1d": "accepted",
-   "01a21eba860f74f1b73c707054d48792": "stopped",
-   "01a21eba864b7881ba64c540fc461d4d": "stopped",
-   "01a21eba86a97292a71e1ca6d8acb2d8": "stopped",
-   "01a21eba86f2722093b458840f45af3a": "stopped",
-   "01a21eba87577fc1b50a0de908986e13": "stopped",
-   "01a21eba87b87f919b2dfac978be3b57": "stopped",
-   "01a21eba881c7a9286a621369083ac7b": "stopped",
-   "01a21eba886a7833ae7ff3224cdc4e29": "stopped",
-   "01a21eba88d978f3b5db769bb462f99b": "stopped",
-   "01a21eba897772009d540695cd6453cc": "stopped"
+   "01a21ec852a07e139e33eba7c8c21251": "accepted",
+   "01a21ec852b27442b17daac0eef61b81": "accepted",
+   "01a21ec852b47ae08561010021792ee2": "stopped",
+   "01a21ec852b77eb393c0f081d680b1d3": "stopped",
+   "01a21ec852ce78c0b66a2c2ce666f185": "stopped",
+   "01a21ec852cd7d30b8ec875ee4a9272e": "stopped",
+   "01a21ec852ce7582bff08d6a81921ee4": "stopped",
+   "01a21ec852e57a009ad0e186af6f0cfa": "stopped",
+   "01a21ec852e57cb3859bf2d738ef586a": "stopped",
+   "01a21ec852ec72c0bfd939a5bb39fde3": "stopped",
+   "01a21ec852ec78c28d7e16c9edc4cc07": "stopped",
+   "01a21ec8530772339db47b279044d6f5": "stopped",
+   "01a21ec853237550b1855dd0f0f27269": "stopped",
+   "01a21ec853347ac1b822f5d61ae8afcb": "stopped",
+   "01a21ec853457d418b3bd09272666916": "stopped",
+   "01a21ec853447c328eac215160e935d8": "stopped",
+   "01a21ec8535375309be1eec02df779f4": "stopped",
+   "01a21ec853577ba393761e10d99a14d5": "stopped",
+   "01a21ec853617913965abb873a2228b9": "stopped",
+   "01a21ec853617d41884613d8831720fe": "stopped"
   },
-  "at_stop_receipted": 2,
+  "stop_reasons": [
+   "Stopped (stopped by the operator); the intent wa"
+  ],
   "wait_exits": {
-   "01a21eba859d7b21aa7e23791e640a17": [
+   "01a21ec852a07e139e33eba7c8c21251": [
     "accepted",
     0
    ],
-   "01a21eba85d175a083c1e8e542bbed1d": [
+   "01a21ec852b27442b17daac0eef61b81": [
     "accepted",
     0
    ],
-   "01a21eba860f74f1b73c707054d48792": [
+   "01a21ec852b47ae08561010021792ee2": [
     "stopped",
     3
    ],
-   "01a21eba864b7881ba64c540fc461d4d": [
+   "01a21ec852b77eb393c0f081d680b1d3": [
     "stopped",
     3
    ],
-   "01a21eba86a97292a71e1ca6d8acb2d8": [
+   "01a21ec852ce78c0b66a2c2ce666f185": [
     "stopped",
     3
    ],
-   "01a21eba86f2722093b458840f45af3a": [
+   "01a21ec852cd7d30b8ec875ee4a9272e": [
     "stopped",
     3
    ],
-   "01a21eba87577fc1b50a0de908986e13": [
+   "01a21ec852ce7582bff08d6a81921ee4": [
     "stopped",
     3
    ],
-   "01a21eba87b87f919b2dfac978be3b57": [
+   "01a21ec852e57a009ad0e186af6f0cfa": [
     "stopped",
     3
    ],
-   "01a21eba881c7a9286a621369083ac7b": [
+   "01a21ec852e57cb3859bf2d738ef586a": [
     "stopped",
     3
    ],
-   "01a21eba886a7833ae7ff3224cdc4e29": [
+   "01a21ec852ec72c0bfd939a5bb39fde3": [
     "stopped",
     3
    ],
-   "01a21eba88d978f3b5db769bb462f99b": [
+   "01a21ec852ec78c28d7e16c9edc4cc07": [
     "stopped",
     3
    ],
-   "01a21eba897772009d540695cd6453cc": [
+   "01a21ec8530772339db47b279044d6f5": [
+    "stopped",
+    3
+   ],
+   "01a21ec853237550b1855dd0f0f27269": [
+    "stopped",
+    3
+   ],
+   "01a21ec853347ac1b822f5d61ae8afcb": [
+    "stopped",
+    3
+   ],
+   "01a21ec853457d418b3bd09272666916": [
+    "stopped",
+    3
+   ],
+   "01a21ec853447c328eac215160e935d8": [
+    "stopped",
+    3
+   ],
+   "01a21ec8535375309be1eec02df779f4": [
+    "stopped",
+    3
+   ],
+   "01a21ec853577ba393761e10d99a14d5": [
+    "stopped",
+    3
+   ],
+   "01a21ec853617913965abb873a2228b9": [
+    "stopped",
+    3
+   ],
+   "01a21ec853617d41884613d8831720fe": [
     "stopped",
     3
    ]
   },
+  "late": {
+   "exit": 3,
+   "seconds": 0.61,
+   "out": "commandId: 01a21ec8598f754383d402238c3af85d\naction: createObject\ncommandId: 01a21ec8598f754383d402238c3af85d\nmessage: Stopped (agent commands are off); the intent was not run and nothing was changed.\nnote: late\nobjectName: \nobservedAt: 2026-11-27T20:52:56.732437+00:00\nrequestedBy: nibu/hands\nschema: brokkr.blender.command_receipt.v0\nstatus: stopped\nundoLabel: \n"
+  },
   "panel_before_stop": [
+   "Agents",
+   "Agent commands: on",
+   "Active: nibu/hands",
+   "Pending: 18",
+   "nibu/hands createObject accepted",
+   "    burst",
+   "    Brokkr nibu/hands: createObject eef61b81",
+   "nibu/hands createObject accepted",
+   "    burst",
+   "    Brokkr nibu/hands: createObject c8c21251",
    "Provider: brokkr.blender_editor",
    "Tool: blender-editor",
    "Broker: cultmesh://brokkr",
    "Node: F:\\aeth-wt\\live3-proof\\scratch\\stop.ccmp",
-   "Server: cultnet://127.0.0.1:53223",
-   "Bind: 127.0.0.1:53223",
+   "Server: cultnet://127.0.0.1:55445",
+   "Bind: 127.0.0.1:55445",
    "cultmesh_py loaded from: F:\\aeth-wt\\brokkr-pins-cultlib\\packages\\cultmesh-py\\src\\cultmesh_py\\__init__.py",
    "Object Sync",
    "Timeline / Cinemachine",
    "Ad Hoc Sync Var",
    "Objects: 3",
    "Materials: 2",
-   "Selected: 1",
-   "Agents",
-   "Agent commands: on",
-   "Active: nibu/hands",
-   "Pending: 11",
-   "nibu/hands createObject accepted",
-   "    burst",
-   "    Brokkr nibu/hands: createObject 42bbed1d",
-   "nibu/hands createObject accepted",
-   "    burst",
-   "    Brokkr nibu/hands: createObject 1e640a17"
+   "Selected: 1"
   ],
   "panel_labels": [
-   "Provider: brokkr.blender_editor",
-   "Tool: blender-editor",
-   "Broker: cultmesh://brokkr",
-   "Node: F:\\aeth-wt\\live3-proof\\scratch\\stop.ccmp",
-   "Server: cultnet://127.0.0.1:53223",
-   "Bind: 127.0.0.1:53223",
-   "cultmesh_py loaded from: F:\\aeth-wt\\brokkr-pins-cultlib\\packages\\cultmesh-py\\src\\cultmesh_py\\__init__.py",
-   "Object Sync",
-   "Timeline / Cinemachine",
-   "Ad Hoc Sync Var",
-   "Objects: 5",
-   "Materials: 2",
-   "Selected: 1",
    "Agents",
    "Agent commands: off",
    "Active: nibu/hands",
    "Pending: 0",
    "nibu/hands createObject stopped",
-   "    burst",
+   "    late",
    "nibu/hands createObject stopped",
    "    burst",
    "nibu/hands createObject stopped",
@@ -273,7 +323,20 @@
    "nibu/hands createObject stopped",
    "    burst",
    "nibu/hands createObject stopped",
-   "    burst"
+   "    burst",
+   "Provider: brokkr.blender_editor",
+   "Tool: blender-editor",
+   "Broker: cultmesh://brokkr",
+   "Node: F:\\aeth-wt\\live3-proof\\scratch\\stop.ccmp",
+   "Server: cultnet://127.0.0.1:55445",
+   "Bind: 127.0.0.1:55445",
+   "cultmesh_py loaded from: F:\\aeth-wt\\brokkr-pins-cultlib\\packages\\cultmesh-py\\src\\cultmesh_py\\__init__.py",
+   "Object Sync",
+   "Timeline / Cinemachine",
+   "Ad Hoc Sync Var",
+   "Objects: 4",
+   "Materials: 2",
+   "Selected: 1"
   ]
  },
  "ok": true

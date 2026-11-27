@@ -75,9 +75,12 @@ after `Start Server`.
 every pending intent a `stopped` receipt without running it: the same path as `Start Server` and `Stop Server`.
 Only the operator turns the sink on; no intent writes add-on preferences. The timer runs one intent per tick, so
 Stop lands between two intents; an action already running finishes as one undo step, and `Ctrl+Z` takes it back.
-A stopped intent's id is spent: the agent resends under a new id once the operator turns the sink back on.
+A stopped intent's id is spent. While the sink is off the add-on answers every intent that arrives with a
+`stopped` receipt ("agent commands are off") at once, so `brokkr-ctl wait` exits 3 and nothing queues to fire when
+the operator turns the sink back on. The answer needs a node the add-on has opened (a running server or a published
+snapshot).
 
-The `Agents` section lists the agents active in the last five minutes (distinct `requestedBy` among receipts),
+The `Agents` section sits directly under Stop agents and lists the agents active in the last five minutes (distinct `requestedBy` among receipts),
 the number of pending intents, and the last eight receipts as `<requestedBy> <action> <status>` with their note and
 undo label. It is a display cache of the node's receipts, rebuilt from the node on first draw. The host snapshot
 carries `agentCommandsEnabled`, which `brokkr-ctl blender status` prints.

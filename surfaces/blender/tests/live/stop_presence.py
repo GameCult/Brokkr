@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import traceback
 from pathlib import Path
 
@@ -50,12 +51,20 @@ def ctl(*args):
     return done.returncode, done.stdout
 
 
+SEND = ["send", "createObject", "--set", 'objectType="EMPTY"']
+
+
 def send(name, note):
-    code, out = ctl("send", "createObject", "--set", 'objectType="EMPTY"', "--set", f'name="{name}"',
-                    "--note", note, "--no-wait")
+    code, out = ctl(*SEND, "--set", f'name="{name}"', "--note", note, "--no-wait")
     match = re.search(r"commandId:\s*(\S+)", out)
     assert code == 0 and match, (code, out)
     return match.group(1)
+
+
+def spawn(name, note):
+    """A brokkr-ctl send that runs beside Blender's timers: the sender is another process, as an agent is."""
+    return subprocess.Popen([CTL, "blender", *SEND, "--set", f'name="{name}"', "--note", note, "--no-wait"],
+                            env=ENV, stdout=subprocess.PIPE, text=True)
 
 
 def receipts():
@@ -96,6 +105,8 @@ def panel():
 
 
 # ---- steps -------------------------------------------------------------------------------------------------
+BURST = 20
+
 
 def s_setup():
     with win():
@@ -107,16 +118,10 @@ def s_setup():
 
 
 def s_burst():
-    S["ids"] = [send(f"B{n:02d}", "burst") for n in range(12)]
-    adapter.count_pending(CACHE, prefs.cultlib_py_src)
-    check("burst: 12 brokkr-ctl sends queue while the sink is off; nothing ran",
-          len(pending()) == 12 and not empties("B") and adapter.pending_count == 12, [len(pending()), empties("B")])
-
-
-def s_sink_on():
     prefs.auto_drain_commands = True  # the operator ticks the sink
     code, out = ctl("status")
     check("sink on: the stored snapshot follows the toggle (agentCommandsEnabled: true)", "agentCommandsEnabled: true" in out, out)
+    S["procs"] = [spawn(f"B{n:02d}", "burst") for n in range(BURST)]
 
 
 def started():
@@ -128,68 +133,103 @@ def s_stop():
     S["panel_before"] = panel().labels  # what she sees the moment before she presses Stop, mid-burst
     with win():
         S["stop_result"] = bpy.ops.brokkr.stop_agents()
-    S["after_stop_pending"] = pending()
-    
+    S["pending_after_stop"] = adapter.pending_count
+
+
+def finished():
+    return all(p.poll() is not None for p in S["procs"]) and pending() == []
+
 
 def s_after_stop():
+    ids = []
+    for proc in S["procs"]:
+        match = re.search(r"commandId:\s*(\S+)", proc.stdout.read())
+        ids.append(match.group(1))
+    S["ids"] = ids
     rs = receipts()
-    ours = {i: rs.get(i) for i in S["ids"]}
-    states = {i: (r or {}).get("status") for i, r in ours.items()}
-    accepted = [i for i, s in states.items() if s == "accepted"]
-    stopped = [i for i, s in states.items() if s == "stopped"]
+    states = {i: (rs.get(i) or {}).get("status") for i in ids}
+    accepted = [i for i, st in states.items() if st == "accepted"]
+    stopped = [i for i, st in states.items() if st == "stopped"]
     R["notes"]["states"] = states
-    R["notes"]["at_stop_receipted"] = len(S["at_stop"])
-    check("stop: every one of the 12 intents has a receipt, each accepted or stopped, none missing",
-          len(accepted) + len(stopped) == 12 and len(stopped) >= 1 and len(accepted) >= 2, states)
-    check("stop: the queue is empty and the sink is off", pending() == [] and prefs.auto_drain_commands is False
-          and S["stop_result"] == {"FINISHED"}, [pending(), S["stop_result"]])
-    check("stop: exactly the accepted intents ran, in key order, and the stopped ones left no object",
-          len(empties("B")) == len(accepted), [empties("B"), len(accepted)])
+    check("stop: every one of the 20 intents has a receipt, each accepted or stopped, none missing",
+          len(accepted) + len(stopped) == BURST and len(stopped) >= 1 and len(accepted) >= 2, states)
+    check("stop: the queue is empty, the sink is off, Pending read 0 the moment Stop returned",
+          pending() == [] and prefs.auto_drain_commands is False and S["stop_result"] == {"FINISHED"}
+          and S["pending_after_stop"] == 0, [pending(), S["stop_result"], S["pending_after_stop"]])
+    check("stop: exactly the accepted intents ran and the stopped ones left no object",
+          len(empties("B")) == len(accepted), [len(empties("B")), len(accepted)])
     check("stop: each accepted intent is one labelled undo step the receipt names",
           all(rs[i]["undoLabel"].startswith("Brokkr nibu/hands: createObject ") for i in accepted),
           [rs[i]["undoLabel"] for i in accepted][:3])
-    check("stop: stopped receipts say who, what and why, and were never given an undo label",
+    check("stop: stopped receipts say who, what and why, and never carry an undo label",
           all(rs[i]["requestedBy"] == "nibu/hands" and rs[i]["action"] == "createObject" and rs[i]["undoLabel"] == ""
-              and "stopped by the operator" in rs[i]["message"] for i in stopped), [rs[i]["message"] for i in stopped][:1])
-    exits = {}
-    for i in S["ids"]:
-        code, out = ctl("wait", i, "--timeout", "5")
-        exits[i] = (states[i], code)
+              and ("stopped by the operator" in rs[i]["message"] or "agent commands are off" in rs[i]["message"])
+              for i in stopped), sorted({rs[i]["message"][:50] for i in stopped}))
+    R["notes"]["stop_reasons"] = sorted({rs[i]["message"][:48] for i in stopped})
+    exits = {i: (states[i], ctl("wait", i, "--timeout", "5")[0]) for i in ids}
     R["notes"]["wait_exits"] = exits
     check("stop: brokkr-ctl wait exits 0 for accepted and the distinct 3 for stopped",
           all(code == (0 if st == "accepted" else 3) for st, code in exits.values()), sorted(set(exits.values())))
     code, out = ctl("status")
     check("stop: brokkr-ctl status now reads agentCommandsEnabled: false", "agentCommandsEnabled: false" in out, out)
-    S["accepted"], S["stopped"] = accepted, stopped
 
 
-def s_undo():
+def s_late():
+    """An agent that never saw Stop sends again and waits: the add-on's timer answers at once, nothing queues."""
+    S["late_began"] = time.time()
+    S["late"] = subprocess.Popen([CTL, "blender", *SEND, "--set", 'name="Late"', "--note", "late", "--timeout", "10"],
+                                 env=ENV, stdout=subprocess.PIPE, text=True)
+
+
+def late_done():
+    return S["late"].poll() is not None
+
+
+def s_late_check():
+    took = time.time() - S["late_began"]
+    out = S["late"].stdout.read()
+    code = S["late"].returncode
+    R["notes"]["late"] = {"exit": code, "seconds": round(took, 2), "out": out}
+    check("sink off: a send after Stop is answered stopped at once (wait exit 3, 'agent commands are off'), nothing queued",
+          code == 3 and took < 5 and "agent commands are off" in out and pending() == [] and not empties("Late"),
+          [code, took, out])
+    S["receipt_count"] = len(receipts())
+    prefs.auto_drain_commands = True  # she turns the sink back on
+
+
+def s_reenabled():
+    check("re-enable: nothing queued fires; the late intent never runs",
+          pending() == [] and not empties("Late") and len(receipts()) == S["receipt_count"],
+          [pending(), empties("Late"), len(receipts()) - S["receipt_count"]])
     before = len(empties("B"))
     with win():
         bpy.ops.ed.undo()
-    after = len(empties("B"))
-    check("stop + Ctrl+Z: one undo takes back the last agent step, nothing else", before - after == 1, [before, after])
+    check("stop + Ctrl+Z: one undo takes back the last agent step, nothing else", before - len(empties("B")) == 1,
+          [before, len(empties("B"))])
 
 
 def s_panel():
     before = "\n".join(S["panel_before"])
     R["notes"]["panel_before_stop"] = S["panel_before"]
-    check("panel mid-burst: the agent is active, intents are pending, accepted receipts show note and undo label",
-          "Active: nibu/hands" in before and "Agent commands: on" in before and re.search(r"Pending: [1-9]", before)
+    check("panel mid-burst: Agents is first under Stop, the agent is active, accepted receipts show note and undo label, each once",
+          S["panel_before"].index("Agents") < S["panel_before"].index("Provider: brokkr.blender_editor")
+          and "Active: nibu/hands" in before and "Agent commands: on" in before
           and "nibu/hands createObject accepted" in before and "burst" in before
           and "Brokkr nibu/hands: createObject" in before
-          and before.count("createObject accepted") == len(S["at_stop"]), before)  # each receipt listed once
+          and before.count("createObject accepted") == len(S["at_stop"]), before)
+    prefs.auto_drain_commands = False
     layout = panel()
     text = "\n".join(layout.labels)
     R["notes"]["panel_labels"] = layout.labels
     check("panel after Stop: Stop agents is the first operator drawn", layout.operators[:1] == ["brokkr.stop_agents"], layout.operators[:3])
     check("panel after Stop: commands off, pending 0, the stopped receipts listed with who and what",
           "Agent commands: off" in text and "Pending: 0" in text and "nibu/hands createObject stopped" in text, text)
+    prefs.auto_drain_commands = True
 
 
 def s_server_stop():
-    S["ids2"] = [send(f"S{n}", "server-stop") for n in range(3)]
-    check("server stop: three intents queued behind a running server, sink off", len(pending()) == 3)
+    S["ids2"] = [send(f"S{n}", "server-stop") for n in range(3)]  # the sender blocks Blender's thread: they cannot drain yet
+    check("server stop: three intents queued behind a running server, sink on", len(pending()) == 3, len(pending()))
     with win():
         bpy.ops.brokkr.stop_server()
     rs = receipts()
@@ -225,7 +265,7 @@ def write():
 
 
 # The add-on's own timer drains between our ticks. Stop is pressed as soon as two receipts exist, so the burst
-# is cut in the middle.
+# is cut in the middle; sends that arrive after it meet a sink that is off.
 def runner():
     global i
     try:
@@ -239,10 +279,14 @@ def runner():
                 s_stop()
                 i += 1
             return 0.005
+        if step in ("wait-done", "wait-late"):
+            if (finished if step == "wait-done" else late_done)():
+                i += 1
+            return 0.1
         step()
         i += 1
         write()
-        return 0.5 if step is not s_sink_on else 0.005
+        return 0.005 if step is s_burst else 0.5
     except Exception:
         R.setdefault("errors", []).append({"step": i, "error": traceback.format_exc()})
         write()
@@ -250,5 +294,6 @@ def runner():
         return None
 
 
-steps = [s_setup, s_burst, s_sink_on, "wait-two", s_after_stop, s_undo, s_panel, s_server_stop, s_server_start, s_final]
+steps = [s_setup, s_burst, "wait-two", "wait-done", s_after_stop, s_late, "wait-late", s_late_check, s_reenabled, s_panel,
+         s_server_stop, s_server_start, s_final]
 bpy.app.timers.register(runner, first_interval=3.0)

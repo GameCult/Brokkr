@@ -355,6 +355,21 @@ class BROKKR_PT_status(bpy.types.Panel):
         stop.scale_y = 1.6
         stop.operator("brokkr.stop_agents", icon="CANCEL")
 
+        if adapter.node_open and not adapter.receipts_loaded:
+            adapter.load_recent_receipts(prefs.cultmesh_cache_path, prefs.cultlib_py_src)
+        agents_box = layout.box()
+        agents_box.label(text="Agents")
+        agents_box.label(text=f"Agent commands: {'on' if prefs.auto_drain_commands else 'off'}")
+        active = adapter.active_agents()
+        agents_box.label(text=f"Active: {', '.join(active)}" if active else "Active: none in the last 5 minutes")
+        agents_box.label(text=f"Pending: {adapter.pending_count}")
+        for item in adapter.recent_receipts():
+            agents_box.label(text=f"{item.get('requestedBy') or '?'} {item.get('action', '')} {item.get('status', '')}")
+            if item.get("note"):
+                agents_box.label(text=f"    {item['note']}")
+            if item.get("undoLabel"):
+                agents_box.label(text=f"    {item['undoLabel']}")
+
         layout.label(text=f"Provider: {PROVIDER_ID}")
         layout.label(text=f"Tool: {TOOL_KIND}")
         layout.label(text=f"Broker: {prefs.broker_uri}")
@@ -430,21 +445,6 @@ class BROKKR_PT_status(bpy.types.Panel):
             layout.label(text=f"Objects: {adapter.last_snapshot.get('objectCount', 0)}")
             layout.label(text=f"Materials: {adapter.last_snapshot.get('materialCount', 0)}")
             layout.label(text=f"Selected: {len(adapter.last_snapshot.get('selectedObjectNames', []))}")
-
-        if adapter.node_open and not adapter.receipts_loaded:
-            adapter.load_recent_receipts(prefs.cultmesh_cache_path, prefs.cultlib_py_src)
-        agents_box = layout.box()
-        agents_box.label(text="Agents")
-        agents_box.label(text=f"Agent commands: {'on' if prefs.auto_drain_commands else 'off'}")
-        active = adapter.active_agents()
-        agents_box.label(text=f"Active: {', '.join(active)}" if active else "Active: none in the last 5 minutes")
-        agents_box.label(text=f"Pending: {adapter.pending_count}")
-        for item in adapter.recent_receipts():
-            agents_box.label(text=f"{item.get('requestedBy') or '?'} {item.get('action', '')} {item.get('status', '')}")
-            if item.get("note"):
-                agents_box.label(text=f"    {item['note']}")
-            if item.get("undoLabel"):
-                agents_box.label(text=f"    {item['undoLabel']}")
 
         if adapter.last_auto_drain_error:
             layout.separator()
@@ -688,16 +688,19 @@ def _auto_drain_commands():
     pending_before = adapter.pending_count
     try:
         if adapter.node_open:
-            adapter.count_pending(prefs.cultmesh_cache_path, prefs.cultlib_py_src)
-        if prefs.auto_drain_commands:
-            adapter.configure_action_dirs(prefs.import_dir, prefs.output_dir)
-            ran = len(adapter.drain_commands(
-                context,
-                prefs.cultmesh_cache_path,
-                prefs.cultlib_py_src,
-                prefs.debug_mirror_root,
-                limit=1,
-            ))
+            if prefs.auto_drain_commands:
+                adapter.configure_action_dirs(prefs.import_dir, prefs.output_dir)
+                ran = len(adapter.drain_commands(
+                    context,
+                    prefs.cultmesh_cache_path,
+                    prefs.cultlib_py_src,
+                    prefs.debug_mirror_root,
+                    limit=1,
+                ))
+                adapter.count_pending(prefs.cultmesh_cache_path, prefs.cultlib_py_src)
+            else:  # the add-on owns the sink, so it answers: nothing queues to fire on re-enable
+                adapter.stop_pending("agent commands are off", prefs.cultmesh_cache_path,
+                                     prefs.cultlib_py_src, prefs.debug_mirror_root)
         adapter.last_auto_drain_error = ""
     except Exception as exc:
         adapter.last_auto_drain_error = str(exc)
