@@ -544,8 +544,11 @@ class NodeActionTests(unittest.TestCase):
         tree = self.chain()
         self.accepted(action="removeNode", treeKey="G", id="b")
         self.assertEqual([n.get("brokkr_id") for n in tree.nodes], ["gin", "gout", "a", "c"])
+        pushes = len(self.bpy.undo.pushes)
         again = self.accepted(action="removeNode", treeKey="G", id="b")
         self.assertIn("already absent", again["message"])
+        self.assertEqual(len(self.bpy.undo.pushes), pushes)  # nothing changed: no undo step
+        self.assertEqual(again["undoLabel"], "")
         for keep in ("gin", "gout"):
             self.refused(action="removeNode", treeKey="G", id=keep)
         self.refused(action="removeNode", treeKey="Nope", id="a")
@@ -575,7 +578,11 @@ class NodeActionTests(unittest.TestCase):
         self.accepted(action="removeModifier", objectName="Host", modifierName="GN")
         self.assertEqual([m.name for m in host.modifiers], ["Sub"])
         self.assertEqual(host.tagged, tags + 1)
-        self.assertIn("already absent", self.accepted(action="removeModifier", objectName="Host", modifierName="GN")["message"])
+        pushes = len(self.bpy.undo.pushes)
+        again = self.accepted(action="removeModifier", objectName="Host", modifierName="GN")
+        self.assertIn("already absent", again["message"])
+        self.assertEqual(len(self.bpy.undo.pushes), pushes)
+        self.assertEqual(again["undoLabel"], "")
         self.refused(action="removeModifier", objectName="Nope", modifierName="GN")
         for bad in (["x"], "x" * 256, "a\0b", 5):
             self.refused(action="removeModifier", objectName="Host", modifierName=bad)
