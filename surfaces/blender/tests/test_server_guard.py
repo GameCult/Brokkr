@@ -131,7 +131,10 @@ class FakeDatabase:
         self.pulls += 1
 
     def snapshot(self):
-        return {self.schema: {k: {} for k in self.keys}, "other.v0": {"keep": {}}}
+        return {self.schema: {k: {"commandId": k} for k in self.keys}, "other.v0": {"keep": {}}}
+
+    def put(self, document, key, value):
+        pass
 
     def delete(self, document, key):
         self.deleted.append((document, key))
@@ -143,16 +146,32 @@ class FakeNode:
         self.database = FakeDatabase(bt.COMMAND_INTENT_SCHEMA, keys)
 
 
-class PurgeTests(unittest.TestCase):
-    def test_purge_removes_queued_intents(self):
+class StopPendingTests(unittest.TestCase):
+    def test_stop_pending_receipts_each_intent_then_deletes_it(self):
         node = FakeNode(["c1", "c2"])
-        removed = sg.purge_command_intents(node, "DOC", bt.COMMAND_INTENT_SCHEMA)
+        events = []
+        removed = sg.stop_pending(node, "DOC", bt.COMMAND_INTENT_SCHEMA,
+                                  lambda key, intent, reason: events.append(("receipt", key, intent["commandId"], reason)),
+                                  "why")
         self.assertEqual(removed, 2)
         self.assertEqual(node.database.deleted, [("DOC", "c1"), ("DOC", "c2")])
+        self.assertEqual(events, [("receipt", "c1", "c1", "why"), ("receipt", "c2", "c2", "why")])
 
-    def test_purge_without_a_node_is_quiet(self):
-        self.assertEqual(sg.purge_command_intents(None, "DOC", bt.COMMAND_INTENT_SCHEMA), 0)
+    def test_an_intent_whose_receipt_cannot_be_written_is_not_deleted(self):
+        node = FakeNode(["c1", "c2"])
 
+        def writer(key, intent, reason):
+            if key == "c2":
+                raise OSError("disk full")
+        with self.assertRaises(OSError):
+            sg.stop_pending(node, "DOC", bt.COMMAND_INTENT_SCHEMA, writer, "why")
+        self.assertEqual(node.database.deleted, [("DOC", "c1")])
+        self.assertEqual(node.database.keys, ["c2"])
+
+    def test_stop_pending_without_a_node_is_quiet(self):
+        self.assertEqual(sg.stop_pending(None, "DOC", bt.COMMAND_INTENT_SCHEMA, lambda k, i, r: 1 / 0, "why"), 0)
+
+class StopServerTests(unittest.TestCase):
     def test_stop_server_purges_and_revokes(self):
         target = bt.BrokkrBlenderTarget(types.SimpleNamespace())
         stopped = []
@@ -161,7 +180,7 @@ class PurgeTests(unittest.TestCase):
         guard = target._guard
         old = guard.token
         target._node = FakeNode(["c1"])
-        target._documents = {"command_intent": "DOC"}
+        target._documents = {"command_intent": "DOC", "command_receipt": "RDOC"}
         target.stop_server()
         self.assertEqual(stopped, [True])
         self.assertEqual(target._node.database.keys, [])
@@ -178,7 +197,7 @@ class PurgeTests(unittest.TestCase):
         guard = target._guard
         old = guard.token
         target._node = FakeNode(["c1"])
-        target._documents = {"command_intent": "DOC"}
+        target._documents = {"command_intent": "DOC", "command_receipt": "RDOC"}
         with self.assertRaises(OSError):
             target.stop_server()
         self.assertFalse(guard.admits({sg.TOKEN_FIELD: old}))
@@ -195,7 +214,7 @@ class PurgeTests(unittest.TestCase):
     def test_stop_server_with_no_server_running_purges_nothing(self):
         target = bt.BrokkrBlenderTarget(types.SimpleNamespace())
         target._node = FakeNode(["c1"])
-        target._documents = {"command_intent": "DOC"}
+        target._documents = {"command_intent": "DOC", "command_receipt": "RDOC"}
         target.stop_server()
         self.assertEqual(target._node.database.keys, ["c1"])
 
@@ -272,6 +291,22 @@ class RealServerTests(unittest.TestCase):
         fresh.database.pull()
         return list(fresh.database.snapshot().get(bt.COMMAND_INTENT_SCHEMA, {}))
 
+    def receipt_states(self):
+        """commandId -> (status, reason) of the receipts a fresh node reads from disk."""
+        cultmesh, cultcache = bt._load_cultmesh(PACKAGES)
+        fresh = cultmesh.CultMesh.start_node(self.cache, runtime_id="receipt-reader")
+        fresh.database.register_document(cultcache.define_document_type(bt.COMMAND_RECEIPT_SCHEMA))
+        fresh.database.pull()
+        found = fresh.database.snapshot().get(bt.COMMAND_RECEIPT_SCHEMA, {}).values()
+        return {r["commandId"]: (r["status"], r["message"]) for r in found}
+
+    def assertStopped(self, reason):
+        states = self.receipt_states()
+        self.assertEqual(list(states), ["q1"])
+        status, message = states["q1"]
+        self.assertEqual(status, "stopped")
+        self.assertIn(reason, message)
+
     def test_start_purges_intents_queued_in_the_node_and_they_stay_gone_after_reopening(self):
         self.queue_intent()
         self.assertEqual(len(self.queued(self.cache)), 1)
@@ -279,12 +314,14 @@ class RealServerTests(unittest.TestCase):
         node, _ = self.target._open_node(self.cache, PACKAGES)
         self.assertEqual(list(node.database.snapshot().get(bt.COMMAND_INTENT_SCHEMA, {})), [])
         self.assertEqual(self.queued(self.cache), [])
+        self.assertStopped("server started")
 
     def test_stop_purges_intents_queued_while_running_and_they_stay_gone_after_reopening(self):
         self.start()
         self.queue_intent()
         self.target.stop_server()
         self.assertEqual(self.queued(self.cache), [])
+        self.assertStopped("server stopped")
 
     def test_allow_true_goes_through_start_server_and_unticking_stops_it(self):
         status = self.target.start_server(self.cache, PACKAGES, "0.0.0.0", 0, 100, 1 << 20,

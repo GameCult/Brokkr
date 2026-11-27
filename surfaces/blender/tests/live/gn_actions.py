@@ -37,7 +37,7 @@ def ok(t, **cmd):
     r = act(t, **cmd); check("%s %s" % (cmd["action"], cmd.get("id") or cmd.get("treeKey") or cmd.get("objectName") or ""), r["status"] == "accepted", r["message"]); return r
 
 def evaluated(t, name):
-    snap = t.capture_snapshot(bpy.context)
+    snap = t.capture_snapshot(bpy.context, False)
     return [o for o in snap["objects"] if o["name"] == name][0]["evaluated"]
 
 def native_tree(build):
@@ -254,7 +254,7 @@ def heavy(n, instanced):
     else:
         links = [("grid", "Mesh", "gout", "Geometry")]
     graph(tt, "Heavy", GEO_OUT, nodes, links); host(tt, "HeavyHost", "Heavy")
-    t0 = time.time(); snap = tt.capture_snapshot(bpy.context); dt = time.time() - t0
+    t0 = time.time(); snap = tt.capture_snapshot(bpy.context, False); dt = time.time() - t0
     return dt, [o for o in snap["objects"] if o["name"] == "HeavyHost"][0]["evaluated"]
 dt, ev = heavy(2000, True)
 R["capture_2000_grid_instanced_seconds"] = round(dt, 3)

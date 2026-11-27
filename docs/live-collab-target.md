@@ -119,7 +119,9 @@ This is scene-level only; the `.cc` keeps its revision refusal (phase two).
 **Stop is one control, and only the human holds it.** Stop turns the command sink off
 and gives every pending intent a `stopped` receipt without running it. An action
 already running finishes as one undo step, so Stop plus Ctrl+Z always returns her
-scene. No intent can turn the sink on; intents queued before Stop never run.
+scene. No intent can turn the sink on; intents queued before Stop never run, and an intent that
+arrives while the sink is off gets a `stopped` receipt at once (`brokkr-live:ruling:sink-off-answers-stopped`),
+so nothing queues to fire on re-enable.
 
 **The agent sees her view and her edits.** `look` is a read intent: it captures her 3D
 view to a scratch PNG named by command id (`brush-tree:ruling:look-files-are-scratch`)

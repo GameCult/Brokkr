@@ -1,0 +1,355 @@
+{
+ "blender": "5.3.0",
+ "module": "bl_ext.user_default.brokkr_bridge",
+ "checks": [
+  {
+   "name": "setup: default install, no node open and no store file",
+   "ok": true,
+   "detail": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "idle: with the sink off and no store, the timer has still opened no node and made no store",
+   "ok": true,
+   "detail": [
+    false,
+    false
+   ]
+  },
+  {
+   "name": "sink on with the node closed: the timer opened the node itself (an empty node writes no file until something is put)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the stored snapshot says agentCommandsEnabled: true",
+   "ok": true,
+   "detail": "observedAt: 2026-11-27T21:04:00.546944+00:00\nblenderVersion: 5.3.0\nprojectPath: \nmode: OBJECT\nactiveScene: Scene\nactiveObjectName: Cube\nselectedObjectNames: [\"Cube\"]\nobjectCount: 3\nagentCommandsEnabled: true\n"
+  },
+  {
+   "name": "stop: every one of the 20 intents has a receipt, each accepted or stopped, none missing",
+   "ok": true,
+   "detail": {
+    "01a21ed27e2e74e1b8e725800116e4e8": "accepted",
+    "01a21ed27e347fc1a9335eece58a845e": "accepted",
+    "01a21ed27e51773392985e0e1859abec": "stopped",
+    "01a21ed27e6d7b53a39ad7e8d7316c8b": "stopped",
+    "01a21ed27e6f78c1a05ed37723e2b309": "stopped",
+    "01a21ed27e6d76f1bb533bed0a748a13": "stopped",
+    "01a21ed27e6d7c1092c429ea773c8fc1": "stopped",
+    "01a21ed27e6f7d33a2055b67edc92f18": "stopped",
+    "01a21ed27e8272e195d68ac7f7fdf699": "stopped",
+    "01a21ed27e897ba19eba4c3b3093126d": "stopped",
+    "01a21ed27e9379e3831640c51caf5f7a": "stopped",
+    "01a21ed27ea270008ef42324ca91b333": "stopped",
+    "01a21ed27e9472d3930a123edde8b2fd": "stopped",
+    "01a21ed27ed57222bce4b3537264e29c": "stopped",
+    "01a21ed27ea674d1bb4f93ccf3f84df2": "stopped",
+    "01a21ed27ed07ea180078e4a1d81fc24": "stopped",
+    "01a21ed27eb37ea3ac2277d337e6fad9": "stopped",
+    "01a21ed27ed07f63aa4a193a340243bd": "stopped",
+    "01a21ed27ed070408f8bd458009ab441": "stopped",
+    "01a21ed27ed27ba1ae1e97b2320d6264": "stopped"
+   }
+  },
+  {
+   "name": "stop: the queue is empty, the sink is off, Pending read 0 the moment Stop returned",
+   "ok": true,
+   "detail": [
+    [],
+    "{'FINISHED'}",
+    0
+   ]
+  },
+  {
+   "name": "stop: exactly the accepted intents ran and the stopped ones left no object",
+   "ok": true,
+   "detail": [
+    2,
+    2
+   ]
+  },
+  {
+   "name": "stop: each accepted intent is one labelled undo step the receipt names",
+   "ok": true,
+   "detail": [
+    "Brokkr nibu/hands: createObject 0116e4e8",
+    "Brokkr nibu/hands: createObject e58a845e"
+   ]
+  },
+  {
+   "name": "stop: stopped receipts say who, what and why, and never carry an undo label",
+   "ok": true,
+   "detail": [
+    "Stopped (stopped by the operator); the intent was "
+   ]
+  },
+  {
+   "name": "stop: brokkr-ctl wait exits 0 for accepted and the distinct 3 for stopped",
+   "ok": true,
+   "detail": [
+    [
+     "accepted",
+     0
+    ],
+    [
+     "stopped",
+     3
+    ]
+   ]
+  },
+  {
+   "name": "stop: brokkr-ctl status now reads agentCommandsEnabled: false",
+   "ok": true,
+   "detail": "observedAt: 2026-11-27T21:04:01.582528+00:00\nblenderVersion: 5.3.0\nprojectPath: \nmode: OBJECT\nactiveScene: Scene\nactiveObjectName: B01\nselectedObjectNames: [\"B01\"]\nobjectCount: 5\nagentCommandsEnabled: false\n"
+  },
+  {
+   "name": "sink off: a send after Stop is answered stopped at once (wait exit 3, 'agent commands are off'), nothing queued",
+   "ok": true,
+   "detail": [
+    3,
+    0.6054728031158447,
+    "commandId: 01a21ed2867e7733982b0eaf93547dcc\naction: createObject\ncommandId: 01a21ed2867e7733982b0eaf93547dcc\nmessage: Stopped (agent commands are off); the intent was not run and nothing was changed.\nnote: late\nobjectName: \nobservedAt: 2026-11-27T21:04:03.327292+00:00\nrequestedBy: nibu/hands\nschema: brokkr.blender.command_receipt.v0\nstatus: stopped\nundoLabel: \n"
+   ]
+  },
+  {
+   "name": "re-enable: nothing queued fires; the late intent never runs",
+   "ok": true,
+   "detail": [
+    [],
+    [],
+    0
+   ]
+  },
+  {
+   "name": "stop + Ctrl+Z: one undo takes back the last agent step, nothing else",
+   "ok": true,
+   "detail": [
+    2,
+    1
+   ]
+  },
+  {
+   "name": "panel mid-burst: Agents is first under Stop, the agent is active, accepted receipts show note and undo label, each once",
+   "ok": true,
+   "detail": "Agents\nAgent commands: on\nActive: nibu/hands\nPending: 18\nnibu/hands createObject accepted\n    burst\n    Brokkr nibu/hands: createObject e58a845e\nnibu/hands createObject accepted\n    burst\n    Brokkr nibu/hands: createObject 0116e4e8\nProvider: brokkr.blender_editor\nTool: blender-editor\nBroker: cultmesh://brokkr\nNode: F:\\aeth-wt\\live3-proof\\scratch\\stop.ccmp\nServer: stopped\nObject Sync\nTimeline / Cinemachine\nAd Hoc Sync Var\nObjects: 3\nMaterials: 2\nSelected: 1"
+  },
+  {
+   "name": "panel after Stop: Stop agents is the first operator drawn",
+   "ok": true,
+   "detail": [
+    "brokkr.stop_agents",
+    "brokkr.capture_snapshot",
+    "brokkr.drain_commands"
+   ]
+  },
+  {
+   "name": "panel after Stop: commands off, pending 0, the stopped receipts listed with who and what",
+   "ok": true,
+   "detail": "Agents\nAgent commands: off\nActive: nibu/hands\nPending: 0\nnibu/hands createObject stopped\n    late\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nnibu/hands createObject stopped\n    burst\nProvider: brokkr.blender_editor\nTool: blender-editor\nBroker: cultmesh://brokkr\nNode: F:\\aeth-wt\\live3-proof\\scratch\\stop.ccmp\nServer: stopped\nObject Sync\nTimeline / Cinemachine\nAd Hoc Sync Var\nObjects: 4\nMaterials: 2\nSelected: 1"
+  },
+  {
+   "name": "server stop: three intents queued behind a running server, sink on",
+   "ok": true,
+   "detail": 3
+  },
+  {
+   "name": "server stop: the same path gives each a stopped receipt naming 'server stopped'",
+   "ok": true,
+   "detail": [
+    "Stopped (server stopped); the intent was not run and nothing was changed."
+   ]
+  },
+  {
+   "name": "server start: intents queued while stopped get stopped receipts naming 'server started', wait exits 3",
+   "ok": true,
+   "detail": [
+    [
+     3,
+     3
+    ],
+    [
+     "Stopped (server started); the intent was not run and nothing was changed."
+    ]
+   ]
+  },
+  {
+   "name": "no add-on drain error",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "notes": {
+  "states": {
+   "01a21ed27e2e74e1b8e725800116e4e8": "accepted",
+   "01a21ed27e347fc1a9335eece58a845e": "accepted",
+   "01a21ed27e51773392985e0e1859abec": "stopped",
+   "01a21ed27e6d7b53a39ad7e8d7316c8b": "stopped",
+   "01a21ed27e6f78c1a05ed37723e2b309": "stopped",
+   "01a21ed27e6d76f1bb533bed0a748a13": "stopped",
+   "01a21ed27e6d7c1092c429ea773c8fc1": "stopped",
+   "01a21ed27e6f7d33a2055b67edc92f18": "stopped",
+   "01a21ed27e8272e195d68ac7f7fdf699": "stopped",
+   "01a21ed27e897ba19eba4c3b3093126d": "stopped",
+   "01a21ed27e9379e3831640c51caf5f7a": "stopped",
+   "01a21ed27ea270008ef42324ca91b333": "stopped",
+   "01a21ed27e9472d3930a123edde8b2fd": "stopped",
+   "01a21ed27ed57222bce4b3537264e29c": "stopped",
+   "01a21ed27ea674d1bb4f93ccf3f84df2": "stopped",
+   "01a21ed27ed07ea180078e4a1d81fc24": "stopped",
+   "01a21ed27eb37ea3ac2277d337e6fad9": "stopped",
+   "01a21ed27ed07f63aa4a193a340243bd": "stopped",
+   "01a21ed27ed070408f8bd458009ab441": "stopped",
+   "01a21ed27ed27ba1ae1e97b2320d6264": "stopped"
+  },
+  "stop_reasons": [
+   "Stopped (stopped by the operator); the intent wa"
+  ],
+  "wait_exits": {
+   "01a21ed27e2e74e1b8e725800116e4e8": [
+    "accepted",
+    0
+   ],
+   "01a21ed27e347fc1a9335eece58a845e": [
+    "accepted",
+    0
+   ],
+   "01a21ed27e51773392985e0e1859abec": [
+    "stopped",
+    3
+   ],
+   "01a21ed27e6d7b53a39ad7e8d7316c8b": [
+    "stopped",
+    3
+   ],
+   "01a21ed27e6f78c1a05ed37723e2b309": [
+    "stopped",
+    3
+   ],
+   "01a21ed27e6d76f1bb533bed0a748a13": [
+    "stopped",
+    3
+   ],
+   "01a21ed27e6d7c1092c429ea773c8fc1": [
+    "stopped",
+    3
+   ],
+   "01a21ed27e6f7d33a2055b67edc92f18": [
+    "stopped",
+    3
+   ],
+   "01a21ed27e8272e195d68ac7f7fdf699": [
+    "stopped",
+    3
+   ],
+   "01a21ed27e897ba19eba4c3b3093126d": [
+    "stopped",
+    3
+   ],
+   "01a21ed27e9379e3831640c51caf5f7a": [
+    "stopped",
+    3
+   ],
+   "01a21ed27ea270008ef42324ca91b333": [
+    "stopped",
+    3
+   ],
+   "01a21ed27e9472d3930a123edde8b2fd": [
+    "stopped",
+    3
+   ],
+   "01a21ed27ed57222bce4b3537264e29c": [
+    "stopped",
+    3
+   ],
+   "01a21ed27ea674d1bb4f93ccf3f84df2": [
+    "stopped",
+    3
+   ],
+   "01a21ed27ed07ea180078e4a1d81fc24": [
+    "stopped",
+    3
+   ],
+   "01a21ed27eb37ea3ac2277d337e6fad9": [
+    "stopped",
+    3
+   ],
+   "01a21ed27ed07f63aa4a193a340243bd": [
+    "stopped",
+    3
+   ],
+   "01a21ed27ed070408f8bd458009ab441": [
+    "stopped",
+    3
+   ],
+   "01a21ed27ed27ba1ae1e97b2320d6264": [
+    "stopped",
+    3
+   ]
+  },
+  "late": {
+   "exit": 3,
+   "seconds": 0.61,
+   "out": "commandId: 01a21ed2867e7733982b0eaf93547dcc\naction: createObject\ncommandId: 01a21ed2867e7733982b0eaf93547dcc\nmessage: Stopped (agent commands are off); the intent was not run and nothing was changed.\nnote: late\nobjectName: \nobservedAt: 2026-11-27T21:04:03.327292+00:00\nrequestedBy: nibu/hands\nschema: brokkr.blender.command_receipt.v0\nstatus: stopped\nundoLabel: \n"
+  },
+  "panel_before_stop": [
+   "Agents",
+   "Agent commands: on",
+   "Active: nibu/hands",
+   "Pending: 18",
+   "nibu/hands createObject accepted",
+   "    burst",
+   "    Brokkr nibu/hands: createObject e58a845e",
+   "nibu/hands createObject accepted",
+   "    burst",
+   "    Brokkr nibu/hands: createObject 0116e4e8",
+   "Provider: brokkr.blender_editor",
+   "Tool: blender-editor",
+   "Broker: cultmesh://brokkr",
+   "Node: F:\\aeth-wt\\live3-proof\\scratch\\stop.ccmp",
+   "Server: stopped",
+   "Object Sync",
+   "Timeline / Cinemachine",
+   "Ad Hoc Sync Var",
+   "Objects: 3",
+   "Materials: 2",
+   "Selected: 1"
+  ],
+  "panel_labels": [
+   "Agents",
+   "Agent commands: off",
+   "Active: nibu/hands",
+   "Pending: 0",
+   "nibu/hands createObject stopped",
+   "    late",
+   "nibu/hands createObject stopped",
+   "    burst",
+   "nibu/hands createObject stopped",
+   "    burst",
+   "nibu/hands createObject stopped",
+   "    burst",
+   "nibu/hands createObject stopped",
+   "    burst",
+   "nibu/hands createObject stopped",
+   "    burst",
+   "nibu/hands createObject stopped",
+   "    burst",
+   "nibu/hands createObject stopped",
+   "    burst",
+   "Provider: brokkr.blender_editor",
+   "Tool: blender-editor",
+   "Broker: cultmesh://brokkr",
+   "Node: F:\\aeth-wt\\live3-proof\\scratch\\stop.ccmp",
+   "Server: stopped",
+   "Object Sync",
+   "Timeline / Cinemachine",
+   "Ad Hoc Sync Var",
+   "Objects: 4",
+   "Materials: 2",
+   "Selected: 1"
+  ]
+ },
+ "ok": true
+}

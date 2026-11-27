@@ -3,7 +3,7 @@
 Stdlib only, no bpy: everything here is unit-testable without Blender.
 
 Always on: a non-loopback bind needs an explicit allow (check_bind), and command
-intents queued before a start or stop are purged (purge_command_intents).
+intents queued before a start or stop are stopped with a receipt each (stop_pending).
 Opt-in: a per-session token, checked on every document put and delete when the
 user turns it on in the add-on preferences (SessionGuard, guarded_server_class).
 """
@@ -12,7 +12,7 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import secrets
-from typing import Any
+from typing import Any, Callable
 
 PUT_SCHEMA_VERSIONS = ("cultnet.document_put_raw.v0", "cultnet.document_delete.v0")
 TOKEN_FIELD = "sessionToken"
@@ -90,12 +90,17 @@ def guarded_server_class(base: type, guard: SessionGuard) -> type:
     return GuardedServer
 
 
-def purge_command_intents(node: Any, command_document: Any, command_schema: str) -> int:
-    """Delete every queued command intent from the node. Returns how many were removed."""
-    removed = 0
+def stop_pending(node: Any, command_document: Any, command_schema: str,
+                 write_receipt: Callable[[str, dict[str, Any], str], None], reason: str) -> int:
+    """Take every queued command intent off the node without running it: write_receipt(queue key, intent, reason)
+    first, then delete the intent. An intent whose receipt cannot be written stays queued and the error
+    propagates, so nothing leaves the queue unreceipted. Returns how many were stopped. Stop, server start
+    and server stop all come through here; `reason` says why, for the receipt."""
+    stopped = 0
     if node is not None:
         node.database.pull()
-        for key in list(node.database.snapshot().get(command_schema, {})):
+        for key, intent in list(node.database.snapshot().get(command_schema, {}).items()):
+            write_receipt(key, intent, reason)
             node.database.delete(command_document, key)
-            removed += 1
-    return removed
+            stopped += 1
+    return stopped

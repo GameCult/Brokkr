@@ -46,12 +46,12 @@ newer, any OS). msgpack then runs its pure-Python fallback, which CultLib `9fc4b
 
 Wheel provenance: msgpack 1.2.2 as installed on the build host (CPython 3.13, the PyPI release; nothing
 was downloaded), repacked by `tools/build-msgpack-wheel.py` from its `msgpack/__init__.py`, `exceptions.py`,
-`ext.py` and `fallback.py` (the `_cmsgpack` C extension is left out) with the package's METADATA and
+`ext.py` and `fallback.py` (the `_cmsgpack` C extension is left out) with the package's METADATA (read as bytes, so its hash is the one PyPI's RECORD lists) and
 Apache-2.0 `COPYING`. The repack is deterministic; rebuild and compare:
 
 ```text
 python tools/build-msgpack-wheel.py <out-dir>
-sha256  0b53d2ea2e21782a670fc152bb104d97623cfa337940518016a6b7ded369af42  msgpack-1.2.2-py3-none-any.whl
+sha256  91d288892c9622ffe1b3f1430a66956f93ae5964b4dcacf00c4eb93f3f4f65af  msgpack-1.2.2-py3-none-any.whl
 ```
 
 In a plain add-on directory install the wheel is not unpacked: put `msgpack` into Blender's Python
@@ -69,13 +69,30 @@ at `0` to bind a free local port, or set a fixed port when another runtime needs
 a stable endpoint. The panel reports the active `cultnet://host:port` endpoint
 after `Start Server`.
 
+## Stop and the Agents panel
+
+`Stop agents` sits at the top of the Brokkr panel. It turns `Auto Drain Commands` (the command sink) off, then gives
+every pending intent a `stopped` receipt without running it: the same path as `Start Server` and `Stop Server`.
+Only the operator turns the sink on; no intent writes add-on preferences. The timer runs one intent per tick, so
+Stop lands between two intents; an action already running finishes as one undo step, and `Ctrl+Z` takes it back.
+A stopped intent's id is spent. While the sink is off the add-on answers every intent that arrives with a
+`stopped` receipt ("agent commands are off") at once, so `brokkr-ctl wait` exits 3 and nothing queues to fire when
+the operator turns the sink back on. The answer needs a node the add-on has opened (a running server or a published
+snapshot).
+
+The `Agents` section sits directly under Stop agents and lists the agents active in the last five minutes (distinct `requestedBy` among receipts),
+the number of pending intents, and the last eight receipts as `<requestedBy> <action> <status>` with their note and
+undo label. It is a display cache of the node's receipts, rebuilt from the node on first draw. The host snapshot
+carries `agentCommandsEnabled`, which `brokkr-ctl blender status` prints.
+
 ## Server Safety
 
 Always on:
 
-- `Start Server` and `Stop Server` purge queued command intents: every
-  `brokkr.blender.command_intent.v0` record in the node. Intents queued before a
-  start never run under the new session.
+- `Start Server` and `Stop Server` stop queued command intents: each
+  `brokkr.blender.command_intent.v0` record in the node gets a receipt with status `stopped` that names the
+  reason, then leaves the queue unrun. Intents queued before a start never run under the new session, and the
+  sender (`brokkr-ctl wait`, exit 3) learns they were stopped.
 - After `Start Server` the panel shows the bind address, port and the file
   `cultmesh_py` was actually loaded from (its `__file__`, not the preference).
 - A `Serve Host` that is not loopback (`0.0.0.0`, a LAN address, a hostname

@@ -335,7 +335,7 @@ fn status(store: &SingleFileMessagePackBackingStore) -> Result<i32> {
                 "activeObjectName",
                 "selectedObjectNames",
                 "objectCount",
-                "sink",
+                "agentCommandsEnabled",
             ] {
                 if let Some(value) = snapshot.get(key) {
                     print_field(key, value);
@@ -401,7 +401,7 @@ brokkr-ctl blender: send typed intents to the live Blender add-on and read what 
       Write one intent, then wait for its receipt and print it. `send --help` lists actions.
   wait <commandId> [--timeout secs]   Wait for a receipt and print it.
   receipts [--last n]                 Print stored receipts, oldest first.
-  status                              Print the host snapshot summary.
+  status                              Print the host snapshot summary, agentCommandsEnabled included.
 
 Every command needs --store <path> or $BROKKR_BLENDER_STORE (the add-on's .ccmp).
 send needs $EUREKA_INSTANCE and --agent or $BROKKR_AGENT; requestedBy is '<instance>/<agent>'.
