@@ -32,7 +32,7 @@ def load_addon():
     fake = types.ModuleType("bpy")
     fake.types = NS(AddonPreferences=Base, Panel=Base, Operator=Base)
     fake.props = props
-    fake.app = NS(handlers=NS(depsgraph_update_post=[]), timers=NS(is_registered=lambda f: False))
+    fake.app = NS(handlers=NS(depsgraph_update_post=[], persistent=lambda f: setattr(f, "persistent", True) or f), timers=NS(is_registered=lambda f: False))
     fake.utils = NS()
     previous = sys.modules.get("bpy")
     sys.modules["bpy"] = fake
