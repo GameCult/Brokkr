@@ -48,6 +48,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "brokkr-ctl"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cultcache-rs",
+ "rmp-serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
 name = "brokkr-daemon"
 version = "0.1.0"
 dependencies = [
