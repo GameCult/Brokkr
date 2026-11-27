@@ -559,7 +559,11 @@ class NodeActionTests(unittest.TestCase):
         self.accepted(action="linkSockets", treeKey="G", fromNode="a", fromSocket="Out", toNode="c", toSocket="A")
         self.accepted(action="linkSockets", treeKey="G", fromNode="b", fromSocket="Out", toNode="c", toSocket="Size")
         self.refused(action="unlinkSockets", treeKey="G", fromNode="zzz", fromSocket="Out", toNode="c", toSocket="A")
-        self.assertIn("Removed 0", self.accepted(action="unlinkSockets", treeKey="G", fromNode="b", fromSocket="Out", toNode="c", toSocket="A")["message"])
+        pushes = len(self.bpy.undo.pushes)
+        empty = self.accepted(action="unlinkSockets", treeKey="G", fromNode="b", fromSocket="Out", toNode="c", toSocket="A")
+        self.assertIn("Removed 0", empty["message"])
+        self.assertEqual(len(self.bpy.undo.pushes), pushes)  # nothing changed: no undo step
+        self.assertEqual(empty["undoLabel"], "")
         self.assertEqual(len(tree.links), 2)
         self.assertIn("Removed 1", self.accepted(action="unlinkSockets", treeKey="G", fromNode="a", fromSocket="Out", toNode="c", toSocket="A")["message"])
         self.assertEqual(len(tree.links), 1)

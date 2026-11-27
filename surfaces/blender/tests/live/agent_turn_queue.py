@@ -39,6 +39,8 @@ bt = importlib.import_module(MODULE + ".blender_target")
 try:
     import msgpack
     R["msgpack"] = msgpack.__file__
+    R["msgpack_packer"] = msgpack.Packer.__module__  # msgpack.fallback: the pure-Python codec, no C extension
+    R["msgpack_purepython_env"] = os.environ.get("MSGPACK_PUREPYTHON", "")
 except ImportError:
     R["msgpack"] = None
 prefs = bpy.context.preferences.addons[MODULE].preferences
@@ -144,7 +146,7 @@ def q1_check():
     R["receipts"]["q1"] = r
     S["q1_label"] = r and r.get("undoLabel")
     check("queue: createObject drained by the add-on timer, accepted, labelled, attributed",
-          r and r["status"] == "accepted" and r["undoLabel"] == "Brokkr nibu/hands: createObject aaaaaaaa"
+          r and r["status"] == "accepted" and r["undoLabel"] == "Brokkr nibu/hands: createObject aaa-0001"  # the id's last 8 characters
           and r["requestedBy"] == "nibu/hands" and r["note"] == "queue test" and "QCube" in names(), r)
     check("queue: a command JSON under the debug root is inert (kept, never run, never receipted); the receipt export still lands",
           (SCRATCH / "debug" / "blender" / "commands" / "door-0001.json").exists() and "QDoor" not in names()

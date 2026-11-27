@@ -267,18 +267,34 @@ fn wait_for_receipt(
     id: &str,
     limit: Duration,
 ) -> Result<i32> {
-    let started = Instant::now();
-    loop {
-        if let Some(receipt) = read_receipt(store, id)? {
+    match poll_until(limit, POLL, || read_receipt(store, id))? {
+        Some(receipt) => {
             print_fields(&receipt);
             let status = receipt.get("status").and_then(Value::as_str).unwrap_or("");
-            return Ok(Outcome::from_status(status).code());
+            Ok(Outcome::from_status(status).code())
+        }
+        None => {
+            println!("status: timeout");
+            Ok(Outcome::Timeout.code())
+        }
+    }
+}
+
+/// Reads until `read` yields a value or `limit` passes, sleeping `poll` between reads.
+fn poll_until<T>(
+    limit: Duration,
+    poll: Duration,
+    mut read: impl FnMut() -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    let started = Instant::now();
+    loop {
+        if let Some(found) = read()? {
+            return Ok(Some(found));
         }
         if started.elapsed() >= limit {
-            println!("status: timeout");
-            return Ok(Outcome::Timeout.code());
+            return Ok(None);
         }
-        thread::sleep(POLL);
+        thread::sleep(poll);
     }
 }
 
@@ -615,6 +631,25 @@ mod tests {
             );
         }
         assert!(build_intent("../x", "abc", "a/b", "", &[]).is_err());
+    }
+
+    #[test]
+    fn polling_sleeps_between_reads_and_stops_at_the_limit() {
+        let mut reads = 0;
+        let found: Option<u8> = poll_until(Duration::from_millis(400), Duration::from_millis(100), || {
+            reads += 1;
+            Ok(None)
+        })
+        .unwrap();
+        assert_eq!(found, None);
+        assert!((2..=6).contains(&reads), "{reads} reads: the sleep paces them");
+        let mut reads = 0;
+        let found = poll_until(Duration::from_secs(5), Duration::from_millis(100), || {
+            reads += 1;
+            Ok((reads == 3).then_some("receipt"))
+        })
+        .unwrap();
+        assert_eq!((found, reads), (Some("receipt"), 3));
     }
 
     #[test]

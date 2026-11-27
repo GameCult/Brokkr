@@ -100,7 +100,7 @@ Derived State:
 
 - Unity package settings are adapter configuration, not Verse authority.
 - Blender add-on preferences are adapter configuration, not Verse authority.
-- Blender JSON debug exports are inspection/import probes, not mirror authority.
+- Blender JSON debug exports are export-only inspection output, not mirror authority and never read back as intents.
 - Unity and Blender sync UI fields are command/edit affordances; the
   `brokkr.sync.*` documents are the shared sync policy surface.
 - Ad hoc syncvar editors write `brokkr.sync.var.v0` policy records only; they
