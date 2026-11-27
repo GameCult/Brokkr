@@ -3,13 +3,17 @@ are drained by the add-on's own 1 s timer as one undo step each, with write-once
 
   BROKKR_USER_SCRIPTS=<dir holding addons/brokkr_bridge, a copy of the add-on> (also BLENDER_USER_SCRIPTS)
   BROKKR_SCRATCH=<scratch dir for the queue store and outputs>
-  BROKKR_PYLIBS=<optional dir holding the msgpack package: CultLib main's cultnet-py imports it and
-                 Blender's bundled Python does not ship it>
+  BROKKR_ADDON_MODULE=<module name, default brokkr_bridge; an extension install is
+                       bl_ext.user_default.brokkr_bridge, whose manifest wheels supply msgpack>
+  BROKKR_CULTLIB=<optional CultLib packages dir, default the add-on preference's F:/Projects/CultLib/packages>
+  BROKKR_PYLIBS=<optional dir holding the msgpack package, for an add-on copy without the wheel;
+                 leave unset to prove a stock install>
     blender --factory-startup --python agent_turn_queue.py -- <out>
 
 Intents are put into the node database as brokkr-ctl does (no debug-mirror files). Writes
 <out>.result.json, then quits Blender. Undo is read only here, by this driver.
 """
+import importlib
 import json
 import os
 import sys
@@ -23,19 +27,28 @@ if os.environ.get("BROKKR_PYLIBS"):
 SCRATCH = Path(os.environ["BROKKR_SCRATCH"]).resolve()
 SCRATCH.mkdir(parents=True, exist_ok=True)
 OUT = sys.argv[sys.argv.index("--") + 1]
-R = {"blender": bpy.app.version_string, "checks": [], "receipts": {}}
+R = {"blender": bpy.app.version_string, "module": os.environ.get("BROKKR_ADDON_MODULE", "brokkr_bridge"),
+     "pylibs": bool(os.environ.get("BROKKR_PYLIBS")), "checks": [], "receipts": {}}
 
-bpy.ops.preferences.addon_enable(module="brokkr_bridge")
-import brokkr_bridge as addon  # noqa: E402
-from brokkr_bridge import blender_target as bt  # noqa: E402
+MODULE = os.environ.get("BROKKR_ADDON_MODULE", "brokkr_bridge")
+bpy.ops.preferences.addon_enable(module=MODULE)
+addon = importlib.import_module(MODULE)
+bt = importlib.import_module(MODULE + ".blender_target")
 
-prefs = bpy.context.preferences.addons["brokkr_bridge"].preferences
+try:
+    import msgpack
+    R["msgpack"] = msgpack.__file__
+except ImportError:
+    R["msgpack"] = None
+prefs = bpy.context.preferences.addons[MODULE].preferences
 CACHE = str(SCRATCH / "queue.ccmp")
 prefs.cultmesh_cache_path = CACHE
 prefs.debug_mirror_root = ""          # the debug-mirror door is not used here
 prefs.output_dir = str(SCRATCH / "out")
 prefs.import_dir = ""
 prefs.auto_drain_commands = True
+if os.environ.get("BROKKR_CULTLIB"):
+    prefs.cultlib_py_src = os.environ["BROKKR_CULTLIB"]
 (SCRATCH / "out").mkdir(exist_ok=True)
 adapter = addon.target()
 
@@ -71,6 +84,11 @@ def queue(cid, **cmd):
 def receipt(key):
     n, _ = node()
     return n.database.snapshot().get(bt.COMMAND_RECEIPT_SCHEMA, {}).get(f"blender/receipts/{key}")
+
+
+def all_receipts():
+    n, _ = node()
+    return n.database.snapshot().get(bt.COMMAND_RECEIPT_SCHEMA, {})
 
 
 def pending():
@@ -190,11 +208,33 @@ def q5_exit():
     check("queue: add-on drain reports no error", adapter.last_auto_drain_error == "", adapter.last_auto_drain_error)
 
 
+def q6():
+    queue("bad-list", action="createObject", objectType="MESH", name="QBadList", requestedBy="nibu/hands")
+    queue("bad-int", action="createObject", objectType="MESH", name="QBadInt", requestedBy="nibu/hands")
+    n, docs = node()
+    for key in ("bad-list", "bad-int"):  # overwrite the id with a non-string, as a hand-written put could
+        doc = dict(n.database.snapshot()[bt.COMMAND_INTENT_SCHEMA][f"blender/commands/{key}"])
+        doc["commandId"] = ["x"] if key == "bad-list" else 7
+        n.database.put(docs["command_intent"], f"blender/commands/{key}", doc)
+    queue("zzzzzzzz-good", action="createObject", objectType="MESH", name="QAfterBad", requestedBy="nibu/hands")
+
+
+def q6_check():
+    denials = [r for k, r in all_receipts().items() if "queue key blender/commands/bad-" in r.get("message", "")]
+    R["receipts"]["q6"] = denials
+    check("queue: a list id and an int id are denied under fresh keys, removed from the queue, drain not wedged",
+          len(denials) == 2 and all(r["status"] == "denied" and isinstance(r["commandId"], str) for r in denials)
+          and not pending() and "QBadList" not in names() and "QBadInt" not in names()
+          and receipt("zzzzzzzz-good")["status"] == "accepted" and "QAfterBad" in names()
+          and adapter.last_auto_drain_error == "", [adapter.last_auto_drain_error, list(pending())])
+
+
 steps = [
     once(q1), until(drained("aaaaaaaa-0001")), once(q1_check),
     once(q2), until(lambda: receipt("aaaaaaaa-0001.denied")), once(q2_check),
     once(q3), until(drained("aaaaaaaa-0003")), once(q3_check),
     once(q4), until(drained("aaaaaaaa-0004", "aaaaaaaa-0005")), once(q4_undo_two),
+    once(q6), until(drained("zzzzzzzz-good")), once(q6_check),
     once(q5_edit), until(drained("aaaaaaaa-0006", "aaaaaaaa-0007", "aaaaaaaa-0008")), once(q5_check), once(q5_exit),
 ]
 i = 0

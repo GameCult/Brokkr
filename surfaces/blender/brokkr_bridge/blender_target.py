@@ -59,6 +59,9 @@ NO_SCENE_CHANGE_ACTIONS = ("exportGltf", "renderStill")
 # Anything that writes scene state or changes her mode is refused; renderStill does neither.
 EDIT_MODE_SAFE_ACTIONS = ("renderStill",)
 REQUESTED_BY_SHAPE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+# A commandId becomes part of a receipt key, so it is a short string of key-safe characters ('.' is left
+# out: it separates the '<id>.denied' suffix).
+COMMAND_ID_SHAPE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 NOTE_LIMIT = 200
 
 EVALUATED_POSITION_CAP = 256
@@ -154,11 +157,18 @@ class BrokkrBlenderTarget:
         commands = snapshot.get(COMMAND_INTENT_SCHEMA, {})
         receipts: list[dict[str, Any]] = []
         self._receipted.update(
-            r.get("commandId", "") for r in snapshot.get(COMMAND_RECEIPT_SCHEMA, {}).values())
+            r["commandId"] for r in snapshot.get(COMMAND_RECEIPT_SCHEMA, {}).values()
+            if isinstance(r.get("commandId"), str))
 
         for command_key, command in sorted(commands.items()):
-            reused = command.get("commandId") in self._receipted
+            command_id = command.get("commandId")
+            valid = _valid_command_id(command_id)
+            reused = valid and command_id in self._receipted
             receipt = self.run_intent(context, command)
+            if not valid:
+                # No safe key exists for this id: the denial is receipted under a fresh key and names the
+                # queue key, so the intent leaves the queue and its sender can still find the refusal.
+                receipt["message"] += f" (queue key {command_key})"
             # Receipts are write-once: a reused id's denial goes under '<id>.denied', never over the
             # original. The sender learns of it by reading that key (and the drain's returned list).
             self.publish_receipt(cache_path, cultlib_py_src, receipt, debug_mirror_root,
@@ -521,8 +531,8 @@ class BrokkrBlenderTarget:
         requested_by = command.get("requestedBy")
         action = command.get("action", "")
         denial = ""
-        if not isinstance(command_id, str) or not command_id:
-            denial = "Intent has no commandId."
+        if not _valid_command_id(command_id):
+            denial = "Intent has no commandId of 1 to 128 letters, digits, '_' or '-'."
         elif command_id in self._receipted:
             denial = f"commandId {command_id!r} was already receipted; ids are single-use."
         elif not isinstance(requested_by, str) or not REQUESTED_BY_SHAPE.match(requested_by):
@@ -533,7 +543,7 @@ class BrokkrBlenderTarget:
             denial = (f"Object {self._edit_mode_object()!r} is in Edit Mode: object-level intents are refused "
                       "until she leaves it; nothing was changed.")
         if denial:
-            if isinstance(command_id, str) and command_id:
+            if _valid_command_id(command_id):
                 self._receipted.add(command_id)
             return self._receipt(command, "denied", denial, "")
 
@@ -1094,7 +1104,7 @@ class BrokkrBlenderTarget:
     def _receipt(self, command: dict[str, Any], status: str, message: str, object_name: str) -> dict[str, Any]:
         return {
             "schema": COMMAND_RECEIPT_SCHEMA,
-            "commandId": command.get("commandId") or uuid.uuid4().hex,
+            "commandId": command["commandId"] if _valid_command_id(command.get("commandId")) else uuid.uuid4().hex,
             "action": command.get("action", ""),
             "status": status,
             "message": message,
@@ -1222,9 +1232,15 @@ def _load_cultmesh(cultlib_py_src: str) -> tuple[Any, Any]:
         import cultmesh_py  # type: ignore
         import cultcache_py  # type: ignore
     except ModuleNotFoundError as exc:
+        own = {name.replace("-", "_") for name in CULTLIB_PY_PACKAGES}
+        if exc.name in own:
+            raise RuntimeError(
+                "Brokkr Blender target requires CultLib's Python packages. Set CultLib Python Source "
+                "to the CultLib packages directory or install cultcache-py, cultnet-py and cultmesh-py into Blender's Python."
+            ) from exc
         raise RuntimeError(
-            "Brokkr Blender target requires CultLib's Python packages. Set CultLib Python Source "
-            "to the CultLib packages directory or install cultcache-py, cultnet-py and cultmesh-py into Blender's Python."
+            f"A CultLib Python package needs the module {exc.name!r}, which Blender's Python does not have. "
+            "Install the add-on as an extension (it bundles msgpack) or install that module into Blender's Python."
         ) from exc
     if not hasattr(cultcache_py, "convert"):
         raise RuntimeError(
@@ -1253,6 +1269,10 @@ def _now() -> str:
 
 def _to_list(value: Any) -> list[float]:
     return [float(item) for item in value]
+
+
+def _valid_command_id(value: Any) -> bool:
+    return isinstance(value, str) and COMMAND_ID_SHAPE.match(value) is not None
 
 
 def _vector(value: Any, size: int, fallback: Any) -> tuple[float, ...]:

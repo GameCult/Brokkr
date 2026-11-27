@@ -28,6 +28,27 @@ py -3 -c "import sys; sys.path.insert(0, r'<brokkr>/surfaces/blender/brokkr_brid
 
 The command prints the record count and leaves the source unwritten. Records a new daemon already appended (MessagePack) are carried into the new file.
 
+### msgpack for a stock Blender
+
+CultLib's `cultnet-py` and `cultcache-py` import `msgpack`, and Blender's Python does
+not ship it. Install Brokkr as an extension so Blender installs it for you:
+`surfaces/blender/brokkr_bridge/blender_manifest.toml` lists the bundled wheel
+`wheels/msgpack-1.2.2-cp313-cp313-win_amd64.whl`, which Blender unpacks into the extension's own
+site-packages when the extension is enabled. Build and install it:
+
+```text
+blender --command extension build --source-dir surfaces/blender/brokkr_bridge --output-dir <dist>
+blender --command extension install-file --repo user_default --enable <dist>/brokkr_bridge-0.2.0.zip
+```
+
+The bundled wheel is msgpack 1.2.2 for CPython 3.13 on Windows x64 (Blender 5.3's Python),
+repacked from the installed package with its Apache-2.0 licence; the extension is therefore
+declared `windows-x64`, Blender 5.3 or newer. The C extension matters: CultLib at `baf4ecf7`
+fails on msgpack's pure-Python fallback. Linux and macOS wheels are not bundled yet: there,
+or in a plain add-on directory install, put `msgpack` into Blender's Python yourself. A
+CultLib package missing a module is reported by that module's name, not as a missing
+CultLib package.
+
 The default node cache is:
 
 ```text

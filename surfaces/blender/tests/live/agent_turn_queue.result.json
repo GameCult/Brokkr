@@ -1,5 +1,7 @@
 {
  "blender": "5.3.0",
+ "module": "bl_ext.user_default.brokkr_bridge",
+ "pylibs": false,
  "checks": [
   {
    "name": "queue: createObject drained by the add-on timer, accepted, labelled, attributed",
@@ -10,7 +12,7 @@
     "message": "Blender object created.",
     "note": "queue test",
     "objectName": "QCube",
-    "observedAt": "2026-11-27T18:07:31.682454+00:00",
+    "observedAt": "2026-11-27T18:33:33.859109+00:00",
     "requestedBy": "nibu/hands",
     "schema": "brokkr.blender.command_receipt.v0",
     "status": "accepted",
@@ -31,7 +33,7 @@
     "message": "Blender object created.",
     "note": "queue test",
     "objectName": "QCube",
-    "observedAt": "2026-11-27T18:07:31.682454+00:00",
+    "observedAt": "2026-11-27T18:33:33.859109+00:00",
     "requestedBy": "nibu/hands",
     "schema": "brokkr.blender.command_receipt.v0",
     "status": "accepted",
@@ -47,7 +49,7 @@
     "message": "commandId 'aaaaaaaa-0001' was already receipted; ids are single-use.",
     "note": "",
     "objectName": "",
-    "observedAt": "2026-11-27T18:07:33.680885+00:00",
+    "observedAt": "2026-11-27T18:33:35.854629+00:00",
     "requestedBy": "nibu/hands",
     "schema": "brokkr.blender.command_receipt.v0",
     "status": "denied",
@@ -63,7 +65,7 @@
     "message": "Intent has no requestedBy of the form '<mind>/<agent>'.",
     "note": "",
     "objectName": "",
-    "observedAt": "2026-11-27T18:07:35.693748+00:00",
+    "observedAt": "2026-11-27T18:33:37.862020+00:00",
     "requestedBy": "",
     "schema": "brokkr.blender.command_receipt.v0",
     "status": "denied",
@@ -90,6 +92,14 @@
    ]
   },
   {
+   "name": "queue: a list id and an int id are denied under fresh keys, removed from the queue, drain not wedged",
+   "ok": true,
+   "detail": [
+    "",
+    []
+   ]
+  },
+  {
    "name": "queue: in Edit Mode setWorld, exportGltf and an object write are all denied, her mode kept",
    "ok": true,
    "detail": [
@@ -111,7 +121,7 @@
    "message": "Blender object created.",
    "note": "queue test",
    "objectName": "QCube",
-   "observedAt": "2026-11-27T18:07:31.682454+00:00",
+   "observedAt": "2026-11-27T18:33:33.859109+00:00",
    "requestedBy": "nibu/hands",
    "schema": "brokkr.blender.command_receipt.v0",
    "status": "accepted",
@@ -123,7 +133,7 @@
    "message": "Blender object created.",
    "note": "queue test",
    "objectName": "QCube",
-   "observedAt": "2026-11-27T18:07:31.682454+00:00",
+   "observedAt": "2026-11-27T18:33:33.859109+00:00",
    "requestedBy": "nibu/hands",
    "schema": "brokkr.blender.command_receipt.v0",
    "status": "accepted",
@@ -135,7 +145,7 @@
    "message": "commandId 'aaaaaaaa-0001' was already receipted; ids are single-use.",
    "note": "",
    "objectName": "",
-   "observedAt": "2026-11-27T18:07:33.680885+00:00",
+   "observedAt": "2026-11-27T18:33:35.854629+00:00",
    "requestedBy": "nibu/hands",
    "schema": "brokkr.blender.command_receipt.v0",
    "status": "denied",
@@ -147,12 +157,38 @@
    "message": "Intent has no requestedBy of the form '<mind>/<agent>'.",
    "note": "",
    "objectName": "",
-   "observedAt": "2026-11-27T18:07:35.693748+00:00",
+   "observedAt": "2026-11-27T18:33:37.862020+00:00",
    "requestedBy": "",
    "schema": "brokkr.blender.command_receipt.v0",
    "status": "denied",
    "undoLabel": ""
   },
+  "q6": [
+   {
+    "action": "createObject",
+    "commandId": "8cdf6298074845bfa652d7136ec176f0",
+    "message": "Intent has no commandId of 1 to 128 letters, digits, '_' or '-'. (queue key blender/commands/bad-int)",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T18:33:41.872393+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "status": "denied",
+    "undoLabel": ""
+   },
+   {
+    "action": "createObject",
+    "commandId": "cfdfef85da3a4c0398901d7ffef109af",
+    "message": "Intent has no commandId of 1 to 128 letters, digits, '_' or '-'. (queue key blender/commands/bad-list)",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T18:33:41.884756+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "status": "denied",
+    "undoLabel": ""
+   }
+  ],
   "q5": [
    {
     "action": "setWorld",
@@ -160,7 +196,7 @@
     "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
     "note": "",
     "objectName": "",
-    "observedAt": "2026-11-27T18:07:39.773004+00:00",
+    "observedAt": "2026-11-27T18:33:43.881906+00:00",
     "requestedBy": "nibu/hands",
     "schema": "brokkr.blender.command_receipt.v0",
     "status": "denied",
@@ -172,7 +208,7 @@
     "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
     "note": "",
     "objectName": "",
-    "observedAt": "2026-11-27T18:07:39.867526+00:00",
+    "observedAt": "2026-11-27T18:33:43.894611+00:00",
     "requestedBy": "nibu/hands",
     "schema": "brokkr.blender.command_receipt.v0",
     "status": "denied",
@@ -184,7 +220,7 @@
     "message": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed.",
     "note": "",
     "objectName": "",
-    "observedAt": "2026-11-27T18:07:39.950112+00:00",
+    "observedAt": "2026-11-27T18:33:43.916685+00:00",
     "requestedBy": "nibu/hands",
     "schema": "brokkr.blender.command_receipt.v0",
     "status": "denied",
@@ -192,5 +228,6 @@
    }
   ]
  },
+ "msgpack": "F:\\aeth-wt\\brokkr-live-2.res\\extensions\\.local\\lib\\python3.13\\site-packages\\msgpack\\__init__.py",
  "ok": true
 }

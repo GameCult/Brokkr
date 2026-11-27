@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import re
+import sys
+import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -146,6 +148,36 @@ class AgentTurnTests(unittest.TestCase):
         self.assertEqual(again["status"], "denied")
         self.assertEqual(len(self.bpy.created), 1)
 
+    # fix batch s2
+    def test_no_scene_change_set_is_exactly_export_and_render(self):
+        self.assertEqual(bt.NO_SCENE_CHANGE_ACTIONS, ("exportGltf", "renderStill"))
+        receipt = self.run_action(action="setWorld", color=[0.1, 0.2, 0.3])
+        self.assertEqual(receipt["status"], "accepted")
+        self.assertEqual(len(self.bpy.undo.pushes), 1)
+
+    def test_malformed_command_ids_are_denied_without_raising(self):
+        for bad in (["x"], 7, 1.5, {"a": 1}, "", "a/b", "x.denied", "has space", "a" * 200, None, True):
+            receipt = self.run_action(action="createObject", objectType="EMPTY", commandId=bad)
+            self.assertEqual(receipt["status"], "denied", repr(bad))
+            self.assertIsInstance(receipt["commandId"], str)
+            self.assertRegex(receipt["commandId"], bt.COMMAND_ID_SHAPE.pattern, repr(bad))
+        self.assertEqual(self.bpy.created, [])
+        self.assertEqual(self.bpy.undo.pushes, [])
+
+    def test_load_cultmesh_names_the_missing_module(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(root, ignore_errors=True))
+        src = root / "cultmesh-py" / "src" / "cultmesh_py"
+        src.mkdir(parents=True)
+        (src / "__init__.py").write_text("import brokkr_no_such_dependency_xyz")
+        saved = {k: sys.modules.pop(k) for k in ("cultmesh_py", "cultcache_py") if k in sys.modules}
+        saved_path = list(sys.path)
+        self.addCleanup(lambda: (sys.modules.update(saved), sys.path[:] == saved_path or sys.path.__setitem__(slice(None), saved_path)))
+        with self.assertRaises(RuntimeError) as caught:
+            bt._load_cultmesh(str(root))
+        self.assertIn("brokkr_no_such_dependency_xyz", str(caught.exception))
+        self.assertNotIn("requires CultLib's Python packages", str(caught.exception))
+
 
 class FakeNode:
     """The node database drain_commands reads: intents, receipts, and what it puts and deletes."""
@@ -176,6 +208,21 @@ class DrainTests(unittest.TestCase):
 
     def intent(self, cid, **fields):
         return {"commandId": cid, "requestedBy": "nibu/hands", "action": "createObject", "objectType": "EMPTY", **fields}
+
+    def test_malformed_ids_in_the_queue_never_wedge_the_drain(self):
+        node = FakeNode({
+            "blender/commands/a-list": self.intent(["x"]),
+            "blender/commands/b-int": self.intent(7),
+            "blender/commands/c-good": self.intent("good-1"),
+        })
+        receipts = self.drain(node)  # must not raise
+        self.assertEqual(sorted(node.deleted), sorted(node.docs[bt.COMMAND_INTENT_SCHEMA]))
+        self.assertEqual([r["status"] for r in receipts], ["denied", "denied", "accepted"])
+        keys = [k for k, _ in node.puts]
+        self.assertTrue(all(isinstance(k, str) and "[" not in k for k in keys), keys)
+        self.assertIn("blender/receipts/good-1", keys)
+        bad = [v for k, v in node.puts if k != "blender/receipts/good-1"]
+        self.assertTrue(all("blender/commands/" in v["message"] for v in bad), [v["message"] for v in bad])
 
     def test_drain_seeds_receipted_from_persisted_receipts(self):
         old = {"blender/receipts/old-1": {"commandId": "old-1", "status": "accepted"}}
