@@ -1,0 +1,437 @@
+{
+ "blender": "5.3.0",
+ "module": "bl_ext.user_default.brokkr_bridge",
+ "checks": [
+  {
+   "name": "default install: the store preference is the blend-relative default",
+   "ok": true,
+   "detail": "//.brokkr/blender-editor.ccmp"
+  },
+  {
+   "name": "the default blend-relative store was created beside the saved blend",
+   "ok": true,
+   "detail": "F:\\aeth-wt\\brokkr-live-5.scratch\\.brokkr\\blender-editor.ccmp"
+  },
+  {
+   "name": "the snapshot carries sessionId, humanEditSeq 0, editSelection [] and per-object lastHumanEditSeq",
+   "ok": true,
+   "detail": [
+    "3e3712b94e944cb9ad4a74aafdc699bd",
+    0
+   ]
+  },
+  {
+   "name": "look: exit 0, accepted, a lookPath PNG under <output>/look/<commandId>.png",
+   "ok": true,
+   "detail": [
+    0,
+    {
+     "commandId": "01a21ee5507774d293ea4186f58a4689",
+     "action": "look",
+     "editSelection": [],
+     "editedSinceLook": [],
+     "humanEditSeq": 0,
+     "humanEditsSinceLook": 0,
+     "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21ee5507774d293ea4186f58a4689.png",
+     "message": "Captured the 3D view to look/01a21ee5507774d293ea4186f58a4689.png.",
+     "note": "first look",
+     "objectName": "",
+     "observedAt": "2026-11-27T21:24:34.894575+00:00",
+     "requestedBy": "nibu/hands",
+     "schema": "brokkr.blender.command_receipt.v0",
+     "sessionId": "3e3712b94e944cb9ad4a74aafdc699bd",
+     "status": "accepted",
+     "undoLabel": ""
+    }
+   ]
+  },
+  {
+   "name": "look: the PNG is the 3D view's WINDOW region, not the Blender window and not the desktop",
+   "ok": true,
+   "detail": [
+    [
+     1574,
+     888
+    ],
+    {
+     "window_px": [
+      1920,
+      1009
+     ],
+     "region_px": [
+      1574,
+      888
+     ],
+     "area_px": [
+      1574,
+      888
+     ],
+     "first_look": {
+      "commandId": "01a21ee5507774d293ea4186f58a4689",
+      "action": "look",
+      "editSelection": [],
+      "editedSinceLook": [],
+      "humanEditSeq": 0,
+      "humanEditsSinceLook": 0,
+      "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21ee5507774d293ea4186f58a4689.png",
+      "message": "Captured the 3D view to look/01a21ee5507774d293ea4186f58a4689.png.",
+      "note": "first look",
+      "objectName": "",
+      "observedAt": "2026-11-27T21:24:34.894575+00:00",
+      "requestedBy": "nibu/hands",
+      "schema": "brokkr.blender.command_receipt.v0",
+      "sessionId": "3e3712b94e944cb9ad4a74aafdc699bd",
+      "status": "accepted",
+      "undoLabel": ""
+     },
+     "first_look_round_trip_ms": 456,
+     "after_adding_follower": {
+      "Cube": 4,
+      "Light": 4,
+      "Camera": 4,
+      "AgentEmpty": 4,
+      "Follower": 4
+     },
+     "after_moving_cube": {
+      "marker": 4,
+      "humanEditSeq": 6,
+      "last": {
+       "AgentEmpty": 4,
+       "Camera": 4,
+       "Cube": 6,
+       "Follower": 6,
+       "Light": 4
+      }
+     },
+     "popup_look": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21ee581c771d2b3b688dfce3996f3.png"
+    }
+   ]
+  },
+  {
+   "name": "look: no undo step, receipt names the session, edits so far 0, none edited since",
+   "ok": true,
+   "detail": {
+    "commandId": "01a21ee5507774d293ea4186f58a4689",
+    "action": "look",
+    "editSelection": [],
+    "editedSinceLook": [],
+    "humanEditSeq": 0,
+    "humanEditsSinceLook": 0,
+    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21ee5507774d293ea4186f58a4689.png",
+    "message": "Captured the 3D view to look/01a21ee5507774d293ea4186f58a4689.png.",
+    "note": "first look",
+    "objectName": "",
+    "observedAt": "2026-11-27T21:24:34.894575+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "sessionId": "3e3712b94e944cb9ad4a74aafdc699bd",
+    "status": "accepted",
+    "undoLabel": ""
+   }
+  },
+  {
+   "name": "agent turns (createObject, setObjectTransform) leave humanEditSeq unmoved, also after idle ticks",
+   "ok": true,
+   "detail": [
+    0,
+    0,
+    0,
+    {
+     "Cube": 8,
+     "Light": 8,
+     "Camera": 8,
+     "AgentEmpty": 8,
+     "Follower": 6
+    }
+   ]
+  },
+  {
+   "name": "edit selection: look reads her two selected vertices live; the mode stays Edit Mode",
+   "ok": true,
+   "detail": [
+    [
+     {
+      "edges": [],
+      "edgesTotal": 0,
+      "faces": [],
+      "facesTotal": 0,
+      "name": "Cube",
+      "type": "MESH",
+      "vertices": [
+       0,
+       3
+      ],
+      "verticesTotal": 2
+     }
+    ],
+    "EDIT_MESH"
+   ]
+  },
+  {
+   "name": "an object intent is refused while she is in Edit Mode (ruling in force); look was not",
+   "ok": true,
+   "detail": "Object 'Cube' is in Edit Mode: object-level intents are refused until she leaves it; nothing was changed."
+  },
+  {
+   "name": "the snapshot's editSelection matches",
+   "ok": true,
+   "detail": [
+    {
+     "name": "Cube",
+     "type": "MESH",
+     "vertices": [
+      0,
+      3
+     ],
+     "verticesTotal": 2,
+     "edges": [],
+     "edgesTotal": 0,
+     "faces": [],
+     "facesTotal": 0
+    }
+   ]
+  },
+  {
+   "name": "her moves bump humanEditSeq; Cube and its constrained Follower carry the same last sequence, the untouched Light and Camera do not",
+   "ok": true,
+   "detail": [
+    4,
+    6,
+    {
+     "AgentEmpty": 4,
+     "Camera": 4,
+     "Cube": 6,
+     "Follower": 6,
+     "Light": 4
+    }
+   ]
+  },
+  {
+   "name": "the next look says what changed since the last one: exactly the moved Cube and its Follower",
+   "ok": true,
+   "detail": {
+    "commandId": "01a21ee56f787012b0f2312b77c478b4",
+    "action": "look",
+    "editSelection": [],
+    "editedSinceLook": [
+     "Cube",
+     "Follower"
+    ],
+    "humanEditSeq": 6,
+    "humanEditsSinceLook": 2,
+    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21ee56f787012b0f2312b77c478b4.png",
+    "message": "Captured the 3D view to look/01a21ee56f787012b0f2312b77c478b4.png.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T21:24:43.509761+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "sessionId": "3e3712b94e944cb9ad4a74aafdc699bd",
+    "status": "accepted",
+    "undoLabel": ""
+   }
+  },
+  {
+   "name": "and a look right after it says nothing changed since",
+   "ok": true,
+   "detail": {
+    "commandId": "01a21ee574627220a1ed3e104667b73c",
+    "action": "look",
+    "editSelection": [],
+    "editedSinceLook": [],
+    "humanEditSeq": 6,
+    "humanEditsSinceLook": 0,
+    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21ee574627220a1ed3e104667b73c.png",
+    "message": "Captured the 3D view to look/01a21ee574627220a1ed3e104667b73c.png.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T21:24:44.677117+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "sessionId": "3e3712b94e944cb9ad4a74aafdc699bd",
+    "status": "accepted",
+    "undoLabel": ""
+   }
+  },
+  {
+   "name": "after her edit, the agent's action on the same object is accepted (last writer wins)",
+   "ok": true,
+   "detail": {
+    "commandId": "01a21ee5788978c1b7f353ca2e2147be",
+    "action": "setObjectTransform",
+    "lookPath": "",
+    "message": "Blender object transform updated.",
+    "note": "",
+    "objectName": "Cube",
+    "observedAt": "2026-11-27T21:24:45.745214+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "status": "accepted",
+    "undoLabel": "Brokkr nibu/hands: setObjectTransform 2e2147be"
+   }
+  },
+  {
+   "name": "and still did not count as hers",
+   "ok": true,
+   "detail": [
+    6,
+    6
+   ]
+  },
+  {
+   "name": "her Ctrl+Z takes the agent's step back and counts as hers",
+   "ok": true,
+   "detail": [
+    0.0,
+    6,
+    8
+   ]
+  },
+  {
+   "name": "look with a popup open: accepted, a PNG of the same region size",
+   "ok": true,
+   "detail": {
+    "commandId": "01a21ee581c771d2b3b688dfce3996f3",
+    "action": "look",
+    "editSelection": [],
+    "editedSinceLook": [
+     "AgentEmpty",
+     "Camera",
+     "Cube",
+     "Light"
+    ],
+    "humanEditSeq": 8,
+    "humanEditsSinceLook": 2,
+    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21ee581c771d2b3b688dfce3996f3.png",
+    "message": "Captured the 3D view to look/01a21ee581c771d2b3b688dfce3996f3.png.",
+    "note": "with the Add menu open",
+    "objectName": "",
+    "observedAt": "2026-11-27T21:24:47.877250+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "sessionId": "3e3712b94e944cb9ad4a74aafdc699bd",
+    "status": "accepted",
+    "undoLabel": ""
+   }
+  },
+  {
+   "name": "after 30 looks the look directory holds exactly the newest 20 PNGs",
+   "ok": true,
+   "detail": 20
+  },
+  {
+   "name": "no 3D view open: look is refused naming why, with no path",
+   "ok": true,
+   "detail": {
+    "commandId": "01a21ee5f6b27cc2ae9dd61ee3a5bdef",
+    "action": "look",
+    "lookPath": "",
+    "message": "No 3D viewport is open to look at.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T21:25:17.807716+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "status": "failed",
+    "undoLabel": ""
+   }
+  },
+  {
+   "name": "no output directory set: look is refused naming why",
+   "ok": true,
+   "detail": {
+    "commandId": "01a21ee5fa117271abc6c3536e2194d3",
+    "action": "look",
+    "lookPath": "",
+    "message": "output directory is not configured in the add-on preferences.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T21:25:18.920883+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "status": "failed",
+    "undoLabel": ""
+   }
+  },
+  {
+   "name": "the next look works again",
+   "ok": true,
+   "detail": {
+    "commandId": "01a21ee5fe627fc3ad7ae77850c6e812",
+    "action": "look",
+    "editSelection": [],
+    "editedSinceLook": [],
+    "humanEditSeq": 8,
+    "humanEditsSinceLook": 0,
+    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21ee5fe627fc3ad7ae77850c6e812.png",
+    "message": "Captured the 3D view to look/01a21ee5fe627fc3ad7ae77850c6e812.png.",
+    "note": "",
+    "objectName": "",
+    "observedAt": "2026-11-27T21:25:20.088455+00:00",
+    "requestedBy": "nibu/hands",
+    "schema": "brokkr.blender.command_receipt.v0",
+    "sessionId": "3e3712b94e944cb9ad4a74aafdc699bd",
+    "status": "accepted",
+    "undoLabel": ""
+   }
+  },
+  {
+   "name": "no add-on drain error",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "notes": {
+  "window_px": [
+   1920,
+   1009
+  ],
+  "region_px": [
+   1574,
+   888
+  ],
+  "area_px": [
+   1574,
+   888
+  ],
+  "first_look": {
+   "commandId": "01a21ee5507774d293ea4186f58a4689",
+   "action": "look",
+   "editSelection": [],
+   "editedSinceLook": [],
+   "humanEditSeq": 0,
+   "humanEditsSinceLook": 0,
+   "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21ee5507774d293ea4186f58a4689.png",
+   "message": "Captured the 3D view to look/01a21ee5507774d293ea4186f58a4689.png.",
+   "note": "first look",
+   "objectName": "",
+   "observedAt": "2026-11-27T21:24:34.894575+00:00",
+   "requestedBy": "nibu/hands",
+   "schema": "brokkr.blender.command_receipt.v0",
+   "sessionId": "3e3712b94e944cb9ad4a74aafdc699bd",
+   "status": "accepted",
+   "undoLabel": ""
+  },
+  "first_look_round_trip_ms": 456,
+  "after_adding_follower": {
+   "Cube": 4,
+   "Light": 4,
+   "Camera": 4,
+   "AgentEmpty": 4,
+   "Follower": 4
+  },
+  "after_moving_cube": {
+   "marker": 4,
+   "humanEditSeq": 6,
+   "last": {
+    "AgentEmpty": 4,
+    "Camera": 4,
+    "Cube": 6,
+    "Follower": 6,
+    "Light": 4
+   }
+  },
+  "popup_look": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21ee581c771d2b3b688dfce3996f3.png"
+ },
+ "ok": true
+}
