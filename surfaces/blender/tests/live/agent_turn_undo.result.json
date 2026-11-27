@@ -5,7 +5,7 @@
   {
    "name": "createObject accepted with undoLabel",
    "ok": true,
-   "detail": "Brokkr nibu/hands: createObject 00000001"
+   "detail": "Brokkr nibu/hands: createObject ent-turn"
   },
   {
    "name": "transform applied",
@@ -197,7 +197,7 @@
    "name": "exportGltf and renderStill accepted with no undoLabel",
    "ok": true,
    "detail": [
-    "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-live2-_y_dg6ko\\object.glb (3484 bytes).",
+    "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-live2-0ge72kvx\\object.glb (3484 bytes).",
     "Rendered still to object.png."
    ]
   },
@@ -215,19 +215,19 @@
   {
    "intent": "createObject",
    "status": "accepted",
-   "undoLabel": "Brokkr nibu/hands: createObject 00000001",
+   "undoLabel": "Brokkr nibu/hands: createObject ent-turn",
    "message": "Blender object created."
   },
   {
    "intent": "setObjectTransform",
    "status": "accepted",
-   "undoLabel": "Brokkr nibu/hands: setObjectTransform 00000002",
+   "undoLabel": "Brokkr nibu/hands: setObjectTransform ent-turn",
    "message": "Blender object transform updated."
   },
   {
    "intent": "createObject",
    "status": "accepted",
-   "undoLabel": "Brokkr nibu/hands: createObject 00000003",
+   "undoLabel": "Brokkr nibu/hands: createObject ent-turn",
    "message": "Blender object created."
   },
   {
@@ -263,14 +263,14 @@
   {
    "intent": "createObject",
    "status": "accepted",
-   "undoLabel": "Brokkr nibu/hands: createObject 00000009",
+   "undoLabel": "Brokkr nibu/hands: createObject ent-turn",
    "message": "Blender object created."
   },
   {
    "intent": "exportGltf",
    "status": "accepted",
    "undoLabel": "",
-   "message": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-live2-_y_dg6ko\\object.glb (3484 bytes)."
+   "message": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-live2-0ge72kvx\\object.glb (3484 bytes)."
   },
   {
    "intent": "renderStill",

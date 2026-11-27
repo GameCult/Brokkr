@@ -542,7 +542,7 @@ class BrokkrBlenderTarget:
                 self._receipted.add(command_id)
             return self._receipt(command, "denied", denial, "")
 
-        label = f"Brokkr {requested_by}: {action} {command_id[:8]}"
+        label = f"Brokkr {requested_by}: {action} {command_id[-8:]}"  # the tail: uuid v7 ids lead with a timestamp, one value per minute
         push = action not in READ_ACTIONS and action not in NO_SCENE_CHANGE_ACTIONS
         self.agent_turn = True
         self._wrote = True

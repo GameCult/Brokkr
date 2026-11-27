@@ -254,6 +254,7 @@ class NodeActions:
         doomed = [l for l in tree.links if l.to_socket == into and (out is None or l.from_socket == out)]
         for link in doomed:
             tree.links.remove(link)
+        self.changed = bool(doomed)  # no link matched: no undo step
         return f"Removed {len(doomed)} link(s).", tree.name
 
     def _linkSockets(self, command: dict[str, Any]) -> tuple[str, str]:

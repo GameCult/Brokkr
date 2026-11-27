@@ -106,6 +106,16 @@ fn a_missing_store_is_not_created() {
 }
 
 #[test]
+fn wait_matches_the_exact_receipt_key() {
+    let dir = tempfile::tempdir().unwrap();
+    // receipts whose keys merely end with, or start with, the waited id are other commands' receipts
+    let path = store_with_receipts(dir.path(), &[("xr1", "accepted"), ("r1x", "accepted")]);
+    let output = ctl(&path, &["wait", "r1", "--timeout", "0.3"], None);
+    assert_eq!(output.status.code(), Some(4), "{}", stdout(&output));
+    assert!(stdout(&output).contains("status: timeout"));
+}
+
+#[test]
 fn exit_code_follows_the_receipt() {
     let dir = tempfile::tempdir().unwrap();
     let path = store_with_receipts(

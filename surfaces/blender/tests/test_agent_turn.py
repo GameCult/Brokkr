@@ -56,11 +56,23 @@ class AgentTurnTests(unittest.TestCase):
     def test_accepted_receipt_carries_undo_label(self):
         receipt = self.run_action(action="createObject", objectType="EMPTY",
                                   commandId="abcdef0123456789", requestedBy="nibu/hands", note="x" * 300)
-        label = "Brokkr nibu/hands: createObject abcdef01"
+        label = "Brokkr nibu/hands: createObject 23456789"  # the id's tail: uuid v7 ids lead with a timestamp
         self.assertEqual(self.bpy.undo.pushes, [label])
         self.assertEqual(receipt["undoLabel"], label)
         self.assertEqual(receipt["requestedBy"], "nibu/hands")
         self.assertEqual(len(receipt["note"]), 200)
+
+    def test_two_sends_a_minute_apart_get_distinct_labels(self):
+        # brokkr-ctl ids are uuid v7: the first 8 hex are one value per 65 seconds, the tail is random
+        self.run_action(action="createObject", objectType="EMPTY", commandId="01a21e88" + "0" * 16 + "aaaa1111")
+        self.run_action(action="createObject", objectType="EMPTY", commandId="01a21e88" + "0" * 16 + "bbbb2222")
+        self.assertEqual(len(set(self.bpy.undo.pushes)), 2, self.bpy.undo.pushes)
+
+    def test_architecture_page_does_not_call_the_debug_json_an_import_path(self):
+        page = (SOURCE.parents[3] / "docs" / "architecture.md").read_text(encoding="utf-8")
+        for line in page.splitlines():
+            if "debug" in line.lower() and "json" in line.lower():
+                self.assertNotRegex(line.lower(), r"import", line)
 
     def test_refusal_pushes_nothing(self):
         receipt = self.run_action(action="createObject", objectType="BOGUS")
@@ -79,7 +91,7 @@ class AgentTurnTests(unittest.TestCase):
         self.bpy.ops.object.empty_add = boom
         receipt = self.run_action(action="createObject", objectType="EMPTY", commandId="deadbeef99")
         self.assertEqual(receipt["status"], "failed")
-        self.assertEqual(self.bpy.undo.pushes, ["Brokkr nibu/hands: createObject deadbeef (failed)"])
+        self.assertEqual(self.bpy.undo.pushes, ["Brokkr nibu/hands: createObject adbeef99 (failed)"])
 
     def test_agent_turn_flag_is_scoped(self):
         seen = []
