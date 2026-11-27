@@ -197,7 +197,7 @@
    "name": "exportGltf and renderStill accepted with no undoLabel",
    "ok": true,
    "detail": [
-    "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-live2-a4ak7h0p\\object.glb (3484 bytes).",
+    "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-live2-_y_dg6ko\\object.glb (3484 bytes).",
     "Rendered still to object.png."
    ]
   },
@@ -270,7 +270,7 @@
    "intent": "exportGltf",
    "status": "accepted",
    "undoLabel": "",
-   "message": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-live2-a4ak7h0p\\object.glb (3484 bytes)."
+   "message": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-live2-_y_dg6ko\\object.glb (3484 bytes)."
   },
   {
    "intent": "renderStill",
