@@ -217,7 +217,7 @@ fn send(options: &Options) -> Result<i32> {
     store.push(&CultCacheEnvelope {
         key: format!("{INTENT_PREFIX}{command_id}"),
         r#type: INTENT_SCHEMA.to_string(),
-        payload: serde_json::to_vec(&intent)?,
+        payload: rmp_serde::to_vec(&intent)?,
         stored_at: iso_now(),
         schema_id: Some(INTENT_SCHEMA.to_string()),
     })?;
@@ -343,8 +343,8 @@ fn status(store: &SingleFileMessagePackBackingStore) -> Result<i32> {
 }
 
 fn decode(envelope: &CultCacheEnvelope) -> Result<Value> {
-    serde_json::from_slice(&envelope.payload)
-        .with_context(|| format!("{} is not a JSON map payload", envelope.key))
+    cultcache_rs::decode_payload::<Value>(&envelope.payload)
+        .with_context(|| format!("{} is not one MessagePack value", envelope.key))
 }
 
 fn print_fields(value: &Value) {

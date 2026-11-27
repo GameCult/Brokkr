@@ -12,7 +12,7 @@ fn envelope(schema: &str, key: &str, payload: &Value) -> CultCacheEnvelope {
     CultCacheEnvelope {
         key: key.to_string(),
         r#type: schema.to_string(),
-        payload: serde_json::to_vec(payload).unwrap(),
+        payload: rmp_serde::to_vec(payload).unwrap(),
         stored_at: "2026-11-27T00:00:00.000000+00:00".to_string(),
         schema_id: Some(schema.to_string()),
     }
@@ -71,7 +71,7 @@ fn send_writes_a_pullable_intent() {
         .expect("intent key");
     assert_eq!(intent.r#type, INTENT);
     assert_eq!(intent.schema_id.as_deref(), Some(INTENT));
-    let payload: Value = serde_json::from_slice(&intent.payload).unwrap();
+    let payload: Value = cultcache_rs::decode_payload(&intent.payload).unwrap();
     assert_eq!(
         payload,
         json!({"schema": INTENT, "commandId": id, "action": "createObject", "requestedBy": "nibu/hands",
@@ -202,7 +202,7 @@ fn help_words_as_option_values_do_not_swallow_the_command() {
     let id = stdout(&output).trim().strip_prefix("commandId: ").unwrap().to_string();
     let found = SingleFileMessagePackBackingStore::new(&path).pull_all().unwrap();
     let intent = found.iter().find(|e| e.key == format!("blender/commands/{id}")).unwrap();
-    let payload: Value = serde_json::from_slice(&intent.payload).unwrap();
+    let payload: Value = cultcache_rs::decode_payload(&intent.payload).unwrap();
     assert_eq!(payload["note"], "-h");
     assert_eq!(payload["requestedBy"], "nibu/--help");
     // a real help flag still prints help and sends nothing
@@ -319,4 +319,15 @@ fn help_names_every_dispatched_action_and_only_fields_the_addon_mentions() {
     for field in help.lines().filter_map(|l| l.strip_prefix("      ")).filter_map(|l| l.split(':').next()) {
         assert!(source.contains(&format!("\"{field}\"")), "add-on never mentions {field}");
     }
+}
+
+#[test]
+fn a_json_payload_is_refused_not_guessed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[]);
+    let mut json_receipt = envelope(RECEIPT, "blender/receipts/j", &json!({"commandId": "j", "status": "accepted"}));
+    json_receipt.payload = serde_json::to_vec(&json!({"commandId": "j", "status": "accepted"})).unwrap();
+    push(&path, &[json_receipt]);
+    let output = ctl(&path, &["wait", "j", "--timeout", "1"], None);
+    assert_eq!(output.status.code(), Some(1));
 }
