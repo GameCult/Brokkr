@@ -767,7 +767,7 @@ fn run_sync_once(args: &SyncArgs) -> Result<SyncPassReport> {
                         &source.local_position,
                     );
                     if !args.dry_run {
-                        blender_store.put_json_document(
+                        blender_store.put_messagepack_document(
                             "brokkr.blender.command_intent.v0",
                             &format!("blender/commands/{command_id}"),
                             &command,
@@ -843,7 +843,7 @@ fn run_sync_once(args: &SyncArgs) -> Result<SyncPassReport> {
                             "scale": source.local_scale,
                         });
                         if !args.dry_run {
-                            blender_store.put_json_document(
+                            blender_store.put_messagepack_document(
                                 "brokkr.blender.command_intent.v0",
                                 &format!(
                                     "blender/commands/{}",
@@ -874,7 +874,7 @@ fn run_sync_once(args: &SyncArgs) -> Result<SyncPassReport> {
                             "visible": source.active_self,
                         });
                         if !args.dry_run {
-                            blender_store.put_json_document(
+                            blender_store.put_messagepack_document(
                                 "brokkr.blender.command_intent.v0",
                                 &format!(
                                     "blender/commands/{}",
@@ -924,7 +924,7 @@ fn run_sync_once(args: &SyncArgs) -> Result<SyncPassReport> {
                             &parent_name,
                         );
                         if !args.dry_run {
-                            blender_store.put_json_document(
+                            blender_store.put_messagepack_document(
                                 "brokkr.blender.command_intent.v0",
                                 &format!("blender/commands/{command_id}"),
                                 &command,
@@ -961,7 +961,7 @@ fn run_sync_once(args: &SyncArgs) -> Result<SyncPassReport> {
                             material,
                         );
                         if !args.dry_run {
-                            blender_store.put_json_document(
+                            blender_store.put_messagepack_document(
                                 "brokkr.blender.command_intent.v0",
                                 &format!("blender/commands/{command_id}"),
                                 &command,
@@ -1013,7 +1013,7 @@ fn run_sync_once(args: &SyncArgs) -> Result<SyncPassReport> {
                             "value": property.value,
                         });
                         if !args.dry_run {
-                            blender_store.put_json_document(
+                            blender_store.put_messagepack_document(
                                 "brokkr.blender.command_intent.v0",
                                 &format!(
                                     "blender/commands/{}",
@@ -1368,8 +1368,8 @@ fn run_sync_once(args: &SyncArgs) -> Result<SyncPassReport> {
             "sync/receipts/{}",
             receipt["receiptId"].as_str().unwrap_or("sync-receipt")
         );
-        unity_store.put_json_document("brokkr.sync.receipt.v0", &receipt_key, &receipt)?;
-        blender_store.put_json_document("brokkr.sync.receipt.v0", &receipt_key, &receipt)?;
+        unity_store.put_messagepack_document("brokkr.sync.receipt.v0", &receipt_key, &receipt)?;
+        blender_store.put_messagepack_document("brokkr.sync.receipt.v0", &receipt_key, &receipt)?;
         report.receipts_written += 2;
     }
 
@@ -1390,26 +1390,16 @@ impl MirrorStore {
     fn documents(&mut self) -> Result<Vec<CacheDocument>> {
         let mut documents = Vec::new();
         for envelope in self.store.pull_all()? {
-            let value = decode_payload(&envelope).with_context(|| {
-                format!("failed to decode {} at {}", envelope.r#type, envelope.key)
-            })?;
+            let value =
+                cultcache_rs::decode_payload::<Value>(&envelope.payload).with_context(|| {
+                    format!("failed to decode {} at {}", envelope.r#type, envelope.key)
+                })?;
             documents.push(CacheDocument {
                 key: envelope.key,
                 value,
             });
         }
         Ok(documents)
-    }
-
-    fn put_json_document(&mut self, schema: &str, key: &str, value: &Value) -> Result<()> {
-        let payload = serde_json::to_vec(value)?;
-        self.store.push(&CultCacheEnvelope {
-            key: key.to_string(),
-            r#type: schema.to_string(),
-            payload,
-            stored_at: chrono_like_now(),
-            schema_id: Some(schema.to_string()),
-        })
     }
 
     fn put_messagepack_document(&mut self, schema: &str, key: &str, value: &Value) -> Result<()> {
@@ -1420,19 +1410,9 @@ impl MirrorStore {
             payload,
             stored_at: chrono_like_now(),
             schema_id: Some(schema.to_string()),
-        })
+        })?;
+        Ok(())
     }
-}
-
-fn decode_payload(envelope: &CultCacheEnvelope) -> Result<Value> {
-    serde_json::from_slice(&envelope.payload)
-        .or_else(|_| rmp_serde::from_slice(&envelope.payload))
-        .with_context(|| {
-            format!(
-                "payload is neither MessagePack nor JSON for {}",
-                envelope.key
-            )
-        })
 }
 
 fn parse_object_binding(value: &Value) -> Option<ObjectBinding> {
@@ -2699,7 +2679,7 @@ mod tests {
         let mut unity_store = MirrorStore::open(unity_path)?;
         let mut blender_store = MirrorStore::open(blender_path)?;
 
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.unity.host_snapshot.v0",
             "unity/host/current",
             &json!({
@@ -2714,7 +2694,7 @@ mod tests {
                 }]
             }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.object_binding.v0",
             "sync/bindings/objects/binding-cube",
             &json!({
@@ -2729,7 +2709,7 @@ mod tests {
                 "authority": authority
             }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.var.v0",
             "sync/vars/var-cube-transform",
             &json!({
@@ -2746,7 +2726,7 @@ mod tests {
             }),
         )?;
 
-        blender_store.put_json_document(
+        blender_store.put_messagepack_document(
             "brokkr.blender.host_snapshot.v0",
             "blender/host/current",
             &json!({
@@ -2772,7 +2752,7 @@ mod tests {
         let mut unity_store = MirrorStore::open(unity_path)?;
         let mut blender_store = MirrorStore::open(blender_path)?;
 
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.unity.host_snapshot.v0",
             "unity/host/current",
             &json!({
@@ -2787,7 +2767,7 @@ mod tests {
                 }]
             }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.object_binding.v0",
             "sync/bindings/objects/binding-cube",
             &json!({
@@ -2802,7 +2782,7 @@ mod tests {
                 "authority": "unity-to-blender"
             }),
         )?;
-        blender_store.put_json_document(
+        blender_store.put_messagepack_document(
             "brokkr.blender.host_snapshot.v0",
             "blender/host/current",
             &json!({ "objects": [] }),
@@ -2815,12 +2795,12 @@ mod tests {
         let mut unity_store = MirrorStore::open(unity_path)?;
         let mut blender_store = MirrorStore::open(blender_path)?;
 
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.unity.host_snapshot.v0",
             "unity/host/current",
             &json!({ "sceneObjects": [] }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.object_binding.v0",
             "sync/bindings/objects/binding-cube",
             &json!({
@@ -2834,7 +2814,7 @@ mod tests {
                 "authority": "blender-to-unity"
             }),
         )?;
-        blender_store.put_json_document(
+        blender_store.put_messagepack_document(
             "brokkr.blender.host_snapshot.v0",
             "blender/host/current",
             &json!({
@@ -2856,7 +2836,7 @@ mod tests {
         let mut unity_store = MirrorStore::open(unity_path)?;
         let mut blender_store = MirrorStore::open(blender_path)?;
 
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.unity.host_snapshot.v0",
             "unity/host/current",
             &json!({
@@ -2883,7 +2863,7 @@ mod tests {
                 ]
             }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.object_binding.v0",
             "sync/bindings/objects/binding-rig",
             &json!({
@@ -2898,7 +2878,7 @@ mod tests {
                 "authority": authority
             }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.object_binding.v0",
             "sync/bindings/objects/binding-cube",
             &json!({
@@ -2913,7 +2893,7 @@ mod tests {
                 "authority": authority
             }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.var.v0",
             "sync/vars/var-cube-parent",
             &json!({
@@ -2929,7 +2909,7 @@ mod tests {
                 "enabled": true
             }),
         )?;
-        blender_store.put_json_document(
+        blender_store.put_messagepack_document(
             "brokkr.blender.host_snapshot.v0",
             "blender/host/current",
             &json!({
@@ -2963,7 +2943,7 @@ mod tests {
         let mut unity_store = MirrorStore::open(unity_path)?;
         let mut blender_store = MirrorStore::open(blender_path)?;
 
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.unity.host_snapshot.v0",
             "unity/host/current",
             &json!({
@@ -2979,7 +2959,7 @@ mod tests {
                 }]
             }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.object_binding.v0",
             "sync/bindings/objects/binding-cube",
             &json!({
@@ -2994,7 +2974,7 @@ mod tests {
                 "authority": authority
             }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.var.v0",
             "sync/vars/var-cube-material",
             &json!({
@@ -3010,7 +2990,7 @@ mod tests {
                 "enabled": true
             }),
         )?;
-        blender_store.put_json_document(
+        blender_store.put_messagepack_document(
             "brokkr.blender.host_snapshot.v0",
             "blender/host/current",
             &json!({
@@ -3033,7 +3013,7 @@ mod tests {
         let mut unity_store = MirrorStore::open(unity_path)?;
         let mut blender_store = MirrorStore::open(blender_path)?;
 
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.unity.host_snapshot.v0",
             "unity/host/current",
             &json!({
@@ -3048,7 +3028,7 @@ mod tests {
                 }]
             }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.object_binding.v0",
             "sync/bindings/objects/binding-cube",
             &json!({
@@ -3063,7 +3043,7 @@ mod tests {
                 "authority": "blender-to-unity"
             }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.var.v0",
             "sync/vars/var-cube-active",
             &json!({
@@ -3079,7 +3059,7 @@ mod tests {
                 "enabled": true
             }),
         )?;
-        blender_store.put_json_document(
+        blender_store.put_messagepack_document(
             "brokkr.blender.host_snapshot.v0",
             "blender/host/current",
             &json!({
@@ -3106,7 +3086,7 @@ mod tests {
         let mut unity_store = MirrorStore::open(unity_path)?;
         let mut blender_store = MirrorStore::open(blender_path)?;
 
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.unity.host_snapshot.v0",
             "unity/host/current",
             &json!({
@@ -3131,7 +3111,7 @@ mod tests {
                 }]
             }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.object_binding.v0",
             "sync/bindings/objects/binding-cube",
             &json!({
@@ -3146,7 +3126,7 @@ mod tests {
                 "authority": "unity-to-blender"
             }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.var.v0",
             "sync/vars/var-cube-component-speed",
             &json!({
@@ -3162,7 +3142,7 @@ mod tests {
                 "enabled": true
             }),
         )?;
-        blender_store.put_json_document(
+        blender_store.put_messagepack_document(
             "brokkr.blender.host_snapshot.v0",
             "blender/host/current",
             &json!({
@@ -3189,7 +3169,7 @@ mod tests {
         let mut unity_store = MirrorStore::open(unity_path)?;
         let mut blender_store = MirrorStore::open(blender_path)?;
 
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.unity.host_snapshot.v0",
             "unity/host/current",
             &json!({
@@ -3204,7 +3184,7 @@ mod tests {
                 }]
             }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.object_binding.v0",
             "sync/bindings/objects/binding-cube",
             &json!({
@@ -3219,7 +3199,7 @@ mod tests {
                 "authority": "blender-to-unity"
             }),
         )?;
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.var.v0",
             "sync/vars/var-cube-custom-intensity",
             &json!({
@@ -3235,7 +3215,7 @@ mod tests {
                 "enabled": true
             }),
         )?;
-        blender_store.put_json_document(
+        blender_store.put_messagepack_document(
             "brokkr.blender.host_snapshot.v0",
             "blender/host/current",
             &json!({
@@ -3261,7 +3241,7 @@ mod tests {
         let mut unity_store = MirrorStore::open(unity_path)?;
         let mut blender_store = MirrorStore::open(blender_path)?;
 
-        unity_store.put_json_document(
+        unity_store.put_messagepack_document(
             "brokkr.sync.timeline_binding.v0",
             "sync/bindings/timelines/timeline-camera",
             &json!({
@@ -3280,7 +3260,7 @@ mod tests {
                 "enabled": true
             }),
         )?;
-        blender_store.put_json_document(
+        blender_store.put_messagepack_document(
             "brokkr.blender.host_snapshot.v0",
             "blender/host/current",
             &json!({
@@ -3327,6 +3307,129 @@ mod tests {
             keys.iter().any(|key| key == "sync/vars/var-cube-transform"),
             "{keys:#?}"
         );
+        Ok(())
+    }
+
+    fn raw_envelope(key: &str, payload: Vec<u8>) -> CultCacheEnvelope {
+        CultCacheEnvelope {
+            key: key.to_string(),
+            r#type: "brokkr.sync.receipt.v0".to_string(),
+            payload,
+            stored_at: chrono_like_now(),
+            schema_id: Some("brokkr.sync.receipt.v0".to_string()),
+        }
+    }
+
+    #[test]
+    fn store_read_refuses_trailing_bytes() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("store.ccmp");
+        let mut raw = SingleFileMessagePackBackingStore::new(&path);
+        let clean = rmp_serde::to_vec(&json!({"a": 1}))?;
+        raw.push(&raw_envelope("k/clean", clean.clone()))?;
+        let documents = MirrorStore::open(&path)?.documents()?;
+        assert_eq!(documents.len(), 1);
+        assert_eq!(documents[0].value, json!({"a": 1}));
+
+        let mut dirty = clean;
+        dirty.push(0xc0);
+        raw.push(&raw_envelope("k/dirty", dirty))?;
+        let message = format!("{:#}", MirrorStore::open(&path)?.documents().unwrap_err());
+        assert!(message.contains("k/dirty"), "{message}");
+        assert!(!message.to_lowercase().contains("c0"), "{message}");
+        Ok(())
+    }
+
+    #[test]
+    fn store_read_refuses_json_payload() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("store.ccmp");
+        let receipt = json!({"schema": "brokkr.sync.receipt.v0", "status": "ok"});
+        SingleFileMessagePackBackingStore::new(&path).push(&raw_envelope(
+            "sync/receipts/json",
+            serde_json::to_vec(&receipt)?,
+        ))?;
+        let message = format!("{:#}", MirrorStore::open(&path)?.documents().unwrap_err());
+        assert!(message.contains("sync/receipts/json"), "{message}");
+        Ok(())
+    }
+
+    #[test]
+    fn sync_once_writes_unity_active_state_to_blender_visibility_command() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let unity_path = temp.path().join("unity.ccmp");
+        let blender_path = temp.path().join("blender.ccmp");
+        seed_component_property_stores(&unity_path, &blender_path, "active-state")?;
+
+        let report = run_sync_once(&SyncArgs {
+            unity_cache: unity_path,
+            blender_cache: blender_path.clone(),
+            dry_run: false,
+        })?;
+
+        assert_eq!(report.blender_commands_written, 1, "{report:#?}");
+        let command = MirrorStore::open(&blender_path)?
+            .documents()?
+            .into_iter()
+            .find(|document| document.key.starts_with("blender/commands/"))
+            .expect("Brokkr should emit a Blender visibility command");
+        assert_eq!(command.value["action"], "setObjectVisibility");
+        assert_eq!(command.value["targetObjectName"], "Cube");
+        assert_eq!(command.value["visible"], true);
+        Ok(())
+    }
+
+    #[test]
+    fn dry_run_counts_active_state_command_but_writes_none() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let unity_path = temp.path().join("unity.ccmp");
+        let blender_path = temp.path().join("blender.ccmp");
+        seed_component_property_stores(&unity_path, &blender_path, "active-state")?;
+
+        let report = run_sync_once(&SyncArgs {
+            unity_cache: unity_path,
+            blender_cache: blender_path.clone(),
+            dry_run: true,
+        })?;
+
+        assert_eq!(report.blender_commands_written, 1, "{report:#?}");
+        assert!(
+            MirrorStore::open(&blender_path)?
+                .documents()?
+                .iter()
+                .all(|document| !document.key.starts_with("blender/commands/")),
+            "a dry run must not write a command intent"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn sync_once_writes_messagepack_receipts() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let unity_path = temp.path().join("unity.ccmp");
+        let blender_path = temp.path().join("blender.ccmp");
+        seed_sync_stores(&unity_path, &blender_path, "unity-to-blender")?;
+        run_sync_once(&SyncArgs {
+            unity_cache: unity_path.clone(),
+            blender_cache: blender_path.clone(),
+            dry_run: false,
+        })?;
+
+        for path in [&unity_path, &blender_path] {
+            let store = SingleFileMessagePackBackingStore::new(path);
+            let envelopes = store.pull_all()?;
+            let receipt = envelopes
+                .iter()
+                .find(|envelope| envelope.r#type == "brokkr.sync.receipt.v0")
+                .expect("store should hold the daemon sync receipt");
+            let lead = receipt.payload.first().copied().unwrap_or(0);
+            assert!(
+                (0x80..=0x8f).contains(&lead) || lead == 0xde || lead == 0xdf,
+                "receipt payload should be a MessagePack map, led by {lead:#04x}"
+            );
+            assert!(serde_json::from_slice::<Value>(&receipt.payload).is_err());
+            assert!(cultcache_rs::decode_payload::<Value>(&receipt.payload)?.is_object());
+        }
         Ok(())
     }
 }

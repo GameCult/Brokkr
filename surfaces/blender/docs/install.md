@@ -16,6 +16,18 @@ directory; the add-on puts each package's `src` on `sys.path`:
 F:/Projects/CultLib/packages
 ```
 
+That CultLib checkout must carry cultcache-py's MessagePack payload default
+(CultLib main after the py-msgpack-default merge); the add-on refuses an older
+one. A `.brokkr/blender-editor.ccmp` written under the JSON default is
+converted into a new file, never in place: close Blender, stop the daemon,
+convert, check the new file opens, then swap it in for the original:
+
+```text
+py -3 -c "import sys; sys.path.insert(0, r'<brokkr>/surfaces/blender/brokkr_bridge'); import blender_target as t; print(t.convert_store(r'<dir>/blender-editor.ccmp', r'<dir>/blender-editor.mp.ccmp'))"
+```
+
+The command prints the record count and leaves the source unwritten. Records a new daemon already appended (MessagePack) are carried into the new file.
+
 The default node cache is:
 
 ```text

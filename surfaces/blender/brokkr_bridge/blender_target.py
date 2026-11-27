@@ -1026,16 +1026,7 @@ class BrokkrBlenderTarget:
             return self._node, self._documents
 
         cultmesh, cultcache = _load_cultmesh(cultlib_py_src)
-        documents = {
-            "host_snapshot": cultcache.define_document_type(HOST_SNAPSHOT_SCHEMA),
-            "command_intent": cultcache.define_document_type(COMMAND_INTENT_SCHEMA),
-            "command_receipt": cultcache.define_document_type(COMMAND_RECEIPT_SCHEMA),
-            "sync_session": cultcache.define_document_type(SYNC_SESSION_SCHEMA),
-            "sync_object_binding": cultcache.define_document_type(SYNC_OBJECT_BINDING_SCHEMA),
-            "sync_var": cultcache.define_document_type(SYNC_VAR_SCHEMA),
-            "sync_timeline_binding": cultcache.define_document_type(SYNC_TIMELINE_BINDING_SCHEMA),
-            "sync_receipt": cultcache.define_document_type(SYNC_RECEIPT_SCHEMA),
-        }
+        documents = bridge_documents(cultcache)
         node = cultmesh.CultMesh.start_node(path, runtime_id=runtime_id)
         for document in documents.values():
             node.database.register_document(document)
@@ -1095,6 +1086,41 @@ class BrokkrBlenderTarget:
         })
 
 
+def bridge_documents(cultcache: Any) -> dict[str, Any]:
+    """The bridge's eight document definitions, under cultcache-py's default (MessagePack) payload codec."""
+    return {
+        "host_snapshot": cultcache.define_document_type(HOST_SNAPSHOT_SCHEMA),
+        "command_intent": cultcache.define_document_type(COMMAND_INTENT_SCHEMA),
+        "command_receipt": cultcache.define_document_type(COMMAND_RECEIPT_SCHEMA),
+        "sync_session": cultcache.define_document_type(SYNC_SESSION_SCHEMA),
+        "sync_object_binding": cultcache.define_document_type(SYNC_OBJECT_BINDING_SCHEMA),
+        "sync_var": cultcache.define_document_type(SYNC_VAR_SCHEMA),
+        "sync_timeline_binding": cultcache.define_document_type(SYNC_TIMELINE_BINDING_SCHEMA),
+        "sync_receipt": cultcache.define_document_type(SYNC_RECEIPT_SCHEMA),
+    }
+
+
+def convert_store(source: str, destination: str, cultlib_py_src: str = "") -> int:
+    """Write the records of a bridge store to a new MessagePack file and return the count converted.
+    JSON payloads (the old default) are converted; MessagePack payloads, such as records the new daemon already
+    appended to the old store, are carried through. The destination must not exist and the source is never written:
+    stop every writer, convert, then swap the files."""
+    _cultmesh, cultcache = _load_cultmesh(cultlib_py_src)
+    json_codec, msgpack_codec = cultcache.JSON_PAYLOAD_CODEC, cultcache.MESSAGEPACK_PAYLOAD_CODEC
+
+    def decode_either(payload: bytes) -> Any:
+        # A JSON object or array never starts like a MessagePack map or array, so a payload JSON refuses is MessagePack.
+        try:
+            return json_codec.decode(payload)
+        except Exception:
+            return msgpack_codec.decode(payload)
+
+    either = cultcache.PayloadCodec("JSON or MessagePack", json_codec.encode, decode_either)
+    return cultcache.convert(
+        cultcache.SingleFileMessagePackBackingStore(source), destination, bridge_documents(cultcache).values(),
+        source_codec=either)
+
+
 def _load_cultmesh(cultlib_py_src: str) -> tuple[Any, Any]:
     packages = Path(cultlib_py_src or DEFAULT_CULTLIB_PY_SRC)
     for name in CULTLIB_PY_PACKAGES:
@@ -1111,6 +1137,11 @@ def _load_cultmesh(cultlib_py_src: str) -> tuple[Any, Any]:
             "Brokkr Blender target requires CultLib's Python packages. Set CultLib Python Source "
             "to the CultLib packages directory or install cultcache-py, cultnet-py and cultmesh-py into Blender's Python."
         ) from exc
+    if not hasattr(cultcache_py, "convert"):
+        raise RuntimeError(
+            "Brokkr Blender target requires CultLib's cultcache-py with the MessagePack payload default "
+            "(CultLib main after the py-msgpack-default merge); the cultcache-py found here predates it. "
+            "Update the CultLib checkout named by CultLib Python Source.")
     return cultmesh_py, cultcache_py
 
 
