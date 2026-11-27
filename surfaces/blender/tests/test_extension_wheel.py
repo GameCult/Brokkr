@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import importlib.metadata
 import re
 import tomllib
 import unittest
@@ -32,6 +33,21 @@ class ExtensionWheelTests(unittest.TestCase):
                     data = z.read(name)
                     self.assertEqual(digest, "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode(), name)
                     self.assertEqual(int(size), len(data), name)
+
+    def test_wheel_metadata_is_the_published_files_bytes(self):
+        """RECORD in the installed (PyPI) msgpack hashes its METADATA byte for byte; the wheel must carry the same bytes."""
+        try:
+            dist = importlib.metadata.distribution("msgpack")
+        except importlib.metadata.PackageNotFoundError:
+            self.skipTest("msgpack is not installed here")
+        wheel = ADDON / self.manifest["wheels"][0]
+        if dist.version != "1.2.2":
+            self.skipTest(f"installed msgpack is {dist.version}")
+        expected = next(f for f in dist.files if f.name == "METADATA" and f.parent.name.endswith(".dist-info")).hash
+        with zipfile.ZipFile(wheel) as z:
+            data = z.read("msgpack-1.2.2.dist-info/METADATA")
+        digest = "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+        self.assertEqual(digest, f"{expected.mode}={expected.value}")
 
     def test_install_doc_records_the_wheel_hash(self):
         wheel = ADDON / self.manifest["wheels"][0]

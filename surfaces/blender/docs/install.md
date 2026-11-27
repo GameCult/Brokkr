@@ -46,12 +46,12 @@ newer, any OS). msgpack then runs its pure-Python fallback, which CultLib `9fc4b
 
 Wheel provenance: msgpack 1.2.2 as installed on the build host (CPython 3.13, the PyPI release; nothing
 was downloaded), repacked by `tools/build-msgpack-wheel.py` from its `msgpack/__init__.py`, `exceptions.py`,
-`ext.py` and `fallback.py` (the `_cmsgpack` C extension is left out) with the package's METADATA and
+`ext.py` and `fallback.py` (the `_cmsgpack` C extension is left out) with the package's METADATA (read as bytes, so its hash is the one PyPI's RECORD lists) and
 Apache-2.0 `COPYING`. The repack is deterministic; rebuild and compare:
 
 ```text
 python tools/build-msgpack-wheel.py <out-dir>
-sha256  0b53d2ea2e21782a670fc152bb104d97623cfa337940518016a6b7ded369af42  msgpack-1.2.2-py3-none-any.whl
+sha256  91d288892c9622ffe1b3f1430a66956f93ae5964b4dcacf00c4eb93f3f4f65af  msgpack-1.2.2-py3-none-any.whl
 ```
 
 In a plain add-on directory install the wheel is not unpacked: put `msgpack` into Blender's Python
