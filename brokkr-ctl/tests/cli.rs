@@ -241,6 +241,43 @@ fn a_symlinked_store_is_refused() {
 }
 
 #[test]
+fn a_hard_linked_store_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[("a", "accepted")]);
+    let link = dir.path().join("second-name.ccmp");
+    std::fs::hard_link(&path, &link).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    for name in [&path, &link] {
+        let output = ctl(name, &["send", "createObject", "--agent", "hands", "--no-wait"], Some("nibu"));
+        assert_eq!(output.status.code(), Some(1), "{}", name.display());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("hard link"));
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn the_timeout_cap_is_one_day_inclusive() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[]);
+    // --help returns after parsing, so a legal timeout does not wait
+    let at_cap = ctl(&path, &["send", "createObject", "--help", "--timeout", "86400"], None);
+    assert_eq!(at_cap.status.code(), Some(0));
+    let over = ctl(&path, &["send", "createObject", "--help", "--timeout", "86400.5"], None);
+    assert_eq!(over.status.code(), Some(1));
+}
+
+#[test]
+fn short_help_is_a_flag() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[]);
+    let output = ctl(&path, &["send", "createObject", "-h"], Some("nibu"));
+    assert_eq!(output.status.code(), Some(0));
+    assert!(stdout(&output).contains("actions:"));
+    let group = ctl(&path, &["receipts", "-h"], None);
+    assert!(stdout(&group).contains("brokkr-ctl blender:"));
+}
+
+#[test]
 fn receipts_only_come_from_the_receipt_keys_and_type() {
     let dir = tempfile::tempdir().unwrap();
     let path = store_with_receipts(dir.path(), &[("real", "accepted")]);
@@ -250,6 +287,7 @@ fn receipts_only_come_from_the_receipt_keys_and_type() {
         &[
             envelope_at(RECEIPT, "elsewhere/fake", &fake),
             envelope_at(INTENT, "blender/receipts/wrongtype", &fake),
+            envelope_at(RECEIPT, "nested/blender/receipts/fake2", &fake),
         ],
     );
     let listed = stdout(&ctl(&path, &["receipts"], None));
@@ -306,7 +344,7 @@ fn help_names_every_dispatched_action_and_only_fields_the_addon_mentions() {
         .filter_map(|rest| rest.split('"').next())
         .map(String::from)
         .collect();
-    let actions_line = source.lines().find(|l| l.contains("ACTIONS = (\"")).unwrap();
+    let actions_line = source.lines().find(|l| l.trim_start().starts_with("ACTIONS = (\"")).unwrap();
     dispatched.extend(actions_line.split('"').skip(1).step_by(2).map(String::from));
     assert!(dispatched.len() >= 20, "{dispatched:?}");
     let listed: Vec<&str> = help.lines().filter_map(|l| l.strip_prefix("  ")).filter(|l| !l.starts_with(' ')).collect();

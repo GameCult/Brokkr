@@ -18,8 +18,6 @@ const RESERVED: [&str; 5] = ["schema", "commandId", "action", "requestedBy", "no
 const DEFAULT_TIMEOUT_SECS: u64 = 60;
 const POLL: Duration = Duration::from_millis(200);
 const MAX_TIMEOUT: Duration = Duration::from_secs(24 * 3600);
-/// Even when the file looks unchanged, read it again this often.
-const RECHECK: Duration = Duration::from_secs(5);
 
 /// What a receipt (or its absence) says; the exit code derives from it and from nothing else.
 pub enum Outcome {
@@ -162,7 +160,33 @@ fn open_store(options: &Options) -> Result<SingleFileMessagePackBackingStore> {
     if meta.file_type().is_symlink() || !meta.is_file() {
         bail!("store {} must be the add-on's regular file, not a link", path.display());
     }
+    // The same swap would leave a second name on the old bytes.
+    if link_count(&path)? > 1 {
+        bail!("store {} has more than one hard link; it must be the add-on's only name for the file", path.display());
+    }
     Ok(SingleFileMessagePackBackingStore::new(path))
+}
+
+#[cfg(unix)]
+fn link_count(path: &std::path::Path) -> Result<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(std::fs::metadata(path)?.nlink())
+}
+
+/// std's `number_of_links` is unstable, so ask the handle.
+#[cfg(windows)]
+fn link_count(path: &std::path::Path) -> Result<u64> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+    let file = std::fs::File::open(path)?;
+    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
+    // SAFETY: the handle is live for the call and `info` is a writable BY_HANDLE_FILE_INFORMATION.
+    let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, info.as_mut_ptr()) };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    // SAFETY: the call succeeded, so it filled the struct.
+    Ok(u64::from(unsafe { info.assume_init() }.nNumberOfLinks))
 }
 
 fn requested_by(options: &Options) -> Result<String> {
@@ -244,16 +268,7 @@ fn wait_for_receipt(
     limit: Duration,
 ) -> Result<i32> {
     let started = Instant::now();
-    let mut gate = ChangeGate::new(store.path());
     loop {
-        if !gate.should_read() {
-            if started.elapsed() >= limit {
-                println!("status: timeout");
-                return Ok(Outcome::Timeout.code());
-            }
-            thread::sleep(POLL);
-            continue;
-        }
         if let Some(receipt) = read_receipt(store, id)? {
             print_fields(&receipt);
             let status = receipt.get("status").and_then(Value::as_str).unwrap_or("");
@@ -264,32 +279,6 @@ fn wait_for_receipt(
             return Ok(Outcome::Timeout.code());
         }
         thread::sleep(POLL);
-    }
-}
-
-/// Polling must not hold the store: a read takes the shared lock and an open handle, and on
-/// Windows that can make the add-on's replace fail. So the file's stat is polled and the store
-/// is read only after it changed (and every RECHECK as a backstop).
-pub struct ChangeGate {
-    path: PathBuf,
-    seen: Option<(u64, Option<SystemTime>)>,
-    last_read: Option<Instant>,
-}
-
-impl ChangeGate {
-    pub fn new(path: &std::path::Path) -> Self {
-        Self { path: path.to_path_buf(), seen: None, last_read: None }
-    }
-
-    pub fn should_read(&mut self) -> bool {
-        let stamp = std::fs::metadata(&self.path).ok().map(|m| (m.len(), m.modified().ok()));
-        let stale = self.last_read.is_none_or(|at| at.elapsed() >= RECHECK);
-        if self.seen.is_none() || stamp != self.seen || stale {
-            self.seen = stamp;
-            self.last_read = Some(Instant::now());
-            return true;
-        }
-        false
     }
 }
 
@@ -626,22 +615,6 @@ mod tests {
             );
         }
         assert!(build_intent("../x", "abc", "a/b", "", &[]).is_err());
-    }
-
-    #[test]
-    fn the_gate_reads_first_then_only_after_the_file_changes() {
-        let dir = std::env::temp_dir().join(format!("brokkr-gate-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("s.ccmp");
-        std::fs::write(&file, b"one").unwrap();
-        let mut gate = ChangeGate::new(&file);
-        assert!(gate.should_read());
-        assert!(!gate.should_read());
-        assert!(!gate.should_read());
-        std::fs::write(&file, b"three").unwrap();
-        assert!(gate.should_read());
-        assert!(!gate.should_read());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
