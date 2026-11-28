@@ -25,6 +25,7 @@ if os.name == "nt":
 else:
     import fcntl
 
+from . import action_table as at
 from . import node_actions as na
 from . import scene_actions as sa
 from .server_guard import BindRefused, SessionGuard, check_bind, guarded_server_class, is_loopback_host, stop_pending
@@ -49,8 +50,6 @@ SYNC_VAR_SCHEMA = "brokkr.sync.var.v0"
 SYNC_TIMELINE_BINDING_SCHEMA = "brokkr.sync.timeline_binding.v0"
 SYNC_RECEIPT_SCHEMA = "brokkr.sync.receipt.v0"
 
-CREATABLE_OBJECT_TYPES = ("MESH", "LIGHT", "CAMERA", "EMPTY")
-
 # Engines that draw through the GL stack. A headless Blender with no usable GL device aborts the whole
 # process inside bpy.ops.render.render for these (no receipt); CYCLES renders on the CPU. Whether it
 # will is found by rendering one pixel in a child Blender (gl_render_failure), not by guessing at libraries.
@@ -60,20 +59,6 @@ EXPORT_STAGE_PREFIX = ".brokkr-export-"
 STAGE_LOCK = ".brokkr-lock"
 STAGE_JOURNAL = ".brokkr-journal"
 
-# Actions that only read the scene and so push no undo step.
-READ_ACTIONS = ("look",)
-MUTATING_ACTIONS = (
-    "createObject", "deleteObject", "setObjectTransform", "setObjectVisibility", "setObjectParent",
-    "setObjectCustomProperty", "selectObject", "assignMaterial", "importGltf", "exportGltf",
-    "setCamera", "setLight", "setWorld", "renderStill",
-)
-# Actions that change no scene state: they push no undo step (exportGltf restores its selection;
-# renderStill restores its settings).
-NO_SCENE_CHANGE_ACTIONS = ("exportGltf", "renderStill")
-# While an object is in Edit Mode, undo steps are edit-mesh steps, so a scene write is not reverted by
-# one undo, and some operators leave Edit Mode (brokkr-live:ruling:object-intents-refused-in-edit-mode).
-# Anything that writes scene state or changes her mode is refused; renderStill and look do neither.
-EDIT_MODE_SAFE_ACTIONS = ("renderStill", "look")
 LOOK_DIR = "look"  # under the output directory: scratch captures named by command id (brush-tree:ruling:look-files-are-scratch)
 LOOK_KEPT = 20  # the newest captures that stay after each look
 EDIT_SELECTION_CAP = 4096  # indices listed per element kind and object; the total stays true beside the list
@@ -636,29 +621,40 @@ class BrokkrBlenderTarget:
         }
 
     def run_intent(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
-        """The one agent turn: admit, run with operator undo off, push one labelled undo step, receipt."""
+        """The one agent turn: admit, run with operator undo off, push one labelled undo step, receipt.
+
+        Admission order: commandId shape, id unused, requestedBy, then the action table (action known, fields
+        valid), then Edit Mode. While an object is in Edit Mode undo steps are edit-mesh steps, so a scene write
+        is not reverted by one undo and some operators leave Edit Mode
+        (brokkr-live:ruling:object-intents-refused-in-edit-mode); the table's editModeSafe actions write nothing
+        and change no mode. A refusal at admission is 'denied': nothing ran, no undo step."""
         command_id = command.get("commandId")
         requested_by = command.get("requestedBy")
         action = command.get("action", "")
         denial = ""
+        row = None
         if not _valid_command_id(command_id):
             denial = "Intent has no commandId of 1 to 128 letters, digits, '_' or '-'."
         elif command_id in self._receipted:
             denial = f"commandId {command_id!r} was already receipted; ids are single-use."
         elif not isinstance(requested_by, str) or not REQUESTED_BY_SHAPE.fullmatch(requested_by):
             denial = "Intent has no requestedBy of the form '<mind>/<agent>'."
-        elif action not in MUTATING_ACTIONS and action not in READ_ACTIONS                 and action not in na.NodeActions.ACTIONS:
-            denial = f"Unsupported Blender command action: {action}"
-        elif action not in EDIT_MODE_SAFE_ACTIONS and self._edit_mode_object() is not None:
-            denial = (f"Object {self._edit_mode_object()!r} is in Edit Mode: object-level intents are refused "
-                      "until she leaves it; nothing was changed.")
+        else:
+            try:
+                command = at.validate(command)
+                row = at.entry(action)
+            except at.IntentInvalid as error:
+                denial = str(error)
+            if not denial and not row["editModeSafe"] and self._edit_mode_object() is not None:
+                denial = (f"Object {self._edit_mode_object()!r} is in Edit Mode: object-level intents are refused "
+                          "until she leaves it; nothing was changed.")
         if denial:
             if _valid_command_id(command_id):
                 self._receipted.add(command_id)
             return self._receipt(command, "denied", denial, "")
 
         label = f"Brokkr {requested_by}: {action} {command_id[-8:]}"  # the tail: uuid v7 ids lead with a timestamp, one value per minute
-        push = action not in READ_ACTIONS and action not in NO_SCENE_CHANGE_ACTIONS
+        push = row["changesScene"]
         self.agent_turn = True
         self._wrote = True
         try:
@@ -700,108 +696,70 @@ class BrokkrBlenderTarget:
             self.bpy.ops.ed.undo_push(message=label)
 
     def _dispatch(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
-        """The action table. Only run_intent calls it; it owns refusal, failure and the undo step."""
-        action = command.get("action", "")
-        if action == "createObject":
-            return self._create_object(context, command)
-        if action == "deleteObject":
-            return self._delete_object(context, command)
-        if action == "setObjectTransform":
-            return self._set_object_transform(context, command)
-        if action == "setObjectVisibility":
-            return self._set_object_visibility(context, command)
-        if action == "setObjectParent":
-            return self._set_object_parent(context, command)
-        if action == "setObjectCustomProperty":
-            return self._set_object_custom_property(context, command)
-        if action == "selectObject":
-            return self._select_object(context, command)
-        if action == "assignMaterial":
-            return self._assign_material(context, command)
-        if action == "importGltf":
-            return self._import_gltf(context, command)
-        if action == "exportGltf":
-            return self._export_gltf(context, command)
-        if action == "setCamera":
-            return self._set_camera(context, command)
-        if action == "setLight":
-            return self._set_light(context, command)
-        if action == "setWorld":
-            return self._set_world(context, command)
-        if action == "renderStill":
-            return self._render_still(context, command)
-        if action == "look":
-            return self._look(context, command)
-        if action in na.NodeActions.ACTIONS:
+        """Only run_intent calls it, with an intent the table admitted: the handler is '_' + the action's name,
+        on NodeActions for the node actions and on this target for the rest. It owns refusal, failure and the undo step."""
+        action = command["action"]
+        if hasattr(self.nodes, "_" + action):
             message, name = self.nodes.execute(action, command)
             self._wrote = self.nodes.changed
             return self._receipt(command, "accepted", message, name)
-        return self._receipt(command, "failed", f"Unsupported Blender command action: {action}", "")
+        return getattr(self, "_" + action)(context, command)
 
-    def _create_object(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
-        object_type = command.get("objectType", "EMPTY")
-        if not isinstance(object_type, str) or object_type not in CREATABLE_OBJECT_TYPES:
-            shown = object_type if isinstance(object_type, str) else repr(object_type)
-            raise sa.ActionRefused(
-                f"objectType {shown!r} cannot be created; allowed: {', '.join(CREATABLE_OBJECT_TYPES)}.")
-        mesh_type = command.get("meshType")
-        if mesh_type is not None and object_type != "MESH":
-            raise sa.ActionRefused(f"meshType applies only to objectType MESH, not {object_type}.")
-        if mesh_type is not None and (not isinstance(mesh_type, str) or mesh_type.upper() != "CUBE"):
-            raise sa.ActionRefused(f"meshType {mesh_type!r} is not available; a MESH is a CUBE.")
+    def _createObject(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+        object_type = command["objectType"]
         name = command.get("name") or f"Brokkr {object_type.title()}"
-        location = _vector(command.get("location"), 3, (0.0, 0.0, 0.0))
+        location = tuple(command.get("location") or (0.0, 0.0, 0.0))
 
         if object_type == "MESH":
-            self.bpy.ops.mesh.primitive_cube_add("EXEC_DEFAULT", False, size=float(command.get("size", 1.0)), location=location)
+            self.bpy.ops.mesh.primitive_cube_add("EXEC_DEFAULT", False, size=float(command["size"]), location=location)
         elif object_type == "LIGHT":
-            self.bpy.ops.object.light_add("EXEC_DEFAULT", False, type=command.get("lightType", "POINT"), location=location)
+            self.bpy.ops.object.light_add("EXEC_DEFAULT", False, type=command["lightType"], location=location)
         elif object_type == "CAMERA":
             self.bpy.ops.object.camera_add("EXEC_DEFAULT", False, location=location)
         else:  # EMPTY
-            self.bpy.ops.object.empty_add("EXEC_DEFAULT", False, type=command.get("emptyDisplayType", "PLAIN_AXES"), location=location)
+            self.bpy.ops.object.empty_add("EXEC_DEFAULT", False, type=command["emptyDisplayType"], location=location)
 
         obj = context.object
         obj.name = name
         return self._receipt(command, "accepted", "Blender object created.", obj.name)
 
-    def _delete_object(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+    def _deleteObject(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         obj = self._resolve_object(command)
         if obj is None:
             return self._receipt(command, "failed", "Target Blender object was not found.", "")
         self.bpy.data.objects.remove(obj, do_unlink=True)
         return self._receipt(command, "accepted", "Blender object deleted.", command.get("targetObjectName", ""))
 
-    def _set_object_transform(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+    def _setObjectTransform(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         obj = self._resolve_object(command)
         if obj is None:
             return self._receipt(command, "failed", "Target Blender object was not found.", "")
 
         if "location" in command:
-            obj.location = _vector(command["location"], 3, obj.location)
+            obj.location = tuple(command["location"])
         if "rotationEuler" in command:
-            obj.rotation_euler = _vector(command["rotationEuler"], 3, obj.rotation_euler)
+            obj.rotation_euler = tuple(command["rotationEuler"])
         if "scale" in command:
-            obj.scale = _vector(command["scale"], 3, obj.scale)
+            obj.scale = tuple(command["scale"])
 
         return self._receipt(command, "accepted", "Blender object transform updated.", obj.name)
 
-    def _set_object_visibility(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+    def _setObjectVisibility(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         obj = self._resolve_object(command)
         if obj is None:
             return self._receipt(command, "failed", "Target Blender object was not found.", "")
 
-        visible = bool(command.get("visible", True))
+        visible = command["visible"]
         obj.hide_viewport = not visible
         obj.hide_render = not visible
         return self._receipt(command, "accepted", "Blender object visibility updated.", obj.name)
 
-    def _set_object_parent(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+    def _setObjectParent(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         obj = self._resolve_object(command)
         if obj is None:
             return self._receipt(command, "failed", "Target Blender object was not found.", "")
 
-        parent_name = command.get("parentObjectName") or command.get("parentName") or ""
+        parent_name = command.get("parentObjectName") or ""
         parent = self.bpy.data.objects.get(parent_name) if parent_name else None
         if parent_name and parent is None:
             return self._receipt(command, "failed", f"Parent Blender object was not found: {parent_name}", obj.name)
@@ -809,42 +767,43 @@ class BrokkrBlenderTarget:
         obj.parent = parent
         return self._receipt(command, "accepted", "Blender object parent updated.", obj.name)
 
-    def _set_object_custom_property(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+    def _setObjectCustomProperty(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         obj = self._resolve_object(command)
         if obj is None:
             return self._receipt(command, "failed", "Target Blender object was not found.", "")
 
-        property_name = command.get("propertyName") or "brokkrValue"
+        property_name = command["propertyName"]
         if property_name.startswith("customProperties."):
             property_name = property_name[len("customProperties."):]
         modifier_name = na.drives_modifier_input(obj, property_name)
         if modifier_name:
             return self._receipt(command, "failed", f"{property_name!r} is an input of Geometry Nodes modifier {modifier_name!r}; "
                                  "a custom property does not drive it, use setModifierInput.", obj.name)
-        obj[property_name] = command.get("value")
+        obj[property_name] = command["value"]
         return self._receipt(command, "accepted", "Blender custom property updated.", obj.name)
 
-    def _select_object(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+    def _selectObject(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         obj = self._resolve_object(command)
         if obj is None:
             return self._receipt(command, "failed", "Target Blender object was not found.", "")
 
-        if command.get("clearSelection", True):
+        if command["clearSelection"]:
             for existing in context.selected_objects:
                 existing.select_set(False)
         obj.select_set(True)
         context.view_layer.objects.active = obj
         return self._receipt(command, "accepted", "Blender object selected.", obj.name)
 
-    def _assign_material(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+    def _assignMaterial(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         obj = self._resolve_object(command)
         if obj is None:
             return self._receipt(command, "failed", "Target Blender object was not found.", "")
 
         if not (obj.data and hasattr(obj.data, "materials")):
             return self._receipt(command, "failed", "Target object cannot receive materials.", obj.name)
-        rgba = sa.color_rgba(command)  # refused before anything is created or changed
-        material_name = command.get("materialName") or "Brokkr Material"
+        color = command.get("color")
+        rgba = (*color, 1.0)[:4] if color is not None else None  # the table admits [r,g,b] or [r,g,b,a]
+        material_name = command["materialName"]
         material = self.bpy.data.materials.get(material_name) or self.bpy.data.materials.new(material_name)
         if rgba is not None:
             if not material.use_nodes or material.node_tree is None:
@@ -858,8 +817,8 @@ class BrokkrBlenderTarget:
             obj.data.materials.append(material)
         return self._receipt(command, "accepted", "Blender material assigned.", obj.name)
 
-    def _import_gltf(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
-        name = str(command.get("filepath") or "")
+    def _importGltf(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+        name = command["filepath"]
         path = sa.resolve_inside(self.import_dir, name, "import")
         sa.require_gltf(path)
         stamped = sa.fingerprint([path])  # before the parse, so a swap during it shows
@@ -877,28 +836,19 @@ class BrokkrBlenderTarget:
         added = sorted(set(self.bpy.data.objects.keys()) - before)
         return self._receipt(command, "accepted", f"Imported {len(added)} object(s) from {path.name}.", added[0] if added else "")
 
-    def _export_gltf(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+    def _exportGltf(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         """Write the scene (or the named objects) as .glb or .gltf under the output directory."""
-        name = command.get("filepath")
-        if not isinstance(name, str):
-            raise sa.ActionRefused("filepath must be a string.")
+        name = command["filepath"]
         if self.output_dir:
             _sweep_stale_stages(Path(self.output_dir).resolve())
         path = sa.resolve_inside(self.output_dir, name, "output", new_file=True)
         suffix = path.suffix.lower()
         if suffix not in sa.GLTF_EXTENSIONS:
             raise sa.ActionRefused(f"Export path must end in {' or '.join(sa.GLTF_EXTENSIONS)}.")
-        options = {}
-        for field, key in (("extras", "export_extras"), ("yUp", "export_yup"), ("applyModifiers", "export_apply")):
-            value = command.get(field, True)
-            if not isinstance(value, bool):
-                raise sa.ActionRefused(f"{field} must be true or false.")
-            options[key] = value
+        options = {"export_extras": command["extras"], "export_yup": command["yUp"], "export_apply": command["applyModifiers"]}
         names = command.get("selection")
         chosen = []
         if names is not None:
-            if not isinstance(names, list) or not names or not all(isinstance(n, str) and n for n in names):
-                raise sa.ActionRefused("selection must be a non-empty list of object names.")
             missing = [n for n in names if n not in self.bpy.data.objects]
             if missing:
                 raise sa.ActionRefused(f"Selection object was not found: {missing[0]}")
@@ -1002,58 +952,40 @@ class BrokkrBlenderTarget:
             raise sa.ActionRefused(f"Target Blender object is not a {object_type}.")
         return obj
 
-    def _set_camera(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+    def _setCamera(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         obj = self._resolve_typed(command, "CAMERA")
         camera = obj.data
-        # Validate everything before changing anything, so a refused intent leaves the camera alone.
-        lens = sa.number(command, "lens", 1.0, sa.MAX_LENS_MM)
-        camera_type = sa.choice(command, "cameraType", sa.CAMERA_TYPES)
-        ortho_scale = sa.number(command, "orthoScale", 0.001, 100000.0)
-        clip_start = sa.number(command, "clipStart", 0.0001, 1.0e6)
-        clip_end = sa.number(command, "clipEnd", 0.001, 1.0e7)
-        panorama_type = sa.choice(command, "panoramaType", self._panorama_types(camera))
-        if lens is not None:
-            camera.lens = lens
-        if camera_type is not None:
-            camera.type = camera_type
-        if ortho_scale is not None:
-            camera.ortho_scale = ortho_scale
-        if clip_start is not None:
-            camera.clip_start = clip_start
-        if clip_end is not None:
-            camera.clip_end = clip_end
-        if panorama_type is not None:
-            # Blender 4.2 moved panorama_type from camera.cycles to the camera itself.
-            holder = camera if hasattr(camera, "panorama_type") else camera.cycles
-            holder.panorama_type = panorama_type
+        # Nothing below can be refused: the table checked every value, so a camera is never half set.
+        if "lens" in command:
+            camera.lens = command["lens"]
+        if "cameraType" in command:
+            camera.type = command["cameraType"]
+        if "orthoScale" in command:
+            camera.ortho_scale = command["orthoScale"]
+        if "clipStart" in command:
+            camera.clip_start = command["clipStart"]
+        if "clipEnd" in command:
+            camera.clip_end = command["clipEnd"]
+        if "panoramaType" in command:
+            camera.panorama_type = command["panoramaType"]  # on the camera since Blender 4.2
         if command.get("active"):
             context.scene.camera = obj
         return self._receipt(command, "accepted", "Blender camera updated.", obj.name)
 
-    def _panorama_types(self, camera: Any) -> tuple[str, ...]:
-        holder = camera if hasattr(camera, "panorama_type") else getattr(camera, "cycles", camera)
-        try:
-            return tuple(item.identifier for item in holder.bl_rna.properties["panorama_type"].enum_items)
-        except (KeyError, AttributeError):
-            return ("EQUIRECTANGULAR", "EQUIDISTANT", "FISHEYE_EQUISOLID", "MIRRORBALL")
-
-    def _set_light(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+    def _setLight(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         obj = self._resolve_typed(command, "LIGHT")
-        energy = sa.number(command, "energy", 0.0, 1.0e7)
-        light_color = sa.color(command)
-        light_type = sa.choice(command, "lightType", sa.LIGHT_TYPES)
-        if energy is not None:
-            obj.data.energy = energy
-        if light_color is not None:
-            obj.data.color = light_color
-        if light_type is not None:
-            obj.data.type = light_type
+        if "energy" in command:
+            obj.data.energy = command["energy"]
+        if "color" in command:
+            obj.data.color = tuple(command["color"])
+        if "lightType" in command:
+            obj.data.type = command["lightType"]
         return self._receipt(command, "accepted", "Blender light updated.", obj.name)
 
-    def _set_world(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
-        world_color = sa.color(command)
-        strength = sa.number(command, "strength", 0.0, 1.0e6)
-        name = str(command.get("worldName") or "")
+    def _setWorld(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+        world_color = command.get("color")
+        strength = command.get("strength")
+        name = command.get("worldName") or ""
         scene = context.scene
         world = self.bpy.data.worlds.get(name) if name else scene.world
         if world is None:
@@ -1069,22 +1001,19 @@ class BrokkrBlenderTarget:
             background.inputs["Strength"].default_value = strength
         return self._receipt(command, "accepted", "Blender world updated.", world.name)
 
-    def _render_still(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
+    def _renderStill(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         scene = context.scene
         render = scene.render
-        name = str(command.get("outputPath") or "")
+        name = command["outputPath"]
         path = sa.resolve_inside(self.output_dir, name, "output", new_file=True)
         file_format = sa.still_format(path)
         # The engine enum is dynamic (Cycles and add-on engines register at runtime), and RNA's
         # enum_items on a dynamic enum lists only its static defaults, so the running Blender is
         # asked by assignment below and a TypeError there is the refusal.
-        engine = command.get("engine")
-        if engine is not None and (not isinstance(engine, str) or not engine.strip()):
-            raise sa.ActionRefused("engine must be a render engine identifier.")
-        engine = engine.strip().upper() if engine else None
-        width = sa.integer(command, "resolutionX", 1, sa.MAX_RESOLUTION)
-        height = sa.integer(command, "resolutionY", 1, sa.MAX_RESOLUTION)
-        camera_name = str(command.get("cameraName") or "")
+        engine = command.get("engine")  # an identifier, exactly as given: a name Blender does not have is a TypeError below
+        width = command.get("resolutionX")
+        height = command.get("resolutionY")
+        camera_name = command.get("cameraName") or ""
         camera = None
         if camera_name:
             camera = self.bpy.data.objects.get(camera_name)
@@ -1301,7 +1230,7 @@ class BrokkrBlenderTarget:
             os.unlink(old)
 
     def _resolve_object(self, command: dict[str, Any]) -> Any:
-        name = command.get("targetObjectName") or command.get("objectName")
+        name = command.get("targetObjectName")
         return self.bpy.data.objects.get(name) if name else None
 
     def _scene_snapshot(self, scene: Any) -> dict[str, Any]:
@@ -1740,15 +1669,6 @@ def _to_list(value: Any) -> list[float]:
 
 def _valid_command_id(value: Any) -> bool:
     return isinstance(value, str) and COMMAND_ID_SHAPE.fullmatch(value) is not None
-
-
-def _vector(value: Any, size: int, fallback: Any) -> tuple[float, ...]:
-    if value is None:
-        return tuple(float(item) for item in fallback)
-    result = [float(item) for item in value[:size]]
-    while len(result) < size:
-        result.append(0.0)
-    return tuple(result)
 
 
 def _jsonable(value: Any) -> Any:

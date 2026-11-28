@@ -88,7 +88,7 @@ def s_create():
 
 
 def s_transform():
-    intent(action="setObjectTransform", objectName="AgentCube", location=[3, 2, 0])
+    intent(action="setObjectTransform", targetObjectName="AgentCube", location=[3, 2, 0])
     check("transform applied", loc("AgentCube") == [3.0, 2.0, 0.0], loc("AgentCube"))
 
 
@@ -131,7 +131,7 @@ def s_edit_enter():
 
 
 def s_edit_agent():
-    r = intent(action="setObjectTransform", objectName="Cube", location=[0, 0, 5])
+    r = intent(action="setObjectTransform", targetObjectName="Cube", location=[0, 0, 5])
     R["editMode"].update(mode_after_intent=bpy.context.mode, loc_after_intent=loc("Cube"), receipt=r["status"],
                          message=r["message"], undoLabel=r["undoLabel"])
     check("edit mode: object-level intent refused, scene and her mode unchanged",

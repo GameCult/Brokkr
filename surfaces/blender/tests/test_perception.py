@@ -593,7 +593,7 @@ class HumanEditTests(PerceptionFixture):
         # scene-last-writer-wins: an intent after her edit is accepted, and so is one that targets what she edited
         rich(self.bpy.mesh)
         self.target.track_human_edits(depsgraph(update("Cube", transform=True)))
-        receipt = self.run_action(action="setObjectTransform", objectName="Cube", location=[0, 0, 5])
+        receipt = self.run_action(action="setObjectTransform", targetObjectName="Cube", location=[0, 0, 5])
         self.assertEqual(receipt["status"], "accepted", receipt["message"])
         self.assertEqual(self.run_action(action="createObject", objectType="EMPTY")["status"], "accepted")
         self.assertEqual(len(self.bpy.undo.pushes), 2)

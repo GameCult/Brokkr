@@ -204,8 +204,9 @@ class NodeActionTests(unittest.TestCase):
         return receipt
 
     def refused(self, **command):
+        """Refused either at admission by the table ('denied') or by the handler against the scene ('failed')."""
         receipt = self.run_action(**command)
-        self.assertEqual(receipt["status"], "failed", receipt["message"])
+        self.assertIn(receipt["status"], ("denied", "failed"), receipt["message"])
         return receipt
 
     def group(self, interface=None):

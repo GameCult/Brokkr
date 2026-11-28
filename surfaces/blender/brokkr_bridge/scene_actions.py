@@ -1,13 +1,12 @@
-"""Validation for the Blender scene command actions. Stdlib only, no bpy.
+"""Path and file safety for the Blender scene command actions. Stdlib only, no bpy.
 
-Everything an intent can say is checked here before bpy is touched, so the rules
-are testable without Blender. Failures raise ActionRefused; the target turns the
-message into a failed receipt.
+What an intent's fields may hold (names, types, enums, bounds) is action_table's. What a path or a glTF
+may reach is checked here before bpy is touched, so the rules are testable without Blender. Failures raise
+ActionRefused; the target turns the message into a failed receipt.
 """
 from __future__ import annotations
 
 import json
-import math
 import os
 import struct
 from pathlib import Path
@@ -16,10 +15,6 @@ from urllib.parse import unquote
 
 GLTF_EXTENSIONS = (".gltf", ".glb")
 STILL_FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".exr": "OPEN_EXR"}
-CAMERA_TYPES = ("PERSP", "ORTHO", "PANO")
-LIGHT_TYPES = ("POINT", "SUN", "SPOT", "AREA")
-MAX_RESOLUTION = 16384
-MAX_LENS_MM = 5000.0
 
 
 class ActionRefused(ValueError):
@@ -164,72 +159,6 @@ def _glb_json_chunk(path: Path) -> bytes:
     if len(data) != length:
         raise ActionRefused("Binary glTF is truncated.")
     return data
-
-
-def number(command: dict[str, Any], key: str, low: float, high: float) -> float | None:
-    """A finite number in [low, high], or None when the key is absent."""
-    if key not in command or command[key] is None:
-        return None
-    value = command[key]
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise ActionRefused(f"{key} must be a finite number.")
-    if not low <= value <= high:
-        raise ActionRefused(f"{key} must be between {low} and {high}.")
-    return float(value)
-
-
-def integer(command: dict[str, Any], key: str, low: int, high: int) -> int | None:
-    value = number(command, key, low, high)
-    if value is None:
-        return None
-    if value != int(value):
-        raise ActionRefused(f"{key} must be a whole number.")
-    return int(value)
-
-
-def unit_component(key: str, item: Any) -> float:
-    """One colour component: a number in [0, 1]. The range test comes first: it also refuses nan and inf,
-    and a huge int (10**400) never reaches math.isfinite, which would raise OverflowError instead of
-    naming the field."""
-    if isinstance(item, bool) or not isinstance(item, (int, float)) or not 0.0 <= item <= 1.0:
-        raise ActionRefused(f"{key} components must be numbers between 0 and 1.")
-    return float(item)
-
-
-def color(command: dict[str, Any], key: str = "color") -> tuple[float, float, float] | None:
-    """Linear RGB, three finite numbers in [0, 1], or None when absent."""
-    if key not in command or command[key] is None:
-        return None
-    value = command[key]
-    if not isinstance(value, (list, tuple)) or len(value) != 3:
-        raise ActionRefused(f"{key} must be three numbers [r, g, b].")
-    parts = []
-    for item in value:
-        parts.append(unit_component(key, item))
-    return (parts[0], parts[1], parts[2])
-
-
-def color_rgba(command: dict[str, Any], key: str = "color") -> tuple[float, float, float, float] | None:
-    """Linear RGB or RGBA, finite numbers in [0, 1] (RGB gets alpha 1), or None when absent."""
-    if key not in command or command[key] is None:
-        return None
-    value = command[key]
-    if not isinstance(value, (list, tuple)) or len(value) not in (3, 4):
-        raise ActionRefused(f"{key} must be [r, g, b] or [r, g, b, a].")
-    parts = []
-    for item in value:
-        parts.append(unit_component(key, item))
-    return (parts[0], parts[1], parts[2], parts[3] if len(parts) == 4 else 1.0)
-
-
-def choice(command: dict[str, Any], key: str, allowed: Iterable[str]) -> str | None:
-    if key not in command or command[key] is None:
-        return None
-    allowed = tuple(allowed)
-    value = command[key]
-    if not isinstance(value, str) or value.upper() not in allowed:
-        raise ActionRefused(f"{key} must be one of {', '.join(allowed)}.")
-    return value.upper()
 
 
 def still_format(path: Path) -> str:

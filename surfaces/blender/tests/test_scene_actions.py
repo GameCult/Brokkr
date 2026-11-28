@@ -20,6 +20,7 @@ package = types.ModuleType("brokkr_bridge")
 package.__path__ = [str(ADDON)]
 sys.modules.setdefault("brokkr_bridge", package)
 
+from brokkr_bridge import action_table as at  # noqa: E402
 from brokkr_bridge import blender_target as bt  # noqa: E402
 from brokkr_bridge import scene_actions as sa  # noqa: E402
 
@@ -218,27 +219,18 @@ class ActionTests(unittest.TestCase):
 
     # setCamera
     def test_set_camera_sets_lens_type_panorama_and_active(self):
-        receipt = self.run_action(action="setCamera", targetObjectName="Cam", lens=35, cameraType="pano",
+        receipt = self.run_action(action="setCamera", targetObjectName="Cam", lens=35, cameraType="PANO",
                                   panoramaType="EQUIRECTANGULAR", active=True, clipEnd=500)
         self.assertEqual(receipt["status"], "accepted")
         d = self.bpy.camera_data
         self.assertEqual((d.lens, d.type, d.panorama_type, d.clip_end), (35.0, "PANO", "EQUIRECTANGULAR", 500.0))
         self.assertIs(self.bpy.scene.camera, self.bpy.cam)
 
-    def test_set_camera_falls_back_to_the_cycles_panorama_property(self):
-        cycles = NS(panorama_type="FISHEYE_EQUISOLID",
-                    bl_rna=NS(properties={"panorama_type": Enum("EQUIRECTANGULAR")}))
-        data = NS(lens=50.0, type="PERSP", cycles=cycles)
-        self.bpy.data.objects["Cam"] = NS(name="Cam", type="CAMERA", data=data)
-        receipt = self.run_action(action="setCamera", targetObjectName="Cam", panoramaType="EQUIRECTANGULAR")
-        self.assertEqual(receipt["status"], "accepted")
-        self.assertEqual(cycles.panorama_type, "EQUIRECTANGULAR")
-
     def test_set_camera_refused_input_changes_nothing(self):
         for bad in ({"lens": -1}, {"lens": "wide"}, {"lens": float("nan")}, {"cameraType": "FISHEYE"},
                     {"panoramaType": "NOPE"}, {"lens": True}):
             receipt = self.run_action(action="setCamera", targetObjectName="Cam", clipEnd=9, **bad)
-            self.assertEqual(receipt["status"], "failed", bad)
+            self.assertEqual(receipt["status"], "denied", bad)  # the table's refusal: admission, nothing ran
         self.assertEqual(self.bpy.camera_data.clip_end, 100.0)
         self.assertEqual(self.run_action(action="setCamera", targetObjectName="Lamp", lens=35)["status"], "failed")
         self.assertEqual(self.run_action(action="setCamera", targetObjectName="Nope", lens=35)["status"], "failed")
@@ -251,7 +243,7 @@ class ActionTests(unittest.TestCase):
 
     def test_set_light_rejects_bad_values_whole(self):
         for bad in ({"energy": -5}, {"color": [2, 0, 0]}, {"color": [1, 0]}, {"color": "red"}, {"lightType": "LASER"}):
-            self.assertEqual(self.run_action(action="setLight", targetObjectName="Lamp", **bad)["status"], "failed", bad)
+            self.assertEqual(self.run_action(action="setLight", targetObjectName="Lamp", **bad)["status"], "denied", bad)
         self.assertEqual(self.bpy.light_data.energy, 1000.0)
         self.assertEqual(self.run_action(action="setLight", targetObjectName="Cam", energy=1)["status"], "failed")
 
@@ -265,7 +257,7 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(world.background.inputs["Strength"].default_value, 2.0)
 
     def test_set_world_refuses_bad_colour_before_creating_a_world(self):
-        self.assertEqual(self.run_action(action="setWorld", color=[9, 0, 0])["status"], "failed")
+        self.assertEqual(self.run_action(action="setWorld", color=[9, 0, 0])["status"], "denied")
         self.assertIsNone(self.bpy.scene.world)
 
     # exportGltf
@@ -335,18 +327,16 @@ class ActionTests(unittest.TestCase):
 
     def test_export_refusals_never_reach_bpy_or_disk(self):
         (self.root / "out" / "taken.glb").write_bytes(b"old")
+        denied = [{"filepath": 5}, {"filepath": "a.glb", "selection": []}, {"filepath": "a.glb", "selection": "Cube"},
+                  {"filepath": "a.glb", "selection": [3]}, {"filepath": "a.glb", "extras": "yes"}, {"filepath": "a.glb", "yUp": 1}]
+        for case in denied:  # the table refuses these at admission
+            self.assertEqual(self.run_action(action="exportGltf", **case)["status"], "denied", case)
         cases = [
-            {"filepath": "a.obj"}, {"filepath": "a"}, {"filepath": ""}, {"filepath": 5},
+            {"filepath": "a.obj"}, {"filepath": "a"}, {"filepath": ""},
             {"filepath": "../a.glb"}, {"filepath": str(self.root / "a.glb")},
             {"filepath": "taken.glb"},
             {"filepath": "a.glb", "selection": ["Nope"]},
             {"filepath": "a.glb", "selection": ["Cube", "Nope"]},
-            {"filepath": "a.glb", "selection": []},
-            {"filepath": "a.glb", "selection": "Cube"},
-            {"filepath": "a.glb", "selection": [3]},
-            {"filepath": "a.glb", "extras": "yes"},
-            {"filepath": "a.glb", "yUp": 1},
-            {"filepath": "a.glb", "applyModifiers": None},
         ]
         for case in cases:
             self.assertEqual(self.run_action(action="exportGltf", **case)["status"], "failed", case)
@@ -527,7 +517,7 @@ class ActionTests(unittest.TestCase):
 
     # renderStill
     def test_render_still_writes_inside_output_dir_and_restores_settings(self):
-        receipt = self.run_action(action="renderStill", outputPath="shots/a.png", engine="cycles",
+        receipt = self.run_action(action="renderStill", outputPath="shots/a.png", engine="CYCLES",
                                   resolutionX=640, resolutionY=360, cameraName="Cam")
         self.assertEqual(receipt["status"], "accepted")
         engine, x, y, filepath, fmt, camera = self.bpy.rendered[0]
@@ -547,10 +537,13 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(self.bpy.scene.render.engine, "BLENDER_EEVEE")
 
     def test_render_still_outside_the_output_dir_or_with_bad_input_never_renders(self):
+        for case in ({"outputPath": "a.png", "resolutionX": 0}, {"outputPath": "a.png", "resolutionX": 3},
+                     {"outputPath": "a.png", "resolutionX": 99999}, {"outputPath": "a.png", "resolutionX": 10.5},
+                     {"outputPath": "a.png", "engine": ""}, {"outputPath": "a.png", "resolutionY": "x"}):
+            self.assertEqual(self.run_action(action="renderStill", **case)["status"], "denied", case)
         cases = [{"outputPath": "../a.png"}, {"outputPath": str(self.root / "a.png")}, {"outputPath": "a.txt"},
-                 {"outputPath": ""}, {"outputPath": "a.png", "engine": "NOPE"},
-                 {"outputPath": "a.png", "resolutionX": 0}, {"outputPath": "a.png", "resolutionX": 99999},
-                 {"outputPath": "a.png", "resolutionX": 10.5}, {"outputPath": "a.png", "cameraName": "Lamp"}]
+                 {"outputPath": ""}, {"outputPath": "a.png", "engine": "NOPE"}, {"outputPath": "a.png", "engine": "cycles"},
+                 {"outputPath": "a.png", "cameraName": "Lamp"}]
         for case in cases:
             self.assertEqual(self.run_action(action="renderStill", **case)["status"], "failed", case)
         self.assertEqual(self.bpy.rendered, [])
@@ -563,35 +556,38 @@ class ActionTests(unittest.TestCase):
             receipt = self.run_action(action="createObject", objectType=kind, name="N")
             self.assertEqual(receipt["status"], "accepted", kind)
             self.assertEqual(self.bpy.created[-1][0], kind)
-        self.assertEqual(self.run_action(action="createObject", objectType="MESH", meshType="cube")["status"], "accepted")
+        self.assertEqual(self.run_action(action="createObject", objectType="MESH", meshType="CUBE")["status"], "accepted")
 
-    def test_create_object_refuses_other_types_naming_the_type_and_the_allowed_set(self):
-        for kind in ("TEXT", "CURVE", "mesh", "", None, 3):
+    def test_create_object_refuses_other_types_naming_the_field_and_the_allowed_set(self):
+        for kind in ("TEXT", "CURVE", "mesh", ""):
             receipt = self.run_action(action="createObject", objectType=kind)
-            self.assertEqual(receipt["status"], "failed", kind)
-            for allowed in ("MESH", "LIGHT", "CAMERA", "EMPTY"):
-                self.assertIn(allowed, receipt["message"])
-            self.assertIn(repr(kind) if not isinstance(kind, str) else kind, receipt["message"])
+            self.assertEqual(receipt["status"], "denied", kind)
+            self.assertEqual(receipt["message"], "objectType must be one of MESH, LIGHT, CAMERA, EMPTY.")
+        receipt = self.run_action(action="createObject", objectType=3)
+        self.assertEqual((receipt["status"], receipt["message"]), ("denied", "objectType must be a string."))
         self.assertEqual(self.bpy.created, [])
+        self.assertEqual(self.run_action(action="createObject", objectType=None)["status"], "accepted")  # null is absent: EMPTY
+        self.assertEqual(self.bpy.created[-1][0], "EMPTY")
 
     def test_create_object_refuses_a_mesh_type_other_than_cube(self):
-        for mesh_type in ("CYLINDER", "", 1, " CUBE", "CUBE "):
+        for mesh_type in ("CYLINDER", "", 1, " CUBE", "CUBE ", "cube"):
             receipt = self.run_action(action="createObject", objectType="MESH", meshType=mesh_type)
-            self.assertEqual(receipt["status"], "failed", mesh_type)
-            self.assertIn("CUBE", receipt["message"])
+            self.assertEqual(receipt["status"], "denied", mesh_type)
+            self.assertIn("meshType must be", receipt["message"])
         self.assertEqual(self.bpy.created, [])
 
     def test_mesh_type_on_a_non_mesh_object_is_refused_not_ignored(self):
         for object_type in ("LIGHT", "EMPTY", "CAMERA"):
-            receipt = self.run_action(action="createObject", objectType=object_type, meshType="CYLINDER")
-            self.assertEqual(receipt["status"], "failed", object_type)
-            self.assertIn("MESH", receipt["message"])
+            receipt = self.run_action(action="createObject", objectType=object_type, meshType="CUBE")
+            self.assertEqual(receipt["status"], "denied", object_type)
+            self.assertEqual(receipt["message"], "meshType applies only when objectType is one of MESH.")
+        self.assertEqual(self.run_action(action="createObject", meshType="CUBE")["status"], "denied")  # objectType absent is EMPTY
         self.assertEqual(self.bpy.created, [])
 
     # renderStill: GPU engines that would abort a headless Blender
     def test_render_still_refuses_gpu_engines_headless_when_a_test_render_fails(self):
         self.bpy.app.background = True
-        for engine in ("BLENDER_WORKBENCH", "BLENDER_EEVEE", "BLENDER_EEVEE_NEXT", "blender_workbench"):
+        for engine in ("BLENDER_WORKBENCH", "BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
             self.bpy.scene.render.ENGINES = FakeRender.ENGINES + ("BLENDER_EEVEE_NEXT",)
             with mock.patch.object(bt, "gl_render_failure", return_value="a one-pixel test render exited with status 134"):
                 receipt = self.run_action(action="renderStill", outputPath="a.png", engine=engine)
@@ -844,10 +840,12 @@ class ActionTests(unittest.TestCase):
     def test_a_refused_render_leaves_no_folders_behind(self):
         (self.root / "out" / "taken").mkdir()
         (self.root / "out" / "taken" / "a.png").write_bytes(b"x")
-        for case in ({"outputPath": "new/deep/a.png", "resolutionX": 0}, {"outputPath": "new/deep/a.png", "engine": ""}, {"outputPath": "new/deep/a.png", "engine": "NOPE"},
+        for case in ({"outputPath": "new/deep/a.png", "engine": "NOPE"},
                      {"outputPath": "new/deep/a.png", "cameraName": "Nope"}, {"outputPath": "new/deep/a.txt"},
                      {"outputPath": "taken/a.png"}):
             self.assertEqual(self.run_action(action="renderStill", **case)["status"], "failed", case)
+        for case in ({"outputPath": "new/deep/a.png", "resolutionX": 0}, {"outputPath": "new/deep/a.png", "engine": ""}):
+            self.assertEqual(self.run_action(action="renderStill", **case)["status"], "denied", case)
         self.assertIn("already exists", self.run_action(action="renderStill", outputPath="taken/a.png")["message"])
         self.assertEqual(sorted(p.name for p in (self.root / "out").iterdir()), ["taken"])
         self.assertEqual(self.bpy.rendered, [])

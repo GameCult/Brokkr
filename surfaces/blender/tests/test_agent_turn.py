@@ -11,6 +11,7 @@ from pathlib import Path
 import test_scene_actions as ts
 
 bt = ts.bt
+at = ts.at
 SOURCE = Path(bt.__file__)
 
 
@@ -30,7 +31,7 @@ class AgentTurnTests(unittest.TestCase):
 
     def test_object_intent_is_refused_while_an_object_is_in_edit_mode(self):
         self.bpy.mesh.mode = "EDIT"
-        receipt = self.run_action(action="setObjectTransform", objectName="Cube", location=[0, 0, 5])
+        receipt = self.run_action(action="setObjectTransform", targetObjectName="Cube", location=[0, 0, 5])
         self.assertEqual(receipt["status"], "denied")
         self.assertIn("Edit Mode", receipt["message"])
         self.assertEqual(receipt["undoLabel"], "")
@@ -76,13 +77,15 @@ class AgentTurnTests(unittest.TestCase):
 
     def test_refusal_pushes_nothing(self):
         receipt = self.run_action(action="createObject", objectType="BOGUS")
-        self.assertEqual(receipt["status"], "failed")
+        self.assertEqual(receipt["status"], "denied")
         self.assertEqual(receipt["undoLabel"], "")
+        self.assertEqual(self.bpy.undo.pushes, [])
+        receipt = self.run_action(action="deleteObject", targetObjectName="Nope")  # a scene refusal: ran, failed, no step
+        self.assertEqual(receipt["status"], "failed")
         self.assertEqual(self.bpy.undo.pushes, [])
 
     def test_read_action_pushes_nothing(self):
-        with unittest.mock.patch.object(bt, "READ_ACTIONS", ("createObject",)):
-            self.run_action(action="createObject", objectType="EMPTY")
+        self.assertNotEqual(self.run_action(action="look")["status"], "denied")  # admitted; the fake has no 3D view to capture
         self.assertEqual(self.bpy.undo.pushes, [])
 
     def test_raise_after_admission_pushes_failed_step(self):
@@ -131,7 +134,7 @@ class AgentTurnTests(unittest.TestCase):
         self.assertEqual(self.bpy.undo.pushes, [])
 
     def test_returned_failed_receipt_pushes_nothing(self):
-        receipt = self.run_action(action="setObjectTransform", objectName="NoSuchObject", location=[1, 2, 3])
+        receipt = self.run_action(action="setObjectTransform", targetObjectName="NoSuchObject", location=[1, 2, 3])
         self.assertEqual(receipt["status"], "failed")
         self.assertEqual(self.bpy.undo.pushes, [])
 
@@ -162,7 +165,7 @@ class AgentTurnTests(unittest.TestCase):
 
     # fix batch s2
     def test_no_scene_change_set_is_exactly_export_and_render(self):
-        self.assertEqual(bt.NO_SCENE_CHANGE_ACTIONS, ("exportGltf", "renderStill"))
+        self.assertEqual([a["name"] for a in at.table()["actions"] if not a["changesScene"]], ["exportGltf", "renderStill", "look"])
         receipt = self.run_action(action="setWorld", color=[0.1, 0.2, 0.3])
         self.assertEqual(receipt["status"], "accepted")
         self.assertEqual(len(self.bpy.undo.pushes), 1)

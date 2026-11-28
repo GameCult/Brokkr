@@ -1,0 +1,144 @@
+{
+  "schema": "brokkr.blender.actions.v0",
+  "envelope": ["schema", "commandId", "action", "requestedBy", "note"],
+  "charsets": {
+    "id": {"allowed": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-", "text": "letters, digits, '.', '_' or '-'"},
+    "key": {"allowed": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._-", "text": "letters, digits, space, '.', '_' or '-'"},
+    "alnum": {"allowed": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", "text": "letters and digits"}
+  },
+  "actions": [
+    {"name": "createObject", "doc": "Add an object at a location; a MESH is a cube.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "objectType", "type": "string", "enum": ["MESH", "LIGHT", "CAMERA", "EMPTY"], "default": "EMPTY"},
+      {"name": "name", "type": "string"},
+      {"name": "location", "type": "array", "items": {"type": "number", "minimum": -1000000000, "maximum": 1000000000}, "minItems": 3, "maxItems": 3, "doc": "[x,y,z]"},
+      {"name": "size", "type": "number", "minimum": 0.001, "maximum": 1000000, "default": 1, "doc": "cube size, used by MESH"},
+      {"name": "meshType", "type": "string", "enum": ["CUBE"], "only": {"field": "objectType", "in": ["MESH"]}},
+      {"name": "lightType", "type": "string", "enum": ["POINT", "SUN", "SPOT", "AREA"], "default": "POINT", "only": {"field": "objectType", "in": ["LIGHT"]}},
+      {"name": "emptyDisplayType", "type": "string", "enum": ["PLAIN_AXES", "ARROWS", "SINGLE_ARROW", "CIRCLE", "CUBE", "SPHERE", "CONE", "IMAGE"], "default": "PLAIN_AXES", "only": {"field": "objectType", "in": ["EMPTY"]}}
+    ]},
+    {"name": "deleteObject", "doc": "Delete an object.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "targetObjectName", "type": "string", "required": true, "doc": "the object's name"}
+    ]},
+    {"name": "setObjectTransform", "doc": "Set any of an object's location, rotation and scale.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "targetObjectName", "type": "string", "required": true, "doc": "the object's name"},
+      {"name": "location", "type": "array", "items": {"type": "number", "minimum": -1000000000, "maximum": 1000000000}, "minItems": 3, "maxItems": 3, "doc": "[x,y,z]"},
+      {"name": "rotationEuler", "type": "array", "items": {"type": "number", "minimum": -1000000000, "maximum": 1000000000}, "minItems": 3, "maxItems": 3, "doc": "[x,y,z] radians"},
+      {"name": "scale", "type": "array", "items": {"type": "number", "minimum": -1000000000, "maximum": 1000000000}, "minItems": 3, "maxItems": 3, "doc": "[x,y,z]"}
+    ]},
+    {"name": "setObjectVisibility", "doc": "Show or hide an object in the viewport and in renders.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "targetObjectName", "type": "string", "required": true, "doc": "the object's name"},
+      {"name": "visible", "type": "boolean", "default": true}
+    ]},
+    {"name": "setObjectParent", "doc": "Parent an object to another.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "targetObjectName", "type": "string", "required": true, "doc": "the object's name"},
+      {"name": "parentObjectName", "type": "string", "doc": "empty or absent clears the parent"}
+    ]},
+    {"name": "setObjectCustomProperty", "doc": "Set one custom property on an object.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "targetObjectName", "type": "string", "required": true, "doc": "the object's name"},
+      {"name": "propertyName", "type": "string", "default": "brokkrValue"},
+      {"name": "value", "type": "any", "required": true, "doc": "any JSON value Blender accepts as a property"}
+    ]},
+    {"name": "selectObject", "doc": "Select an object and make it active.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "targetObjectName", "type": "string", "required": true, "doc": "the object's name"},
+      {"name": "clearSelection", "type": "boolean", "default": true}
+    ]},
+    {"name": "assignMaterial", "doc": "Assign a material (created when new) to an object's slots.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "targetObjectName", "type": "string", "required": true, "doc": "the object's name"},
+      {"name": "materialName", "type": "string", "default": "Brokkr Material"},
+      {"name": "color", "type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 3, "maxItems": 4, "doc": "[r,g,b] or [r,g,b,a], linear; alpha defaults to 1"}
+    ]},
+    {"name": "importGltf", "doc": "Import a .gltf or .glb from the add-on's import directory.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "filepath", "type": "string", "required": true, "doc": "relative to the add-on's import directory"}
+    ]},
+    {"name": "exportGltf", "doc": "Write the scene, or the named objects, as .glb or .gltf into the output directory.", "changesScene": false, "editModeSafe": false, "fields": [
+      {"name": "filepath", "type": "string", "required": true, "doc": ".glb or .gltf relative to the add-on's output directory"},
+      {"name": "extras", "type": "boolean", "default": true},
+      {"name": "yUp", "type": "boolean", "default": true},
+      {"name": "applyModifiers", "type": "boolean", "default": true},
+      {"name": "selection", "type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "doc": "object names; the whole scene when absent"}
+    ]},
+    {"name": "setCamera", "doc": "Change a camera's lens, projection and clipping.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "targetObjectName", "type": "string", "required": true, "doc": "the object's name"},
+      {"name": "lens", "type": "number", "minimum": 1, "maximum": 5000, "doc": "mm"},
+      {"name": "cameraType", "type": "string", "enum": ["PERSP", "ORTHO", "PANO"]},
+      {"name": "orthoScale", "type": "number", "minimum": 0.001, "maximum": 100000},
+      {"name": "clipStart", "type": "number", "minimum": 0.0001, "maximum": 1000000},
+      {"name": "clipEnd", "type": "number", "minimum": 0.001, "maximum": 10000000},
+      {"name": "panoramaType", "type": "string", "enum": ["EQUIRECTANGULAR", "EQUIANGULAR_CUBEMAP_FACE", "MIRRORBALL", "FISHEYE_EQUIDISTANT", "FISHEYE_EQUISOLID", "FISHEYE_LENS_POLYNOMIAL", "CENTRAL_CYLINDRICAL"]},
+      {"name": "active", "type": "boolean", "doc": "true makes it the scene camera"}
+    ]},
+    {"name": "setLight", "doc": "Change a light's energy, colour and type.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "targetObjectName", "type": "string", "required": true, "doc": "the object's name"},
+      {"name": "energy", "type": "number", "minimum": 0, "maximum": 10000000},
+      {"name": "color", "type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 3, "maxItems": 3, "doc": "[r,g,b] linear"},
+      {"name": "lightType", "type": "string", "enum": ["POINT", "SUN", "SPOT", "AREA"]}
+    ]},
+    {"name": "setWorld", "doc": "Edit the world's Background node; a world is created when there is none.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "worldName", "type": "string", "doc": "default: the scene's world"},
+      {"name": "color", "type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 3, "maxItems": 3, "doc": "[r,g,b] linear"},
+      {"name": "strength", "type": "number", "minimum": 0, "maximum": 1000000}
+    ]},
+    {"name": "renderStill", "doc": "Render the scene to a still in the output directory; settings are restored afterwards.", "changesScene": false, "editModeSafe": true, "fields": [
+      {"name": "outputPath", "type": "string", "required": true, "doc": ".png, .jpg or .exr relative to the add-on's output directory"},
+      {"name": "engine", "type": "string", "minLength": 1, "doc": "a render engine identifier of the running Blender"},
+      {"name": "resolutionX", "type": "integer", "minimum": 4, "maximum": 16384},
+      {"name": "resolutionY", "type": "integer", "minimum": 4, "maximum": 16384},
+      {"name": "cameraName", "type": "string"}
+    ]},
+    {"name": "look", "doc": "Capture the 3D view she is looking at; the receipt carries lookPath.", "changesScene": false, "editModeSafe": true, "fields": [
+    ]},
+    {"name": "createNodeGroup", "doc": "Create a geometry node group with an interface.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "treeKind", "type": "string", "enum": ["geometry"], "default": "geometry"},
+      {"name": "treeKey", "type": "string", "required": true, "chars": "key", "minLength": 1, "maxLength": 63, "doc": "the node group's name"},
+      {"name": "interface", "type": "array", "required": true, "minItems": 1, "maxItems": 64, "items": {"type": "object", "properties": [{"name": "inOut", "type": "string", "required": true, "enum": ["INPUT", "OUTPUT"]}, {"name": "name", "type": "string", "required": true, "minLength": 1, "maxLength": 63}, {"name": "type", "type": "string", "required": true, "enum": ["Geometry", "Float", "Int", "Bool", "Vector"]}, {"name": "default", "type": "any", "doc": "a value of the socket's type"}]}, "doc": "sockets: {inOut, name, type, default?}"}
+    ]},
+    {"name": "addNode", "doc": "Add a node to a geometry node group.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "treeKind", "type": "string", "enum": ["geometry"], "default": "geometry"},
+      {"name": "treeKey", "type": "string", "required": true, "chars": "key", "minLength": 1, "maxLength": 63, "doc": "the node group's name"},
+      {"name": "id", "type": "string", "chars": "id", "minLength": 1, "maxLength": 63, "required": true, "doc": "brokkr's key for the node"},
+      {"name": "blIdname", "type": "string", "required": true, "chars": "alnum", "prefixes": ["GeometryNode", "FunctionNode", "ShaderNode"], "forbid": ["Import", "Export", "Script", "Bake", "Group", "Simulation", "Repeat", "Foreach", "Viewer", "TexImage", "TexEnvironment", "ImageTexture", "InputImage", "TexIES"], "doc": "Blender's node type; file, script, cache, group and image nodes are refused"},
+      {"name": "location", "type": "array", "items": {"type": "number", "minimum": -1000000000, "maximum": 1000000000}, "minItems": 2, "maxItems": 2, "default": [0, 0], "doc": "[x,y]"},
+      {"name": "label", "type": "string", "maxLength": 63},
+      {"name": "properties", "type": "object", "doc": "enum, bool, int or float node settings"},
+      {"name": "inputs", "type": "object", "doc": "unlinked input defaults"}
+    ]},
+    {"name": "removeNode", "doc": "Remove a node and its links.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "treeKind", "type": "string", "enum": ["geometry"], "default": "geometry"},
+      {"name": "treeKey", "type": "string", "required": true, "chars": "key", "minLength": 1, "maxLength": 63, "doc": "the node group's name"},
+      {"name": "id", "type": "string", "chars": "id", "minLength": 1, "maxLength": 63, "required": true}
+    ]},
+    {"name": "linkSockets", "doc": "Link one node's output socket to another's input.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "treeKind", "type": "string", "enum": ["geometry"], "default": "geometry"},
+      {"name": "treeKey", "type": "string", "required": true, "chars": "key", "minLength": 1, "maxLength": 63, "doc": "the node group's name"},
+      {"name": "fromNode", "type": "string", "chars": "id", "minLength": 1, "maxLength": 63, "required": true},
+      {"name": "fromSocket", "type": "string", "required": true, "doc": "identifier or unique name"},
+      {"name": "toNode", "type": "string", "chars": "id", "minLength": 1, "maxLength": 63, "required": true},
+      {"name": "toSocket", "type": "string", "required": true, "doc": "identifier or unique name"}
+    ]},
+    {"name": "unlinkSockets", "doc": "Remove the links into an input socket, or only the one from a named output.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "treeKind", "type": "string", "enum": ["geometry"], "default": "geometry"},
+      {"name": "treeKey", "type": "string", "required": true, "chars": "key", "minLength": 1, "maxLength": 63, "doc": "the node group's name"},
+      {"name": "toNode", "type": "string", "chars": "id", "minLength": 1, "maxLength": 63, "required": true},
+      {"name": "toSocket", "type": "string", "required": true},
+      {"name": "fromNode", "type": "string", "chars": "id", "minLength": 1, "maxLength": 63, "doc": "with fromSocket: remove only that link"},
+      {"name": "fromSocket", "type": "string"}
+    ]},
+    {"name": "addModifier", "doc": "Add or retarget a Geometry Nodes modifier on an object.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "objectName", "type": "string", "required": true, "doc": "the object's name"},
+      {"name": "modifierType", "type": "string", "enum": ["NODES"], "default": "NODES"},
+      {"name": "treeKind", "type": "string", "enum": ["geometry"], "default": "geometry"},
+      {"name": "treeKey", "type": "string", "required": true, "chars": "key", "minLength": 1, "maxLength": 63, "doc": "the node group's name"},
+      {"name": "modifierName", "type": "string", "chars": "key", "minLength": 1, "maxLength": 63, "default": "Brokkr GeoNodes"}
+    ]},
+    {"name": "removeModifier", "doc": "Remove a Geometry Nodes modifier from an object.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "objectName", "type": "string", "required": true, "doc": "the object's name"},
+      {"name": "modifierName", "type": "string", "minLength": 1, "maxLength": 255, "forbid": ["\u0000"], "default": "Brokkr GeoNodes"}
+    ]},
+    {"name": "setModifierInput", "doc": "Set one exposed input of a Geometry Nodes modifier.", "changesScene": true, "editModeSafe": false, "fields": [
+      {"name": "objectName", "type": "string", "required": true, "doc": "the object's name"},
+      {"name": "modifierName", "type": "string", "default": "Brokkr GeoNodes"},
+      {"name": "socket", "type": "string", "required": true, "doc": "identifier or unique interface name"},
+      {"name": "value", "type": "any", "required": true, "doc": "Float, Int, Bool or Vector"}
+    ]}
+  ]
+}

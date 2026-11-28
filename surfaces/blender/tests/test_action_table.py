@@ -1,0 +1,181 @@
+"""The action table: the parity fixture, handler coverage, and the table's own load checks. No Blender."""
+from __future__ import annotations
+
+import copy
+import json
+import re
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import test_scene_actions as ts
+
+at = ts.at
+bt = ts.bt
+na = ts.bt.na
+CASES = json.loads((Path(__file__).with_name("action_cases.json")).read_text(encoding="utf-8"))
+
+
+def validate(action, fields):
+    try:
+        at.validate({"action": action, **fields})
+    except at.IntentInvalid as error:
+        return str(error)
+    return "ok"
+
+
+class ParityFixtureTests(unittest.TestCase):
+    """action_cases.json is also run by brokkr-ctl's actions.rs: one table, two interpreters, one set of messages."""
+
+    def test_every_case_yields_exactly_its_expected_message_or_ok(self):
+        wrong = [(c["action"], c["fields"], c["expect"], validate(c["action"], c["fields"]))
+                 for c in CASES if validate(c["action"], c["fields"]) != c["expect"]]
+        self.assertEqual(wrong, [])
+
+    def test_the_fixture_covers_every_rule_kind_and_every_number_field(self):
+        text = json.dumps(CASES)
+        for needle in ("is required.", "has no field", "must be one of", "must be between", "must have at least", "must have at most",
+                       "may contain only", "must start with one of", "may not contain", "applies only when", "Unsupported Blender"):
+            self.assertIn(needle, text)
+        for action in at.table()["actions"]:
+            for field in action["fields"]:
+                if field["type"] in ("number", "integer") or field.get("items", {}).get("type") == "number":
+                    pins = [c for c in CASES if c["action"] == action["name"] and field["name"] in c["fields"]
+                            and c["expect"].startswith(f"{field['name']}") and "must be between" in c["expect"]]
+                    self.assertGreaterEqual(len(pins), 2, f"{action['name']}.{field['name']}: both bounds")
+            self.assertTrue(any(c["action"] == action["name"] and c["expect"] == "ok" for c in CASES), action["name"])
+
+    def test_validate_normalizes_null_to_absent_and_fills_defaults(self):
+        normal = at.validate({"action": "createObject", "objectType": None, "location": None, "note": "n"})
+        self.assertEqual(normal["objectType"], "EMPTY")
+        self.assertEqual((normal["size"], normal["lightType"], normal["emptyDisplayType"]), (1, "POINT", "PLAIN_AXES"))
+        self.assertNotIn("location", normal)
+        self.assertEqual(normal["note"], "n")
+        self.assertEqual(at.validate({"action": "setLight", "targetObjectName": "L"}).get("lightType"), None)  # no default: absent stays absent
+
+    def test_a_mutant_validator_fails_the_fixture(self):
+        """The fixture pins the rules: casefolding enums, widening a bound or letting bool pass as a number each break cases."""
+        original = at._value
+
+        def casefolded(spec, value, path):
+            if "enum" in spec and isinstance(value, str):
+                value = next((e for e in spec["enum"] if e.lower() == value.lower()), value)
+            return original(spec, value, path)
+
+        for mutant in (casefolded,):
+            with mock.patch.object(at, "_value", mutant):
+                self.assertNotEqual([c for c in CASES if validate(c["action"], c["fields"]) != c["expect"]], [])
+        number = at._number
+
+        def widened(spec, value, path):
+            return number({**spec, "maximum": spec["maximum"] * 10 + 10}, value, path)
+
+        def boolish(spec, value, path):
+            return number(spec, int(value) if isinstance(value, bool) else value, path)
+
+        for mutant in (widened, boolish):
+            with mock.patch.object(at, "_number", mutant):
+                self.assertNotEqual([c for c in CASES if validate(c["action"], c["fields"]) != c["expect"]], [], mutant.__name__)
+
+
+class HandlerCoverageTests(unittest.TestCase):
+    def test_each_table_action_resolves_to_exactly_one_handler_and_each_handler_has_an_entry(self):
+        names = [a["name"] for a in at.table()["actions"]]
+        self.assertEqual(len(names), len(set(names)))
+        target = bt.BrokkrBlenderTarget
+        for name in names:
+            owners = [owner for owner in (target, na.NodeActions) if hasattr(owner, "_" + name)]
+            self.assertEqual(len(owners), 1, f"{name}: handlers {owners}")
+        camel = re.compile(r"_[a-z]+[A-Z][A-Za-z0-9]*")  # every other private name of both classes is snake_case
+        handlers = {n[1:] for owner in (target, na.NodeActions) for n in vars(owner) if camel.fullmatch(n)} | {"look"}
+        self.assertEqual(sorted(handlers - set(names)), [], "a handler without a table entry")
+        self.assertEqual(sorted(set(names) - handlers), [], "a table entry without a handler")
+
+    def test_node_socket_types_are_the_tables(self):
+        spec = next(a for a in at.table()["actions"] if a["name"] == "createNodeGroup")
+        interface = next(f for f in spec["fields"] if f["name"] == "interface")
+        kinds = next(p for p in interface["items"]["properties"] if p["name"] == "type")["enum"]
+        self.assertEqual(sorted(kinds), sorted(na.SOCKET_TYPES))
+
+    def test_removing_an_entry_makes_the_action_unsupported(self):
+        trimmed = copy.deepcopy(at.table())
+        trimmed["actions"] = [a for a in trimmed["actions"] if a["name"] != "deleteObject"]
+        with mock.patch.object(at, "table", return_value=trimmed), mock.patch.object(at, "_by_name", return_value={a["name"]: a for a in trimmed["actions"]}):
+            self.assertEqual(validate("deleteObject", {"targetObjectName": "c"}), "Unsupported Blender command action: deleteObject")
+
+    def test_undo_and_edit_mode_classes_are_the_tables(self):
+        rows = {a["name"]: a for a in at.table()["actions"]}
+        self.assertEqual(sorted(n for n, a in rows.items() if not a["changesScene"]), ["exportGltf", "look", "renderStill"])
+        self.assertEqual(sorted(n for n, a in rows.items() if a["editModeSafe"]), ["look", "renderStill"])
+
+
+class TableCheckTests(unittest.TestCase):
+    def table(self):
+        return copy.deepcopy(at.table())
+
+    def test_an_unbounded_number_field_is_refused_at_load(self):
+        broken = self.table()
+        del next(f for a in broken["actions"] for f in a["fields"] if f["name"] == "lens")["maximum"]
+        with self.assertRaisesRegex(at.TableInvalid, "lens.*maximum"):
+            at.check_table(broken)
+        broken = self.table()
+        del next(f for a in broken["actions"] if a["name"] == "createObject" for f in a["fields"] if f["name"] == "location")["items"]["minimum"]
+        with self.assertRaisesRegex(at.TableInvalid, "minimum"):
+            at.check_table(broken)
+
+    def test_an_only_naming_a_missing_field_is_refused(self):
+        broken = self.table()
+        next(f for a in broken["actions"] for f in a["fields"] if f["name"] == "lightType" and "only" in f)["only"]["field"] = "nope"
+        with self.assertRaisesRegex(at.TableInvalid, "only"):
+            at.check_table(broken)
+
+    def test_an_unknown_charset_is_refused(self):
+        broken = self.table()
+        next(f for a in broken["actions"] for f in a["fields"] if f.get("chars") == "key")["chars"] = "nope"
+        with self.assertRaisesRegex(at.TableInvalid, "charset"):
+            at.check_table(broken)
+
+    def test_a_default_that_breaks_its_own_field_is_refused(self):
+        broken = self.table()
+        next(f for a in broken["actions"] for f in a["fields"] if f["name"] == "objectType")["default"] = "TEXT"
+        with self.assertRaisesRegex(at.TableInvalid, "default"):
+            at.check_table(broken)
+
+    def test_a_bound_that_prints_differently_in_python_and_rust_is_refused(self):
+        broken = self.table()
+        next(f for a in broken["actions"] for f in a["fields"] if f["name"] == "clipStart")["minimum"] = 1e-7
+        with self.assertRaisesRegex(at.TableInvalid, "plain digits"):
+            at.check_table(broken)
+
+
+class AdmissionTests(unittest.TestCase):
+    setUp = ts.ActionTests.setUp
+    run_action = ts.ActionTests.run_action
+
+    def test_a_table_refusal_is_denied_pushes_no_undo_step_and_calls_no_operator(self):
+        for fields in ({"action": "createObject", "bogus": 1}, {"action": "createObject", "objectType": "mesh"},
+                       {"action": "renderStill", "outputPath": "a.png", "resolutionX": 2},
+                       {"action": "setObjectTransform", "objectName": "Cube", "location": [0, 0, 1]}):
+            receipt = self.run_action(**fields)
+            self.assertEqual(receipt["status"], "denied", fields)
+            self.assertEqual(receipt["undoLabel"], "")
+        self.assertEqual((self.bpy.created, self.bpy.undo.pushes, self.bpy.rendered), ([], [], []))
+        self.assertEqual(self.bpy.mesh.__dict__.get("location"), None)
+
+    def test_the_unknown_action_message_and_the_order_of_admission(self):
+        self.assertEqual(self.run_action(action="runPython")["message"], "Unsupported Blender command action: runPython")
+        self.bpy.mesh.mode = "EDIT"
+        receipt = self.run_action(action="createObject", objectType="mesh")  # invalid fields are named before the mode
+        self.assertNotIn("Edit Mode", receipt["message"])
+        receipt = self.run_action(action="createObject", objectType="EMPTY")
+        self.assertIn("Edit Mode", receipt["message"])
+
+    def test_defaults_reach_the_handler(self):
+        self.assertEqual(self.run_action(action="createObject", objectType="MESH")["status"], "accepted")
+        self.assertEqual(self.bpy.created[-1][1]["size"], 1.0)
+        self.assertEqual(self.run_action(action="createObject", objectType="LIGHT")["status"], "accepted")
+        self.assertEqual(self.bpy.created[-1][1]["type"], "POINT")
+
+
+if __name__ == "__main__":
+    unittest.main()

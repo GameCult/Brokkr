@@ -121,7 +121,7 @@ class MaterialTests(unittest.TestCase):
                     [float("nan"), 0, 0], [float("inf"), 0, 0], [-0.1, 0, 0], [1.1, 0, 0], [0, 0, 0, 2],
                     [1.0000001, 0, 0], [-1e-9, 0, 0], [0, 0, 0, 1.0000001], [10**400, 0, 0], [0, -10**400, 0]):
             receipt = self.assign(materialName="oxide red", color=bad)
-            self.assertEqual(receipt["status"], "failed", bad)
+            self.assertEqual(receipt["status"], "denied", bad)
             self.assertIn("color", receipt["message"], bad)
         self.assertEqual(dict(self.bpy.data.materials), {})
         self.assertEqual(self.bpy.mesh.data.materials, [])
@@ -143,7 +143,7 @@ class MaterialTests(unittest.TestCase):
 
     def test_refused_colour_on_an_existing_material_leaves_it_alone(self):
         self.assign(materialName="oxide red", color=[0.5, 0.1, 0.1])
-        self.assertEqual(self.assign(materialName="oxide red", color=[2, 0, 0])["status"], "failed")
+        self.assertEqual(self.assign(materialName="oxide red", color=[2, 0, 0])["status"], "denied")
         self.assertEqual(self.base_color(), (0.5, 0.1, 0.1, 1.0))
 
     def test_existing_tree_without_a_principled_node_gets_one(self):
