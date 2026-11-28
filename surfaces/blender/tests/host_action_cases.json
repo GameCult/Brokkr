@@ -1,0 +1,21 @@
+[
+  {"action": "brokkr_host_fixture.add_empty", "fields": {"name": "E"}, "expect": "ok"},
+  {"action": "brokkr_host_fixture.add_empty", "fields": {"name": "E", "size": 0.1}, "expect": "ok"},
+  {"action": "brokkr_host_fixture.add_empty", "fields": {"name": "E", "size": 10}, "expect": "ok"},
+  {"action": "brokkr_host_fixture.add_empty", "fields": {"name": "E", "size": null, "note": "n", "requestedBy": "a/b", "commandId": "x"}, "expect": "ok"},
+  {"action": "brokkr_host_fixture.add_empty", "fields": {}, "expect": "name is required."},
+  {"action": "brokkr_host_fixture.add_empty", "fields": {"name": ""}, "expect": "name must have at least 1 characters."},
+  {"action": "brokkr_host_fixture.add_empty", "fields": {"name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}, "expect": "name must have at most 63 characters."},
+  {"action": "brokkr_host_fixture.add_empty", "fields": {"name": 5}, "expect": "name must be a string."},
+  {"action": "brokkr_host_fixture.add_empty", "fields": {"name": "E", "size": 0.05}, "expect": "size must be between 0.1 and 10."},
+  {"action": "brokkr_host_fixture.add_empty", "fields": {"name": "E", "size": 10.5}, "expect": "size must be between 0.1 and 10."},
+  {"action": "brokkr_host_fixture.add_empty", "fields": {"name": "E", "size": true}, "expect": "size must be a finite number."},
+  {"action": "brokkr_host_fixture.add_empty", "fields": {"name": "E", "bogus": 1}, "expect": "brokkr_host_fixture.add_empty has no field 'bogus'; its fields: name, size."},
+  {"action": "brokkr_host_fixture.report", "fields": {}, "expect": "ok"},
+  {"action": "brokkr_host_fixture.report", "fields": {"name": "E"}, "expect": "brokkr_host_fixture.report has no field 'name'; its fields: none."},
+  {"action": "brokkr_host_fixture.refuse", "fields": {}, "expect": "ok"},
+  {"action": "brokkr_host_fixture.cancel", "fields": {}, "expect": "ok"},
+  {"action": "brokkr_host_fixture.apply", "fields": {}, "expect": "Unsupported Blender command action: brokkr_host_fixture.apply"},
+  {"action": "wm.save_mainfile", "fields": {}, "expect": "Unsupported Blender command action: wm.save_mainfile"},
+  {"action": "createObject", "fields": {}, "expect": "ok"}
+]

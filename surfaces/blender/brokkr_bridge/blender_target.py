@@ -42,6 +42,8 @@ CULTLIB_PY_PACKAGES = ("cultcache-py", "cultnet-py", "cultmesh-py")
 DEFAULT_DEBUG_MIRROR_ROOT = "//.brokkr/blender-editor-debug"
 
 HOST_SNAPSHOT_SCHEMA = "brokkr.blender.host_snapshot.v0"
+HOST_ACTIONS_FILE = "brokkr_actions.json"
+HOST_RESULT_LIMIT = 16000  # characters of a host operator's result copied into a receipt
 COMMAND_INTENT_SCHEMA = "brokkr.blender.command_intent.v0"
 COMMAND_RECEIPT_SCHEMA = "brokkr.blender.command_receipt.v0"
 SYNC_SESSION_SCHEMA = "brokkr.sync.session.v0"
@@ -100,6 +102,14 @@ CAPABILITIES = (
 )
 
 
+class _NoHostFile(Exception):
+    """The add-on has no brokkr_actions.json: it is not a host."""
+
+
+def _first_line(text: str) -> str:
+    return text.strip().splitlines()[0] if text.strip() else "failed"
+
+
 class BrokkrBlenderTarget:
     """Blender-owned adapter target for Brokkr mirror documents."""
 
@@ -121,6 +131,7 @@ class BrokkrBlenderTarget:
         self.agent_turn = False  # true only inside run_intent
         self._wrote = True  # run_intent: false when an accepted action changed nothing
         self._receipted: set[str] = set()
+        self._host_files: dict[str, tuple[tuple, Any]] = {}  # module -> (file stamp, parsed document or error text): a cache of reads, never truth
         self._unsent: list[tuple[dict[str, Any], str]] = []  # receipts whose write failed: written first on the next drain, never read as truth
         self._recent: deque[dict[str, Any]] = deque(maxlen=RECEIPTS_KEPT)  # display cache of the node's receipts
         self._receipts_loaded = False
@@ -600,6 +611,7 @@ class BrokkrBlenderTarget:
 
     def capture_snapshot(self, context: Any, agent_commands_enabled: bool) -> dict[str, Any]:
         bpy = self.bpy
+        host_rows, host_errors = self.host_actions()
         scan = self._instance_scan() if any(o.type == "MESH" and len(o.modifiers) for o in bpy.data.objects) else None
         selected = [item.name for item in context.selected_objects if item is not None]
         active_object = context.active_object.name if context.active_object else ""
@@ -630,7 +642,89 @@ class BrokkrBlenderTarget:
             "objects": [self._object_snapshot(obj, scan) for obj in bpy.data.objects],
             "materials": [self._material_snapshot(material) for material in bpy.data.materials],
             "collections": [self._collection_snapshot(collection) for collection in bpy.data.collections],
+            "hostActions": host_rows,
+            "hostActionErrors": host_errors,
         }
+
+    def host_actions(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """The one discovery of host rows: ([row + 'host' module], [{host, error}]). Each enabled add-on but this
+        one may carry brokkr_actions.json beside its __init__.py; the file is admitted whole or not at all. The
+        file is the add-on's word; what is checked here is what Brokkr can see: the operator exists and is a
+        Python class defined by that add-on, every field is a property of it of the matching type whose RNA hard
+        limits contain the row's bounds, and result is a WindowManager string property. Only the parse is cached
+        (on path, mtime and size); the live checks run each time, so a disabled add-on or an unregistered operator
+        is gone at the next intent. A name two files claim fails ownership in all but its owner."""
+        rows: list[dict[str, Any]] = []
+        errors: list[dict[str, Any]] = []
+        own = __package__ or ""
+        modules = [m for m in self.bpy.context.preferences.addons.keys() if m != own]
+        for module in modules:
+            try:
+                document = self._host_document(module)
+            except _NoHostFile:
+                continue
+            except Exception as error:
+                errors.append({"host": module, "error": _first_line(f"{HOST_ACTIONS_FILE}: {error}")})
+                continue
+            try:
+                for row in document["actions"]:
+                    self._check_host_row(module, row)
+            except Exception as error:
+                errors.append({"host": module, "error": _first_line(f"{HOST_ACTIONS_FILE}: {error}")})
+                continue
+            rows.extend({**row, "host": module} for row in document["actions"])
+        return rows, errors
+
+    def _host_document(self, module: str) -> dict[str, Any]:
+        loaded = sys.modules.get(module)
+        source = getattr(loaded, "__file__", None)
+        path = Path(source).with_name(HOST_ACTIONS_FILE) if source else None
+        if path is None or not path.is_file():
+            self._host_files.pop(module, None)
+            raise _NoHostFile()
+        info = path.stat()
+        stamp = (str(path), info.st_mtime_ns, info.st_size)
+        cached = self._host_files.get(module)
+        if cached is None or cached[0] != stamp:
+            try:
+                document = json.loads(path.read_text(encoding="utf-8"))
+                at.check_host(document, at.table()["charsets"])
+                cached = (stamp, document)
+            except Exception as error:
+                cached = (stamp, str(error))
+            self._host_files[module] = cached
+        if isinstance(cached[1], str):
+            raise ValueError(cached[1])
+        return cached[1]
+
+    def _check_host_row(self, module: str, row: dict[str, Any]) -> None:
+        bpy = self.bpy
+        name = row["name"]
+        first, second = name.split(".")
+        operator = getattr(getattr(bpy.ops, first), second)
+        owner = getattr(bpy.types, operator.idname(), None)
+        owned = getattr(owner, "__module__", None)
+        if not isinstance(owner, type) or not isinstance(owned, str) or not (owned == module or owned.startswith(module + ".")):
+            raise ValueError(f"{name} is not an operator defined by {module}")
+        properties = {p.identifier: p for p in operator.get_rna_type().properties}
+        kinds = {"string": "STRING", "number": "FLOAT", "integer": "INT", "boolean": "BOOLEAN"}
+        for field in row["fields"]:
+            prop = properties.get(field["name"])
+            where = f"{name}.{field['name']}"
+            if prop is None:
+                raise ValueError(f"{where} is not a property of the operator")
+            enum = field.get("enum")
+            if prop.type != ("ENUM" if enum is not None else kinds[field["type"]]):
+                raise ValueError(f"{where} is {prop.type} in the operator, not {field['type']}")
+            if enum is not None and {item.identifier for item in prop.enum_items} != set(enum):
+                raise ValueError(f"{where} enum differs from the operator's")
+            if field["type"] in ("number", "integer") and not (prop.hard_min <= field["minimum"] and field["maximum"] <= prop.hard_max):
+                raise ValueError(f"{where} bounds exceed the operator's own limits")
+        result = row.get("result")
+        if result is not None:
+            prop = bpy.types.WindowManager.bl_rna.properties.get(result)
+            if prop is None or prop.type != "STRING":
+                raise ValueError(f"{name} result {result} is not a string property of WindowManager")
 
     def run_intent(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         """The one agent turn: admit, run with operator undo off, push one labelled undo step, receipt.
@@ -639,7 +733,8 @@ class BrokkrBlenderTarget:
         valid), then Edit Mode. While an object is in Edit Mode undo steps are edit-mesh steps, so a scene write
         is not reverted by one undo and some operators leave Edit Mode
         (brokkr-live:ruling:object-intents-refused-in-edit-mode); the table's editModeSafe actions write nothing
-        and change no mode. A refusal at admission is 'denied': nothing ran, no undo step."""
+        and change no mode. Host add-on rows (host_actions) are admitted by the same table check and run through
+        the same turn. A refusal at admission is 'denied': nothing ran, no undo step."""
         command_id = command.get("commandId")
         requested_by = command.get("requestedBy")
         action = command.get("action", "")
@@ -653,8 +748,9 @@ class BrokkrBlenderTarget:
             denial = "Intent has no requestedBy of the form '<mind>/<agent>'."
         else:
             try:
-                command = at.validate(command)
-                row = at.entry(action)
+                host, _ = self.host_actions()
+                command = at.validate(command, host)
+                row = at.entry(action, host)
             except at.IntentInvalid as error:
                 denial = str(error)
             if not denial and not row["editModeSafe"] and self._edit_mode_object() is not None:
@@ -671,7 +767,7 @@ class BrokkrBlenderTarget:
         self._wrote = True
         try:
             try:
-                receipt = self._dispatch(context, command)
+                receipt = self._dispatch(context, command, row)
                 if receipt["status"] != "accepted" or not self._wrote:
                     push = False  # a refusal, or an accepted no-op: it wrote nothing
             except sa.ActionRefused as error:  # raised before any write: nothing to push
@@ -707,15 +803,58 @@ class BrokkrBlenderTarget:
         else:
             self.bpy.ops.ed.undo_push(message=label)
 
-    def _dispatch(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
-        """Only run_intent calls it, with an intent the table admitted: the handler is '_' + the action's name,
-        on NodeActions for the node actions and on this target for the rest. It owns refusal, failure and the undo step."""
+    def _dispatch(self, context: Any, command: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
+        """Only run_intent calls it, with an intent the table admitted: a host row runs its operator; otherwise the
+        handler is '_' + the action's name, on NodeActions for the node actions and on this target for the rest.
+        It owns refusal, failure and the undo step."""
         action = command["action"]
+        if "host" in row:
+            return self._run_host_operator(context, command, row)
         if hasattr(self.nodes, "_" + action):
             message, name = self.nodes.execute(action, command)
             self._wrote = self.nodes.changed
             return self._receipt(command, "accepted", message, name)
         return getattr(self, "_" + action)(context, command)
+
+    def _run_host_operator(self, context: Any, command: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
+        """A host add-on's own operator, called with exactly the declared fields. FINISHED is accepted; CANCELLED
+        is failed and wrote nothing; an argument Blender will not convert raises ActionRefused before anything
+        ran; an ERROR report or exception is RuntimeError, failed (run_intent pushes '(failed)' for a changesScene
+        row). A row's result property is cleared before and copied, capped, into the receipt."""
+        bpy = self.bpy
+        name = row["name"]
+        skip = set(at.table()["envelope"])
+        kwargs = {k: v for k, v in command.items() if k not in skip}
+        result = row.get("result")
+        manager = bpy.context.window_manager
+        if result:
+            setattr(manager, result, "")
+        first, second = name.split(".")
+        operator = getattr(getattr(bpy.ops, first), second)
+        windows = manager.windows
+        try:
+            if windows:
+                with bpy.context.temp_override(window=windows[0]):
+                    outcome = operator("EXEC_DEFAULT", False, **kwargs)
+            else:
+                outcome = operator("EXEC_DEFAULT", False, **kwargs)
+        except TypeError as error:
+            raise sa.ActionRefused(f"Operator {name} refused its arguments: {_first_line(str(error))}") from None
+        except RuntimeError as error:
+            raise RuntimeError(_first_line(str(error))) from None
+        text = ""
+        if result:
+            text = getattr(manager, result, "") or ""
+            if len(text) > HOST_RESULT_LIMIT:
+                text = text[:HOST_RESULT_LIMIT] + " [truncated]"
+        if "FINISHED" in outcome:
+            self._wrote = bool(row["changesScene"])
+            receipt = self._receipt(command, "accepted", f"Operator {name} finished.", "")
+        else:
+            self._wrote = False
+            receipt = self._receipt(command, "failed", f"Operator {name} cancelled; nothing changed.", "")
+        receipt["hostResult"] = text
+        return receipt
 
     def _createObject(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         object_type = command["objectType"]
@@ -1410,6 +1549,7 @@ class BrokkrBlenderTarget:
             "note": command["note"][:NOTE_LIMIT] if isinstance(command.get("note"), str) else "",
             "undoLabel": "",
             "lookPath": "",
+            "hostResult": "",
             "observedAt": _now(),
         }
 

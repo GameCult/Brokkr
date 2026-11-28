@@ -1,0 +1,37 @@
+{
+  "schema": "brokkr.blender.host_actions.v0",
+  "actions": [
+    {
+      "name": "brokkr_host_fixture.add_empty",
+      "doc": "Add an empty named for the agent.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "fields": [
+        {"name": "name", "type": "string", "required": true, "minLength": 1, "maxLength": 63, "doc": "the empty's name"},
+        {"name": "size", "type": "number", "minimum": 0.1, "maximum": 10, "default": 1, "doc": "display size"}
+      ]
+    },
+    {
+      "name": "brokkr_host_fixture.report",
+      "doc": "Write a report of the scene without changing it.",
+      "changesScene": false,
+      "editModeSafe": true,
+      "result": "brokkr_host_fixture_result",
+      "fields": []
+    },
+    {
+      "name": "brokkr_host_fixture.refuse",
+      "doc": "Report an error and cancel.",
+      "changesScene": false,
+      "editModeSafe": true,
+      "fields": []
+    },
+    {
+      "name": "brokkr_host_fixture.cancel",
+      "doc": "Cancel without a report.",
+      "changesScene": false,
+      "editModeSafe": true,
+      "fields": []
+    }
+  ]
+}

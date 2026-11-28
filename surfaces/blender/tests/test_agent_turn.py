@@ -232,6 +232,228 @@ class AgentTurnTests(unittest.TestCase):
         self.assertNotIn("requires CultLib's Python packages", str(caught.exception))
 
 
+FIXTURE = Path(__file__).parent / "fixtures" / "brokkr_host_fixture"
+HOST = "brokkr_host_fixture"
+NS = ts.NS
+
+
+def types_module(name, file):
+    import types
+    module = types.ModuleType(name)
+    module.__file__ = str(file)
+    return module
+
+
+class HostOp:
+    """bpy.ops.<host>.<name>: callable with idname() and get_rna_type(), recording its calls."""
+
+    def __init__(self, name, props, behave):
+        self.cls = type(f"BROKKR_HOST_FIXTURE_OT_{name}", (), {"__module__": HOST})
+        self.props = props
+        self.behave = behave
+        self.calls = []
+
+    def idname(self):
+        return self.cls.__name__
+
+    def get_rna_type(self):
+        return NS(properties=self.props)
+
+    def __call__(self, mode, undo, **kwargs):
+        assert (mode, undo) == ("EXEC_DEFAULT", False)
+        self.calls.append(kwargs)
+        return self.behave(self, kwargs)
+
+
+def prop(identifier, kind, lo=0.0, hi=1e30, enum=()):
+    return NS(identifier=identifier, type=kind, hard_min=lo, hard_max=hi, enum_items=[NS(identifier=e) for e in enum])
+
+
+def raising(error):
+    def behave(op, kwargs):
+        raise error
+    return behave
+
+
+class HostActionTests(unittest.TestCase):
+    """Host rows from a host add-on's brokkr_actions.json, discovered through a fake bpy, run by run_intent."""
+
+    def setUp(self):
+        ts.ActionTests.setUp(self)
+        self.dir = Path(self.tmp.name) / HOST
+        self.dir.mkdir()
+        (self.dir / "brokkr_actions.json").write_bytes((FIXTURE / "brokkr_actions.json").read_bytes())
+        patch = unittest.mock.patch.dict(sys.modules, {HOST: types_module(HOST, self.dir / "__init__.py")})
+        patch.start()
+        self.addCleanup(patch.stop)
+        bpy = self.bpy
+        self.ops = {
+            "add_empty": HostOp("add_empty", [prop("name", "STRING"), prop("size", "FLOAT", 0.0, 100.0)], self.finish),
+            "report": HostOp("report", [], self.write_report),
+            "refuse": HostOp("refuse", [], raising(RuntimeError("Error: the fixture refuses"))),
+            "cancel": HostOp("cancel", [], lambda op, kw: {"CANCELLED"}),
+            "apply": HostOp("apply", [], self.finish),
+        }
+        bpy.ops.brokkr_host_fixture = NS(**self.ops)
+        bpy.types = NS(WindowManager=NS(bl_rna=NS(properties={"brokkr_host_fixture_result": NS(type="STRING")})),
+                       **{op.idname(): op.cls for op in self.ops.values()})
+        bpy.context.preferences.addons = {HOST: object(), "brokkr_bridge": object()}
+        bpy.context.window_manager.brokkr_host_fixture_result = "stale"
+        self.report_text = "objects: 3"
+
+    def finish(self, op, kwargs):
+        return {"FINISHED"}
+
+    def write_report(self, op, kwargs):
+        self.bpy.context.window_manager.brokkr_host_fixture_result = self.report_text
+        return {"FINISHED"}
+
+    run_action = ts.ActionTests.run_action
+
+    def send(self, operator, **fields):
+        return self.run_action(action=f"{HOST}.{operator}", **fields)
+
+    def test_a_changing_host_operator_runs_with_exactly_its_declared_fields_and_is_one_undo_step(self):
+        receipt = self.send("add_empty", name="E", size=2)
+        self.assertEqual(receipt["status"], "accepted", receipt)
+        self.assertEqual(receipt["message"], f"Operator {HOST}.add_empty finished.")
+        self.assertEqual(receipt["hostResult"], "")
+        self.assertEqual(self.ops["add_empty"].calls, [{"name": "E", "size": 2}])
+        self.assertEqual(len(self.bpy.undo.pushes), 1)
+        self.assertTrue(self.bpy.undo.pushes[0].startswith("Brokkr nibu/hands: brokkr_host_fixture.add_empty "))
+        self.assertEqual(receipt["undoLabel"], self.bpy.undo.pushes[0])
+
+    def test_the_default_is_filled_and_an_undeclared_field_never_reaches_the_operator(self):
+        self.assertEqual(self.send("add_empty", name="E")["status"], "accepted")
+        self.assertEqual(self.ops["add_empty"].calls, [{"name": "E", "size": 1}])
+        denied = self.send("add_empty", name="E", location=[1, 2, 3])
+        self.assertEqual(denied["status"], "denied")
+        self.assertEqual(len(self.ops["add_empty"].calls), 1)
+
+    def test_a_non_changing_operator_pushes_no_undo_step_and_returns_its_result(self):
+        receipt = self.send("report")
+        self.assertEqual((receipt["status"], receipt["hostResult"]), ("accepted", "objects: 3"))
+        self.assertEqual(self.bpy.undo.pushes, [])
+        self.assertEqual(self.run_action(action="createObject")["hostResult"], "")  # a built-in's receipt carries the field empty
+
+    def test_the_result_is_cleared_before_the_call_and_capped_after(self):
+        seen = []
+        self.ops["report"].behave = lambda op, kw: (seen.append(self.bpy.context.window_manager.brokkr_host_fixture_result), {"CANCELLED"})[1]
+        self.assertEqual(self.send("report")["hostResult"], "")
+        self.assertEqual(seen, [""])  # 'stale' was cleared first
+        self.ops["report"].behave = self.write_report
+        self.report_text = "x" * (bt.HOST_RESULT_LIMIT + 50)
+        text = self.send("report")["hostResult"]
+        self.assertEqual(text, "x" * bt.HOST_RESULT_LIMIT + " [truncated]")
+        self.report_text = "y" * bt.HOST_RESULT_LIMIT
+        self.assertEqual(self.send("report")["hostResult"], "y" * bt.HOST_RESULT_LIMIT)
+
+    def test_cancelled_is_failed_with_no_push(self):
+        receipt = self.send("cancel")
+        self.assertEqual((receipt["status"], receipt["message"]), ("failed", f"Operator {HOST}.cancel cancelled; nothing changed."))
+        self.ops["add_empty"].behave = lambda op, kw: {"CANCELLED"}
+        self.assertEqual(self.send("add_empty", name="E")["status"], "failed")
+        self.assertEqual(self.bpy.undo.pushes, [])
+
+    def test_a_conversion_error_is_failed_and_pushes_nothing(self):
+        self.ops["add_empty"].behave = raising(TypeError('keyword "size" could not be converted'))
+        receipt = self.send("add_empty", name="E")
+        self.assertEqual(receipt["status"], "failed")
+        self.assertIn("refused its arguments", receipt["message"])
+        self.assertEqual(self.bpy.undo.pushes, [])
+
+    def test_a_runtime_error_is_failed_with_its_first_line_and_pushes_failed_only_for_a_changing_row(self):
+        receipt = self.send("refuse")
+        self.assertEqual((receipt["status"], receipt["message"]), ("failed", "Error: the fixture refuses"))
+        self.assertEqual(self.bpy.undo.pushes, [])
+        self.ops["add_empty"].behave = raising(RuntimeError("Traceback...\nboom"))
+        receipt = self.send("add_empty", name="E")
+        self.assertEqual((receipt["status"], receipt["message"]), ("failed", "Traceback..."))
+        self.assertEqual(len(self.bpy.undo.pushes), 1)
+        self.assertTrue(self.bpy.undo.pushes[0].endswith("(failed)"))
+
+    def test_a_human_only_operator_and_a_c_operator_are_unsupported_and_leave_no_trace(self):
+        for action in (f"{HOST}.apply", "wm.save_mainfile", "brokkr.stop_agents"):
+            receipt = self.run_action(action=action)
+            self.assertEqual(receipt["status"], "denied", action)
+            self.assertIn("Unsupported Blender command action", receipt["message"])
+        self.assertEqual(self.ops["apply"].calls, [])
+        self.assertEqual(self.bpy.undo.pushes, [])
+
+    def test_a_host_row_is_refused_in_edit_mode_unless_it_is_edit_mode_safe(self):
+        self.bpy.mesh.mode = "EDIT"
+        self.assertEqual(self.send("add_empty", name="E")["status"], "denied")
+        self.assertEqual(self.send("report")["status"], "accepted")
+
+    def test_the_snapshot_lists_the_admitted_rows_with_their_host_and_no_human_only_row(self):
+        self.bpy.data = NS(objects=[], scenes=[], collections=[], materials=[], images=[], filepath="")
+        self.bpy.app = NS(version=(5, 3, 0), background=False)
+        context = NS(selected_objects=[], active_object=None, scene=None, mode="OBJECT")
+        snapshot = self.target.capture_snapshot(context, True)
+        names = [row["name"] for row in snapshot["hostActions"]]
+        self.assertEqual(names, [f"{HOST}.{n}" for n in ("add_empty", "report", "refuse", "cancel")])
+        self.assertEqual({row["host"] for row in snapshot["hostActions"]}, {HOST})
+        self.assertEqual(snapshot["hostActionErrors"], [])
+
+    def refused(self):
+        rows, errors = self.target.host_actions()
+        self.assertEqual(rows, [])
+        self.assertEqual([e["host"] for e in errors], [HOST])
+        self.assertIn("brokkr_actions.json", errors[0]["error"])
+        self.assertEqual(self.send("report")["status"], "denied")  # none of its rows is admitted
+        return errors[0]["error"]
+
+    def test_a_row_naming_another_add_ons_operator_refuses_the_whole_file(self):
+        self.ops["report"].cls.__module__ = "other_addon"
+        self.assertIn("not an operator defined by", self.refused())
+        self.ops["report"].cls.__module__ = HOST + ".sub"
+        self.assertEqual(len(self.target.host_actions()[0]), 4)  # a submodule is its own
+
+    def test_a_c_operator_refuses_the_whole_file(self):
+        self.bpy.types = NS(**{**vars(self.bpy.types), self.ops["cancel"].idname(): None})
+        self.refused()
+
+    def test_rna_disagreement_refuses_the_whole_file(self):
+        self.ops["add_empty"].props = [prop("name", "STRING")]  # size missing
+        self.assertIn("size is not a property", self.refused())
+        self.ops["add_empty"].props = [prop("name", "STRING"), prop("size", "INT", 0, 100)]
+        self.assertIn("is INT in the operator", self.refused())
+        self.ops["add_empty"].props = [prop("name", "STRING"), prop("size", "FLOAT", 0.5, 100.0)]  # hard min above the row's 0.1
+        self.assertIn("bounds exceed", self.refused())
+        self.ops["add_empty"].props = [prop("name", "STRING"), prop("size", "FLOAT", 0.0, 5.0)]  # hard max below the row's 10
+        self.assertIn("bounds exceed", self.refused())
+
+    def test_a_result_that_is_not_a_window_manager_string_refuses_the_whole_file(self):
+        self.bpy.types.WindowManager.bl_rna.properties["brokkr_host_fixture_result"] = NS(type="INT")
+        self.assertIn("not a string property", self.refused())
+        self.bpy.types.WindowManager.bl_rna.properties.clear()
+        self.refused()
+
+    def test_a_malformed_file_refuses_itself_and_a_changed_file_is_read_again(self):
+        path = self.dir / "brokkr_actions.json"
+        good = path.read_text(encoding="utf-8")
+        path.write_text(good.replace("host_actions.v0", "host_actions.v9"), encoding="utf-8")
+        self.assertIn("schema", self.refused())
+        path.write_text(good, encoding="utf-8")
+        self.assertEqual(len(self.target.host_actions()[0]), 4)
+        path.write_text("not json", encoding="utf-8")
+        self.refused()
+
+    def test_disabling_the_add_on_makes_its_action_unsupported_at_the_next_intent(self):
+        self.assertEqual(self.send("report")["status"], "accepted")
+        self.bpy.context.preferences.addons.pop(HOST)
+        receipt = self.send("report")
+        self.assertEqual(receipt["status"], "denied")
+        self.assertIn("Unsupported Blender command action", receipt["message"])
+        self.assertEqual(self.target.host_actions(), ([], []))
+
+    def test_an_add_on_without_the_file_is_not_a_host_and_this_add_on_is_never_read(self):
+        (self.dir / "brokkr_actions.json").unlink()
+        self.assertEqual(self.target.host_actions(), ([], []))
+        self.bpy.context.preferences.addons["brokkr_bridge"] = object()
+        self.assertEqual(self.target.host_actions(), ([], []))
+
+
 class FakeNode:
     """The node database drain_commands reads: intents, receipts, and what it puts and deletes."""
     def __init__(self, intents, receipts=()):
