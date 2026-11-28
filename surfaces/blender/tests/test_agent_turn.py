@@ -372,7 +372,7 @@ class HostActionTests(unittest.TestCase):
         self.assertEqual(len(self.bpy.undo.pushes), 1)
         self.assertTrue(self.bpy.undo.pushes[0].endswith("(failed)"))
 
-    def test_a_human_only_operator_and_a_c_operator_are_unsupported_and_leave_no_trace(self):
+    def test_an_operator_left_out_of_the_file_and_a_c_operator_are_unsupported_and_leave_no_trace(self):
         for action in (f"{HOST}.apply", "wm.save_mainfile", "brokkr.stop_agents"):
             receipt = self.run_action(action=action)
             self.assertEqual(receipt["status"], "denied", action)
@@ -385,7 +385,7 @@ class HostActionTests(unittest.TestCase):
         self.assertEqual(self.send("add_empty", name="E")["status"], "denied")
         self.assertEqual(self.send("report")["status"], "accepted")
 
-    def test_the_snapshot_lists_the_admitted_rows_with_their_host_and_no_human_only_row(self):
+    def test_the_snapshot_lists_the_admitted_rows_with_their_host_and_no_left_out_row(self):
         self.bpy.data = NS(objects=[], scenes=[], collections=[], materials=[], images=[], filepath="")
         self.bpy.app = NS(version=(5, 3, 0), background=False)
         context = NS(selected_objects=[], active_object=None, scene=None, mode="OBJECT")

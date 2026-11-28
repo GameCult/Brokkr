@@ -582,7 +582,7 @@ fn a_host_intent_out_of_bounds_exits_1_and_leaves_the_store_byte_identical() {
 }
 
 #[test]
-fn a_human_only_operator_is_unsupported_and_a_published_host_action_is_written() {
+fn an_operator_left_out_of_the_file_is_unsupported_and_a_published_host_action_is_written() {
     let dir = tempfile::tempdir().unwrap();
     let path = host_store(dir.path());
     let before = std::fs::read(&path).unwrap();

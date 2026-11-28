@@ -1,0 +1,218 @@
+{
+ "blender": "5.3.0",
+ "module": "bl_ext.user_default.brokkr_bridge",
+ "checks": [
+  {
+   "name": "the snapshot lists the fixture's four rows with their host and none other (apply is left out)",
+   "ok": true,
+   "detail": [
+    "brokkr_host_fixture.add_empty",
+    "brokkr_host_fixture.report",
+    "brokkr_host_fixture.refuse",
+    "brokkr_host_fixture.cancel"
+   ]
+  },
+  {
+   "name": "the snapshot carries no hostActionErrors",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "the operators are registered by the legacy add-on, apply included",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "add_empty is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "host-0001",
+    "action": "brokkr_host_fixture.add_empty",
+    "status": "accepted",
+    "message": "Operator brokkr_host_fixture.add_empty finished.",
+    "objectName": "",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: brokkr_host_fixture.add_empty ost-0001",
+    "lookPath": "",
+    "hostResult": "",
+    "observedAt": "2026-11-28T05:15:08.910684+00:00"
+   }
+  },
+  {
+   "name": "add_empty is exactly one new undo step carrying the receipt's label",
+   "ok": true,
+   "detail": {
+    "before": [
+     "Original"
+    ],
+    "after": [
+     "Original",
+     "Brokkr nibu/hands: brokkr_host_fixture.add_empty ost-0001"
+    ],
+    "label": "Brokkr nibu/hands: brokkr_host_fixture.add_empty ost-0001"
+   }
+  },
+  {
+   "name": "add_empty made the empty with the declared name and size",
+   "ok": true,
+   "detail": [
+    "Camera",
+    "Cube",
+    "Light",
+    "LiveEmpty"
+   ]
+  },
+  {
+   "name": "add_empty is the agent's write: humanEditSeq did not move",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "one undo removes the empty",
+   "ok": true,
+   "detail": [
+    "Camera",
+    "Cube",
+    "Light"
+   ]
+  },
+  {
+   "name": "redo brings it back",
+   "ok": true,
+   "detail": [
+    "Camera",
+    "Cube",
+    "Light",
+    "LiveEmpty"
+   ]
+  },
+  {
+   "name": "report is accepted with hostResult equal to what the operator wrote",
+   "ok": true,
+   "detail": [
+    "accepted",
+    "objects: 4\nscenes: 1",
+    "objects: 4\nscenes: 1"
+   ]
+  },
+  {
+   "name": "report pushed no undo step, added no object and left humanEditSeq alone",
+   "ok": true,
+   "detail": [
+    [
+     "Original",
+     "Brokkr nibu/hands: brokkr_host_fixture.add_empty ost-0001"
+    ],
+    [
+     "Original",
+     "Brokkr nibu/hands: brokkr_host_fixture.add_empty ost-0001"
+    ]
+   ]
+  },
+  {
+   "name": "refuse is failed with 'the fixture refuses'",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "host-0003",
+    "action": "brokkr_host_fixture.refuse",
+    "status": "failed",
+    "message": "Error: the fixture refuses",
+    "objectName": "",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "",
+    "lookPath": "",
+    "hostResult": "",
+    "observedAt": "2026-11-28T05:15:13.022948+00:00"
+   }
+  },
+  {
+   "name": "refuse pushed no undo step and changed nothing",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "cancel is failed with 'cancelled; nothing changed'",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "host-0004",
+    "action": "brokkr_host_fixture.cancel",
+    "status": "failed",
+    "message": "Operator brokkr_host_fixture.cancel cancelled; nothing changed.",
+    "objectName": "",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "",
+    "lookPath": "",
+    "hostResult": "",
+    "observedAt": "2026-11-28T05:15:14.080400+00:00"
+   }
+  },
+  {
+   "name": "cancel pushed no undo step and changed nothing",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "brokkr_host_fixture.apply is denied Unsupported",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "host-0005",
+    "action": "brokkr_host_fixture.apply",
+    "status": "denied",
+    "message": "Unsupported Blender command action: brokkr_host_fixture.apply",
+    "objectName": "",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "",
+    "lookPath": "",
+    "hostResult": "",
+    "observedAt": "2026-11-28T05:15:16.137129+00:00"
+   }
+  },
+  {
+   "name": "brokkr_host_fixture.apply ran nothing: no step, no new object, no 'Applied'",
+   "ok": true,
+   "detail": [
+    "Camera",
+    "Cube",
+    "Light",
+    "LiveEmpty"
+   ]
+  },
+  {
+   "name": "wm.save_mainfile is denied Unsupported",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "host-0006",
+    "action": "wm.save_mainfile",
+    "status": "denied",
+    "message": "Unsupported Blender command action: wm.save_mainfile",
+    "objectName": "",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "",
+    "lookPath": "",
+    "hostResult": "",
+    "observedAt": "2026-11-28T05:15:18.194603+00:00"
+   }
+  },
+  {
+   "name": "wm.save_mainfile ran nothing: no step, no new object, no 'Applied'",
+   "ok": true,
+   "detail": [
+    "Camera",
+    "Cube",
+    "Light",
+    "LiveEmpty"
+   ]
+  }
+ ],
+ "ok": true
+}
