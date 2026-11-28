@@ -113,6 +113,37 @@ class CopyOperatorTests(unittest.TestCase):
         self.assertIn(addon.BROKKR_OT_copy_session_token, addon.classes)
 
 
+class ReloadHostActionsTests(unittest.TestCase):
+    """The panel's Reload Host Actions button is the human's: it reads the files; it refuses inside an agent turn."""
+
+    def press(self, target):
+        operator = addon.BROKKR_OT_reload_host_actions()
+        operator.reported = None
+        with mock.patch.object(addon, "_target", target):
+            return operator.execute(None), operator.reported
+
+    def test_pressed_it_reloads_and_reports_the_counts(self):
+        target = bt.BrokkrBlenderTarget(NS())
+        target.reload_host_actions = mock.Mock(return_value=2)
+        target.host_actions = mock.Mock(return_value=([{"name": "a.b"}], []))
+        result, reported = self.press(target)
+        self.assertEqual(result, {"FINISHED"})
+        target.reload_host_actions.assert_called_once_with()
+        self.assertIn("2 host file(s) read; 1 host action(s) admitted", reported[1])
+
+    def test_inside_an_agent_turn_it_refuses_and_reads_nothing(self):
+        target = bt.BrokkrBlenderTarget(NS())
+        target.agent_turn = True
+        target._host_docs = {"kept": {}}
+        result, reported = self.press(target)
+        self.assertEqual((result, reported[0]), ({"CANCELLED"}, {"ERROR"}))
+        self.assertEqual(target._host_docs, {"kept": {}})
+
+    def test_it_is_registered_and_drawn_in_the_panel(self):
+        self.assertIn(addon.BROKKR_OT_reload_host_actions, addon.classes)
+        self.assertIn("brokkr.reload_host_actions", (ADDON / "__init__.py").read_text(encoding="utf-8"))
+
+
 class PanelTests(unittest.TestCase):
     def test_the_panel_never_draws_the_token(self):
         target = running_target()

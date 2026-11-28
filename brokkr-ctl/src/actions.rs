@@ -2,7 +2,9 @@
 //! refuses. The owner is the add-on's `actions.json` (schema brokkr.blender.actions.v0); this module reads
 //! it as data and implements the same vocabulary and message text as `action_table.py`, pinned to it by
 //! the shared fixture `surfaces/blender/tests/action_cases.json`. Anything that reaches the store is still
-//! decided by the add-on.
+//! decided by the add-on. Host add-ons' rows (`brokkr.blender.host_actions.v0`) are not embedded: they come
+//! from the add-on's host snapshot (`hostActions`), are searched after the built-ins, and are pinned by
+//! `surfaces/blender/tests/host_action_cases.json`; a stale snapshot can only make ctl refuse early.
 
 use serde_json::{Map, Value};
 use std::sync::LazyLock;
@@ -20,8 +22,12 @@ fn actions() -> &'static [Value] {
     table()["actions"].as_array().map_or(&[], Vec::as_slice)
 }
 
-fn entry(name: &str) -> Option<&'static Value> {
-    actions().iter().find(|a| a["name"] == name)
+/// The built-in row of that name, else the first host row of that name.
+fn entry<'a>(name: &str, host: &'a [Value]) -> Option<&'a Value> {
+    actions()
+        .iter()
+        .chain(host)
+        .find(|a| a["name"] == name)
 }
 
 /// The names brokkr-ctl writes itself: `--set` cannot name them, and the table does not validate them.
@@ -66,9 +72,9 @@ pub fn number_text(value: f64) -> String {
 }
 
 /// Refuses an intent the table refuses, with the add-on's message; nothing is normalized (the add-on fills defaults).
-pub fn validate(command: &Map<String, Value>) -> Result<(), String> {
+pub fn validate(command: &Map<String, Value>, host: &[Value]) -> Result<(), String> {
     let action = command.get("action").and_then(Value::as_str).unwrap_or("");
-    let Some(row) = entry(action) else {
+    let Some(row) = entry(action, host) else {
         return Err(format!("Unsupported Blender command action: {action}"));
     };
     let present: Map<String, Value> = command
@@ -286,8 +292,13 @@ fn check_string(spec: &Value, text: &str, path: &str) -> Result<(), String> {
 
 /// The actions section of `send --help`: every action with its fields, built from the table.
 pub fn help() -> String {
+    help_rows(actions())
+}
+
+/// The help body for any rows: the built-ins, or the host rows a snapshot carries.
+pub fn help_rows(rows: &[Value]) -> String {
     let mut text = String::new();
-    for action in actions() {
+    for action in rows {
         text.push_str(&format!(
             "  {}: {}\n",
             action["name"].as_str().unwrap_or(""),
@@ -408,7 +419,7 @@ mod tests {
         for case in &cases {
             let mut command = case["fields"].as_object().unwrap().clone();
             command.insert("action".into(), case["action"].clone());
-            let got = validate(&command).err().unwrap_or_else(|| "ok".to_string());
+            let got = validate(&command, &[]).err().unwrap_or_else(|| "ok".to_string());
             if Some(got.as_str()) != case["expect"].as_str() {
                 wrong.push(format!(
                     "{} {} expected {} got {got}",
@@ -425,12 +436,50 @@ mod tests {
         );
     }
 
+    /// The host rows a fixture add-on publishes, run through the same validator as the add-on's
+    /// HostTableTests: one set of messages for host rows too.
+    #[test]
+    fn the_host_parity_fixture_yields_the_add_ons_messages() {
+        let file: Value = serde_json::from_str(include_str!(
+            "../../surfaces/blender/tests/fixtures/brokkr_host_fixture/brokkr_actions.json"
+        ))
+        .unwrap();
+        let host = file["actions"].as_array().unwrap().clone();
+        let cases: Vec<Value> = serde_json::from_str(include_str!(
+            "../../surfaces/blender/tests/host_action_cases.json"
+        ))
+        .unwrap();
+        assert!(cases.len() >= 15, "{} cases", cases.len());
+        let mut wrong = Vec::new();
+        for case in &cases {
+            let mut command = case["fields"].as_object().unwrap().clone();
+            command.insert("action".into(), case["action"].clone());
+            let got = validate(&command, &host)
+                .err()
+                .unwrap_or_else(|| "ok".to_string());
+            if Some(got.as_str()) != case["expect"].as_str() {
+                wrong.push(format!(
+                    "{} {} expected {} got {got}",
+                    case["action"], case["fields"], case["expect"]
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        // Without the snapshot's rows the same host action is unsupported: ctl never invents rows.
+        let mut command = Map::new();
+        command.insert("action".into(), "brokkr_host_fixture.report".into());
+        assert_eq!(
+            validate(&command, &[]).unwrap_err(),
+            "Unsupported Blender command action: brokkr_host_fixture.report"
+        );
+    }
+
     #[test]
     fn a_non_string_action_is_unsupported_and_the_envelope_is_the_tables() {
         let mut command = Map::new();
         command.insert("action".into(), Value::from(3));
         assert_eq!(
-            validate(&command).unwrap_err(),
+            validate(&command, &[]).unwrap_err(),
             "Unsupported Blender command action: "
         );
         assert_eq!(

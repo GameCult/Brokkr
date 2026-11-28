@@ -364,7 +364,7 @@ class NoPreferenceWritesTests(unittest.TestCase):
         # the sink toggle is the human's: no intent or action code reaches add-on preferences
         for name in ("scene_actions.py", "node_actions.py", "blender_target.py"):
             source = (BRIDGE / name).read_text(encoding="utf-8")
-            self.assertEqual(re.findall(r"[.]preferences\b|\bprefs\b", source), [], name)
+            self.assertEqual(re.findall(r"[.]preferences\b(?![.]addons[.]keys\(\))|\bprefs\b", source), [], name)
 
 
 if __name__ == "__main__":

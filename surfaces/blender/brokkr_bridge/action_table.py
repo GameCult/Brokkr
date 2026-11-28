@@ -1,7 +1,9 @@
 """The action table: which Blender intents exist, what fields each may carry, and each action's undo class.
 
-actions.json (schema brokkr.blender.actions.v0) is the one owner. run_intent admits every intent through
-validate(); brokkr-ctl embeds the same file for `send --help` and early refusal, with the same rules and
+actions.json (schema brokkr.blender.actions.v0) owns the built-in rows; a host add-on adds rows of its own
+operators in brokkr_actions.json (schema brokkr.blender.host_actions.v0: scalar fields only, no free JSON,
+an optional result naming a WindowManager string property), checked by check_host and passed to validate()
+and entry() as `host`. run_intent admits every intent through validate(); brokkr-ctl embeds the same file for `send --help` and early refusal, with the same rules and
 message text (surfaces/blender/tests/action_cases.json pins the two). Stdlib only, no bpy.
 
 Vocabulary: null means absent; a required field absent is refused; a field neither declared nor in the
@@ -17,11 +19,15 @@ from __future__ import annotations
 import functools
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
 TABLE_PATH = Path(__file__).with_name("actions.json")
 SCHEMA = "brokkr.blender.actions.v0"
+HOST_SCHEMA = "brokkr.blender.host_actions.v0"
+HOST_TYPES = ("string", "number", "integer", "boolean")
+HOST_NAME = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 TYPES = ("string", "number", "integer", "boolean", "array", "object", "any")
 TYPE_WORDS = {"string": "a string", "number": "a finite number", "integer": "a whole number",
               "boolean": "true or false", "array": "an array", "object": "an object"}
@@ -57,9 +63,14 @@ def table() -> dict[str, Any]:
     return document
 
 
-def entry(action: Any) -> dict[str, Any] | None:
-    """The table row for an action name, or None."""
-    return _by_name().get(action) if isinstance(action, str) else None
+def entry(action: Any, host: Any = ()) -> dict[str, Any] | None:
+    """The row for an action name: the built-in row, else the first host row of that name, else None."""
+    if not isinstance(action, str):
+        return None
+    row = _by_name().get(action)
+    if row is not None:
+        return row
+    return next((h for h in host if h.get("name") == action), None)
 
 
 @functools.lru_cache(maxsize=1)
@@ -90,6 +101,58 @@ def check_table(document: dict[str, Any]) -> None:
                     raise TableInvalid(f"{action['name']}.{field['name']} default: {error}") from None
 
 
+def check_host(document: Any, charsets: dict[str, Any]) -> None:
+    """Refuse a host add-on's brokkr_actions.json unless its schema is the host schema, every name is a dotted
+    operator id and unique, every field is scalar and passes the built-in spec checks (and its default its own
+    rules), and result, if present, is an identifier. Raises TableInvalid naming the row and field."""
+    if not isinstance(document, dict) or document.get("schema") != HOST_SCHEMA:
+        raise TableInvalid(f"host schema must be {HOST_SCHEMA}")
+    for key in document:
+        if key not in ("schema", "actions"):
+            raise TableInvalid(f"host file has no key '{key}'")
+    rows = document.get("actions")
+    if not isinstance(rows, list):
+        raise TableInvalid("host file actions must be an array")
+    names = set()
+    for row in rows:
+        name = row.get("name") if isinstance(row, dict) else None
+        if not isinstance(name, str) or not HOST_NAME.match(name):
+            raise TableInvalid(f"host action name {name!r} must look like addon.operator (a-z, 0-9, _)")
+        if name in names:
+            raise TableInvalid(f"host action {name} is listed twice")
+        names.add(name)
+        for key in ("doc", "changesScene", "editModeSafe", "fields"):
+            if key not in row:
+                raise TableInvalid(f"{name} lacks {key}")
+        if not isinstance(row["fields"], list):
+            raise TableInvalid(f"{name} fields must be an array")
+        for key in row:
+            if key not in ("name", "doc", "changesScene", "editModeSafe", "fields", "result"):
+                raise TableInvalid(f"{name} has no key '{key}'")
+        if "result" in row and not (isinstance(row["result"], str) and row["result"].isidentifier()):
+            raise TableInvalid(f"{name}.result must be an identifier")
+        fields = {}
+        envelope = table()["envelope"]
+        for field in row["fields"]:
+            if not isinstance(field, dict) or not isinstance(field.get("name"), str) or field["name"] in fields:
+                raise TableInvalid(f"{name} has a missing or repeated field name")
+            if field["name"] in envelope:
+                raise TableInvalid(f"{name}.{field['name']} is an envelope key; Brokkr writes it, so the operator would never receive the agent's value")
+            fields[field["name"]] = field
+        for field in fields.values():
+            where = f"{name}.{field['name']}"
+            if field.get("type") not in HOST_TYPES:
+                raise TableInvalid(f"{where}: a host field is one of {_list(list(HOST_TYPES))}")
+            if "only" in field:
+                raise TableInvalid(f"{where}: a host field has no 'only'")
+            _check_spec(field, where, charsets, fields, top=True)
+            if "default" in field:
+                try:
+                    _value(field, field["default"], field["name"])
+                except IntentInvalid as error:
+                    raise TableInvalid(f"{where} default: {error}") from None
+
+
 def _check_spec(spec: dict[str, Any], where: str, charsets: dict, siblings: dict, top: bool) -> None:
     kind = spec.get("type")
     if kind not in TYPES:
@@ -116,11 +179,11 @@ def _check_spec(spec: dict[str, Any], where: str, charsets: dict, siblings: dict
             _check_spec(prop, f"{where}.{prop['name']}", charsets, inner, top=False)
 
 
-def validate(command: dict[str, Any]) -> dict[str, Any]:
+def validate(command: dict[str, Any], host: Any = ()) -> dict[str, Any]:
     """The normalized copy of an intent (nulls dropped, whole numbers of integer fields as int, defaults filled), or
     IntentInvalid naming the rule. It raises nothing else, whatever the document holds."""
     action = command.get("action", "")
-    row = entry(action)
+    row = entry(action, host)
     if row is None:
         raise IntentInvalid(f"Unsupported Blender command action: {action}")
     present = {k: v for k, v in command.items() if v is not None}

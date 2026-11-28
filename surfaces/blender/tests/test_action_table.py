@@ -14,6 +14,8 @@ at = ts.at
 bt = ts.bt
 na = ts.bt.na
 CASES = json.loads((Path(__file__).with_name("action_cases.json")).read_text(encoding="utf-8"))
+HOST_FILE = json.loads((Path(__file__).parent / "fixtures" / "brokkr_host_fixture" / "brokkr_actions.json").read_text(encoding="utf-8"))
+HOST_CASES = json.loads((Path(__file__).with_name("host_action_cases.json")).read_text(encoding="utf-8"))
 
 
 def validate(action, fields):
@@ -22,6 +24,79 @@ def validate(action, fields):
     except at.IntentInvalid as error:
         return str(error)
     return "ok"
+
+
+class HostTableTests(unittest.TestCase):
+    """A host add-on's brokkr_actions.json adds rows; the same messages as for built-ins."""
+
+    def charsets(self):
+        return at.table()["charsets"]
+
+    def host_file(self, **row):
+        base = copy.deepcopy(HOST_FILE)
+        base["actions"][0].update(row)
+        return base
+
+    def test_the_fixture_file_is_admitted(self):
+        at.check_host(HOST_FILE, self.charsets())
+
+    def wrong_cases(self):
+        wrong = []
+        for case in HOST_CASES:
+            try:
+                at.validate({"action": case["action"], **case["fields"]}, HOST_FILE["actions"])
+                got = "ok"
+            except at.IntentInvalid as error:
+                got = str(error)
+            if got != case["expect"]:
+                wrong.append((case["action"], case["fields"], case["expect"], got))
+        return wrong
+
+    def test_every_host_case_yields_exactly_its_expected_message_or_ok(self):
+        self.assertEqual(self.wrong_cases(), [])
+
+    def test_a_mutant_that_skips_host_rows_or_lets_an_undeclared_field_through_fails_a_case(self):
+        original = at.entry
+        with mock.patch.object(at, "entry", lambda action, host=(): original(action)):
+            self.assertTrue(self.wrong_cases())
+        with mock.patch.object(at, "_fields", lambda *args: None):
+            self.assertTrue(self.wrong_cases())
+
+    def test_check_host_refuses_non_scalar_fields_bad_names_and_foreign_keys(self):
+        field = {"name": "f", "type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}}
+        for bad, why in (
+            (self.host_file(fields=[field]), "array"),
+            (self.host_file(fields=[{"name": "f", "type": "object"}]), "object"),
+            (self.host_file(fields=[{"name": "f", "type": "any"}]), "any"),
+            (self.host_file(name="undotted"), "undotted"),
+            (self.host_file(name="Upper.case"), "uppercase"),
+            (self.host_file(fields=[{"name": "f", "type": "string", "chars": "nope"}]), "charset"),
+            (self.host_file(result="not an identifier"), "result"),
+            (self.host_file(fields=[{"name": "f", "type": "number"}]), "unbounded"),
+            ({**HOST_FILE, "envelope": []}, "envelope key"),
+            ({**HOST_FILE, "charsets": {}}, "charsets key"),
+            ({**HOST_FILE, "schema": at.SCHEMA}, "schema"),
+        ):
+            with self.assertRaises(at.TableInvalid, msg=why):
+                at.check_host(bad, self.charsets())
+        for key in ("note", "action", "commandId", "requestedBy", "schema"):  # Brokkr writes these: the operator would never receive the agent's value
+            with self.assertRaises(at.TableInvalid, msg=key):
+                at.check_host(self.host_file(fields=[{"name": key, "type": "string"}]), self.charsets())
+        with self.assertRaises(at.TableInvalid):
+            at.check_host(self.host_file(unknown=1), self.charsets())
+        with self.assertRaises(at.TableInvalid):
+            at.check_host(self.host_file(fields=[{"name": "a", "type": "string"}, {"name": "b", "type": "string", "only": {"field": "a", "in": ["x"]}}]), self.charsets())
+        twice = copy.deepcopy(HOST_FILE)
+        twice["actions"].append(copy.deepcopy(twice["actions"][0]))
+        with self.assertRaises(at.TableInvalid):
+            at.check_host(twice, self.charsets())
+
+    def test_a_host_row_never_shadows_a_built_in(self):
+        shadow = [{"name": "createObject", "doc": "", "changesScene": True, "editModeSafe": True, "fields": []}]
+        self.assertIs(at.entry("createObject", shadow), at.entry("createObject"))
+        self.assertEqual(at.entry("brokkr_host_fixture.report", HOST_FILE["actions"])["name"], "brokkr_host_fixture.report")
+        self.assertIsNone(at.entry("brokkr_host_fixture.report"))
+        self.assertTrue(all("." not in a["name"] for a in at.table()["actions"]))
 
 
 class ParityFixtureTests(unittest.TestCase):

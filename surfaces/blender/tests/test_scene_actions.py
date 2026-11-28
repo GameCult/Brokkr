@@ -80,7 +80,7 @@ class FakeUndo:
         self.pushes = []
         self.overrides = []
         self.window = object()
-        bpy.context = NS(window_manager=NS(windows=[self.window]),
+        bpy.context = NS(window_manager=NS(windows=[self.window]), preferences=NS(addons={}),
                          temp_override=lambda **kw: (self.overrides.append(kw), contextlib.nullcontext())[1])
         ops = getattr(bpy, "ops", None) or NS()
         ops.ed = NS(undo_push=lambda message: self.pushes.append(message))
