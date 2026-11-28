@@ -9,7 +9,7 @@ namespace Brokkr.Contracts.Tests;
 // The scenario harness: an editor without Unity. It opens the store exactly as BrokkrCultMeshMirror does (a CultMesh
 // node with StartServer=false over a directory store, no shard log) and runs one service tick in the
 // service order: pull, drain pending intents through BrokkrCommandDrain (the same class the service uses), host
-// snapshot, soft flush. "Executing" an intent only records it, so the scenarios measure delivery and once-only
+// snapshot, flush. "Executing" an intent only records it, so the scenarios measure delivery and once-only
 // execution, not Unity. It is also a thin IBrokkrCommandStore in front of the real BrokkrCommandStore, with knobs to
 // make writes fail and to land a writer between the enable's pull and its commit.
 internal sealed class EditorProbe : IDisposable, IBrokkrCommandStore
@@ -132,7 +132,7 @@ internal sealed class EditorProbe : IDisposable, IBrokkrCommandStore
                 projectPath = "probe",
                 agentCommandsEnabled = AgentCommandsEnabled
             });
-        await node.FlushAsync(soft: true);
+        await node.FlushAsync();
         return handled;
     }
 

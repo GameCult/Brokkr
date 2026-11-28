@@ -1,6 +1,6 @@
 <Project>
   <!-- Builds consume CultLib at one admitted revision. Point CultLibRoot (or CULTLIB_ROOT) at a clean
-       worktree of that revision: git worktree add <path> cultlib-unity-v2.0.0 (detached) (in CultLib). -->
+       worktree of that revision: git worktree add <path> <revision>, detached (in CultLib). -->
   <Target Name="VerifyCultLibRevision"
           BeforeTargets="ResolveProjectReferences"
           Condition="'$(SkipCultLibRevisionCheck)' != 'true'">
@@ -17,7 +17,7 @@
       <Output TaskParameter="ConsoleOutput" PropertyName="ActualCultLibRevision" />
     </Exec>
     <Error Condition="'@(_CultLibReference)' != '' and '$([System.String]::Copy($(ActualCultLibRevision)).Trim())' != '$(CultLibRevision)'"
-           Text="CultLib must be revision $(CultLibRevision) (cultlib-unity-v2.0.0); found $([System.String]::Copy($(ActualCultLibRevision)).Trim()). Set CultLibRoot to a clean worktree of that tag." />
+           Text="CultLib must be revision $(CultLibRevision); found $([System.String]::Copy($(ActualCultLibRevision)).Trim()). Set CultLibRoot to a clean worktree of that revision." />
     <Exec Condition="'@(_CultLibReference)' != ''"
           Command="&quot;$(GitExecutable)&quot; -C &quot;$(CultLibRoot)&quot; status --porcelain --untracked-files=normal"
           ConsoleToMSBuild="true"

@@ -77,8 +77,9 @@ namespace GameCult.Brokkr.Editor
         internal async Task PublishSnapshotAsync(BrokkrHostSnapshot snapshot)
         {
             RequireRunning();
+            snapshot.RefuseDefaultLists();
             await node.Database.PutAsync(new CultRecordKey("unity/host/current"), snapshot);
-            await node.FlushAsync(soft: true);
+            await node.FlushAsync();
         }
 
         // Command ids are single-use: a caller with no id gets a fresh one, and reusing an answered id is a defect.
@@ -91,42 +92,42 @@ namespace GameCult.Brokkr.Editor
             }
 
             await node.Database.PutAsync(BrokkrCommandLedger.CommandKey(command.commandId), command);
-            await node.FlushAsync(soft: true);
+            await node.FlushAsync();
         }
 
         internal async Task PublishQuestRouteAsync(BrokkrQuestRoute route)
         {
             RequireRunning();
             await node.Database.PutAsync(new CultRecordKey($"unity/quest-routes/{route.id}"), route);
-            await node.FlushAsync(soft: true);
+            await node.FlushAsync();
         }
 
         internal async Task PublishSyncSessionAsync(BrokkrSyncSession session)
         {
             RequireRunning();
             await node.Database.PutAsync(new CultRecordKey($"sync/sessions/{session.sessionId}"), session);
-            await node.FlushAsync(soft: true);
+            await node.FlushAsync();
         }
 
         internal async Task PublishSyncObjectBindingAsync(BrokkrSyncObjectBinding binding)
         {
             RequireRunning();
             await node.Database.PutAsync(new CultRecordKey($"sync/bindings/objects/{binding.bindingId}"), binding);
-            await node.FlushAsync(soft: true);
+            await node.FlushAsync();
         }
 
         internal async Task PublishSyncVarAsync(BrokkrSyncVar syncVar)
         {
             RequireRunning();
             await node.Database.PutAsync(new CultRecordKey($"sync/vars/{syncVar.syncVarId}"), syncVar);
-            await node.FlushAsync(soft: true);
+            await node.FlushAsync();
         }
 
         internal async Task PublishTimelineBindingAsync(BrokkrSyncTimelineBinding binding)
         {
             RequireRunning();
             await node.Database.PutAsync(new CultRecordKey($"sync/bindings/timelines/{binding.bindingId}"), binding);
-            await node.FlushAsync(soft: true);
+            await node.FlushAsync();
         }
 
         internal bool TryDequeueSyncReceipt(out BrokkrSyncReceipt receipt)

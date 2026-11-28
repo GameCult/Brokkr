@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Immutable;
 using GameCult.Caching;
 using MessagePack;
 
@@ -21,14 +22,30 @@ namespace GameCult.Brokkr
         [Key(9)] public string[] selectedObjectNames = Array.Empty<string>();
         [Key(10)] public int assetCount;
         [Key(11)] public string[] capabilities = Array.Empty<string>();
-        [Key(12)] public BrokkrGameObjectSnapshot[] sceneObjects = Array.Empty<BrokkrGameObjectSnapshot>();
-        [Key(13)] public BrokkrAssetSnapshot[] assets = Array.Empty<BrokkrAssetSnapshot>();
+        [Key(12)] public ImmutableArray<BrokkrGameObjectSnapshot> sceneObjects = ImmutableArray<BrokkrGameObjectSnapshot>.Empty;
+        [Key(13)] public ImmutableArray<BrokkrAssetSnapshot> assets = ImmutableArray<BrokkrAssetSnapshot>.Empty;
         [Key(14)] public bool isPlaying;
         [Key(15)] public bool isPaused;
         [Key(16)] public bool isCompiling;
         [Key(17)] public bool isUpdating;
         // False means the editor executes no agent commands: the operator has not enabled the sink.
         [Key(18)] public bool agentCommandsEnabled;
+
+        // The snapshot lists are whole values (ImmutableArray, no element ids): a store row from a writer that left
+        // one nil decodes to a default array, which this refuses instead of letting a reader throw later.
+        public void RefuseDefaultLists()
+        {
+            if (sceneObjects.IsDefault) throw new InvalidOperationException("Brokkr host snapshot sceneObjects is default, not a list.");
+            if (assets.IsDefault) throw new InvalidOperationException("Brokkr host snapshot assets is default, not a list.");
+            foreach (var sceneObject in sceneObjects)
+            {
+                if (sceneObject.components.IsDefault)
+                    throw new InvalidOperationException($"Brokkr host snapshot object '{sceneObject.path}' components is default, not a list.");
+                foreach (var component in sceneObject.components)
+                    if (component.properties.IsDefault)
+                        throw new InvalidOperationException($"Brokkr host snapshot component '{component.typeName}' properties is default, not a list.");
+            }
+        }
     }
 
     // Written by the editor, into the store, when the operator enables the command sink. The token is also kept in
@@ -73,7 +90,7 @@ namespace GameCult.Brokkr
         [Key(6)] public int layer;
         [Key(7)] public int childCount;
         [Key(8)] public string parentId = "";
-        [Key(9)] public BrokkrComponentSnapshot[] components = Array.Empty<BrokkrComponentSnapshot>();
+        [Key(9)] public ImmutableArray<BrokkrComponentSnapshot> components = ImmutableArray<BrokkrComponentSnapshot>.Empty;
         [Key(10)] public string localPosition = "";
         [Key(11)] public string localEulerAngles = "";
         [Key(12)] public string localScale = "";
@@ -88,7 +105,7 @@ namespace GameCult.Brokkr
         [Key(1)] public string typeName = "";
         [Key(2)] public string assemblyQualifiedName = "";
         [Key(3)] public bool enabled;
-        [Key(4)] public BrokkrSerializedPropertySnapshot[] properties = Array.Empty<BrokkrSerializedPropertySnapshot>();
+        [Key(4)] public ImmutableArray<BrokkrSerializedPropertySnapshot> properties = ImmutableArray<BrokkrSerializedPropertySnapshot>.Empty;
     }
 
     [MessagePackObject]

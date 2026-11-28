@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
@@ -55,7 +56,7 @@ namespace GameCult.Brokkr.Editor
             };
         }
 
-        private static BrokkrGameObjectSnapshot[] CaptureSceneObjects()
+        private static ImmutableArray<BrokkrGameObjectSnapshot> CaptureSceneObjects()
         {
             var objects = new List<BrokkrGameObjectSnapshot>();
 
@@ -73,7 +74,7 @@ namespace GameCult.Brokkr.Editor
                 }
             }
 
-            return objects.ToArray();
+            return objects.ToImmutableArray();
         }
 
         private static void CaptureGameObject(
@@ -109,7 +110,7 @@ namespace GameCult.Brokkr.Editor
             }
         }
 
-        private static BrokkrComponentSnapshot[] CaptureComponents(GameObject gameObject)
+        private static ImmutableArray<BrokkrComponentSnapshot> CaptureComponents(GameObject gameObject)
         {
             return gameObject.GetComponents<Component>()
                 .Where(component => component != null)
@@ -121,7 +122,7 @@ namespace GameCult.Brokkr.Editor
                     enabled = ReadEnabled(component),
                     properties = CaptureProperties(component)
                 })
-                .ToArray();
+                .ToImmutableArray();
         }
 
         private static string[] CaptureMaterialNames(GameObject gameObject)
@@ -135,7 +136,7 @@ namespace GameCult.Brokkr.Editor
                     .ToArray();
         }
 
-        private static BrokkrSerializedPropertySnapshot[] CaptureProperties(UnityEngine.Object target)
+        private static ImmutableArray<BrokkrSerializedPropertySnapshot> CaptureProperties(UnityEngine.Object target)
         {
             var properties = new List<BrokkrSerializedPropertySnapshot>();
             using var serializedObject = new SerializedObject(target);
@@ -165,10 +166,10 @@ namespace GameCult.Brokkr.Editor
                 }
             }
 
-            return properties.ToArray();
+            return properties.ToImmutableArray();
         }
 
-        private static BrokkrAssetSnapshot[] CaptureAssets()
+        private static ImmutableArray<BrokkrAssetSnapshot> CaptureAssets()
         {
             return AssetDatabase.GetAllAssetPaths()
                 .Where(path => path.StartsWith("Assets/", StringComparison.Ordinal))
@@ -185,7 +186,7 @@ namespace GameCult.Brokkr.Editor
                         name = System.IO.Path.GetFileNameWithoutExtension(path)
                     };
                 })
-                .ToArray();
+                .ToImmutableArray();
         }
 
         internal static string GetObjectId(UnityEngine.Object target)
