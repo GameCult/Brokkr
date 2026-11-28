@@ -64,9 +64,9 @@ t.bpy = bpy
 
 for kind in ("LIGHT", "EMPTY", "CAMERA"):
     r = act("createObject", objectType=kind, meshType="CYLINDER")
-    check("meshType on %s is refused" % kind, r["status"] == "failed" and "MESH" in r["message"], r["message"])
+    check("meshType on %s is refused" % kind, r["status"] == "denied" and "MESH" in r["message"], r["message"])
 check("and nothing was created for them", len([o for o in bpy.data.objects if o.type in ("LIGHT", "EMPTY")]) == 0)
-r = act("createObject", objectType="MESH", meshType="cube")
+r = act("createObject", objectType="MESH", meshType="CUBE")
 check("meshType CUBE on a MESH still works", r["status"] == "accepted", r["message"])
 
 shutil.rmtree(work, ignore_errors=True)

@@ -9,7 +9,7 @@
   {
    "name": "glb accepted",
    "ok": true,
-   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-aa0ee157\\all.glb (72752 bytes)."
+   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-e1blbtu2\\all.glb (72752 bytes)."
   },
   {
    "name": "glb written, no staging folder",
@@ -26,12 +26,12 @@
   {
    "name": "extras=false leaves them out",
    "ok": true,
-   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-aa0ee157\\noextras.glb (72720 bytes)."
+   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-e1blbtu2\\noextras.glb (72720 bytes)."
   },
   {
    "name": "selection exports only the sphere",
    "ok": true,
-   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-aa0ee157\\only.glb (70240 bytes)."
+   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-e1blbtu2\\only.glb (70240 bytes)."
   },
   {
    "name": "selection restored",
@@ -44,7 +44,7 @@
   {
    "name": "gltf accepted",
    "ok": true,
-   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-aa0ee157\\sep\\s.gltf (2840 bytes)."
+   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-e1blbtu2\\sep\\s.gltf (2840 bytes)."
   },
   {
    "name": "gltf writes its bin and the texture beside it",
@@ -108,7 +108,7 @@
   {
    "name": "the same name then exports",
    "ok": true,
-   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-aa0ee157\\fresh\\deep\\x.glb (72752 bytes)."
+   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-e1blbtu2\\fresh\\deep\\x.glb (72752 bytes)."
   }
  ]
 }

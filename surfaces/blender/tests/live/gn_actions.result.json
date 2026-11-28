@@ -1,5 +1,5 @@
 {
- "blender": "5.2.3 LTS",
+ "blender": "5.3.0",
  "checks": [
   {
    "name": "createNodeGroup Ring",
@@ -435,7 +435,7 @@
   {
    "name": "file-reading node refused",
    "ok": true,
-   "detail": "node type GeometryNodeImportOBJ is not allowed in this cut (Import)."
+   "detail": "blIdname may not contain 'Import'."
   },
   {
    "name": "unknown node type refused",
@@ -514,7 +514,7 @@
   {
    "name": "trailing newline in an id refused",
    "ok": true,
-   "detail": "id must be 1..63 characters of letters, digits, space, '.', '_' or '-'."
+   "detail": "id may contain only letters, digits, '.', '_' or '-'."
   },
   {
    "name": "createNodeGroup Off",
@@ -955,7 +955,7 @@
    "detail": [
     59,
     59,
-    0.008
+    0.013
    ]
   },
   {
@@ -1052,7 +1052,7 @@
    "name": "2000x2000 instanced grid: capture is bounded",
    "ok": true,
    "detail": [
-    1.2,
+    2.17,
     99999,
     false
    ]
@@ -1086,12 +1086,12 @@
    "name": "2000x2000 mesh grid: counts only, bounded",
    "ok": true,
    "detail": [
-    0.05,
+    0.0,
     4000000
    ]
   }
  ],
- "cycle_probe_seconds": 0.008,
- "capture_2000_grid_instanced_seconds": 1.198,
- "capture_2000_grid_mesh_seconds": 0.045
+ "cycle_probe_seconds": 0.013,
+ "capture_2000_grid_instanced_seconds": 2.173,
+ "capture_2000_grid_mesh_seconds": 0.002
 }

@@ -207,30 +207,20 @@ id for each repetition.
 All Blender writes use `brokkr.blender.command_intent.v0` and receive
 `brokkr.blender.command_receipt.v0`.
 
-- `createObject`
-- `deleteObject`
-- `setObjectTransform`
-- `setObjectVisibility`
-- `setObjectParent`
-- `setObjectCustomProperty`
-- `selectObject`
-- `assignMaterial`
-- `importGltf`
-- `exportGltf` (writes under the add-on preference Render Output Directory, never overwriting)
-- `setCamera`
-- `setLight`
-- `setWorld`
-- `renderStill`
-- `look` (a read: a PNG of her 3D view under the output directory's `look/`, her Edit Mode selection and her edit counters in the receipt)
-- `createNodeGroup`, `addNode`, `removeNode`, `linkSockets`, `unlinkSockets`, `addModifier`,
-  `removeModifier`, `setModifierInput` (Geometry Nodes graphs; fields in
-  `surfaces/blender/docs/node-actions.md`)
+The actions and their fields are one machine-readable table,
+`surfaces/blender/brokkr_bridge/actions.json` (schema `brokkr.blender.actions.v0`): the add-on admits every
+intent through it, and `brokkr-ctl blender send --help` prints it. It names each action's fields, types, enums,
+bounds, defaults, whether the action changes the scene (one undo step), and whether it is safe in Edit Mode. An
+intent the table refuses gets a `denied` receipt and changes nothing. Notes the table does not carry:
+`exportGltf` writes under the add-on preference Render Output Directory, never overwriting; `look` is a read
+(a PNG of her 3D view under the output directory's `look/`, her Edit Mode selection and her edit counters in the
+receipt); the Geometry Nodes actions are described in `surfaces/blender/docs/node-actions.md`.
 
 Blender owns the mutation. Brokkr advertises the command surface; Verse clients
 write typed command intents; Blender executes recognized intents and publishes
 receipts.
-`setObjectParent` uses `targetObjectName` and optional `parentObjectName`; an
-empty parent reparents the object to the Blender scene root.
+`setObjectParent` takes `targetObjectName` and an optional `parentObjectName`; an
+empty or absent parent reparents the object to the Blender scene root.
 
 ## Operator Views
 
