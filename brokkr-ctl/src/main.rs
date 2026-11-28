@@ -1,5 +1,6 @@
 //! brokkr-ctl: command-line hands for Brokkr's creative-tool surfaces.
 
+mod actions;
 mod blender;
 
 fn main() {

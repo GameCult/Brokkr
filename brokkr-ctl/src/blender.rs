@@ -2,6 +2,7 @@
 //! document per `send` and reads receipts and the host snapshot. The add-on decides.
 
 use anyhow::{Context, Result, anyhow, bail};
+use crate::actions;
 use cultcache_rs::{CacheBackingStore, CultCacheEnvelope, SingleFileMessagePackBackingStore};
 use serde_json::{Map, Value};
 use std::path::PathBuf;
@@ -14,7 +15,6 @@ pub const SNAPSHOT_SCHEMA: &str = "brokkr.blender.host_snapshot.v0";
 const INTENT_PREFIX: &str = "blender/commands/";
 const RECEIPT_PREFIX: &str = "blender/receipts/";
 const SNAPSHOT_KEY: &str = "blender/host/current";
-const RESERVED: [&str; 5] = ["schema", "commandId", "action", "requestedBy", "note"];
 const DEFAULT_TIMEOUT_SECS: u64 = 60;
 const POLL: Duration = Duration::from_millis(200);
 const MAX_TIMEOUT: Duration = Duration::from_secs(24 * 3600);
@@ -215,15 +215,12 @@ fn build_intent(
     note: &str,
     sets: &[String],
 ) -> Result<Value> {
-    if action.is_empty() || !action.chars().all(|c| c.is_ascii_alphanumeric()) {
-        bail!("action must be letters and digits, e.g. createObject");
-    }
     let mut map = Map::new();
     for set in sets {
         let (key, raw) = set
             .split_once('=')
             .ok_or_else(|| anyhow!("--set wants key=json, got {set:?}"))?;
-        if key.is_empty() || RESERVED.contains(&key) {
+        if key.is_empty() || actions::envelope().contains(&key) {
             bail!("--set cannot name {key:?}: it is written by brokkr-ctl");
         }
         let value: Value = serde_json::from_str(raw)
@@ -235,6 +232,7 @@ fn build_intent(
     map.insert("action".into(), action.into());
     map.insert("requestedBy".into(), requested_by.into());
     map.insert("note".into(), note.into());
+    actions::validate(&map).map_err(|message| anyhow!(message))?;
     Ok(Value::Object(map))
 }
 
@@ -414,8 +412,8 @@ brokkr-ctl blender: send typed intents to the live Blender add-on and read what 
 Every command needs --store <path> or $BROKKR_BLENDER_STORE (the add-on's .ccmp).
 send needs $EUREKA_INSTANCE and --agent or $BROKKR_AGENT; requestedBy is '<instance>/<agent>'.
 Output is 'key: value' lines. Exit: 0 accepted, 2 denied or failed, 3 stopped, 4 timeout,
-1 usage or store error. brokkr-ctl validates nothing about an action: the add-on does, and
-its refusal comes back in the receipt.
+1 usage or store error. send refuses an intent the action table refuses (exit 1, nothing written);
+the add-on decides the rest and its refusal comes back in the receipt.
 "
     .to_string()
 }
@@ -426,195 +424,15 @@ pub fn send_help() -> String {
 brokkr-ctl blender send <action> [--set key=json]... [--note text] [--agent name] [--no-wait] [--timeout secs]
 
 --set takes JSON: --set objectType='\"MESH\"' --set location='[0,0,1]'. brokkr-ctl writes schema,
-commandId, action, requestedBy and note itself; --set cannot name them. Fields below are what the
-add-on reads; it validates them and refuses in the receipt. Targets also accept objectName.
+commandId, action, requestedBy and note itself; --set cannot name them. Below is the add-on's action
+table (actions.json): every field an action reads; null means absent; a field not listed is refused.
 
 actions:
 ",
     );
-    for (action, fields) in ACTIONS {
-        text.push_str(&format!("  {action}\n"));
-        for (name, kind, note) in *fields {
-            text.push_str(&format!("      {name}: {kind}  {note}\n"));
-        }
-    }
+    text.push_str(&actions::help());
     text
 }
-
-type Field = (&'static str, &'static str, &'static str);
-
-/// Help text only: what the add-on's `execute_command` dispatches and reads at the base commit.
-const ACTIONS: &[(&str, &[Field])] = &[
-    (
-        "createObject",
-        &[
-            ("objectType", "string", "MESH | LIGHT | CAMERA | EMPTY (default EMPTY)"),
-            ("name", "string", ""),
-            ("location", "[x,y,z]", ""),
-            ("size", "number", "MESH"),
-            ("meshType", "string", "CUBE"),
-            ("lightType", "string", "LIGHT"),
-            ("emptyDisplayType", "string", "EMPTY"),
-        ],
-    ),
-    ("deleteObject", &[("targetObjectName", "string", "")]),
-    (
-        "setObjectTransform",
-        &[
-            ("targetObjectName", "string", ""),
-            ("location", "[x,y,z]", ""),
-            ("rotationEuler", "[x,y,z]", "radians"),
-            ("scale", "[x,y,z]", ""),
-        ],
-    ),
-    (
-        "setObjectVisibility",
-        &[("targetObjectName", "string", ""), ("visible", "bool", "")],
-    ),
-    (
-        "setObjectParent",
-        &[
-            ("targetObjectName", "string", ""),
-            ("parentObjectName", "string", "empty clears the parent"),
-        ],
-    ),
-    (
-        "setObjectCustomProperty",
-        &[
-            ("targetObjectName", "string", ""),
-            ("propertyName", "string", ""),
-            ("value", "json", ""),
-        ],
-    ),
-    (
-        "selectObject",
-        &[("targetObjectName", "string", ""), ("clearSelection", "bool", "default true")],
-    ),
-    (
-        "assignMaterial",
-        &[
-            ("targetObjectName", "string", ""),
-            ("materialName", "string", ""),
-            ("color", "[r,g,b] or [r,g,b,a]", "linear, 0..1"),
-        ],
-    ),
-    (
-        "importGltf",
-        &[("filepath", "string", "inside the add-on's import directory")],
-    ),
-    (
-        "exportGltf",
-        &[
-            ("filepath", "string", ".glb or .gltf inside the add-on's output directory"),
-            ("extras", "bool", ""),
-            ("yUp", "bool", ""),
-            ("applyModifiers", "bool", ""),
-            ("selection", "[string]", "object names"),
-        ],
-    ),
-    (
-        "setCamera",
-        &[
-            ("targetObjectName", "string", ""),
-            ("lens", "number", "mm"),
-            ("cameraType", "string", ""),
-            ("orthoScale", "number", ""),
-            ("clipStart", "number", ""),
-            ("clipEnd", "number", ""),
-            ("panoramaType", "string", ""),
-            ("active", "bool", "make it the scene camera"),
-        ],
-    ),
-    (
-        "setLight",
-        &[
-            ("targetObjectName", "string", ""),
-            ("energy", "number", ""),
-            ("color", "[r,g,b]", "linear, 0..1"),
-            ("lightType", "string", ""),
-        ],
-    ),
-    (
-        "setWorld",
-        &[
-            ("worldName", "string", ""),
-            ("color", "[r,g,b]", "linear, 0..1"),
-            ("strength", "number", ""),
-        ],
-    ),
-    (
-        "renderStill",
-        &[
-            ("outputPath", "string", "inside the add-on's output directory"),
-            ("engine", "string", ""),
-            ("resolutionX", "integer", ""),
-            ("resolutionY", "integer", ""),
-            ("cameraName", "string", ""),
-        ],
-    ),
-    ("look", &[]),
-    (
-        "createNodeGroup",
-        &[
-            ("treeKey", "string", ""),
-            ("interface", "[{inOut,name,type,default?}]", "types: Geometry Float Int Bool Vector"),
-        ],
-    ),
-    (
-        "addNode",
-        &[
-            ("treeKey", "string", ""),
-            ("id", "string", "brokkr's key for the node"),
-            ("blIdname", "string", "GeometryNode*, FunctionNode* or ShaderNode*"),
-            ("location", "[x,y]", ""),
-            ("label", "string", ""),
-            ("properties", "object", "enum, bool, int or float node settings"),
-            ("inputs", "object", "unlinked input defaults"),
-        ],
-    ),
-    ("removeNode", &[("treeKey", "string", ""), ("id", "string", "")]),
-    (
-        "linkSockets",
-        &[
-            ("treeKey", "string", ""),
-            ("fromNode", "string", ""),
-            ("fromSocket", "string", ""),
-            ("toNode", "string", ""),
-            ("toSocket", "string", ""),
-        ],
-    ),
-    (
-        "unlinkSockets",
-        &[
-            ("treeKey", "string", ""),
-            ("toNode", "string", ""),
-            ("toSocket", "string", ""),
-            ("fromNode", "string", "optional"),
-            ("fromSocket", "string", "optional"),
-        ],
-    ),
-    (
-        "addModifier",
-        &[
-            ("objectName", "string", ""),
-            ("treeKey", "string", ""),
-            ("modifierName", "string", "default Brokkr GeoNodes"),
-        ],
-    ),
-    (
-        "removeModifier",
-        &[("objectName", "string", ""), ("modifierName", "string", "")],
-    ),
-    (
-        "setModifierInput",
-        &[
-            ("objectName", "string", ""),
-            ("modifierName", "string", ""),
-            ("socket", "string", "identifier or unique interface name"),
-            ("value", "json", "Float, Int, Bool or Vector"),
-        ],
-    ),
-];
 
 #[cfg(test)]
 mod tests {
