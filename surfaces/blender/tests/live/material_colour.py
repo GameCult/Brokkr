@@ -1,4 +1,6 @@
 """Live proof of assignMaterial colour and idempotence on real bpy.
+Launch Blender with private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS directories
+(Blender 5.3 ignores BLENDER_USER_RESOURCE_PATH); see docs/install.md.
 
   BROKKR_ADDON=<path to surfaces/blender/brokkr_bridge> \
     blender -b --factory-startup --python material_colour.py -- result.json

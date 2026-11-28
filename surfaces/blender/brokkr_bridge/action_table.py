@@ -117,7 +117,8 @@ def _check_spec(spec: dict[str, Any], where: str, charsets: dict, siblings: dict
 
 
 def validate(command: dict[str, Any]) -> dict[str, Any]:
-    """The normalized copy of an intent (nulls dropped, defaults filled), or IntentInvalid naming the rule."""
+    """The normalized copy of an intent (nulls dropped, whole numbers of integer fields as int, defaults filled), or
+    IntentInvalid naming the rule. It raises nothing else, whatever the document holds."""
     action = command.get("action", "")
     row = entry(action)
     if row is None:
@@ -126,6 +127,8 @@ def validate(command: dict[str, Any]) -> dict[str, Any]:
     _fields(row["fields"], present, None, action, set(table()["envelope"]))
     result = dict(present)
     for field in row["fields"]:
+        if field["type"] == "integer" and field["name"] in result:
+            result[field["name"]] = int(result[field["name"]])  # a whole float (1920.0) is the same intent; Blender refuses a float for an int property
         if field["name"] not in result and "default" in field:
             result[field["name"]] = field["default"]
     return result
@@ -135,7 +138,7 @@ def _fields(specs: list[dict[str, Any]], values: dict[str, Any], parent: str | N
     """The fields of an action (parent None) or of a closed object: unknown names first, sorted, then each
     declared field in table order."""
     declared = [s["name"] for s in specs]
-    for key in sorted(k for k in values if k not in skip and k not in declared):
+    for key in sorted((k for k in values if k not in skip and k not in declared), key=str):  # str: a store writer may mix key types
         raise IntentInvalid(f"{where} has no field '{key}'; its fields: {_list(declared) or 'none'}.")
     for spec in specs:
         path = spec["name"] if parent is None else f"{parent}.{spec['name']}"

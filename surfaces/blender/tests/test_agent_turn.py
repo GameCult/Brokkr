@@ -310,6 +310,25 @@ class DrainTests(unittest.TestCase):
         self.assertEqual(denial["status"], "denied")
         self.assertEqual(sorted(node.deleted), ["blender/commands/a", "blender/commands/b"])
 
+    def test_a_mixed_key_intent_in_the_queue_ends_as_a_denied_receipt(self):
+        # a store writer can mix key types; the drain has claimed the intent, so validate must not raise
+        node = FakeNode({"blender/commands/a": {"commandId": "mixed-1", "requestedBy": "nibu/hands", "action": "createObject", 1: "a", "zz": "b"}})
+        receipts = self.drain(node)
+        self.assertEqual([r["status"] for r in receipts], ["denied"])
+        self.assertEqual(node.puts[0][0], "blender/receipts/mixed-1")
+        self.assertEqual(node.docs[bt.COMMAND_INTENT_SCHEMA], {})
+
+    def test_parenting_an_object_to_itself_or_its_own_child_is_refused_before_any_undo_step(self):
+        self.bpy.lamp.parent = self.bpy.mesh
+        for target, parent in (("Cube", "Cube"), ("Cube", "Lamp")):  # Lamp is Cube's child
+            receipt = self.run_action(action="setObjectParent", targetObjectName=target, parentObjectName=parent)
+            self.assertEqual(receipt["status"], "failed", (target, parent))
+            self.assertEqual(receipt["undoLabel"], "")
+        self.assertEqual(self.bpy.undo.pushes, [])
+        self.bpy.lamp.parent = None
+        self.assertEqual(self.run_action(action="setObjectParent", targetObjectName="Lamp", parentObjectName="Cube")["status"], "accepted")
+        self.assertEqual(len(self.bpy.undo.pushes), 1)
+
     # claim-first: an intent leaves the queue before it runs, so no failure can run it twice
     def test_the_intent_is_deleted_before_its_handler_runs(self):
         node = FakeNode({"blender/commands/a": self.intent("claim-1")})

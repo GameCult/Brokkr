@@ -1,4 +1,6 @@
 """Live proof of exportGltf on real bpy: the option names exist on the real exporter, extras reach the
+Launch Blender with private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS directories
+(Blender 5.3 ignores BLENDER_USER_RESOURCE_PATH); see docs/install.md.
 file, selection filters, .gltf writes its .bin and textures without overwriting, a refused or failed
 export leaves nothing behind.
 

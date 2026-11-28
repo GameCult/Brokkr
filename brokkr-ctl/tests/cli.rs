@@ -162,6 +162,27 @@ fn wait_matches_the_exact_receipt_key() {
     assert!(stdout(&output).contains("status: timeout"));
 }
 
+/// Exit 4 is two situations the sender must tell apart: the intent was never claimed (still in the queue, not run),
+/// or Blender claimed it (deleted it from the queue) and no receipt landed (it may have run).
+#[test]
+fn a_timeout_says_whether_the_intent_is_still_queued_or_was_claimed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[("seed", "accepted")]);
+    let sent = ctl(&path, &["send", "createObject", "--agent", "hands", "--timeout", "0.3"], Some("nibu"));
+    assert_eq!(sent.status.code(), Some(4));
+    let text = stdout(&sent);
+    assert!(text.contains("status: timeout") && text.contains("still queued") && text.contains("it has not run"), "{text}");
+    let id = text.lines().find_map(|l| l.strip_prefix("commandId: ")).unwrap().to_string();
+    // Blender claims it: the intent leaves the queue, and no receipt is written
+    let mut store = SingleFileMessagePackBackingStore::new(&path);
+    let queued = store.pull_all().unwrap().into_iter().find(|e| e.key == format!("blender/commands/{id}")).unwrap();
+    store.delete(&queued).unwrap();
+    let waited = ctl(&path, &["wait", &id, "--timeout", "0.3"], None);
+    assert_eq!(waited.status.code(), Some(4));
+    let text = stdout(&waited);
+    assert!(text.contains("claimed the intent but wrote no receipt") && text.contains("may or may not have run"), "{text}");
+}
+
 #[test]
 fn exit_code_follows_the_receipt() {
     let dir = tempfile::tempdir().unwrap();

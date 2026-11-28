@@ -78,6 +78,37 @@ class ParityFixtureTests(unittest.TestCase):
                 self.assertNotEqual([c for c in CASES if validate(c["action"], c["fields"]) != c["expect"]], [], mutant.__name__)
 
 
+class NormalizationTests(unittest.TestCase):
+    def test_a_whole_float_for_an_integer_field_reaches_the_handler_as_an_int(self):
+        normal = at.validate({"action": "renderStill", "outputPath": "a.png", "resolutionX": 1920.0, "resolutionY": 4.0})
+        self.assertEqual((normal["resolutionX"], normal["resolutionY"]), (1920, 4))
+        self.assertIs(type(normal["resolutionX"]), int)
+
+    def test_validate_never_raises_whatever_the_document_holds(self):
+        """A store writer outside brokkr-ctl can put anything in an intent; the drain has already claimed it, so a raise
+        here would lose the intent without a receipt. Every hostile shape ends as ok or IntentInvalid."""
+        hostile = [
+            {"action": "createObject", 1: "a", "zz": "b"},
+            {"action": "createObject", (1, 2): 1, None: 2, "zz": 3},
+            {"action": "createNodeGroup", "treeKey": "G", "interface": [{1: "a", "name": "x", "inOut": "INPUT", "type": "Int"}]},
+            {"action": "createNodeGroup", "treeKey": "G", "interface": [{"inOut": "INPUT", "name": "x", "type": "Int", 5: 6, None: 7}]},
+            {"action": ["createObject"]}, {"action": {"a": 1}}, {"action": None}, {"action": 7}, {},
+            {"action": "createObject", "location": [10 ** 400, float("nan"), float("inf")]},
+            {"action": "renderStill", "outputPath": b"bytes", "resolutionX": 10 ** 400},
+            {"action": "renderStill", "outputPath": "a.png", "resolutionX": float("inf")},
+            {"action": "addNode", "treeKey": "G", "id": "a", "blIdname": "ShaderNodeMath", "properties": {1: 2, (3,): 4}},
+            {"action": "createObject", "objectType": ["MESH"]}, {"action": "createObject", "objectType": {"a": 1}},
+            {"action": "setObjectCustomProperty", "targetObjectName": "c", "value": object()},
+        ]
+        for command in hostile:
+            try:
+                at.validate(command)
+            except at.IntentInvalid:
+                pass
+            except Exception as error:  # noqa: BLE001
+                self.fail(f"{command!r} raised {error!r}")
+
+
 class HandlerCoverageTests(unittest.TestCase):
     def test_each_table_action_resolves_to_exactly_one_handler_and_each_handler_has_an_entry(self):
         names = [a["name"] for a in at.table()["actions"]]

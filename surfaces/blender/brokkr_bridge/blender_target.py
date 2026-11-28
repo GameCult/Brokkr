@@ -775,6 +775,11 @@ class BrokkrBlenderTarget:
         parent = self.bpy.data.objects.get(parent_name) if parent_name else None
         if parent_name and parent is None:
             return self._receipt(command, "failed", f"Parent Blender object was not found: {parent_name}", obj.name)
+        ancestor = parent
+        while ancestor is not None:  # Blender raises for a loop after the undo step is owed: refuse it before
+            if ancestor.name == obj.name:
+                raise sa.ActionRefused(f"{obj.name!r} cannot be parented to itself or to one of its own children.")
+            ancestor = getattr(ancestor, "parent", None)
 
         obj.parent = parent
         return self._receipt(command, "accepted", "Blender object parent updated.", obj.name)

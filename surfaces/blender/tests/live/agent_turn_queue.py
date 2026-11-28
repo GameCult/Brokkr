@@ -8,6 +8,7 @@ are drained by the add-on's own 1 s timer as one undo step each, with write-once
   BROKKR_CULTLIB=<optional CultLib packages dir, default the add-on preference's F:/Projects/CultLib/packages>
   BROKKR_PYLIBS=<optional dir holding the msgpack package, for an add-on copy without the wheel;
                  leave unset to prove a stock install>
+  Private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS are required (refused otherwise).
     blender --factory-startup --python agent_turn_queue.py -- <out>
 
 Intents are put into the node database as brokkr-ctl does; a command JSON dropped under the debug
@@ -22,6 +23,14 @@ import traceback
 from pathlib import Path
 
 import bpy
+
+import os as _os
+
+for _name in ("BLENDER_USER_CONFIG", "BLENDER_USER_EXTENSIONS", "BLENDER_USER_SCRIPTS"):
+    if not _os.environ.get(_name):  # this Blender ignores BLENDER_USER_RESOURCE_PATH: without these, her own extensions folder is used
+        raise SystemExit(f"{_name} is not set: run this in private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS directories")
+if _os.path.normcase(_os.path.abspath(bpy.utils.user_resource("EXTENSIONS"))) != _os.path.normcase(_os.path.abspath(_os.environ["BLENDER_USER_EXTENSIONS"])):
+    raise SystemExit("Blender's extensions folder is not BLENDER_USER_EXTENSIONS; refusing to touch it")
 
 if os.environ.get("BROKKR_PYLIBS"):
     sys.path.insert(0, os.environ["BROKKR_PYLIBS"])

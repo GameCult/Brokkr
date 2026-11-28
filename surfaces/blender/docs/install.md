@@ -41,6 +41,11 @@ blender --command extension build --source-dir surfaces/blender/brokkr_bridge --
 blender --command extension install-file --repo user_default --enable <dist>/brokkr_bridge-0.2.0.zip
 ```
 
+To try a build without touching your own Blender, run both commands (and any live test) with private
+`BLENDER_USER_CONFIG`, `BLENDER_USER_EXTENSIONS` and `BLENDER_USER_SCRIPTS` directories set. Blender 5.3 ignores
+`BLENDER_USER_RESOURCE_PATH`, so `install-file` under it replaces the `user_default` copy in your own extensions
+folder. The live tests refuse to start without the three variables.
+
 The wheel is one pure-Python msgpack, so the extension carries no platform restriction (Blender 5.3 or
 newer, any OS). msgpack then runs its pure-Python fallback, which CultLib `9fc4bdda` (PR #180) decodes.
 

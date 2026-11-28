@@ -278,6 +278,20 @@ fn wait_for_receipt(
         }
         None => {
             println!("status: timeout");
+            // The add-on deletes an intent when it claims it, before it runs, so the queue says which timeout this is.
+            let key = format!("{INTENT_PREFIX}{id}");
+            let queued = store
+                .pull_all()?
+                .iter()
+                .any(|e| e.key == key && e.r#type == INTENT_SCHEMA);
+            println!(
+                "message: {}",
+                if queued {
+                    "the intent is still queued: Blender has not claimed it (is Agent Commands on and the add-on running?); it has not run"
+                } else {
+                    "Blender claimed the intent but wrote no receipt: it may or may not have run; look at the scene before sending it again"
+                }
+            );
             Ok(Outcome::Timeout.code())
         }
     }
@@ -412,7 +426,8 @@ brokkr-ctl blender: send typed intents to the live Blender add-on and read what 
 Every command needs --store <path> or $BROKKR_BLENDER_STORE (the add-on's .ccmp).
 send needs $EUREKA_INSTANCE and --agent or $BROKKR_AGENT; requestedBy is '<instance>/<agent>'.
 Output is 'key: value' lines. Exit: 0 accepted, 2 denied or failed, 3 stopped, 4 timeout,
-1 usage or store error. send refuses an intent the action table refuses (exit 1, nothing written);
+1 usage or store error. On timeout a message says whether the intent is still queued (not run) or was claimed by
+Blender with no receipt (it may or may not have run). send refuses an intent the action table refuses (exit 1, nothing written);
 the add-on decides the rest and its refusal comes back in the receipt.
 "
     .to_string()

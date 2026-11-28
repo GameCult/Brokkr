@@ -24,7 +24,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0001",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:56:40.145813+00:00"
+    "observedAt": "2026-11-28T02:36:27.076161+00:00"
    }
   },
   {
@@ -72,7 +72,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0024",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:56:45.785882+00:00"
+    "observedAt": "2026-11-28T02:36:32.724431+00:00"
    }
   },
   {
@@ -104,7 +104,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0026",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:56:49.944500+00:00"
+    "observedAt": "2026-11-28T02:36:36.860973+00:00"
    }
   },
   {
@@ -156,7 +156,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: deleteObject ive-0030",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:56:54.485651+00:00"
+    "observedAt": "2026-11-28T02:36:41.174327+00:00"
    }
   },
   {
@@ -188,7 +188,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0031",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:56:56.566254+00:00"
+    "observedAt": "2026-11-28T02:36:43.258961+00:00"
    }
   },
   {
@@ -238,7 +238,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: setObjectTransform ive-0053",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:03.202116+00:00"
+    "observedAt": "2026-11-28T02:36:49.152690+00:00"
    }
   },
   {
@@ -270,7 +270,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0054",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:05.306686+00:00"
+    "observedAt": "2026-11-28T02:36:51.255025+00:00"
    }
   },
   {
@@ -320,7 +320,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: setObjectVisibility ive-0059",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:09.874099+00:00"
+    "observedAt": "2026-11-28T02:36:55.787695+00:00"
    }
   },
   {
@@ -352,7 +352,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0060",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:11.974525+00:00"
+    "observedAt": "2026-11-28T02:36:57.891977+00:00"
    }
   },
   {
@@ -402,7 +402,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: setObjectParent ive-0065",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:16.563563+00:00"
+    "observedAt": "2026-11-28T02:37:02.443984+00:00"
    }
   },
   {
@@ -434,7 +434,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0066",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:18.681337+00:00"
+    "observedAt": "2026-11-28T02:37:04.556676+00:00"
    }
   },
   {
@@ -484,7 +484,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: setObjectCustomProperty ive-0072",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:22.508309+00:00"
+    "observedAt": "2026-11-28T02:37:09.259197+00:00"
    }
   },
   {
@@ -516,7 +516,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0073",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:24.630024+00:00"
+    "observedAt": "2026-11-28T02:37:11.382979+00:00"
    }
   },
   {
@@ -566,7 +566,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: selectObject ive-0078",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:29.310576+00:00"
+    "observedAt": "2026-11-28T02:37:16.017922+00:00"
    }
   },
   {
@@ -598,7 +598,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0079",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:31.515585+00:00"
+    "observedAt": "2026-11-28T02:37:18.151455+00:00"
    }
   },
   {
@@ -648,7 +648,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: assignMaterial ive-0090",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:37.550809+00:00"
+    "observedAt": "2026-11-28T02:37:23.926592+00:00"
    }
   },
   {
@@ -680,7 +680,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0091",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:39.704717+00:00"
+    "observedAt": "2026-11-28T02:37:26.063118+00:00"
    }
   },
   {
@@ -730,7 +730,7 @@
     "note": "",
     "undoLabel": "",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:48.919027+00:00"
+    "observedAt": "2026-11-28T02:37:33.358972+00:00"
    }
   },
   {
@@ -757,7 +757,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0103",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:51.228716+00:00"
+    "observedAt": "2026-11-28T02:37:35.528127+00:00"
    }
   },
   {
@@ -807,7 +807,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: importGltf ive-0107",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:56.255504+00:00"
+    "observedAt": "2026-11-28T02:37:40.218377+00:00"
    }
   },
   {
@@ -839,7 +839,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0108",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:57:58.437908+00:00"
+    "observedAt": "2026-11-28T02:37:42.369543+00:00"
    }
   },
   {
@@ -895,7 +895,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: setCamera ive-0129",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:58:11.054773+00:00"
+    "observedAt": "2026-11-28T02:37:54.650323+00:00"
    }
   },
   {
@@ -927,7 +927,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0130",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:58:13.248452+00:00"
+    "observedAt": "2026-11-28T02:37:56.820173+00:00"
    }
   },
   {
@@ -983,7 +983,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: setLight ive-0145",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:58:22.382198+00:00"
+    "observedAt": "2026-11-28T02:38:05.386213+00:00"
    }
   },
   {
@@ -1015,7 +1015,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0146",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:58:24.582227+00:00"
+    "observedAt": "2026-11-28T02:38:07.578985+00:00"
    }
   },
   {
@@ -1071,7 +1071,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: setWorld ive-0158",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:58:31.393393+00:00"
+    "observedAt": "2026-11-28T02:38:14.740238+00:00"
    }
   },
   {
@@ -1103,7 +1103,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0159",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:58:33.598048+00:00"
+    "observedAt": "2026-11-28T02:38:16.953350+00:00"
    }
   },
   {
@@ -1159,7 +1159,7 @@
     "note": "",
     "undoLabel": "",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:58:44.631878+00:00"
+    "observedAt": "2026-11-28T02:38:28.064380+00:00"
    }
   },
   {
@@ -1186,7 +1186,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0174",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:58:47.857036+00:00"
+    "observedAt": "2026-11-28T02:38:31.281935+00:00"
    }
   },
   {
@@ -1242,10 +1242,10 @@
     "note": "",
     "undoLabel": "",
     "lookPath": "F:\\aeth-wt\\brokkr-action-table-live\\scratch\\out\\look\\live-0177.png",
-    "observedAt": "2026-11-28T01:58:53.654873+00:00",
+    "observedAt": "2026-11-28T02:38:37.045877+00:00",
     "captureSource": "region",
     "sceneUpdateSeq": 95,
-    "sessionId": "3b3d62619afb43d0a8548fc3f2ce4a4f",
+    "sessionId": "0cc3e9cdaf454a249a30cc24e617581c",
     "humanEditSeq": 83,
     "humanEditsSinceLook": 83,
     "editedSinceLook": [
@@ -1288,7 +1288,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0178",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:58:56.864241+00:00"
+    "observedAt": "2026-11-28T02:38:39.309535+00:00"
    }
   },
   {
@@ -1344,7 +1344,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createNodeGroup ive-0193",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:59:10.270729+00:00"
+    "observedAt": "2026-11-28T02:38:51.073058+00:00"
    }
   },
   {
@@ -1376,7 +1376,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0194",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:59:12.510947+00:00"
+    "observedAt": "2026-11-28T02:38:53.324909+00:00"
    }
   },
   {
@@ -1432,7 +1432,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: addNode ive-0223",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:59:47.731039+00:00"
+    "observedAt": "2026-11-28T02:39:29.096510+00:00"
    }
   },
   {
@@ -1464,7 +1464,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0224",
     "lookPath": "",
-    "observedAt": "2026-11-28T01:59:49.993525+00:00"
+    "observedAt": "2026-11-28T02:39:31.428197+00:00"
    }
   },
   {
@@ -1520,7 +1520,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: linkSockets ive-0247",
     "lookPath": "",
-    "observedAt": "2026-11-28T02:00:17.375246+00:00"
+    "observedAt": "2026-11-28T02:39:59.079008+00:00"
    }
   },
   {
@@ -1552,7 +1552,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0248",
     "lookPath": "",
-    "observedAt": "2026-11-28T02:00:19.737999+00:00"
+    "observedAt": "2026-11-28T02:40:01.374248+00:00"
    }
   },
   {
@@ -1608,7 +1608,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: unlinkSockets ive-0269",
     "lookPath": "",
-    "observedAt": "2026-11-28T02:00:45.997967+00:00"
+    "observedAt": "2026-11-28T02:40:29.839429+00:00"
    }
   },
   {
@@ -1640,7 +1640,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0270",
     "lookPath": "",
-    "observedAt": "2026-11-28T02:00:48.315493+00:00"
+    "observedAt": "2026-11-28T02:40:32.156639+00:00"
    }
   },
   {
@@ -1696,7 +1696,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: removeNode ive-0284",
     "lookPath": "",
-    "observedAt": "2026-11-28T02:01:03.364715+00:00"
+    "observedAt": "2026-11-28T02:40:48.986174+00:00"
    }
   },
   {
@@ -1728,7 +1728,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0285",
     "lookPath": "",
-    "observedAt": "2026-11-28T02:01:05.767376+00:00"
+    "observedAt": "2026-11-28T02:40:51.316429+00:00"
    }
   },
   {
@@ -1784,7 +1784,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: addModifier ive-0302",
     "lookPath": "",
-    "observedAt": "2026-11-28T02:01:26.890644+00:00"
+    "observedAt": "2026-11-28T02:41:12.934572+00:00"
    }
   },
   {
@@ -1816,7 +1816,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0303",
     "lookPath": "",
-    "observedAt": "2026-11-28T02:01:29.307569+00:00"
+    "observedAt": "2026-11-28T02:41:15.376364+00:00"
    }
   },
   {
@@ -1872,7 +1872,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: setModifierInput ive-0311",
     "lookPath": "",
-    "observedAt": "2026-11-28T02:01:37.160827+00:00"
+    "observedAt": "2026-11-28T02:41:23.279634+00:00"
    }
   },
   {
@@ -1894,7 +1894,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: createObject ive-0312",
     "lookPath": "",
-    "observedAt": "2026-11-28T02:01:39.514028+00:00"
+    "observedAt": "2026-11-28T02:41:25.653006+00:00"
    }
   },
   {
@@ -1950,7 +1950,7 @@
     "note": "",
     "undoLabel": "Brokkr nibu/hands: removeModifier ive-0320",
     "lookPath": "",
-    "observedAt": "2026-11-28T02:01:47.535687+00:00"
+    "observedAt": "2026-11-28T02:41:34.791771+00:00"
    }
   },
   {
