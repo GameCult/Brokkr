@@ -847,11 +847,9 @@ class BrokkrBlenderTarget:
             text = getattr(manager, result, "") or ""
             if len(text) > HOST_RESULT_LIMIT:
                 text = text[:HOST_RESULT_LIMIT] + " [truncated]"
-        if "FINISHED" in outcome:
-            self._wrote = bool(row["changesScene"])
+        if "FINISHED" in outcome:  # run_intent pushes an undo step for an accepted changesScene row only
             receipt = self._receipt(command, "accepted", f"Operator {name} finished.", "")
         else:
-            self._wrote = False
             receipt = self._receipt(command, "failed", f"Operator {name} cancelled; nothing changed.", "")
         receipt["hostResult"] = text
         return receipt
