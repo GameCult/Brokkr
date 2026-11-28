@@ -184,19 +184,22 @@ gets a `failed` receipt whose message names the rule):
   `name`, `location`. Any other `objectType` (for example `TEXT` or `CURVE`) is refused with
   the allowed set named. A `MESH` is a cube (`size`); a `meshType` other than `CUBE`
   (case-insensitive, no surrounding whitespace) is refused rather than ignored.
-  `meshType` is checked only when `objectType` is `MESH`; an explicit `objectType: null` is refused.
+  `meshType` on any other `objectType` is refused too; an explicit `objectType: null` is refused.
 - `importGltf`: `filepath`, `.gltf` or `.glb`, relative to the add-on preference
   `Import Directory` (absolute paths, `..` and symlinks that resolve outside it are
   refused). Empty `Import Directory` disables the action. Needs Blender's glTF add-on.
 - `exportGltf`: `filepath`, `.glb` (binary) or `.gltf` (separate `.bin`), relative to the
   add-on preference `Render Output Directory` (the renderStill rules: no `..`, no links, and an
-  existing name, or an existing `.bin` beside a `.gltf`, is refused; there is no overwrite).
+  existing name is refused; there is no overwrite).
   Optional `extras` (custom properties become node `extras`), `yUp`, `applyModifiers`
   (each true by default, must be a boolean) and `selection` (a non-empty list of object
   names; any name not found, or not in the active view layer, refuses the export; the
-  selection is touched only when one is given, and restored afterwards). Not checked: texture
-  files a `.gltf` export writes beside it (only the `.bin` is), and a link or swap made between the
-  check and the write (the same residual as renderStill).
+  selection is touched only when one is given, and restored afterwards). The exporter writes into a
+  staging folder beside the target and Brokkr then moves each file into place (the `.glb`, or the `.gltf`
+  with its `.bin` and texture files), refusing the whole export, naming the file, if any of those names is
+  taken: nothing existing is overwritten. A refused or failed export leaves no file and no new folder, so
+  the same name can be retried. Each export holds an OS lock on its staging folder; the next export removes any `.brokkr-export-*` folder under the output directory whose lock is free (its Blender died), and a rollback that itself fails is refused naming the files left, which that same sweep removes. Not checked: a link or swap made between the check and the move (the
+  same residual as renderStill).
   The receipt message carries the written path and byte size. Needs Blender's glTF add-on.
 - `setCamera`: `targetObjectName` (a camera object); optional `lens` (mm),
   `cameraType` (`PERSP`, `ORTHO`, `PANO`), `panoramaType` (for example
@@ -223,10 +226,12 @@ gets a `failed` receipt whose message names the rule):
   camera, file path and format are restored after the render. The render blocks
   Blender's UI until it finishes. In a background (`-b`) Blender on Linux, the GL
   engines `BLENDER_WORKBENCH`, `BLENDER_EEVEE` and `BLENDER_EEVEE_NEXT` are refused
-  with a `failed` receipt when `libEGL.so.1` cannot be loaded (probed once and cached for the life of the process), because
-  rendering would abort the whole process with no receipt; `CYCLES` renders on the
-  CPU. The check applies to the scene's engine when `engine` is omitted. No such
-  check runs on Windows or macOS.
+  with a `failed` receipt when a one-pixel test render of that engine does not finish in a child
+  process of the same Blender binary (it aborts, hangs past 120 s, or the binary is unknown). The
+  probe runs once per engine and is cached for the life of the process, so the first GL render
+  after startup waits for it. Rendering would otherwise abort the whole process with no receipt;
+  `CYCLES` renders on the CPU. The check applies to the scene's engine when `engine` is omitted.
+  A foreground Blender is not probed.
 
 - `look`: no fields. Captures the 3D view she is looking at (the largest 3D view across the windows, its
   main region) to `<Render Output Directory>/look/<commandId>.png` and puts the absolute path in the receipt's
@@ -254,7 +259,9 @@ gets a `failed` receipt whose message names the rule):
 The scene actions were run against Blender 5.2.3 LTS headless with
 `surfaces/blender/tests/live/headless_smoke.py` (usage in its docstring). One real
 failure it found: Blender's `engine` enum is dynamic, so `bl_rna` lists only
-`BLENDER_EEVEE`; `renderStill` now asks Blender by assignment instead.
+`BLENDER_EEVEE`; `renderStill` now asks Blender by assignment instead. `tests/live/export_gltf.py` and
+`tests/live/refusals.py` (Blender 5.3.0 headless, usage in their docstrings) run `exportGltf` against the
+real exporter and the render probe and `meshType` refusal against real bpy.
 
 ### Path rules and the residual race
 

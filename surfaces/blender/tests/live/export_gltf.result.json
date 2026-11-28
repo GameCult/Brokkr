@@ -1,0 +1,114 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "exporter has every option the add-on passes",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "glb accepted",
+   "ok": true,
+   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-aa0ee157\\all.glb (72752 bytes)."
+  },
+  {
+   "name": "glb written, no staging folder",
+   "ok": true,
+   "detail": [
+    "all.glb"
+   ]
+  },
+  {
+   "name": "glb carries extras",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "extras=false leaves them out",
+   "ok": true,
+   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-aa0ee157\\noextras.glb (72720 bytes)."
+  },
+  {
+   "name": "selection exports only the sphere",
+   "ok": true,
+   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-aa0ee157\\only.glb (70240 bytes)."
+  },
+  {
+   "name": "selection restored",
+   "ok": true,
+   "detail": [
+    true,
+    false
+   ]
+  },
+  {
+   "name": "gltf accepted",
+   "ok": true,
+   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-aa0ee157\\sep\\s.gltf (2840 bytes)."
+  },
+  {
+   "name": "gltf writes its bin and the texture beside it",
+   "ok": true,
+   "detail": [
+    "all.glb",
+    "noextras.glb",
+    "only.glb",
+    "sep",
+    "sep/brokkr_tex_src.png",
+    "sep/s.bin",
+    "sep/s.gltf"
+   ]
+  },
+  {
+   "name": "a taken texture name refuses",
+   "ok": true,
+   "detail": "output path already exists; output actions never overwrite: brokkr_tex_src.png"
+  },
+  {
+   "name": "the taken texture is untouched",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the refused export leaves nothing",
+   "ok": true,
+   "detail": [
+    "all.glb",
+    "noextras.glb",
+    "only.glb",
+    "sep",
+    "sep/brokkr_tex_src.png",
+    "sep/s.bin",
+    "sep/s.gltf"
+   ]
+  },
+  {
+   "name": "refused selection makes no folder",
+   "ok": true,
+   "detail": "Selection object was not found: Nope"
+  },
+  {
+   "name": "a failing exporter is a failed receipt",
+   "ok": true,
+   "detail": "died midway"
+  },
+  {
+   "name": "and leaves no partial file or new folder",
+   "ok": true,
+   "detail": [
+    "all.glb",
+    "noextras.glb",
+    "only.glb",
+    "sep",
+    "sep/brokkr_tex_src.png",
+    "sep/s.bin",
+    "sep/s.gltf"
+   ]
+  },
+  {
+   "name": "the same name then exports",
+   "ok": true,
+   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-export-live-aa0ee157\\fresh\\deep\\x.glb (72752 bytes)."
+  }
+ ]
+}

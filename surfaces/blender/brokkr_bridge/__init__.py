@@ -88,7 +88,7 @@ class BrokkrPreferences(bpy.types.AddonPreferences):
         name="Render Output Directory",
         subtype="DIR_PATH",
         default="",
-        description="renderStill may only write files inside this directory; empty disables renderStill",
+        description="renderStill and exportGltf may only write files inside this directory; empty disables both",
     )
 
     auto_capture: bpy.props.BoolProperty(

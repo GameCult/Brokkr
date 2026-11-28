@@ -6,8 +6,12 @@ import json
 import math
 import os
 import re
+import shutil
+import signal
 import struct
+import subprocess
 import sys
+import tempfile
 import uuid
 import zlib
 from array import array
@@ -15,6 +19,11 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 from . import node_actions as na
 from . import scene_actions as sa
@@ -42,10 +51,14 @@ SYNC_RECEIPT_SCHEMA = "brokkr.sync.receipt.v0"
 
 CREATABLE_OBJECT_TYPES = ("MESH", "LIGHT", "CAMERA", "EMPTY")
 
-# Engines that draw through the GL stack. A headless Linux Blender without libEGL aborts the whole
-# process inside bpy.ops.render.render for these (no receipt); CYCLES renders on the CPU.
+# Engines that draw through the GL stack. A headless Blender with no usable GL device aborts the whole
+# process inside bpy.ops.render.render for these (no receipt); CYCLES renders on the CPU. Whether it
+# will is found by rendering one pixel in a child Blender (gl_render_failure), not by guessing at libraries.
 GL_RENDER_ENGINES = ("BLENDER_WORKBENCH", "BLENDER_EEVEE", "BLENDER_EEVEE_NEXT")
-GL_RUNTIME_LIBRARY = "libEGL.so.1"
+GL_PROBE_TIMEOUT_SECONDS = 120
+EXPORT_STAGE_PREFIX = ".brokkr-export-"
+STAGE_LOCK = ".brokkr-lock"
+STAGE_JOURNAL = ".brokkr-journal"
 
 # Actions that only read the scene and so push no undo step.
 READ_ACTIONS = ("look",)
@@ -732,8 +745,9 @@ class BrokkrBlenderTarget:
             raise sa.ActionRefused(
                 f"objectType {shown!r} cannot be created; allowed: {', '.join(CREATABLE_OBJECT_TYPES)}.")
         mesh_type = command.get("meshType")
-        if object_type == "MESH" and mesh_type is not None and (
-                not isinstance(mesh_type, str) or mesh_type.upper() != "CUBE"):
+        if mesh_type is not None and object_type != "MESH":
+            raise sa.ActionRefused(f"meshType applies only to objectType MESH, not {object_type}.")
+        if mesh_type is not None and (not isinstance(mesh_type, str) or mesh_type.upper() != "CUBE"):
             raise sa.ActionRefused(f"meshType {mesh_type!r} is not available; a MESH is a CUBE.")
         name = command.get("name") or f"Brokkr {object_type.title()}"
         location = _vector(command.get("location"), 3, (0.0, 0.0, 0.0))
@@ -868,6 +882,8 @@ class BrokkrBlenderTarget:
         name = command.get("filepath")
         if not isinstance(name, str):
             raise sa.ActionRefused("filepath must be a string.")
+        if self.output_dir:
+            _sweep_stale_stages(Path(self.output_dir).resolve())
         path = sa.resolve_inside(self.output_dir, name, "output", new_file=True)
         suffix = path.suffix.lower()
         if suffix not in sa.GLTF_EXTENSIONS:
@@ -892,30 +908,90 @@ class BrokkrBlenderTarget:
             off_layer = [o.name for o in chosen if o.name not in context.view_layer.objects]
             if off_layer:
                 raise sa.ActionRefused(f"Selection object is not in the active view layer: {off_layer[0]}")
-        binary = path.with_suffix(".bin")
-        if suffix == ".gltf" and os.path.lexists(binary):
-            raise sa.ActionRefused("output path already exists; output actions never overwrite: " + binary.name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # Re-check after the folders exist and just before use (residual TOCTOU as in renderStill).
-        if sa.resolve_inside(self.output_dir, name, "output", new_file=True) != path:
-            raise sa.ActionRefused("Output path changed while it was being checked.")
-        # The selection is touched only when one was asked for, and only on view-layer objects.
-        objects = list(context.view_layer.objects.values()) if chosen else []
-        saved = [(obj, obj.select_get()) for obj in objects]
+        # The exporter writes into a fresh staging folder beside the target, never onto the output
+        # directory: it may also write a .bin and texture files whose names Brokkr does not choose. Only
+        # after it finishes does every file move into place, each refused if its name is taken, so no
+        # existing file is overwritten and a failed export leaves nothing behind (not even new folders).
+        made = []
+        for folder in (path.parent, *path.parent.parents):
+            if folder.exists() or folder == Path(self.output_dir).resolve():
+                break
+            made.append(folder)
+        stage = None
+        lock_fd = None
+        moved: list[tuple[Path, Path]] = []
+        new_dirs: list[Path] = []
         try:
-            for obj in objects:
-                obj.select_set(obj in chosen)
-            result = self.bpy.ops.export_scene.gltf("EXEC_DEFAULT", False,
-                filepath=str(path), export_format="GLB" if suffix == ".glb" else "GLTF_SEPARATE",
-                use_selection=bool(chosen), **options)
-        finally:
-            for obj, state in saved:
-                if obj.name in self.bpy.data.objects:
-                    obj.select_set(state)
-        if "FINISHED" not in result:
-            raise sa.ActionRefused(f"glTF export did not finish: {sorted(result)}")
-        if not path.is_file():
-            raise sa.ActionRefused("glTF export wrote no file.")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # Re-check after the folders exist and just before use (residual TOCTOU as in renderStill).
+            if sa.resolve_inside(self.output_dir, name, "output", new_file=True) != path:
+                raise sa.ActionRefused("Output path changed while it was being checked.")
+            stage, lock_fd = _open_stage(path.parent)
+            staged = stage / path.name
+            # The selection is touched only when one was asked for, and only on view-layer objects.
+            objects = list(context.view_layer.objects.values()) if chosen else []
+            saved = [(obj, obj.select_get()) for obj in objects]
+            try:
+                for obj in objects:
+                    obj.select_set(obj in chosen)
+                result = self.bpy.ops.export_scene.gltf("EXEC_DEFAULT", False,
+                    filepath=str(staged), export_format="GLB" if suffix == ".glb" else "GLTF_SEPARATE",
+                    use_selection=bool(chosen), **options)
+            finally:
+                for obj, state in saved:
+                    if obj.name in self.bpy.data.objects:
+                        obj.select_set(state)
+            if "FINISHED" not in result:
+                raise sa.ActionRefused(f"glTF export did not finish: {sorted(result)}")
+            if not staged.is_file():
+                raise sa.ActionRefused("glTF export wrote no file.")
+            written = sorted(f.relative_to(stage) for f in stage.rglob("*") if f.is_file() and f != stage / STAGE_LOCK)
+            taken = [str(f) for f in written if os.path.lexists(path.parent / f)]
+            if taken:
+                raise sa.ActionRefused("output path already exists; output actions never overwrite: " + taken[0])
+            for relative in written:
+                target = path.parent / relative
+                for folder in (target.parent, *target.parent.parents):
+                    if folder.exists() or folder == path.parent:
+                        break
+                    new_dirs.append(folder)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.rename(stage / relative, target)
+                moved.append((stage / relative, target))
+        except BaseException as failure:
+            # A move that fails partway is rolled back: the target is the whole new export or untouched.
+            stuck = []
+            for source, target in reversed(moved):
+                try:
+                    os.rename(target, source)
+                except OSError:
+                    stuck.append(target)
+            if lock_fd is not None:
+                os.close(lock_fd)
+            if stage is not None and stuck:
+                # The rollback itself failed: keep the stage with a journal of the files left in the
+                # target. Its lock is released, so the next export's sweep removes them and the retry works.
+                (stage / STAGE_JOURNAL).write_text(
+                    "\n".join(t.relative_to(path.parent).as_posix() for t in stuck), encoding="utf-8")
+                raise sa.ActionRefused(
+                    "glTF export failed and could not be rolled back; files left in the output directory: "
+                    + ", ".join(t.relative_to(Path(self.output_dir).resolve()).as_posix() for t in stuck)
+                    + ". The next export removes them.") from failure
+            if stage is not None:
+                shutil.rmtree(stage, ignore_errors=True)
+            for folder in sorted(set(new_dirs), key=lambda f: -len(f.parts)):
+                try:
+                    folder.rmdir()
+                except OSError:
+                    pass
+            for folder in made:  # deepest first: only the folders this call made, only if still empty
+                try:
+                    folder.rmdir()
+                except OSError:
+                    pass
+            raise
+        os.close(lock_fd)
+        shutil.rmtree(stage, ignore_errors=True)
         return self._receipt(command, "accepted", f"Exported glTF to {path} ({path.stat().st_size} bytes).", "")
 
     def _resolve_typed(self, command: dict[str, Any], object_type: str) -> Any:
@@ -1024,11 +1100,11 @@ class BrokkrBlenderTarget:
                 except TypeError:
                     raise sa.ActionRefused(f"engine {engine} is not available in this Blender.") from None
             if render.engine in GL_RENDER_ENGINES and getattr(getattr(self.bpy, "app", None), "background", False):
-                missing = missing_gl_library()
-                if missing:
+                failure = gl_render_failure(getattr(self.bpy.app, "binary_path", ""), render.engine)
+                if failure:
                     raise sa.ActionRefused(
-                        f"engine {render.engine} needs {missing}, which this headless Blender cannot load "
-                        "(rendering would abort the process); use engine CYCLES.")
+                        f"engine {render.engine} cannot render in this headless Blender ({failure}); "
+                        "rendering would abort the process; use engine CYCLES.")
             if width is not None:
                 render.resolution_x = width
             if height is not None:
@@ -1515,17 +1591,123 @@ def _load_cultmesh(cultlib_py_src: str) -> tuple[Any, Any]:
     return cultmesh_py, cultcache_py
 
 
-@functools.lru_cache(maxsize=None)
-def missing_gl_library() -> str | None:
-    """The GL runtime library this host cannot load, or None. Probed once, on Linux only: on
-    Windows and macOS a failed GPU render is not a headless-EGL abort."""
-    if not sys.platform.startswith("linux"):
-        return None
+GL_PROBE_SCRIPT = Path(__file__).with_name("gl_probe.py")  # runs inside the child Blender
+
+
+def _try_lock(fd: int) -> bool:
+    """Take an exclusive lock on the file, without waiting; the OS drops it when the holder dies."""
     try:
-        ctypes.CDLL(GL_RUNTIME_LIBRARY)
+        if os.name == "nt":
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        return GL_RUNTIME_LIBRARY
-    return None
+        return False
+    return True
+
+
+def _open_stage(parent: Path) -> tuple[Path, int]:
+    """A fresh staging folder in parent whose lock file this export holds, locked, until it closes the
+    descriptor or dies: a held lock is how a sweep knows the stage is live."""
+    stage = Path(tempfile.mkdtemp(prefix=EXPORT_STAGE_PREFIX, dir=parent))
+    fd = os.open(stage / STAGE_LOCK, os.O_RDWR | os.O_CREAT)
+    if not _try_lock(fd):
+        os.close(fd)
+        raise OSError(f"could not lock staging folder {stage}")
+    return stage, fd
+
+
+def _sweep_stale_stages(top: Path) -> None:
+    """Remove every staging folder under top whose lock can be taken: its export is over or its Blender
+    died. A held lock (an export running now, in any process) leaves the folder alone, and so does a
+    folder with no lock file yet (an export between creating it and locking it)."""
+    for root, dirs, _ in os.walk(top):
+        for name in [d for d in dirs if d.startswith(EXPORT_STAGE_PREFIX)]:
+            dirs.remove(name)
+            _sweep_stage(Path(root) / name)
+
+
+def _sweep_stage(stage: Path) -> None:
+    try:
+        fd = os.open(stage / STAGE_LOCK, os.O_RDWR)
+    except OSError:
+        return
+    try:
+        if not _try_lock(fd):
+            return
+        journal = stage / STAGE_JOURNAL
+        if journal.is_file():  # a failed rollback's leftovers in the target
+            for line in journal.read_text(encoding="utf-8").splitlines():
+                relative = Path(line)
+                if not line or relative.is_absolute() or ".." in relative.parts:
+                    continue
+                target = stage.parent / relative
+                if target.is_file() and not target.is_symlink():
+                    target.unlink(missing_ok=True)
+                    for folder in target.parents:
+                        if folder == stage.parent:
+                            break
+                        try:
+                            folder.rmdir()
+                        except OSError:
+                            break
+    finally:
+        os.close(fd)
+    shutil.rmtree(stage, ignore_errors=True)
+
+
+def _kill_tree(process: "subprocess.Popen[str]") -> None:
+    """Kill process and everything it started, so none keeps its output pipe open."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, check=False)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    process.kill()
+
+
+_GL_PROBES: dict[tuple[str, str], str | None] = {}
+
+
+def gl_render_failure(binary: str, engine: str) -> str | None:
+    """Why a headless render with this engine would not survive on this host, or None when it does.
+
+    Renders one pixel in a child process of the same Blender binary: the render aborts the process
+    it runs in, so only a child can find out. A definite outcome (it rendered, or it exited without
+    finishing) is cached per binary and engine for the life of the process; a hang, an unstartable
+    binary or an unknown binary is reported but not cached, so the next render probes again."""
+    if not binary or not os.path.isfile(binary):
+        return "the Blender binary is unknown, so rendering could not be probed"
+    if (binary, engine) in _GL_PROBES:
+        return _GL_PROBES[(binary, engine)]
+    command = [binary, "--background", "--factory-startup", "--python-exit-code", "1",
+               "--python", str(GL_PROBE_SCRIPT), "--", engine]
+    group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    try:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **group)
+    except OSError as exc:
+        return f"the one-pixel test render could not start: {exc}"
+    try:
+        stdout, _ = process.communicate(timeout=GL_PROBE_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        _kill_tree(process)
+        try:
+            process.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+        return f"a one-pixel test render did not finish in {GL_PROBE_TIMEOUT_SECONDS} s"
+    if process.returncode == 0 and "BROKKR_GL_PROBE_OK" in stdout:
+        outcome = None
+    else:
+        outcome = f"a one-pixel test render exited with status {process.returncode}"
+    _GL_PROBES[(binary, engine)] = outcome
+    return outcome
+
+
+gl_render_failure.cache_clear = _GL_PROBES.clear
 
 
 def _parse_time(value: Any) -> datetime | None:

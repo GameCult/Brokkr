@@ -1,0 +1,57 @@
+{
+ "blender": "5.3.0",
+ "background": true,
+ "platform": "win32",
+ "checks": [
+  {
+   "name": "real one-pixel BLENDER_WORKBENCH render survives in a child Blender",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "real one-pixel BLENDER_EEVEE render survives in a child Blender",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "renderStill Workbench headless renders after the probe",
+   "ok": true,
+   "detail": "Rendered still to shot.png."
+  },
+  {
+   "name": "a child that aborts is a refusal reason",
+   "ok": true,
+   "detail": "a one-pixel test render exited with status 3"
+  },
+  {
+   "name": "renderStill refuses and renders nothing",
+   "ok": true,
+   "detail": "engine BLENDER_WORKBENCH cannot render in this headless Blender (a one-pixel test render exited with status 3); rendering would abort the process; use engine CYCLES."
+  },
+  {
+   "name": "meshType on LIGHT is refused",
+   "ok": true,
+   "detail": "meshType applies only to objectType MESH, not LIGHT."
+  },
+  {
+   "name": "meshType on EMPTY is refused",
+   "ok": true,
+   "detail": "meshType applies only to objectType MESH, not EMPTY."
+  },
+  {
+   "name": "meshType on CAMERA is refused",
+   "ok": true,
+   "detail": "meshType applies only to objectType MESH, not CAMERA."
+  },
+  {
+   "name": "and nothing was created for them",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "meshType CUBE on a MESH still works",
+   "ok": true,
+   "detail": "Blender object created."
+  }
+ ]
+}

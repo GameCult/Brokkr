@@ -216,6 +216,7 @@ All Blender writes use `brokkr.blender.command_intent.v0` and receive
 - `selectObject`
 - `assignMaterial`
 - `importGltf`
+- `exportGltf` (writes under the add-on preference Render Output Directory, never overwriting)
 - `setCamera`
 - `setLight`
 - `setWorld`

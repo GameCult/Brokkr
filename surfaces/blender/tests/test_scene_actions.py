@@ -108,6 +108,8 @@ class FakeBpy:
         self.exported = []
         self.export_result = {"FINISHED"}
         self.export_writes = True
+        self.export_siblings = []  # extra files the exporter writes beside the target (textures)
+        self.export_raises_after_writing = None
         for o in self.data.objects.values():
             o.selected = o is self.mesh
             o.select_get = (lambda o=o: o.selected)
@@ -143,8 +145,15 @@ class FakeBpy:
         assert (mode, undo) == ("EXEC_DEFAULT", False)
         kwargs["selected_at_call"] = sorted(o.name for o in self.data.objects.values() if o.selected)
         self.exported.append(kwargs)
+        target = Path(kwargs["filepath"])
         if self.export_writes:
-            Path(kwargs["filepath"]).write_bytes(b"x" * 10)
+            target.write_bytes(b"x" * 10)
+            if target.suffix == ".gltf":
+                target.with_suffix(".bin").write_bytes(b"b" * 4)
+            for name in self.export_siblings:
+                (target.parent / name).write_bytes(b"t" * 3)
+        if self.export_raises_after_writing:
+            raise RuntimeError(self.export_raises_after_writing)
         return self.export_result
 
     def render_still(self, mode, undo, write_still):
@@ -267,8 +276,11 @@ class ActionTests(unittest.TestCase):
         self.assertIn(path, receipt["message"])
         self.assertIn("10 bytes", receipt["message"])
         call = self.bpy.exported[0]
-        self.assertEqual({k: v for k, v in call.items() if k != "selected_at_call"},
-                         {"filepath": path, "export_format": "GLB", "export_extras": True,
+        staged = Path(call["filepath"])  # the exporter writes into a staging folder, then Brokkr moves the file
+        self.assertEqual((staged.name, staged.parent.parent, staged.parent.name.startswith(".brokkr-export-")),
+                         ("a.glb", self.root / "out" / "ship", True))
+        self.assertEqual({k: v for k, v in call.items() if k not in ("selected_at_call", "filepath")},
+                         {"export_format": "GLB", "export_extras": True,
                           "export_yup": True, "export_apply": True, "use_selection": False})
 
     def test_export_gltf_suffix_is_separate_and_options_pass_through(self):
@@ -343,13 +355,155 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (self.root / "out").iterdir()), ["taken.glb"])
         self.assertIn("already exists", self.run_action(action="exportGltf", filepath="taken.glb")["message"])
 
-    def test_export_gltf_refuses_an_existing_bin_sibling(self):
+    def test_export_gltf_writes_its_bin_and_textures_beside_it_and_nothing_else(self):
+        self.bpy.export_siblings = ["tex.png"]
+        receipt = self.run_action(action="exportGltf", filepath="sub/a.gltf")
+        self.assertEqual(receipt["status"], "accepted", receipt)
+        self.assertEqual(sorted(p.name for p in (self.root / "out" / "sub").iterdir()), ["a.bin", "a.gltf", "tex.png"])
+        self.assertEqual(sorted(p.name for p in (self.root / "out").iterdir()), ["sub"])  # no staging folder left
+
+    def test_export_gltf_refuses_an_existing_bin_sibling_and_keeps_it(self):
         (self.root / "out" / "a.bin").write_bytes(b"old")
-        self.assertEqual(self.run_action(action="exportGltf", filepath="a.gltf")["status"], "failed")
-        self.assertEqual(self.bpy.exported, [])
+        receipt = self.run_action(action="exportGltf", filepath="a.gltf")
+        self.assertEqual(receipt["status"], "failed")
+        self.assertIn("a.bin", receipt["message"])
+        self.assertEqual((self.root / "out" / "a.bin").read_bytes(), b"old")
+        self.assertEqual(sorted(p.name for p in (self.root / "out").iterdir()), ["a.bin"])
+
+    def test_export_gltf_never_overwrites_a_texture_the_exporter_writes(self):
+        (self.root / "out" / "tex.png").write_bytes(b"old")
+        self.bpy.export_siblings = ["tex.png"]
+        receipt = self.run_action(action="exportGltf", filepath="a.gltf")
+        self.assertEqual(receipt["status"], "failed")
+        self.assertIn("tex.png", receipt["message"])
+        self.assertEqual((self.root / "out" / "tex.png").read_bytes(), b"old")
+        self.assertEqual(sorted(p.name for p in (self.root / "out").iterdir()), ["tex.png"])  # no a.gltf, no a.bin
+
+    def test_a_failed_export_leaves_no_file_no_folder_and_the_name_can_be_retried(self):
+        self.bpy.export_raises_after_writing = "exporter died midway"
+        receipt = self.run_action(action="exportGltf", filepath="new/deep/a.glb")
+        self.assertEqual(receipt["status"], "failed")
+        self.assertEqual(list((self.root / "out").iterdir()), [])
+        self.bpy.export_raises_after_writing = None
+        retry = self.run_action(action="exportGltf", filepath="new/deep/a.glb")
+        self.assertEqual(retry["status"], "accepted", retry)
+        self.assertTrue((self.root / "out" / "new" / "deep" / "a.glb").is_file())
+
+    def test_a_move_that_fails_partway_rolls_back_so_the_target_is_untouched_and_retry_works(self):
+        self.bpy.export_siblings = ["tex1.png", "tex2.png"]
+        real_rename = os.rename
+        calls = []
+
+        def fail_on_third(src, dst):
+            calls.append(dst)
+            if len(calls) == 3:
+                raise OSError("disk full")
+            return real_rename(src, dst)
+
+        with mock.patch.object(bt.os, "rename", fail_on_third):
+            receipt = self.run_action(action="exportGltf", filepath="sub/a.gltf")
+        self.assertEqual(receipt["status"], "failed")
+        self.assertGreaterEqual(len(calls), 3)
+        self.assertEqual(list((self.root / "out").iterdir()), [])  # nothing moved stays; no staging, no new folder
+        retry = self.run_action(action="exportGltf", filepath="sub/a.gltf")
+        self.assertEqual(retry["status"], "accepted", retry)
+        self.assertEqual(sorted(p.name for p in (self.root / "out" / "sub").iterdir()),
+                         ["a.bin", "a.gltf", "tex1.png", "tex2.png"])
+
+    HOLD_STAGE = (
+        "import sys\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "import types\n"
+        "pkg = types.ModuleType('brokkr_bridge'); pkg.__path__ = [sys.argv[1] + '/brokkr_bridge']\n"
+        "sys.modules['brokkr_bridge'] = pkg\n"
+        "from brokkr_bridge import blender_target as bt\n"
+        "from pathlib import Path\n"
+        "stage, fd = bt._open_stage(Path(sys.argv[2]))\n"
+        "print(stage, flush=True)\n"
+        "sys.stdin.read()\n")
+
+    def start_export_holding_a_stage(self):
+        import subprocess
+        child = subprocess.Popen([sys.executable, "-c", self.HOLD_STAGE, str(ADDON.parent), str(self.root / "out")],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(child.kill)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(child.stdin.close)
+        return child, Path(child.stdout.readline().strip())
+
+    def test_a_sweep_spares_another_processs_live_stage_and_removes_a_killed_ones(self):
+        child, stage = self.start_export_holding_a_stage()
+        (stage / "a.glb").write_bytes(b"in flight")
+        os.utime(stage, (0, 0))  # old by any clock: only the lock decides
+        bt._sweep_stale_stages(self.root / "out")
+        self.assertTrue((stage / "a.glb").exists())
+        self.assertEqual(self.run_action(action="exportGltf", filepath="b.glb")["status"], "accepted")
+        self.assertTrue((stage / "a.glb").exists())  # an export in this process swept too
+        child.kill()
+        child.wait()
+        bt._sweep_stale_stages(self.root / "out")
+        self.assertFalse(stage.exists())
+
+    def test_a_sweep_leaves_a_folder_whose_lock_is_not_made_yet(self):
+        early = self.root / "out" / ".brokkr-export-early"
+        early.mkdir()
+        bt._sweep_stale_stages(self.root / "out")
+        self.assertTrue(early.exists())
+
+    def test_a_failed_rollback_is_refused_loudly_naming_the_files_and_the_next_export_recovers(self):
+        self.bpy.export_siblings = ["tex1.png"]
+        real_rename = os.rename
+        calls = []
+
+        def fail_forever_from_third(src, dst):
+            calls.append(dst)
+            if len(calls) >= 3:
+                raise OSError("disk gone")
+            return real_rename(src, dst)
+
+        with mock.patch.object(bt.os, "rename", fail_forever_from_third):
+            receipt = self.run_action(action="exportGltf", filepath="sub/a.gltf")
+        self.assertEqual(receipt["status"], "failed")
+        self.assertIn("could not be rolled back", receipt["message"])
+        self.assertIn("sub/a.bin", receipt["message"])
+        self.assertIn("sub/a.gltf", receipt["message"])
+        self.assertTrue((self.root / "out" / "sub" / "a.bin").exists())
+        retry = self.run_action(action="exportGltf", filepath="sub/a.gltf")
+        self.assertEqual(retry["status"], "accepted", retry)
+        self.assertEqual(sorted(p.name for p in (self.root / "out").rglob("*") if p.is_file()),
+                         ["a.bin", "a.gltf", "tex1.png"])
+        self.assertEqual([p.name for p in (self.root / "out").iterdir()], ["sub"])  # no stage left
+
+    def test_a_failed_texture_subfolder_move_leaves_no_empty_folder(self):
+        self.bpy.export_siblings = []
+        real_rename = os.rename
+
+        def fail_the_texture(src, dst):
+            if "textures" in str(dst):
+                raise OSError("no")
+            return real_rename(src, dst)
+
+        orig = self.bpy.export_gltf
+
+        def with_subfolder(mode, undo, **kw):
+            result = orig(mode, undo, **kw)
+            target = Path(kw["filepath"])
+            (target.parent / "textures").mkdir()
+            (target.parent / "textures" / "t.png").write_bytes(b"t")
+            return result
+
+        self.bpy.ops.export_scene.gltf = with_subfolder
+        with mock.patch.object(bt.os, "rename", fail_the_texture):
+            receipt = self.run_action(action="exportGltf", filepath="a.gltf")
+        self.assertEqual(receipt["status"], "failed")
+        self.assertEqual(list((self.root / "out").iterdir()), [])
 
     def test_export_refuses_a_symlinked_folder(self):
-        os.symlink(self.root, self.root / "out" / "link")
+        try:
+            os.symlink(self.root, self.root / "out" / "link")
+        except OSError:
+            self.skipTest("the OS denies symlink creation to this user")
         self.assertEqual(self.run_action(action="exportGltf", filepath="link/a.glb")["status"], "failed")
         self.assertEqual(self.bpy.exported, [])
 
@@ -427,29 +581,36 @@ class ActionTests(unittest.TestCase):
             self.assertIn("CUBE", receipt["message"])
         self.assertEqual(self.bpy.created, [])
 
-    # renderStill: GPU engines without a GL runtime
-    def test_render_still_refuses_gpu_engines_headless_when_the_gl_library_is_missing(self):
+    def test_mesh_type_on_a_non_mesh_object_is_refused_not_ignored(self):
+        for object_type in ("LIGHT", "EMPTY", "CAMERA"):
+            receipt = self.run_action(action="createObject", objectType=object_type, meshType="CYLINDER")
+            self.assertEqual(receipt["status"], "failed", object_type)
+            self.assertIn("MESH", receipt["message"])
+        self.assertEqual(self.bpy.created, [])
+
+    # renderStill: GPU engines that would abort a headless Blender
+    def test_render_still_refuses_gpu_engines_headless_when_a_test_render_fails(self):
         self.bpy.app.background = True
         for engine in ("BLENDER_WORKBENCH", "BLENDER_EEVEE", "BLENDER_EEVEE_NEXT", "blender_workbench"):
             self.bpy.scene.render.ENGINES = FakeRender.ENGINES + ("BLENDER_EEVEE_NEXT",)
-            with mock.patch.object(bt, "missing_gl_library", return_value="libEGL.so.1"):
+            with mock.patch.object(bt, "gl_render_failure", return_value="a one-pixel test render exited with status 134"):
                 receipt = self.run_action(action="renderStill", outputPath="a.png", engine=engine)
             self.assertEqual(receipt["status"], "failed", engine)
-            self.assertIn("libEGL.so.1", receipt["message"])
+            self.assertIn("one-pixel test render", receipt["message"])
             self.assertIn("CYCLES", receipt["message"])
         self.assertEqual(self.bpy.rendered, [])
         self.assertEqual(self.bpy.scene.render.engine, "BLENDER_EEVEE")
 
     def test_render_still_refuses_the_scene_engine_too_and_leaves_no_folder(self):
         self.bpy.app.background = True  # scene engine is BLENDER_EEVEE
-        with mock.patch.object(bt, "missing_gl_library", return_value="libEGL.so.1"):
+        with mock.patch.object(bt, "gl_render_failure", return_value="a one-pixel test render exited with status 134"):
             receipt = self.run_action(action="renderStill", outputPath="shots/a.png")
         self.assertEqual(receipt["status"], "failed")
         self.assertFalse((self.root / "out" / "shots").exists())
 
-    def test_render_still_gl_check_spares_cycles_foreground_and_a_present_library(self):
-        probe = mock.Mock(return_value="libEGL.so.1")
-        with mock.patch.object(bt, "missing_gl_library", probe):
+    def test_render_still_gl_check_spares_cycles_foreground_and_a_working_test_render(self):
+        probe = mock.Mock(return_value="a one-pixel test render exited with status 134")
+        with mock.patch.object(bt, "gl_render_failure", probe):
             self.bpy.app.background = True
             self.assertEqual(self.run_action(action="renderStill", outputPath="a.png", engine="CYCLES")["status"], "accepted")
             probe.assert_not_called()
@@ -460,20 +621,94 @@ class ActionTests(unittest.TestCase):
             probe.return_value = None
             self.assertEqual(self.run_action(action="renderStill", outputPath="c.png", engine="BLENDER_WORKBENCH")["status"], "accepted")
 
-    def test_missing_gl_library_probes_only_on_linux_and_only_once(self):
-        bt.missing_gl_library.cache_clear()
-        with mock.patch.object(bt.sys, "platform", "win32"), mock.patch.object(bt.ctypes, "CDLL", side_effect=OSError) as cdll:
-            self.assertIsNone(bt.missing_gl_library())
-            cdll.assert_not_called()
-        bt.missing_gl_library.cache_clear()
-        with mock.patch.object(bt.sys, "platform", "linux"), mock.patch.object(bt.ctypes, "CDLL", side_effect=OSError) as cdll:
-            self.assertEqual(bt.missing_gl_library(), "libEGL.so.1")
-            self.assertEqual(bt.missing_gl_library(), "libEGL.so.1")
-            cdll.assert_called_once_with("libEGL.so.1")
-        bt.missing_gl_library.cache_clear()
-        with mock.patch.object(bt.sys, "platform", "linux"), mock.patch.object(bt.ctypes, "CDLL"):
-            self.assertIsNone(bt.missing_gl_library())
-        bt.missing_gl_library.cache_clear()
+    def fake_blender(self, status, marker=True):
+        """A stand-in Blender binary: a script that ignores its arguments, prints the probe's completion
+        marker (or not) and exits with status."""
+        if os.name == "nt":
+            path = self.root / "fake_blender.cmd"
+            path.write_text("@echo off\r\n" + ("echo BROKKR_GL_PROBE_OK\r\n" if marker else "") + f"exit /b {status}\r\n")
+        else:
+            path = self.root / "fake_blender.sh"
+            path.write_text("#!/bin/sh\n" + ("echo BROKKR_GL_PROBE_OK\n" if marker else "") + f"exit {status}\n")
+            path.chmod(0o755)
+        return str(path)
+
+    def test_gl_probe_passes_when_the_test_render_finishes_and_says_so(self):
+        bt.gl_render_failure.cache_clear()
+        self.addCleanup(bt.gl_render_failure.cache_clear)
+        self.assertIsNone(bt.gl_render_failure(self.fake_blender(0), "BLENDER_EEVEE"))
+
+    def test_gl_probe_fails_on_an_abort_a_missing_marker_a_hang_and_an_unknown_binary(self):
+        bt.gl_render_failure.cache_clear()
+        self.addCleanup(bt.gl_render_failure.cache_clear)
+        self.assertIn("status 3", bt.gl_render_failure(self.fake_blender(3), "BLENDER_EEVEE"))
+        self.assertIn("status 0", bt.gl_render_failure(self.fake_blender(0, marker=False), "BLENDER_WORKBENCH"))
+        with mock.patch.object(bt, "GL_PROBE_TIMEOUT_SECONDS", 0.001):
+            self.assertIn("did not finish", bt.gl_render_failure(self.fake_blender(0), "BLENDER_EEVEE_NEXT"))
+        self.assertIn("unknown", bt.gl_render_failure("", "BLENDER_EEVEE"))
+        self.assertIn("unknown", bt.gl_render_failure(str(self.root / "missing"), "BLENDER_EEVEE"))
+
+    def slow_blender(self):
+        """A stand-in that starts a child which holds the output pipe for 30 s."""
+        if os.name == "nt":
+            path = self.root / "slow_blender.cmd"
+            path.write_text("@echo off\r\nping -n 30 127.0.0.1 >nul\r\n")
+        else:
+            path = self.root / "slow_blender.sh"
+            path.write_text("#!/bin/sh\nsleep 30\necho BROKKR_GL_PROBE_OK\n")
+            path.chmod(0o755)
+        return path
+
+    def test_gl_probe_timeout_returns_on_time_killing_the_childs_children_and_is_not_cached(self):
+        import time
+        bt.gl_render_failure.cache_clear()
+        self.addCleanup(bt.gl_render_failure.cache_clear)
+        slow = self.slow_blender()
+        with mock.patch.object(bt, "GL_PROBE_TIMEOUT_SECONDS", 1):
+            started = time.monotonic()
+            failure = bt.gl_render_failure(str(slow), "BLENDER_EEVEE")
+            took = time.monotonic() - started
+        self.assertIn("did not finish", failure)
+        self.assertLess(took, 10)
+        # the same binary and engine, now fast: a timeout was not remembered
+        slow.unlink()
+        fast = self.fake_blender(0)
+        os.replace(fast, str(slow.with_suffix(Path(fast).suffix)))
+        self.assertIsNone(bt.gl_render_failure(str(slow.with_suffix(Path(fast).suffix)), "BLENDER_EEVEE"))
+
+    def test_gl_probe_caches_a_definite_abort_and_forgets_an_unstartable_binary(self):
+        bt.gl_render_failure.cache_clear()
+        self.addCleanup(bt.gl_render_failure.cache_clear)
+        binary = self.fake_blender(3)
+        self.assertIn("status 3", bt.gl_render_failure(binary, "BLENDER_EEVEE"))
+        self.fake_blender(0)  # same path, now a working binary: the abort is still the answer
+        self.assertIn("status 3", bt.gl_render_failure(binary, "BLENDER_EEVEE"))
+        with mock.patch.object(bt.subprocess, "Popen", side_effect=OSError("denied")):
+            self.assertIn("could not start", bt.gl_render_failure(binary, "BLENDER_WORKBENCH"))
+        self.assertIsNone(bt.gl_render_failure(binary, "BLENDER_WORKBENCH"))
+
+    def test_gl_probe_runs_once_per_binary_and_engine(self):
+        bt.gl_render_failure.cache_clear()
+        self.addCleanup(bt.gl_render_failure.cache_clear)
+        binary = self.fake_blender(0)
+        with mock.patch.object(bt.subprocess, "Popen", wraps=bt.subprocess.Popen) as run:
+            bt.gl_render_failure(binary, "BLENDER_EEVEE")
+            bt.gl_render_failure(binary, "BLENDER_EEVEE")
+            bt.gl_render_failure(binary, "BLENDER_WORKBENCH")
+        self.assertEqual(run.call_count, 2)
+
+    def test_render_still_end_to_end_with_a_binary_that_aborts_and_one_that_renders(self):
+        bt.gl_render_failure.cache_clear()
+        self.addCleanup(bt.gl_render_failure.cache_clear)
+        self.bpy.app.background = True
+        self.bpy.app.binary_path = self.fake_blender(134)
+        refused = self.run_action(action="renderStill", outputPath="a.png")
+        self.assertEqual(refused["status"], "failed")
+        self.assertIn("status 134", refused["message"])
+        self.assertEqual(self.bpy.rendered, [])
+        bt.gl_render_failure.cache_clear()
+        self.bpy.app.binary_path = self.fake_blender(0)
+        self.assertEqual(self.run_action(action="renderStill", outputPath="a.png")["status"], "accepted")
 
     # importGltf: names
     def test_import_refuses_drive_unc_extended_stream_and_device_names(self):
