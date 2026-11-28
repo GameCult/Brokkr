@@ -11,6 +11,7 @@ from pathlib import Path
 import test_scene_actions as ts
 
 bt = ts.bt
+at = ts.at
 SOURCE = Path(bt.__file__)
 
 
@@ -30,7 +31,7 @@ class AgentTurnTests(unittest.TestCase):
 
     def test_object_intent_is_refused_while_an_object_is_in_edit_mode(self):
         self.bpy.mesh.mode = "EDIT"
-        receipt = self.run_action(action="setObjectTransform", objectName="Cube", location=[0, 0, 5])
+        receipt = self.run_action(action="setObjectTransform", targetObjectName="Cube", location=[0, 0, 5])
         self.assertEqual(receipt["status"], "denied")
         self.assertIn("Edit Mode", receipt["message"])
         self.assertEqual(receipt["undoLabel"], "")
@@ -76,13 +77,15 @@ class AgentTurnTests(unittest.TestCase):
 
     def test_refusal_pushes_nothing(self):
         receipt = self.run_action(action="createObject", objectType="BOGUS")
-        self.assertEqual(receipt["status"], "failed")
+        self.assertEqual(receipt["status"], "denied")
         self.assertEqual(receipt["undoLabel"], "")
+        self.assertEqual(self.bpy.undo.pushes, [])
+        receipt = self.run_action(action="deleteObject", targetObjectName="Nope")  # a scene refusal: ran, failed, no step
+        self.assertEqual(receipt["status"], "failed")
         self.assertEqual(self.bpy.undo.pushes, [])
 
     def test_read_action_pushes_nothing(self):
-        with unittest.mock.patch.object(bt, "READ_ACTIONS", ("createObject",)):
-            self.run_action(action="createObject", objectType="EMPTY")
+        self.assertNotEqual(self.run_action(action="look")["status"], "denied")  # admitted; the fake has no 3D view to capture
         self.assertEqual(self.bpy.undo.pushes, [])
 
     def test_raise_after_admission_pushes_failed_step(self):
@@ -131,7 +134,7 @@ class AgentTurnTests(unittest.TestCase):
         self.assertEqual(self.bpy.undo.pushes, [])
 
     def test_returned_failed_receipt_pushes_nothing(self):
-        receipt = self.run_action(action="setObjectTransform", objectName="NoSuchObject", location=[1, 2, 3])
+        receipt = self.run_action(action="setObjectTransform", targetObjectName="NoSuchObject", location=[1, 2, 3])
         self.assertEqual(receipt["status"], "failed")
         self.assertEqual(self.bpy.undo.pushes, [])
 
@@ -162,7 +165,7 @@ class AgentTurnTests(unittest.TestCase):
 
     # fix batch s2
     def test_no_scene_change_set_is_exactly_export_and_render(self):
-        self.assertEqual(bt.NO_SCENE_CHANGE_ACTIONS, ("exportGltf", "renderStill"))
+        self.assertEqual([a["name"] for a in at.table()["actions"] if not a["changesScene"]], ["exportGltf", "renderStill", "look"])
         receipt = self.run_action(action="setWorld", color=[0.1, 0.2, 0.3])
         self.assertEqual(receipt["status"], "accepted")
         self.assertEqual(len(self.bpy.undo.pushes), 1)
@@ -233,8 +236,11 @@ class FakeNode:
     """The node database drain_commands reads: intents, receipts, and what it puts and deletes."""
     def __init__(self, intents, receipts=()):
         self.docs = {bt.COMMAND_INTENT_SCHEMA: dict(intents), bt.COMMAND_RECEIPT_SCHEMA: dict(receipts)}
+        self.initial = sorted(intents)
         self.puts = []
         self.deleted = []
+        self.put_failures = 0  # the next n puts raise
+        self.delete_failures = 0  # the next n deletes raise
         self.database = self
         self.runtime_id = "fake"
 
@@ -245,10 +251,19 @@ class FakeNode:
         return {k: dict(v) for k, v in self.docs.items()}
 
     def put(self, document, key, value):
+        if self.put_failures:
+            self.put_failures -= 1
+            raise OSError("store write failed")
         self.puts.append((key, value))
+        if key.startswith("blender/receipts/"):
+            self.docs[bt.COMMAND_RECEIPT_SCHEMA][key] = value
 
     def delete(self, document, key):
+        if self.delete_failures:
+            self.delete_failures -= 1
+            raise OSError("store delete failed")
         self.deleted.append(key)
+        self.docs[bt.COMMAND_INTENT_SCHEMA].pop(key, None)
 
 
 class DrainTests(unittest.TestCase):
@@ -270,7 +285,7 @@ class DrainTests(unittest.TestCase):
             "blender/commands/c-good": self.intent("good-1"),
         })
         receipts = self.drain(node)  # must not raise
-        self.assertEqual(sorted(node.deleted), sorted(node.docs[bt.COMMAND_INTENT_SCHEMA]))
+        self.assertEqual(sorted(node.deleted), node.initial)
         self.assertEqual([r["status"] for r in receipts], ["denied", "denied", "accepted"])
         keys = [k for k, _ in node.puts]
         self.assertTrue(all(isinstance(k, str) and "[" not in k for k in keys), keys)
@@ -294,6 +309,84 @@ class DrainTests(unittest.TestCase):
         denial = dict(node.puts)["blender/receipts/dup-1.denied"]
         self.assertEqual(denial["status"], "denied")
         self.assertEqual(sorted(node.deleted), ["blender/commands/a", "blender/commands/b"])
+
+    def test_a_mixed_key_intent_in_the_queue_ends_as_a_denied_receipt(self):
+        # a store writer can mix key types; the drain has claimed the intent, so validate must not raise
+        node = FakeNode({"blender/commands/a": {"commandId": "mixed-1", "requestedBy": "nibu/hands", "action": "createObject", 1: "a", "zz": "b"}})
+        receipts = self.drain(node)
+        self.assertEqual([r["status"] for r in receipts], ["denied"])
+        self.assertEqual(node.puts[0][0], "blender/receipts/mixed-1")
+        self.assertEqual(node.docs[bt.COMMAND_INTENT_SCHEMA], {})
+
+    def test_parenting_an_object_to_itself_or_its_own_child_is_refused_before_any_undo_step(self):
+        self.bpy.lamp.parent = self.bpy.mesh
+        for target, parent in (("Cube", "Cube"), ("Cube", "Lamp")):  # Lamp is Cube's child
+            receipt = self.run_action(action="setObjectParent", targetObjectName=target, parentObjectName=parent)
+            self.assertEqual(receipt["status"], "failed", (target, parent))
+            self.assertEqual(receipt["undoLabel"], "")
+        self.assertEqual(self.bpy.undo.pushes, [])
+        self.bpy.lamp.parent = None
+        self.assertEqual(self.run_action(action="setObjectParent", targetObjectName="Lamp", parentObjectName="Cube")["status"], "accepted")
+        self.assertEqual(len(self.bpy.undo.pushes), 1)
+
+    # claim-first: an intent leaves the queue before it runs, so no failure can run it twice
+    def test_the_intent_is_deleted_before_its_handler_runs(self):
+        node = FakeNode({"blender/commands/a": self.intent("claim-1")})
+        seen = []
+        original = self.bpy.ops.object.empty_add
+        self.bpy.ops.object.empty_add = lambda *a, **kw: (seen.append(list(node.deleted)), original(*a, **kw))[1]
+        self.drain(node)
+        self.assertEqual(seen, [["blender/commands/a"]])
+        self.assertEqual(node.puts[0][0], "blender/receipts/claim-1")
+
+    def test_a_failed_receipt_write_is_held_and_written_next_drain_and_the_intent_never_reruns(self):
+        node = FakeNode({"blender/commands/a": self.intent("held-1")})
+        node.put_failures = 1
+        with self.assertRaises(OSError):
+            self.drain(node)
+        self.assertEqual(len(self.bpy.created), 1)
+        self.assertEqual(node.docs[bt.COMMAND_INTENT_SCHEMA], {})
+        self.assertEqual(node.puts, [])
+        self.assertEqual(self.drain(node), [])  # nothing queued: it runs nothing and writes the held receipt
+        self.assertEqual([k for k, _ in node.puts], ["blender/receipts/held-1"])  # not '.denied'
+        self.assertEqual(node.puts[0][1]["status"], "accepted")
+        self.assertEqual(len(self.bpy.created), 1)
+        self.assertEqual(self.drain(node), [])
+        self.assertEqual(len(node.puts), 1)  # written once
+
+    def test_a_held_receipt_survives_a_second_failed_write(self):
+        node = FakeNode({"blender/commands/a": self.intent("held-2")})
+        node.put_failures = 2
+        with self.assertRaises(OSError):
+            self.drain(node)
+        with self.assertRaises(OSError):
+            self.drain(node)
+        self.assertEqual(self.drain(node), [])
+        self.assertEqual([k for k, _ in node.puts], ["blender/receipts/held-2"])
+        self.assertEqual(len(self.bpy.created), 1)
+
+    def test_a_fresh_target_on_the_same_node_runs_nothing_after_a_failed_write(self):
+        node = FakeNode({"blender/commands/a": self.intent("fresh-1")})
+        node.put_failures = 1
+        with self.assertRaises(OSError):
+            self.drain(node)
+        fresh = bt.BrokkrBlenderTarget(self.bpy)
+        docs = {"command_intent": "i", "command_receipt": "r"}
+        with unittest.mock.patch.object(fresh, "_open_node", return_value=(node, docs)):
+            self.assertEqual(fresh.drain_commands(self.context, "cache", "src"), [])
+        self.assertEqual(len(self.bpy.created), 1)  # the intent is gone from the queue: nothing re-ran it
+
+    def test_a_delete_that_raises_runs_nothing_and_leaves_the_intent_queued(self):
+        node = FakeNode({"blender/commands/a": self.intent("keep-1")})
+        node.delete_failures = 1
+        with self.assertRaises(OSError):
+            self.drain(node)
+        self.assertEqual(self.bpy.created, [])
+        self.assertEqual(node.puts, [])
+        self.assertIn("blender/commands/a", node.docs[bt.COMMAND_INTENT_SCHEMA])
+        receipts = self.drain(node)  # the retry claims and runs it
+        self.assertEqual([r["status"] for r in receipts], ["accepted"])
+        self.assertEqual(len(self.bpy.created), 1)
 
 
 if __name__ == "__main__":

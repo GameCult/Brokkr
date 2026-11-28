@@ -16,7 +16,8 @@
     "requestedBy": "nibu/hands",
     "note": "queue test",
     "undoLabel": "Brokkr nibu/hands: createObject aaa-0001",
-    "observedAt": "2026-11-27T20:02:43.826604+00:00"
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:03:52.780549+00:00"
    }
   },
   {
@@ -47,7 +48,8 @@
     "requestedBy": "nibu/hands",
     "note": "queue test",
     "undoLabel": "Brokkr nibu/hands: createObject aaa-0001",
-    "observedAt": "2026-11-27T20:02:43.826604+00:00"
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:03:52.780549+00:00"
    }
   },
   {
@@ -63,7 +65,8 @@
     "requestedBy": "nibu/hands",
     "note": "",
     "undoLabel": "",
-    "observedAt": "2026-11-27T20:02:45.831074+00:00"
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:03:54.875032+00:00"
    }
   },
   {
@@ -79,7 +82,8 @@
     "requestedBy": "",
     "note": "",
     "undoLabel": "",
-    "observedAt": "2026-11-27T20:02:47.837505+00:00"
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:03:55.934781+00:00"
    }
   },
   {
@@ -135,7 +139,8 @@
    "requestedBy": "nibu/hands",
    "note": "queue test",
    "undoLabel": "Brokkr nibu/hands: createObject aaa-0001",
-   "observedAt": "2026-11-27T20:02:43.826604+00:00"
+   "lookPath": "",
+   "observedAt": "2026-11-28T02:03:52.780549+00:00"
   },
   "q2_original": {
    "schema": "brokkr.blender.command_receipt.v0",
@@ -147,7 +152,8 @@
    "requestedBy": "nibu/hands",
    "note": "queue test",
    "undoLabel": "Brokkr nibu/hands: createObject aaa-0001",
-   "observedAt": "2026-11-27T20:02:43.826604+00:00"
+   "lookPath": "",
+   "observedAt": "2026-11-28T02:03:52.780549+00:00"
   },
   "q2_denial": {
    "schema": "brokkr.blender.command_receipt.v0",
@@ -159,7 +165,8 @@
    "requestedBy": "nibu/hands",
    "note": "",
    "undoLabel": "",
-   "observedAt": "2026-11-27T20:02:45.831074+00:00"
+   "lookPath": "",
+   "observedAt": "2026-11-28T02:03:54.875032+00:00"
   },
   "q3": {
    "schema": "brokkr.blender.command_receipt.v0",
@@ -171,12 +178,13 @@
    "requestedBy": "",
    "note": "",
    "undoLabel": "",
-   "observedAt": "2026-11-27T20:02:47.837505+00:00"
+   "lookPath": "",
+   "observedAt": "2026-11-28T02:03:55.934781+00:00"
   },
   "q6": [
    {
     "schema": "brokkr.blender.command_receipt.v0",
-    "commandId": "3414cf427aa549ea9e9a52c4cfc61908",
+    "commandId": "01683c810bbd449484c96d5984efccd7",
     "action": "createObject",
     "status": "denied",
     "message": "Intent has no commandId of 1 to 128 letters, digits, '_' or '-'. (queue key blender/commands/bad-int)",
@@ -184,11 +192,12 @@
     "requestedBy": "nibu/hands",
     "note": "",
     "undoLabel": "",
-    "observedAt": "2026-11-27T20:02:51.875508+00:00"
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:04:00.170853+00:00"
    },
    {
     "schema": "brokkr.blender.command_receipt.v0",
-    "commandId": "3c53313e68aa4d07ab6e3e330396567d",
+    "commandId": "bea34b7535da46188b741f55b3592707",
     "action": "createObject",
     "status": "denied",
     "message": "Intent has no commandId of 1 to 128 letters, digits, '_' or '-'. (queue key blender/commands/bad-list)",
@@ -196,7 +205,8 @@
     "requestedBy": "nibu/hands",
     "note": "",
     "undoLabel": "",
-    "observedAt": "2026-11-27T20:02:51.901697+00:00"
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:04:00.225976+00:00"
    }
   ],
   "q5": [
@@ -210,7 +220,8 @@
     "requestedBy": "nibu/hands",
     "note": "",
     "undoLabel": "",
-    "observedAt": "2026-11-27T20:02:53.881094+00:00"
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:04:02.331449+00:00"
    },
    {
     "schema": "brokkr.blender.command_receipt.v0",
@@ -222,7 +233,8 @@
     "requestedBy": "nibu/hands",
     "note": "",
     "undoLabel": "",
-    "observedAt": "2026-11-27T20:02:53.905589+00:00"
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:04:02.387296+00:00"
    },
    {
     "schema": "brokkr.blender.command_receipt.v0",
@@ -234,11 +246,12 @@
     "requestedBy": "nibu/hands",
     "note": "",
     "undoLabel": "",
-    "observedAt": "2026-11-27T20:02:53.944684+00:00"
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:04:02.439331+00:00"
    }
   ]
  },
- "msgpack": "F:\\aeth-wt\\brokkr-live-pins.e2e\\res\\extensions\\.local\\lib\\python3.13\\site-packages\\msgpack\\__init__.py",
+ "msgpack": "F:\\aeth-wt\\brokkr-action-table-live\\ext\\.local\\lib\\python3.13\\site-packages\\msgpack\\__init__.py",
  "msgpack_packer": "msgpack.fallback",
  "msgpack_purepython_env": "",
  "ok": true

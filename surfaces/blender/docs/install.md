@@ -41,6 +41,11 @@ blender --command extension build --source-dir surfaces/blender/brokkr_bridge --
 blender --command extension install-file --repo user_default --enable <dist>/brokkr_bridge-0.2.0.zip
 ```
 
+To try a build without touching your own Blender, run both commands (and any live test) with private
+`BLENDER_USER_CONFIG`, `BLENDER_USER_EXTENSIONS` and `BLENDER_USER_SCRIPTS` directories set. Blender 5.3 ignores
+`BLENDER_USER_RESOURCE_PATH`, so `install-file` under it replaces the `user_default` copy in your own extensions
+folder. The live tests refuse to start without the three variables.
+
 The wheel is one pure-Python msgpack, so the extension carries no platform restriction (Blender 5.3 or
 newer, any OS). msgpack then runs its pure-Python fallback, which CultLib `9fc4bdda` (PR #180) decodes.
 
@@ -159,70 +164,55 @@ sync organ).
 13. To publish an ad hoc sync variable, fill the `Ad Hoc Sync Var` fields in
     the sidebar or add-on preferences and click `Publish Sync Var`.
 
-Admitted command actions:
+Command actions and their fields are one table, `brokkr_bridge/actions.json` (schema
+`brokkr.blender.actions.v0`): each action's fields with their types, enums, bounds, defaults and which
+are required, and whether the action changes the scene (one undo step) and is safe in Edit Mode.
+`brokkr-ctl blender send --help` prints it. The add-on admits every intent through that table and
+nothing else: an unknown action, an unknown field (a name no action declares), a wrong type, an enum
+that is not matched exactly (Blender's identifiers, case included), a number outside its bounds or a
+missing required field is refused with a `denied` receipt that names the field and the rule; nothing
+ran and no undo step was pushed. `null` counts as absent. `brokkr-ctl send` applies the same table
+first and writes nothing for an intent it refuses. What only the scene can judge stays with the action
+and answers `failed` (the object is not found or not the right type, a path escapes its directory, the
+engine is not available in this Blender); a `failed` action that wrote part of its work is one labelled
+undo step. Targets are named `targetObjectName` for the scene actions and `objectName` for the node
+actions; there are no other spellings.
 
-- `createObject`
-- `deleteObject`
-- `setObjectTransform`
-- `setObjectVisibility`
-- `setObjectParent`
-- `setObjectCustomProperty`
-- `selectObject`
-- `assignMaterial`
-- `importGltf`
-- `exportGltf`
-- `setCamera`
-- `setLight`
-- `setWorld`
-- `renderStill`
-- `look`
+Behaviour the table does not say, per action:
 
-Scene action fields (all other keys are ignored; a refused intent changes nothing and
-gets a `failed` receipt whose message names the rule):
-
-- `createObject`: optional `objectType` (`MESH`, `LIGHT`, `CAMERA`, `EMPTY`; default `EMPTY`),
-  `name`, `location`. Any other `objectType` (for example `TEXT` or `CURVE`) is refused with
-  the allowed set named. A `MESH` is a cube (`size`); a `meshType` other than `CUBE`
-  (case-insensitive, no surrounding whitespace) is refused rather than ignored.
-  `meshType` on any other `objectType` is refused too; an explicit `objectType: null` is refused.
+- `createObject`: a `MESH` is a cube of `size`. `lightType`, `emptyDisplayType` and `meshType` apply
+  only to their own `objectType`.
+- `setObjectParent`: an empty or absent `parentObjectName` clears the parent.
 - `importGltf`: `filepath`, `.gltf` or `.glb`, relative to the add-on preference
   `Import Directory` (absolute paths, `..` and symlinks that resolve outside it are
   refused). Empty `Import Directory` disables the action. Needs Blender's glTF add-on.
 - `exportGltf`: `filepath`, `.glb` (binary) or `.gltf` (separate `.bin`), relative to the
   add-on preference `Render Output Directory` (the renderStill rules: no `..`, no links, and an
   existing name is refused; there is no overwrite).
-  Optional `extras` (custom properties become node `extras`), `yUp`, `applyModifiers`
-  (each true by default, must be a boolean) and `selection` (a non-empty list of object
-  names; any name not found, or not in the active view layer, refuses the export; the
-  selection is touched only when one is given, and restored afterwards). The exporter writes into a
+  `extras` makes custom properties node `extras`; a `selection` names objects, any name not found,
+  or not in the active view layer, refuses the export; the
+  selection is touched only when one is given, and restored afterwards. The exporter writes into a
   staging folder beside the target and Brokkr then moves each file into place (the `.glb`, or the `.gltf`
   with its `.bin` and texture files), refusing the whole export, naming the file, if any of those names is
   taken: nothing existing is overwritten. A refused or failed export leaves no file and no new folder, so
   the same name can be retried. Each export holds an OS lock on its staging folder; the next export removes any `.brokkr-export-*` folder under the output directory whose lock is free (its Blender died), and a rollback that itself fails is refused naming the files left, which that same sweep removes. Not checked: a link or swap made between the check and the move (the
   same residual as renderStill).
   The receipt message carries the written path and byte size. Needs Blender's glTF add-on.
-- `setCamera`: `targetObjectName` (a camera object); optional `lens` (mm),
-  `cameraType` (`PERSP`, `ORTHO`, `PANO`), `panoramaType` (for example
-  `EQUIRECTANGULAR`; read from the camera, or from `camera.cycles` before Blender 4.2),
-  `orthoScale`, `clipStart`, `clipEnd`, `active` (true makes it the scene camera).
-  Panoramic cameras render in Cycles.
-- `setLight`: `targetObjectName` (a light object); optional `energy` (>= 0),
-  `color` (linear `[r, g, b]`, each 0 to 1), `lightType` (`POINT`, `SUN`, `SPOT`, `AREA`).
-- `setWorld`: optional `worldName` (default: the scene's world, created if there is
-  none), `color` (`[r, g, b]`), `strength`. Edits the world's Background node.
-- `assignMaterial`: `targetObjectName` (an object with material slots, such as a mesh);
-  optional `materialName` (default `Brokkr Material`; an existing material of that name
-  is reused) and `color` (linear `[r, g, b]` or `[r, g, b, a]`, each a finite number 0
-  to 1; alpha defaults to 1). `color` sets the Principled BSDF Base Color (the node tree
-  is created if the material has none) and `diffuse_color`; a malformed `color` is
-  refused naming the field and nothing is created or changed (`"color": null` counts as absent). Without `color` an
+- `setCamera`: `targetObjectName` must be a camera object. `panoramaType` is a property of the camera
+  (Blender 4.2 and newer). Panoramic cameras render in Cycles. `cameraType` leaves out `CUSTOM`: it runs a script.
+- `setLight`: `targetObjectName` must be a light object. `color` is linear.
+- `setWorld`: without `worldName`, the scene's world, created if there is none. Edits the world's Background node.
+- `assignMaterial`: `targetObjectName` must be an object with material slots, such as a mesh. An existing
+  material of that name is reused. `color` is linear `[r, g, b]` or `[r, g, b, a]`, alpha 1 when absent; it
+  sets the Principled BSDF Base Color (the node tree is created if the material has none) and
+  `diffuse_color`; a malformed `color` is refused and nothing is created or changed. Without `color` an
   existing material's colour is left as it is. Idempotent per (object, material): if the
-  object already has a slot with that material no second slot is added. Other keys are
-  ignored, as for every action.
+  object already has a slot with that material no second slot is added.
 - `renderStill`: `outputPath` relative to the preference `Render Output Directory`,
-  ending `.png`, `.jpg` or `.exr` (same containment rules as import); optional
-  `engine` (any engine of the running Blender, case-insensitive), `resolutionX`,
-  `resolutionY` (whole numbers, 1 to 16384), `cameraName`. Engine, resolution,
+  ending `.png`, `.jpg` or `.exr` (same containment rules as import). `engine` is an engine identifier of
+  the running Blender, matched exactly (Blender is asked by assignment; one it does not have is a `failed`
+  receipt). Resolutions are whole numbers of 4 or more: Blender stores 1 to 3 as 4 without a word, so
+  they are refused. Engine, resolution,
   camera, file path and format are restored after the render. The render blocks
   Blender's UI until it finishes. In a background (`-b`) Blender on Linux, the GL
   engines `BLENDER_WORKBENCH`, `BLENDER_EEVEE` and `BLENDER_EEVEE_NEXT` are refused

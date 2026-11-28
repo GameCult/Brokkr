@@ -1,4 +1,6 @@
 """Live Blender smoke for the scene actions. Not part of the unittest run: it needs Blender.
+Launch Blender with private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS directories
+(Blender 5.3 ignores BLENDER_USER_RESOURCE_PATH); see docs/install.md.
 
   BROKKR_RUN=<scratch dir> BROKKR_ADDON=<path to surfaces/blender/brokkr_bridge> \
     blender --background --factory-startup --python surfaces/blender/tests/live/headless_smoke.py

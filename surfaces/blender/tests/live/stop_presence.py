@@ -4,6 +4,7 @@
   BROKKR_CTL=<path to the built brokkr-ctl>
   BROKKR_ADDON_MODULE=<default bl_ext.user_default.brokkr_bridge, the extension install>
   BROKKR_CULTLIB=<CultLib packages dir>
+  Private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS are required (refused otherwise).
     blender --factory-startup --python stop_presence.py -- <out>
   Run a second Blender on the same store with BROKKR_PHASE=closed for the sink-off, node-closed answer.
 
@@ -22,6 +23,14 @@ import traceback
 from pathlib import Path
 
 import bpy
+
+import os as _os
+
+for _name in ("BLENDER_USER_CONFIG", "BLENDER_USER_EXTENSIONS", "BLENDER_USER_SCRIPTS"):
+    if not _os.environ.get(_name):  # this Blender ignores BLENDER_USER_RESOURCE_PATH: without these, her own extensions folder is used
+        raise SystemExit(f"{_name} is not set: run this in private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS directories")
+if _os.path.normcase(_os.path.abspath(bpy.utils.user_resource("EXTENSIONS"))) != _os.path.normcase(_os.path.abspath(_os.environ["BLENDER_USER_EXTENSIONS"])):
+    raise SystemExit("Blender's extensions folder is not BLENDER_USER_EXTENSIONS; refusing to touch it")
 
 SCRATCH = Path(os.environ["BROKKR_SCRATCH"]).resolve()
 SCRATCH.mkdir(parents=True, exist_ok=True)

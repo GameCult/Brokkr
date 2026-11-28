@@ -162,6 +162,27 @@ fn wait_matches_the_exact_receipt_key() {
     assert!(stdout(&output).contains("status: timeout"));
 }
 
+/// Exit 4 is two situations the sender must tell apart: the intent was never claimed (still in the queue, not run),
+/// or Blender claimed it (deleted it from the queue) and no receipt landed (it may have run).
+#[test]
+fn a_timeout_says_whether_the_intent_is_still_queued_or_was_claimed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[("seed", "accepted")]);
+    let sent = ctl(&path, &["send", "createObject", "--agent", "hands", "--timeout", "0.3"], Some("nibu"));
+    assert_eq!(sent.status.code(), Some(4));
+    let text = stdout(&sent);
+    assert!(text.contains("status: timeout") && text.contains("still queued") && text.contains("it has not run"), "{text}");
+    let id = text.lines().find_map(|l| l.strip_prefix("commandId: ")).unwrap().to_string();
+    // Blender claims it: the intent leaves the queue, and no receipt is written
+    let mut store = SingleFileMessagePackBackingStore::new(&path);
+    let queued = store.pull_all().unwrap().into_iter().find(|e| e.key == format!("blender/commands/{id}")).unwrap();
+    store.delete(&queued).unwrap();
+    let waited = ctl(&path, &["wait", &id, "--timeout", "0.3"], None);
+    assert_eq!(waited.status.code(), Some(4));
+    let text = stdout(&waited);
+    assert!(text.contains("claimed the intent but wrote no receipt") && text.contains("may or may not have run"), "{text}");
+}
+
 #[test]
 fn exit_code_follows_the_receipt() {
     let dir = tempfile::tempdir().unwrap();
@@ -383,36 +404,91 @@ fn status_prints_the_snapshot_summary() {
     }
 }
 
-/// A pin, not a copy: every action the add-on dispatches is in `send --help`, and every help field
-/// name is a string the add-on source mentions. The add-on has no machine-readable action table.
+fn table() -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../surfaces/blender/brokkr_bridge/actions.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn bound(value: &Value) -> String {
+    let x = value.as_f64().unwrap();
+    if x == x.trunc() { format!("{}", x as i64) } else { format!("{x}") }
+}
+
+fn every_name(specs: &Value, out: &mut Vec<String>) {
+    for spec in specs.as_array().unwrap() {
+        out.push(spec["name"].as_str().unwrap().to_string());
+        if let Some(values) = spec["enum"].as_array() {
+            out.extend(values.iter().map(|v| v.as_str().unwrap().to_string()));
+        }
+        if let (Some(min), Some(max)) = (spec.get("minimum"), spec.get("maximum")) {
+            out.push(format!("{}..{}", bound(min), bound(max)));
+        }
+        if let Some(items) = spec.get("items") {
+            if let (Some(min), Some(max)) = (items.get("minimum"), items.get("maximum")) {
+                out.push(format!("{}..{}", bound(min), bound(max)));
+            }
+            if let Some(properties) = items.get("properties") {
+                every_name(properties, out);
+            }
+        }
+    }
+}
+
+/// Help is the embedded table, not a copy: every action, field, enum value and bound in actions.json is
+/// in `send --help`, and the help lists no action the table does not have.
 #[test]
-fn help_names_every_dispatched_action_and_only_fields_the_addon_mentions() {
-    let addon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../surfaces/blender/brokkr_bridge");
-    let source: String = ["blender_target.py", "node_actions.py", "scene_actions.py"]
-        .iter()
-        .map(|file| std::fs::read_to_string(addon.join(file)).unwrap())
-        .collect();
+fn help_names_every_action_field_enum_value_and_bound_of_the_table() {
     let help = stdout(
         &Command::new(env!("CARGO_BIN_EXE_brokkr-ctl")).args(["blender", "send", "--help"]).output().unwrap(),
     );
-    let mut dispatched: Vec<String> = source
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("if action == \""))
-        .filter_map(|rest| rest.split('"').next())
-        .map(String::from)
-        .collect();
-    let actions_line = source.lines().find(|l| l.trim_start().starts_with("ACTIONS = (\"")).unwrap();
-    dispatched.extend(actions_line.split('"').skip(1).step_by(2).map(String::from));
-    assert!(dispatched.len() >= 20, "{dispatched:?}");
-    let listed: Vec<&str> = help.lines().filter_map(|l| l.strip_prefix("  ")).filter(|l| !l.starts_with(' ')).collect();
-    for action in &dispatched {
-        assert!(listed.contains(&action.as_str()), "help lacks {action}");
+    let table = table();
+    let mut listed = Vec::new();
+    for action in table["actions"].as_array().unwrap() {
+        let name = action["name"].as_str().unwrap();
+        assert!(help.lines().any(|l| l.starts_with(&format!("  {name}: "))), "help lacks {name}");
+        let mut wanted = Vec::new();
+        every_name(&action["fields"], &mut wanted);
+        let section: Vec<&str> = help
+            .lines()
+            .skip_while(|l| !l.starts_with(&format!("  {name}: ")))
+            .skip(1)
+            .take_while(|l| l.starts_with("      "))
+            .collect();
+        let section = section.join("
+");
+        for word in wanted {
+            assert!(section.contains(&word), "{name}: help lacks {word}
+{section}");
+        }
+        listed.push(name.to_string());
     }
-    for action in &listed {
-        assert!(dispatched.iter().any(|d| d == action) || *action == "actions:", "help lists unknown {action}");
+    for line in help.lines().filter(|l| l.starts_with("  ") && !l.starts_with("   ")) {
+        let name = line.trim().split(':').next().unwrap();
+        assert!(listed.iter().any(|a| a == name), "help lists unknown {name}");
     }
-    for field in help.lines().filter_map(|l| l.strip_prefix("      ")).filter_map(|l| l.split(':').next()) {
-        assert!(source.contains(&format!("\"{field}\"")), "add-on never mentions {field}");
+    assert!(help.contains("cameraType: string PERSP|ORTHO|PANO"), "{help}");
+    assert!(help.contains("resolutionX: integer 4..16384"), "{help}");
+}
+
+#[test]
+fn an_intent_the_table_refuses_exits_1_and_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_with_receipts(dir.path(), &[("seed", "accepted")]);
+    let before = std::fs::read(&path).unwrap();
+    let cases: [(&[&str], &str); 5] = [
+        (&["send", "setCamera", "--set", "targetObjectName=\"Cam\"", "--set", "cameraType=\"CUSTOM\""], "cameraType must be one of PERSP, ORTHO, PANO."),
+        (&["send", "renderStill", "--set", "outputPath=\"a.png\"", "--set", "resolutionX=2"], "resolutionX must be between 4 and 16384."),
+        (&["send", "createObject", "--set", "bogus=1"], "createObject has no field 'bogus'"),
+        (&["send", "runPython"], "Unsupported Blender command action: runPython"),
+        (&["send", "deleteObject"], "targetObjectName is required."),
+    ];
+    for (args, message) in cases {
+        let mut args = args.to_vec();
+        args.extend(["--agent", "hands", "--no-wait"]);
+        let output = ctl(&path, &args, Some("nibu"));
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains(message), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(std::fs::read(&path).unwrap(), before, "{args:?} wrote to the store");
     }
 }
 

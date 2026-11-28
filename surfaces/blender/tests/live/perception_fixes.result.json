@@ -5,7 +5,7 @@
    "name": "window up: the region capture, source named",
    "ok": true,
    "detail": {
-    "commandId": "01a21f023e60712180b8b5afee5b2621",
+    "commandId": "01a21fe56d007f03a2355733ee33a416",
     "action": "look",
     "captureSource": "region",
     "editSelection": [],
@@ -14,15 +14,15 @@
     "editedSinceLookNote": "",
     "humanEditSeq": 0,
     "humanEditsSinceLook": 0,
-    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21f023e60712180b8b5afee5b2621.png",
-    "message": "Captured the 3D view to look/01a21f023e60712180b8b5afee5b2621.png.",
+    "lookPath": "F:\\aeth-wt\\brokkr-action-table-live\\scratch3\\out\\look\\01a21fe56d007f03a2355733ee33a416.png",
+    "message": "Captured the 3D view to look/01a21fe56d007f03a2355733ee33a416.png.",
     "note": "",
     "objectName": "",
-    "observedAt": "2026-11-27T21:56:11.107854+00:00",
+    "observedAt": "2026-11-28T02:04:19.958143+00:00",
     "requestedBy": "nibu/hands",
     "sceneUpdateSeq": 0,
     "schema": "brokkr.blender.command_receipt.v0",
-    "sessionId": "4385c8bd86ec421db23676bc4d03569f",
+    "sessionId": "f60fdb7ac4d04d6bbf6e2992d460d162",
     "status": "accepted",
     "undoLabel": ""
    }
@@ -87,7 +87,7 @@
    "name": "after her link of an object: the receipt says the attribution is coarse",
    "ok": true,
    "detail": {
-    "commandId": "01a21f02711f7571991decbd06059938",
+    "commandId": "01a21fe5a09b70728ba3f974ad47eecc",
     "action": "look",
     "captureSource": "region",
     "editSelection": [],
@@ -101,15 +101,15 @@
     "editedSinceLookNote": "Coarse: all objects flagged; editedSinceLook may name objects she did not touch.",
     "humanEditSeq": 4,
     "humanEditsSinceLook": 1,
-    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21f02711f7571991decbd06059938.png",
-    "message": "Captured the 3D view to look/01a21f02711f7571991decbd06059938.png.",
+    "lookPath": "F:\\aeth-wt\\brokkr-action-table-live\\scratch3\\out\\look\\01a21fe5a09b70728ba3f974ad47eecc.png",
+    "message": "Captured the 3D view to look/01a21fe5a09b70728ba3f974ad47eecc.png.",
     "note": "",
     "objectName": "",
-    "observedAt": "2026-11-27T21:56:23.908406+00:00",
+    "observedAt": "2026-11-28T02:04:32.629832+00:00",
     "requestedBy": "nibu/hands",
     "sceneUpdateSeq": 5,
     "schema": "brokkr.blender.command_receipt.v0",
-    "sessionId": "4385c8bd86ec421db23676bc4d03569f",
+    "sessionId": "f60fdb7ac4d04d6bbf6e2992d460d162",
     "status": "accepted",
     "undoLabel": ""
    }
@@ -118,7 +118,7 @@
    "name": "after a plain move: not coarse, only the Cube named",
    "ok": true,
    "detail": {
-    "commandId": "01a21f027a1873a1a21df913136a4d49",
+    "commandId": "01a21fe5a8a677439cb3f76df5eed508",
     "action": "look",
     "captureSource": "region",
     "editSelection": [],
@@ -129,15 +129,15 @@
     "editedSinceLookNote": "",
     "humanEditSeq": 5,
     "humanEditsSinceLook": 1,
-    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21f027a1873a1a21df913136a4d49.png",
-    "message": "Captured the 3D view to look/01a21f027a1873a1a21df913136a4d49.png.",
+    "lookPath": "F:\\aeth-wt\\brokkr-action-table-live\\scratch3\\out\\look\\01a21fe5a8a677439cb3f76df5eed508.png",
+    "message": "Captured the 3D view to look/01a21fe5a8a677439cb3f76df5eed508.png.",
     "note": "",
     "objectName": "",
-    "observedAt": "2026-11-27T21:56:26.306053+00:00",
+    "observedAt": "2026-11-28T02:04:34.918968+00:00",
     "requestedBy": "nibu/hands",
     "sceneUpdateSeq": 6,
     "schema": "brokkr.blender.command_receipt.v0",
-    "sessionId": "4385c8bd86ec421db23676bc4d03569f",
+    "sessionId": "f60fdb7ac4d04d6bbf6e2992d460d162",
     "status": "accepted",
     "undoLabel": ""
    }
@@ -146,7 +146,7 @@
    "name": "after her undo: coarse",
    "ok": true,
    "detail": {
-    "commandId": "01a21f027ec27dd0bda5c62b0974531a",
+    "commandId": "01a21fe5ad537f33846b930d41821f0e",
     "action": "look",
     "captureSource": "region",
     "editSelection": [],
@@ -159,15 +159,15 @@
     "editedSinceLookNote": "Coarse: all objects flagged; editedSinceLook may name objects she did not touch.",
     "humanEditSeq": 7,
     "humanEditsSinceLook": 2,
-    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21f027ec27dd0bda5c62b0974531a.png",
-    "message": "Captured the 3D view to look/01a21f027ec27dd0bda5c62b0974531a.png.",
+    "lookPath": "F:\\aeth-wt\\brokkr-action-table-live\\scratch3\\out\\look\\01a21fe5ad537f33846b930d41821f0e.png",
+    "message": "Captured the 3D view to look/01a21fe5ad537f33846b930d41821f0e.png.",
     "note": "",
     "objectName": "",
-    "observedAt": "2026-11-27T21:56:27.505456+00:00",
+    "observedAt": "2026-11-28T02:04:36.080195+00:00",
     "requestedBy": "nibu/hands",
     "sceneUpdateSeq": 7,
     "schema": "brokkr.blender.command_receipt.v0",
-    "sessionId": "4385c8bd86ec421db23676bc4d03569f",
+    "sessionId": "f60fdb7ac4d04d6bbf6e2992d460d162",
     "status": "accepted",
     "undoLabel": ""
    }
@@ -186,21 +186,21 @@
    "ok": true,
    "detail": {
     "new": [
-     221,
-     191,
-     185,
-     197,
-     193
+     262,
+     192,
+     187,
+     188,
+     187
     ],
     "old": [
-     977,
-     950,
-     974,
-     1059,
-     956
+     1044,
+     1060,
+     1010,
+     1044,
+     1313
     ],
-    "new_median": 193,
-    "old_median": 974
+    "new_median": 188,
+    "old_median": 1044
    }
   },
   {
@@ -215,7 +215,7 @@
   ],
   "minimised": {
    "a": {
-    "commandId": "01a21f02458877a186fe6a31fe3b32d6",
+    "commandId": "01a21fe575527fa0b4a36ecdbdd38ae6",
     "action": "look",
     "captureSource": "offscreen",
     "editSelection": [],
@@ -224,20 +224,20 @@
     "editedSinceLookNote": "",
     "humanEditSeq": 0,
     "humanEditsSinceLook": 0,
-    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21f02458877a186fe6a31fe3b32d6.png",
-    "message": "Captured the 3D view to look/01a21f02458877a186fe6a31fe3b32d6.png.",
+    "lookPath": "F:\\aeth-wt\\brokkr-action-table-live\\scratch3\\out\\look\\01a21fe575527fa0b4a36ecdbdd38ae6.png",
+    "message": "Captured the 3D view to look/01a21fe575527fa0b4a36ecdbdd38ae6.png.",
     "note": "",
     "objectName": "",
-    "observedAt": "2026-11-27T21:56:13.275722+00:00",
+    "observedAt": "2026-11-28T02:04:22.160175+00:00",
     "requestedBy": "nibu/hands",
     "sceneUpdateSeq": 0,
     "schema": "brokkr.blender.command_receipt.v0",
-    "sessionId": "4385c8bd86ec421db23676bc4d03569f",
+    "sessionId": "f60fdb7ac4d04d6bbf6e2992d460d162",
     "status": "accepted",
     "undoLabel": ""
    },
    "b": {
-    "commandId": "01a21f024b1876d0a4ec6281a49404a2",
+    "commandId": "01a21fe57bb173238bf0f2419a61ec46",
     "action": "look",
     "captureSource": "offscreen",
     "editSelection": [],
@@ -248,15 +248,15 @@
     "editedSinceLookNote": "",
     "humanEditSeq": 1,
     "humanEditsSinceLook": 1,
-    "lookPath": "F:\\aeth-wt\\brokkr-live-5.scratch\\out\\look\\01a21f024b1876d0a4ec6281a49404a2.png",
-    "message": "Captured the 3D view to look/01a21f024b1876d0a4ec6281a49404a2.png.",
+    "lookPath": "F:\\aeth-wt\\brokkr-action-table-live\\scratch3\\out\\look\\01a21fe57bb173238bf0f2419a61ec46.png",
+    "message": "Captured the 3D view to look/01a21fe57bb173238bf0f2419a61ec46.png.",
     "note": "",
     "objectName": "",
-    "observedAt": "2026-11-27T21:56:14.485857+00:00",
+    "observedAt": "2026-11-28T02:04:23.398210+00:00",
     "requestedBy": "nibu/hands",
     "sceneUpdateSeq": 1,
     "schema": "brokkr.blender.command_receipt.v0",
-    "sessionId": "4385c8bd86ec421db23676bc4d03569f",
+    "sessionId": "f60fdb7ac4d04d6bbf6e2992d460d162",
     "status": "accepted",
     "undoLabel": ""
    },
@@ -271,27 +271,27 @@
   "edit_selection_parts_ms": {
    "from_edit_mesh": 0.0,
    "totals": 0.0,
-   "verts": 24.7,
-   "edges": 79.6,
-   "faces": 33.2
+   "verts": 27.4,
+   "edges": 70.9,
+   "faces": 27.4
   },
   "edit_selection_ms": {
    "new": [
-    221,
-    191,
-    185,
-    197,
-    193
+    262,
+    192,
+    187,
+    188,
+    187
    ],
    "old": [
-    977,
-    950,
-    974,
-    1059,
-    956
+    1044,
+    1060,
+    1010,
+    1044,
+    1313
    ],
-   "new_median": 193,
-   "old_median": 974
+   "new_median": 188,
+   "old_median": 1044
   }
  },
  "ok": true

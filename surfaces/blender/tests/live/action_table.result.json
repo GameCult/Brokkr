@@ -1,0 +1,2543 @@
+{
+ "blender": "5.3.0",
+ "module": "bl_ext.user_default.brokkr_bridge",
+ "checks": [
+  {
+   "name": "every action of actions.json has a live sample and no sample names an action the table lacks",
+   "ok": true,
+   "detail": [
+    [],
+    []
+   ]
+  },
+  {
+   "name": "createObject: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0001",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0001",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:36:27.076161+00:00"
+   }
+  },
+  {
+   "name": "createObject: 22 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "createObject: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "createObject: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "createObject: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Cube",
+     "Light"
+    ],
+    "was": [
+     "Camera",
+     "Cube",
+     "Light"
+    ]
+   }
+  },
+  {
+   "name": "createObject: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0024",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "LiveCube",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0024",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:36:32.724431+00:00"
+   }
+  },
+  {
+   "name": "createObject: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: createObject ive-0024"
+  },
+  {
+   "name": "createObject: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "createObject: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "deleteObject: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0026",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0026",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:36:36.860973+00:00"
+   }
+  },
+  {
+   "name": "deleteObject: 3 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "deleteObject: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "deleteObject: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "deleteObject: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube",
+     "LiveDoomed"
+    ],
+    "was": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube",
+     "LiveDoomed"
+    ]
+   }
+  },
+  {
+   "name": "deleteObject: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0030",
+    "action": "deleteObject",
+    "status": "accepted",
+    "message": "Blender object deleted.",
+    "objectName": "LiveDoomed",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: deleteObject ive-0030",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:36:41.174327+00:00"
+   }
+  },
+  {
+   "name": "deleteObject: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: deleteObject ive-0030"
+  },
+  {
+   "name": "deleteObject: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "deleteObject: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectTransform: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0031",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0031",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:36:43.258961+00:00"
+   }
+  },
+  {
+   "name": "setObjectTransform: 21 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setObjectTransform: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setObjectTransform: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectTransform: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ],
+    "was": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ]
+   }
+  },
+  {
+   "name": "setObjectTransform: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0053",
+    "action": "setObjectTransform",
+    "status": "accepted",
+    "message": "Blender object transform updated.",
+    "objectName": "LiveCube",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: setObjectTransform ive-0053",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:36:49.152690+00:00"
+   }
+  },
+  {
+   "name": "setObjectTransform: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: setObjectTransform ive-0053"
+  },
+  {
+   "name": "setObjectTransform: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectTransform: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectVisibility: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0054",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0054",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:36:51.255025+00:00"
+   }
+  },
+  {
+   "name": "setObjectVisibility: 4 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setObjectVisibility: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setObjectVisibility: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectVisibility: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ],
+    "was": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ]
+   }
+  },
+  {
+   "name": "setObjectVisibility: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0059",
+    "action": "setObjectVisibility",
+    "status": "accepted",
+    "message": "Blender object visibility updated.",
+    "objectName": "LiveCube",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: setObjectVisibility ive-0059",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:36:55.787695+00:00"
+   }
+  },
+  {
+   "name": "setObjectVisibility: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: setObjectVisibility ive-0059"
+  },
+  {
+   "name": "setObjectVisibility: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectVisibility: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectParent: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0060",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0060",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:36:57.891977+00:00"
+   }
+  },
+  {
+   "name": "setObjectParent: 4 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setObjectParent: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setObjectParent: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectParent: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ],
+    "was": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ]
+   }
+  },
+  {
+   "name": "setObjectParent: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0065",
+    "action": "setObjectParent",
+    "status": "accepted",
+    "message": "Blender object parent updated.",
+    "objectName": "LiveCube",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: setObjectParent ive-0065",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:37:02.443984+00:00"
+   }
+  },
+  {
+   "name": "setObjectParent: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: setObjectParent ive-0065"
+  },
+  {
+   "name": "setObjectParent: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectParent: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectCustomProperty: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0066",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0066",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:37:04.556676+00:00"
+   }
+  },
+  {
+   "name": "setObjectCustomProperty: 5 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setObjectCustomProperty: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setObjectCustomProperty: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectCustomProperty: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ],
+    "was": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ]
+   }
+  },
+  {
+   "name": "setObjectCustomProperty: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0072",
+    "action": "setObjectCustomProperty",
+    "status": "accepted",
+    "message": "Blender custom property updated.",
+    "objectName": "LiveCube",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: setObjectCustomProperty ive-0072",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:37:09.259197+00:00"
+   }
+  },
+  {
+   "name": "setObjectCustomProperty: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: setObjectCustomProperty ive-0072"
+  },
+  {
+   "name": "setObjectCustomProperty: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectCustomProperty: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "selectObject: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0073",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0073",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:37:11.382979+00:00"
+   }
+  },
+  {
+   "name": "selectObject: 4 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "selectObject: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "selectObject: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "selectObject: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ],
+    "was": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ]
+   }
+  },
+  {
+   "name": "selectObject: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0078",
+    "action": "selectObject",
+    "status": "accepted",
+    "message": "Blender object selected.",
+    "objectName": "Camera",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: selectObject ive-0078",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:37:16.017922+00:00"
+   }
+  },
+  {
+   "name": "selectObject: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: selectObject ive-0078"
+  },
+  {
+   "name": "selectObject: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "selectObject: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "assignMaterial: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0079",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0079",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:37:18.151455+00:00"
+   }
+  },
+  {
+   "name": "assignMaterial: 10 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "assignMaterial: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "assignMaterial: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "assignMaterial: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ],
+    "was": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ]
+   }
+  },
+  {
+   "name": "assignMaterial: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0090",
+    "action": "assignMaterial",
+    "status": "accepted",
+    "message": "Blender material assigned.",
+    "objectName": "LiveCube",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: assignMaterial ive-0090",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:37:23.926592+00:00"
+   }
+  },
+  {
+   "name": "assignMaterial: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: assignMaterial ive-0090"
+  },
+  {
+   "name": "assignMaterial: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "assignMaterial: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "exportGltf: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0091",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0091",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:37:26.063118+00:00"
+   }
+  },
+  {
+   "name": "exportGltf: 9 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "exportGltf: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "exportGltf: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "exportGltf: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ],
+    "was": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ]
+   }
+  },
+  {
+   "name": "exportGltf: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0102",
+    "action": "exportGltf",
+    "status": "accepted",
+    "message": "Exported glTF to F:\\aeth-wt\\brokkr-action-table-live\\scratch\\out\\live.glb (5028 bytes).",
+    "objectName": "",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:37:33.358972+00:00"
+   }
+  },
+  {
+   "name": "exportGltf: changesScene is false, so no undoLabel",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "exportGltf: it pushed no undo step (one undo reverts the canary before it)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "importGltf: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0103",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0103",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:37:35.528127+00:00"
+   }
+  },
+  {
+   "name": "importGltf: 3 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "importGltf: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "importGltf: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "importGltf: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ],
+    "was": [
+     "Camera",
+     "Cube",
+     "Light",
+     "LiveCube"
+    ]
+   }
+  },
+  {
+   "name": "importGltf: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0107",
+    "action": "importGltf",
+    "status": "accepted",
+    "message": "Imported 3 object(s) from live.glb.",
+    "objectName": "Canary2",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: importGltf ive-0107",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:37:40.218377+00:00"
+   }
+  },
+  {
+   "name": "importGltf: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: importGltf ive-0107"
+  },
+  {
+   "name": "importGltf: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "importGltf: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setCamera: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0108",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0108",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:37:42.369543+00:00"
+   }
+  },
+  {
+   "name": "setCamera: 20 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setCamera: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setCamera: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setCamera: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ],
+    "was": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ]
+   }
+  },
+  {
+   "name": "setCamera: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0129",
+    "action": "setCamera",
+    "status": "accepted",
+    "message": "Blender camera updated.",
+    "objectName": "Camera",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: setCamera ive-0129",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:37:54.650323+00:00"
+   }
+  },
+  {
+   "name": "setCamera: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: setCamera ive-0129"
+  },
+  {
+   "name": "setCamera: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setCamera: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setLight: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0130",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0130",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:37:56.820173+00:00"
+   }
+  },
+  {
+   "name": "setLight: 14 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setLight: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setLight: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setLight: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ],
+    "was": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ]
+   }
+  },
+  {
+   "name": "setLight: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0145",
+    "action": "setLight",
+    "status": "accepted",
+    "message": "Blender light updated.",
+    "objectName": "Light",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: setLight ive-0145",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:38:05.386213+00:00"
+   }
+  },
+  {
+   "name": "setLight: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: setLight ive-0145"
+  },
+  {
+   "name": "setLight: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setLight: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setWorld: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0146",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0146",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:38:07.578985+00:00"
+   }
+  },
+  {
+   "name": "setWorld: 11 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setWorld: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setWorld: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setWorld: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ],
+    "was": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ]
+   }
+  },
+  {
+   "name": "setWorld: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0158",
+    "action": "setWorld",
+    "status": "accepted",
+    "message": "Blender world updated.",
+    "objectName": "World",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: setWorld ive-0158",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:38:14.740238+00:00"
+   }
+  },
+  {
+   "name": "setWorld: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: setWorld ive-0158"
+  },
+  {
+   "name": "setWorld: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setWorld: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "renderStill: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0159",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0159",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:38:16.953350+00:00"
+   }
+  },
+  {
+   "name": "renderStill: 12 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "renderStill: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "renderStill: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "renderStill: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ],
+    "was": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ]
+   }
+  },
+  {
+   "name": "renderStill: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0173",
+    "action": "renderStill",
+    "status": "accepted",
+    "message": "Rendered still to live.png.",
+    "objectName": "Scene",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:38:28.064380+00:00"
+   }
+  },
+  {
+   "name": "renderStill: changesScene is false, so no undoLabel",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "renderStill: it pushed no undo step (one undo reverts the canary before it)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "look: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0174",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0174",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:38:31.281935+00:00"
+   }
+  },
+  {
+   "name": "look: 1 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "look: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "look: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "look: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ],
+    "was": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ]
+   }
+  },
+  {
+   "name": "look: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0177",
+    "action": "look",
+    "status": "accepted",
+    "message": "Captured the 3D view to look/live-0177.png.",
+    "objectName": "",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "",
+    "lookPath": "F:\\aeth-wt\\brokkr-action-table-live\\scratch\\out\\look\\live-0177.png",
+    "observedAt": "2026-11-28T02:38:37.045877+00:00",
+    "captureSource": "region",
+    "sceneUpdateSeq": 95,
+    "sessionId": "0cc3e9cdaf454a249a30cc24e617581c",
+    "humanEditSeq": 83,
+    "humanEditsSinceLook": 83,
+    "editedSinceLook": [
+     "Camera",
+     "Canary2",
+     "Canary2.001",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001",
+     "LiveDoomed"
+    ],
+    "editedSinceLookCoarse": true,
+    "editedSinceLookNote": "Coarse: undo or redo flags all objects; editedSinceLook may name objects she did not touch.",
+    "editSelection": []
+   }
+  },
+  {
+   "name": "look: changesScene is false, so no undoLabel",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "look: it pushed no undo step (one undo reverts the canary before it)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "createNodeGroup: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0178",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0178",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:38:39.309535+00:00"
+   }
+  },
+  {
+   "name": "createNodeGroup: 14 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "createNodeGroup: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "createNodeGroup: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "createNodeGroup: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ],
+    "was": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ]
+   }
+  },
+  {
+   "name": "createNodeGroup: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0193",
+    "action": "createNodeGroup",
+    "status": "accepted",
+    "message": "Created node group; interface identifiers: input Geometry=Socket_0, output Geometry=Socket_1, input Count=Socket_2",
+    "objectName": "LiveG",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createNodeGroup ive-0193",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:38:51.073058+00:00"
+   }
+  },
+  {
+   "name": "createNodeGroup: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: createNodeGroup ive-0193"
+  },
+  {
+   "name": "createNodeGroup: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "createNodeGroup: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "addNode: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0194",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0194",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:38:53.324909+00:00"
+   }
+  },
+  {
+   "name": "addNode: 28 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "addNode: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "addNode: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "addNode: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ],
+    "was": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ]
+   }
+  },
+  {
+   "name": "addNode: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0223",
+    "action": "addNode",
+    "status": "accepted",
+    "message": "Node added.",
+    "objectName": "m1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: addNode ive-0223",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:39:29.096510+00:00"
+   }
+  },
+  {
+   "name": "addNode: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: addNode ive-0223"
+  },
+  {
+   "name": "addNode: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "addNode: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "linkSockets: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0224",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0224",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:39:31.428197+00:00"
+   }
+  },
+  {
+   "name": "linkSockets: 22 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "linkSockets: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "linkSockets: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "linkSockets: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ],
+    "was": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ]
+   }
+  },
+  {
+   "name": "linkSockets: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0247",
+    "action": "linkSockets",
+    "status": "accepted",
+    "message": "Linked gin.Socket_0 -> gout.Socket_1.",
+    "objectName": "LiveG",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: linkSockets ive-0247",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:39:59.079008+00:00"
+   }
+  },
+  {
+   "name": "linkSockets: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: linkSockets ive-0247"
+  },
+  {
+   "name": "linkSockets: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "linkSockets: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "unlinkSockets: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0248",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0248",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:40:01.374248+00:00"
+   }
+  },
+  {
+   "name": "unlinkSockets: 20 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "unlinkSockets: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "unlinkSockets: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "unlinkSockets: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ],
+    "was": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ]
+   }
+  },
+  {
+   "name": "unlinkSockets: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0269",
+    "action": "unlinkSockets",
+    "status": "accepted",
+    "message": "Removed 1 link(s).",
+    "objectName": "LiveG",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: unlinkSockets ive-0269",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:40:29.839429+00:00"
+   }
+  },
+  {
+   "name": "unlinkSockets: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: unlinkSockets ive-0269"
+  },
+  {
+   "name": "unlinkSockets: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "unlinkSockets: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "removeNode: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0270",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0270",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:40:32.156639+00:00"
+   }
+  },
+  {
+   "name": "removeNode: 13 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "removeNode: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "removeNode: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "removeNode: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ],
+    "was": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ]
+   }
+  },
+  {
+   "name": "removeNode: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0284",
+    "action": "removeNode",
+    "status": "accepted",
+    "message": "Node removed.",
+    "objectName": "m1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: removeNode ive-0284",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:40:48.986174+00:00"
+   }
+  },
+  {
+   "name": "removeNode: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: removeNode ive-0284"
+  },
+  {
+   "name": "removeNode: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "removeNode: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "addModifier: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0285",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0285",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:40:51.316429+00:00"
+   }
+  },
+  {
+   "name": "addModifier: 16 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "addModifier: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "addModifier: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "addModifier: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ],
+    "was": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ]
+   }
+  },
+  {
+   "name": "addModifier: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0302",
+    "action": "addModifier",
+    "status": "accepted",
+    "message": "Geometry Nodes modifier set.",
+    "objectName": "LiveCube",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: addModifier ive-0302",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:41:12.934572+00:00"
+   }
+  },
+  {
+   "name": "addModifier: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: addModifier ive-0302"
+  },
+  {
+   "name": "addModifier: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "addModifier: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setModifierInput: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0303",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0303",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:41:15.376364+00:00"
+   }
+  },
+  {
+   "name": "setModifierInput: 7 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setModifierInput: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "setModifierInput: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setModifierInput: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ],
+    "was": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ]
+   }
+  },
+  {
+   "name": "setModifierInput: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0311",
+    "action": "setModifierInput",
+    "status": "accepted",
+    "message": "Modifier input Count set.",
+    "objectName": "LiveCube",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: setModifierInput ive-0311",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:41:23.279634+00:00"
+   }
+  },
+  {
+   "name": "setModifierInput: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: setModifierInput ive-0311"
+  },
+  {
+   "name": "removeModifier: the canary is accepted with one undoLabel",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0312",
+    "action": "createObject",
+    "status": "accepted",
+    "message": "Blender object created.",
+    "objectName": "Canary1",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0312",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:41:25.653006+00:00"
+   }
+  },
+  {
+   "name": "removeModifier: 7 table-generated malformed intents are each denied",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "removeModifier: a denied intent carries no undoLabel",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "removeModifier: the scene is unchanged by the malformed intents",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "removeModifier: no malformed intent added an undo step (one undo reverts the canary before them)",
+   "ok": true,
+   "detail": {
+    "names": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ],
+    "was": [
+     "Camera",
+     "Canary2",
+     "Cube",
+     "Cube.001",
+     "Light",
+     "LiveCube",
+     "LiveCube.001"
+    ]
+   }
+  },
+  {
+   "name": "removeModifier: the valid intent is accepted",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-0320",
+    "action": "removeModifier",
+    "status": "accepted",
+    "message": "Modifier removed.",
+    "objectName": "LiveCube",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: removeModifier ive-0320",
+    "lookPath": "",
+    "observedAt": "2026-11-28T02:41:34.791771+00:00"
+   }
+  },
+  {
+   "name": "removeModifier: changesScene is true, so the receipt carries an undoLabel",
+   "ok": true,
+   "detail": "Brokkr nibu/hands: removeModifier ive-0320"
+  },
+  {
+   "name": "removeModifier: one undo restores the scene to before the intent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "removeModifier: redo brings the intent's result back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "claim-first: with one receipt write failing, the intent ran exactly once and its receipt was written by the next drain",
+   "ok": true,
+   "detail": {
+    "raised": 1,
+    "objects": [
+     "FlakyCube"
+    ],
+    "receipt": "accepted"
+   }
+  },
+  {
+   "name": "the queue is empty and the add-on's drain reports no error",
+   "ok": true,
+   "detail": [
+    [],
+    ""
+   ]
+  }
+ ],
+ "actions": {
+  "createObject": {
+   "changesScene": true,
+   "malformed": 22,
+   "messages": {
+    "unknown field": "createObject has no field 'zzUnknown'; its fields: objectType, name, location, size, meshType, lightType, emptyDisplayType.",
+    "objectType: wrong type": "objectType must be a string.",
+    "objectType: enum miss": "objectType must be one of MESH, LIGHT, CAMERA, EMPTY.",
+    "name: wrong type": "name must be a string.",
+    "location: wrong type": "location must be an array.",
+    "location: below minItems": "location must have at least 3 items.",
+    "location: above maxItems": "location must have at most 3 items.",
+    "location: item above maximum": "location[0] must be between -1000000000 and 1000000000.",
+    "location: item below minimum": "location[0] must be between -1000000000 and 1000000000.",
+    "location: item wrong type": "location[0] must be a finite number.",
+    "size: wrong type": "size must be a finite number.",
+    "size: above maximum": "size must be between 0.001 and 1000000.",
+    "size: below minimum": "size must be between 0.001 and 1000000.",
+    "meshType: wrong type": "meshType must be a string.",
+    "meshType: enum miss": "meshType must be one of CUBE.",
+    "meshType: only applies to objectType in ['MESH']": "meshType applies only when objectType is one of MESH.",
+    "lightType: wrong type": "lightType applies only when objectType is one of LIGHT.",
+    "lightType: enum miss": "lightType applies only when objectType is one of LIGHT.",
+    "lightType: only applies to objectType in ['LIGHT']": "lightType applies only when objectType is one of LIGHT.",
+    "emptyDisplayType: wrong type": "emptyDisplayType applies only when objectType is one of EMPTY.",
+    "emptyDisplayType: enum miss": "emptyDisplayType applies only when objectType is one of EMPTY.",
+    "emptyDisplayType: only applies to objectType in ['EMPTY']": "emptyDisplayType applies only when objectType is one of EMPTY."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Blender object created.",
+    "undoLabel": "Brokkr nibu/hands: createObject ive-0024"
+   }
+  },
+  "deleteObject": {
+   "changesScene": true,
+   "malformed": 3,
+   "messages": {
+    "unknown field": "deleteObject has no field 'zzUnknown'; its fields: targetObjectName.",
+    "targetObjectName: wrong type": "targetObjectName must be a string.",
+    "targetObjectName: required missing": "targetObjectName is required."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Blender object deleted.",
+    "undoLabel": "Brokkr nibu/hands: deleteObject ive-0030"
+   }
+  },
+  "setObjectTransform": {
+   "changesScene": true,
+   "malformed": 21,
+   "messages": {
+    "unknown field": "setObjectTransform has no field 'zzUnknown'; its fields: targetObjectName, location, rotationEuler, scale.",
+    "targetObjectName: wrong type": "targetObjectName must be a string.",
+    "targetObjectName: required missing": "targetObjectName is required.",
+    "location: wrong type": "location must be an array.",
+    "location: below minItems": "location must have at least 3 items.",
+    "location: above maxItems": "location must have at most 3 items.",
+    "location: item above maximum": "location[0] must be between -1000000000 and 1000000000.",
+    "location: item below minimum": "location[0] must be between -1000000000 and 1000000000.",
+    "location: item wrong type": "location[0] must be a finite number.",
+    "rotationEuler: wrong type": "rotationEuler must be an array.",
+    "rotationEuler: below minItems": "rotationEuler must have at least 3 items.",
+    "rotationEuler: above maxItems": "rotationEuler must have at most 3 items.",
+    "rotationEuler: item above maximum": "rotationEuler[0] must be between -1000000000 and 1000000000.",
+    "rotationEuler: item below minimum": "rotationEuler[0] must be between -1000000000 and 1000000000.",
+    "rotationEuler: item wrong type": "rotationEuler[0] must be a finite number.",
+    "scale: wrong type": "scale must be an array.",
+    "scale: below minItems": "scale must have at least 3 items.",
+    "scale: above maxItems": "scale must have at most 3 items.",
+    "scale: item above maximum": "scale[0] must be between -1000000000 and 1000000000.",
+    "scale: item below minimum": "scale[0] must be between -1000000000 and 1000000000.",
+    "scale: item wrong type": "scale[0] must be a finite number."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Blender object transform updated.",
+    "undoLabel": "Brokkr nibu/hands: setObjectTransform ive-0053"
+   }
+  },
+  "setObjectVisibility": {
+   "changesScene": true,
+   "malformed": 4,
+   "messages": {
+    "unknown field": "setObjectVisibility has no field 'zzUnknown'; its fields: targetObjectName, visible.",
+    "targetObjectName: wrong type": "targetObjectName must be a string.",
+    "targetObjectName: required missing": "targetObjectName is required.",
+    "visible: wrong type": "visible must be true or false."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Blender object visibility updated.",
+    "undoLabel": "Brokkr nibu/hands: setObjectVisibility ive-0059"
+   }
+  },
+  "setObjectParent": {
+   "changesScene": true,
+   "malformed": 4,
+   "messages": {
+    "unknown field": "setObjectParent has no field 'zzUnknown'; its fields: targetObjectName, parentObjectName.",
+    "targetObjectName: wrong type": "targetObjectName must be a string.",
+    "targetObjectName: required missing": "targetObjectName is required.",
+    "parentObjectName: wrong type": "parentObjectName must be a string."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Blender object parent updated.",
+    "undoLabel": "Brokkr nibu/hands: setObjectParent ive-0065"
+   }
+  },
+  "setObjectCustomProperty": {
+   "changesScene": true,
+   "malformed": 5,
+   "messages": {
+    "unknown field": "setObjectCustomProperty has no field 'zzUnknown'; its fields: targetObjectName, propertyName, value.",
+    "targetObjectName: wrong type": "targetObjectName must be a string.",
+    "targetObjectName: required missing": "targetObjectName is required.",
+    "propertyName: wrong type": "propertyName must be a string.",
+    "value: required missing": "value is required."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Blender custom property updated.",
+    "undoLabel": "Brokkr nibu/hands: setObjectCustomProperty ive-0072"
+   }
+  },
+  "selectObject": {
+   "changesScene": true,
+   "malformed": 4,
+   "messages": {
+    "unknown field": "selectObject has no field 'zzUnknown'; its fields: targetObjectName, clearSelection.",
+    "targetObjectName: wrong type": "targetObjectName must be a string.",
+    "targetObjectName: required missing": "targetObjectName is required.",
+    "clearSelection: wrong type": "clearSelection must be true or false."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Blender object selected.",
+    "undoLabel": "Brokkr nibu/hands: selectObject ive-0078"
+   }
+  },
+  "assignMaterial": {
+   "changesScene": true,
+   "malformed": 10,
+   "messages": {
+    "unknown field": "assignMaterial has no field 'zzUnknown'; its fields: targetObjectName, materialName, color.",
+    "targetObjectName: wrong type": "targetObjectName must be a string.",
+    "targetObjectName: required missing": "targetObjectName is required.",
+    "materialName: wrong type": "materialName must be a string.",
+    "color: wrong type": "color must be an array.",
+    "color: below minItems": "color must have at least 3 items.",
+    "color: above maxItems": "color must have at most 4 items.",
+    "color: item above maximum": "color[0] must be between 0 and 1.",
+    "color: item below minimum": "color[0] must be between 0 and 1.",
+    "color: item wrong type": "color[0] must be a finite number."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Blender material assigned.",
+    "undoLabel": "Brokkr nibu/hands: assignMaterial ive-0090"
+   }
+  },
+  "exportGltf": {
+   "changesScene": false,
+   "malformed": 9,
+   "messages": {
+    "unknown field": "exportGltf has no field 'zzUnknown'; its fields: filepath, extras, yUp, applyModifiers, selection.",
+    "filepath: wrong type": "filepath must be a string.",
+    "filepath: required missing": "filepath is required.",
+    "extras: wrong type": "extras must be true or false.",
+    "yUp: wrong type": "yUp must be true or false.",
+    "applyModifiers: wrong type": "applyModifiers must be true or false.",
+    "selection: wrong type": "selection must be an array.",
+    "selection: below minItems": "selection must have at least 1 items.",
+    "selection: item wrong type": "selection[0] must be a string."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Exported glTF to F:\\aeth-wt\\brokkr-action-table-live\\scratch\\out\\live.glb (5028 bytes).",
+    "undoLabel": ""
+   }
+  },
+  "importGltf": {
+   "changesScene": true,
+   "malformed": 3,
+   "messages": {
+    "unknown field": "importGltf has no field 'zzUnknown'; its fields: filepath.",
+    "filepath: wrong type": "filepath must be a string.",
+    "filepath: required missing": "filepath is required."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Imported 3 object(s) from live.glb.",
+    "undoLabel": "Brokkr nibu/hands: importGltf ive-0107"
+   }
+  },
+  "setCamera": {
+   "changesScene": true,
+   "malformed": 20,
+   "messages": {
+    "unknown field": "setCamera has no field 'zzUnknown'; its fields: targetObjectName, lens, cameraType, orthoScale, clipStart, clipEnd, panoramaType, active.",
+    "targetObjectName: wrong type": "targetObjectName must be a string.",
+    "targetObjectName: required missing": "targetObjectName is required.",
+    "lens: wrong type": "lens must be a finite number.",
+    "lens: above maximum": "lens must be between 1 and 5000.",
+    "lens: below minimum": "lens must be between 1 and 5000.",
+    "cameraType: wrong type": "cameraType must be a string.",
+    "cameraType: enum miss": "cameraType must be one of PERSP, ORTHO, PANO.",
+    "orthoScale: wrong type": "orthoScale must be a finite number.",
+    "orthoScale: above maximum": "orthoScale must be between 0.001 and 100000.",
+    "orthoScale: below minimum": "orthoScale must be between 0.001 and 100000.",
+    "clipStart: wrong type": "clipStart must be a finite number.",
+    "clipStart: above maximum": "clipStart must be between 0.0001 and 1000000.",
+    "clipStart: below minimum": "clipStart must be between 0.0001 and 1000000.",
+    "clipEnd: wrong type": "clipEnd must be a finite number.",
+    "clipEnd: above maximum": "clipEnd must be between 0.001 and 10000000.",
+    "clipEnd: below minimum": "clipEnd must be between 0.001 and 10000000.",
+    "panoramaType: wrong type": "panoramaType must be a string.",
+    "panoramaType: enum miss": "panoramaType must be one of EQUIRECTANGULAR, EQUIANGULAR_CUBEMAP_FACE, MIRRORBALL, FISHEYE_EQUIDISTANT, FISHEYE_EQUISOLID, FISHEYE_LENS_POLYNOMIAL, CENTRAL_CYLINDRICAL.",
+    "active: wrong type": "active must be true or false."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Blender camera updated.",
+    "undoLabel": "Brokkr nibu/hands: setCamera ive-0129"
+   }
+  },
+  "setLight": {
+   "changesScene": true,
+   "malformed": 14,
+   "messages": {
+    "unknown field": "setLight has no field 'zzUnknown'; its fields: targetObjectName, energy, color, lightType.",
+    "targetObjectName: wrong type": "targetObjectName must be a string.",
+    "targetObjectName: required missing": "targetObjectName is required.",
+    "energy: wrong type": "energy must be a finite number.",
+    "energy: above maximum": "energy must be between 0 and 10000000.",
+    "energy: below minimum": "energy must be between 0 and 10000000.",
+    "color: wrong type": "color must be an array.",
+    "color: below minItems": "color must have at least 3 items.",
+    "color: above maxItems": "color must have at most 3 items.",
+    "color: item above maximum": "color[0] must be between 0 and 1.",
+    "color: item below minimum": "color[0] must be between 0 and 1.",
+    "color: item wrong type": "color[0] must be a finite number.",
+    "lightType: wrong type": "lightType must be a string.",
+    "lightType: enum miss": "lightType must be one of POINT, SUN, SPOT, AREA."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Blender light updated.",
+    "undoLabel": "Brokkr nibu/hands: setLight ive-0145"
+   }
+  },
+  "setWorld": {
+   "changesScene": true,
+   "malformed": 11,
+   "messages": {
+    "unknown field": "setWorld has no field 'zzUnknown'; its fields: worldName, color, strength.",
+    "worldName: wrong type": "worldName must be a string.",
+    "color: wrong type": "color must be an array.",
+    "color: below minItems": "color must have at least 3 items.",
+    "color: above maxItems": "color must have at most 3 items.",
+    "color: item above maximum": "color[0] must be between 0 and 1.",
+    "color: item below minimum": "color[0] must be between 0 and 1.",
+    "color: item wrong type": "color[0] must be a finite number.",
+    "strength: wrong type": "strength must be a finite number.",
+    "strength: above maximum": "strength must be between 0 and 1000000.",
+    "strength: below minimum": "strength must be between 0 and 1000000."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Blender world updated.",
+    "undoLabel": "Brokkr nibu/hands: setWorld ive-0158"
+   }
+  },
+  "renderStill": {
+   "changesScene": false,
+   "malformed": 12,
+   "messages": {
+    "unknown field": "renderStill has no field 'zzUnknown'; its fields: outputPath, engine, resolutionX, resolutionY, cameraName.",
+    "outputPath: wrong type": "outputPath must be a string.",
+    "outputPath: required missing": "outputPath is required.",
+    "engine: wrong type": "engine must be a string.",
+    "engine: below minLength": "engine must have at least 1 characters.",
+    "resolutionX: wrong type": "resolutionX must be a whole number.",
+    "resolutionX: above maximum": "resolutionX must be between 4 and 16384.",
+    "resolutionX: below minimum": "resolutionX must be between 4 and 16384.",
+    "resolutionY: wrong type": "resolutionY must be a whole number.",
+    "resolutionY: above maximum": "resolutionY must be between 4 and 16384.",
+    "resolutionY: below minimum": "resolutionY must be between 4 and 16384.",
+    "cameraName: wrong type": "cameraName must be a string."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Rendered still to live.png.",
+    "undoLabel": ""
+   }
+  },
+  "look": {
+   "changesScene": false,
+   "malformed": 1,
+   "messages": {
+    "unknown field": "look has no field 'zzUnknown'; its fields: none."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Captured the 3D view to look/live-0177.png.",
+    "undoLabel": ""
+   }
+  },
+  "createNodeGroup": {
+   "changesScene": true,
+   "malformed": 14,
+   "messages": {
+    "unknown field": "createNodeGroup has no field 'zzUnknown'; its fields: treeKind, treeKey, interface.",
+    "treeKind: wrong type": "treeKind must be a string.",
+    "treeKind: enum miss": "treeKind must be one of geometry.",
+    "treeKey: wrong type": "treeKey must be a string.",
+    "treeKey: required missing": "treeKey is required.",
+    "treeKey: below minLength": "treeKey must have at least 1 characters.",
+    "treeKey: above maxLength": "treeKey must have at most 63 characters.",
+    "treeKey: outside charset": "treeKey may contain only letters, digits, space, '.', '_' or '-'.",
+    "interface: wrong type": "interface must be an array.",
+    "interface: required missing": "interface is required.",
+    "interface: below minItems": "interface must have at least 1 items.",
+    "interface: item wrong type": "interface[0] must be an object.",
+    "interface: item missing a property": "interface[0].name is required.",
+    "interface: item unknown property": "interface[0] has no field 'zzUnknown'; its fields: inOut, name, type, default."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Created node group; interface identifiers: input Geometry=Socket_0, output Geometry=Socket_1, input Count=Socket_2",
+    "undoLabel": "Brokkr nibu/hands: createNodeGroup ive-0193"
+   }
+  },
+  "addNode": {
+   "changesScene": true,
+   "malformed": 28,
+   "messages": {
+    "unknown field": "addNode has no field 'zzUnknown'; its fields: treeKind, treeKey, id, blIdname, location, label, properties, inputs.",
+    "treeKind: wrong type": "treeKind must be a string.",
+    "treeKind: enum miss": "treeKind must be one of geometry.",
+    "treeKey: wrong type": "treeKey must be a string.",
+    "treeKey: required missing": "treeKey is required.",
+    "treeKey: below minLength": "treeKey must have at least 1 characters.",
+    "treeKey: above maxLength": "treeKey must have at most 63 characters.",
+    "treeKey: outside charset": "treeKey may contain only letters, digits, space, '.', '_' or '-'.",
+    "id: wrong type": "id must be a string.",
+    "id: required missing": "id is required.",
+    "id: below minLength": "id must have at least 1 characters.",
+    "id: above maxLength": "id must have at most 63 characters.",
+    "id: outside charset": "id may contain only letters, digits, '.', '_' or '-'.",
+    "blIdname: wrong type": "blIdname must be a string.",
+    "blIdname: required missing": "blIdname is required.",
+    "blIdname: outside charset": "blIdname may contain only letters and digits.",
+    "blIdname: no prefix": "blIdname must start with one of GeometryNode, FunctionNode, ShaderNode and have at least one more character.",
+    "blIdname: forbidden part": "blIdname may not contain 'Import'.",
+    "location: wrong type": "location must be an array.",
+    "location: below minItems": "location must have at least 2 items.",
+    "location: above maxItems": "location must have at most 2 items.",
+    "location: item above maximum": "location[0] must be between -1000000000 and 1000000000.",
+    "location: item below minimum": "location[0] must be between -1000000000 and 1000000000.",
+    "location: item wrong type": "location[0] must be a finite number.",
+    "label: wrong type": "label must be a string.",
+    "label: above maxLength": "label must have at most 63 characters.",
+    "properties: wrong type": "properties must be an object.",
+    "inputs: wrong type": "inputs must be an object."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Node added.",
+    "undoLabel": "Brokkr nibu/hands: addNode ive-0223"
+   }
+  },
+  "linkSockets": {
+   "changesScene": true,
+   "malformed": 22,
+   "messages": {
+    "unknown field": "linkSockets has no field 'zzUnknown'; its fields: treeKind, treeKey, fromNode, fromSocket, toNode, toSocket.",
+    "treeKind: wrong type": "treeKind must be a string.",
+    "treeKind: enum miss": "treeKind must be one of geometry.",
+    "treeKey: wrong type": "treeKey must be a string.",
+    "treeKey: required missing": "treeKey is required.",
+    "treeKey: below minLength": "treeKey must have at least 1 characters.",
+    "treeKey: above maxLength": "treeKey must have at most 63 characters.",
+    "treeKey: outside charset": "treeKey may contain only letters, digits, space, '.', '_' or '-'.",
+    "fromNode: wrong type": "fromNode must be a string.",
+    "fromNode: required missing": "fromNode is required.",
+    "fromNode: below minLength": "fromNode must have at least 1 characters.",
+    "fromNode: above maxLength": "fromNode must have at most 63 characters.",
+    "fromNode: outside charset": "fromNode may contain only letters, digits, '.', '_' or '-'.",
+    "fromSocket: wrong type": "fromSocket must be a string.",
+    "fromSocket: required missing": "fromSocket is required.",
+    "toNode: wrong type": "toNode must be a string.",
+    "toNode: required missing": "toNode is required.",
+    "toNode: below minLength": "toNode must have at least 1 characters.",
+    "toNode: above maxLength": "toNode must have at most 63 characters.",
+    "toNode: outside charset": "toNode may contain only letters, digits, '.', '_' or '-'.",
+    "toSocket: wrong type": "toSocket must be a string.",
+    "toSocket: required missing": "toSocket is required."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Linked gin.Socket_0 -> gout.Socket_1.",
+    "undoLabel": "Brokkr nibu/hands: linkSockets ive-0247"
+   }
+  },
+  "unlinkSockets": {
+   "changesScene": true,
+   "malformed": 20,
+   "messages": {
+    "unknown field": "unlinkSockets has no field 'zzUnknown'; its fields: treeKind, treeKey, toNode, toSocket, fromNode, fromSocket.",
+    "treeKind: wrong type": "treeKind must be a string.",
+    "treeKind: enum miss": "treeKind must be one of geometry.",
+    "treeKey: wrong type": "treeKey must be a string.",
+    "treeKey: required missing": "treeKey is required.",
+    "treeKey: below minLength": "treeKey must have at least 1 characters.",
+    "treeKey: above maxLength": "treeKey must have at most 63 characters.",
+    "treeKey: outside charset": "treeKey may contain only letters, digits, space, '.', '_' or '-'.",
+    "toNode: wrong type": "toNode must be a string.",
+    "toNode: required missing": "toNode is required.",
+    "toNode: below minLength": "toNode must have at least 1 characters.",
+    "toNode: above maxLength": "toNode must have at most 63 characters.",
+    "toNode: outside charset": "toNode may contain only letters, digits, '.', '_' or '-'.",
+    "toSocket: wrong type": "toSocket must be a string.",
+    "toSocket: required missing": "toSocket is required.",
+    "fromNode: wrong type": "fromNode must be a string.",
+    "fromNode: below minLength": "fromNode must have at least 1 characters.",
+    "fromNode: above maxLength": "fromNode must have at most 63 characters.",
+    "fromNode: outside charset": "fromNode may contain only letters, digits, '.', '_' or '-'.",
+    "fromSocket: wrong type": "fromSocket must be a string."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Removed 1 link(s).",
+    "undoLabel": "Brokkr nibu/hands: unlinkSockets ive-0269"
+   }
+  },
+  "removeNode": {
+   "changesScene": true,
+   "malformed": 13,
+   "messages": {
+    "unknown field": "removeNode has no field 'zzUnknown'; its fields: treeKind, treeKey, id.",
+    "treeKind: wrong type": "treeKind must be a string.",
+    "treeKind: enum miss": "treeKind must be one of geometry.",
+    "treeKey: wrong type": "treeKey must be a string.",
+    "treeKey: required missing": "treeKey is required.",
+    "treeKey: below minLength": "treeKey must have at least 1 characters.",
+    "treeKey: above maxLength": "treeKey must have at most 63 characters.",
+    "treeKey: outside charset": "treeKey may contain only letters, digits, space, '.', '_' or '-'.",
+    "id: wrong type": "id must be a string.",
+    "id: required missing": "id is required.",
+    "id: below minLength": "id must have at least 1 characters.",
+    "id: above maxLength": "id must have at most 63 characters.",
+    "id: outside charset": "id may contain only letters, digits, '.', '_' or '-'."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Node removed.",
+    "undoLabel": "Brokkr nibu/hands: removeNode ive-0284"
+   }
+  },
+  "addModifier": {
+   "changesScene": true,
+   "malformed": 16,
+   "messages": {
+    "unknown field": "addModifier has no field 'zzUnknown'; its fields: objectName, modifierType, treeKind, treeKey, modifierName.",
+    "objectName: wrong type": "objectName must be a string.",
+    "objectName: required missing": "objectName is required.",
+    "modifierType: wrong type": "modifierType must be a string.",
+    "modifierType: enum miss": "modifierType must be one of NODES.",
+    "treeKind: wrong type": "treeKind must be a string.",
+    "treeKind: enum miss": "treeKind must be one of geometry.",
+    "treeKey: wrong type": "treeKey must be a string.",
+    "treeKey: required missing": "treeKey is required.",
+    "treeKey: below minLength": "treeKey must have at least 1 characters.",
+    "treeKey: above maxLength": "treeKey must have at most 63 characters.",
+    "treeKey: outside charset": "treeKey may contain only letters, digits, space, '.', '_' or '-'.",
+    "modifierName: wrong type": "modifierName must be a string.",
+    "modifierName: below minLength": "modifierName must have at least 1 characters.",
+    "modifierName: above maxLength": "modifierName must have at most 63 characters.",
+    "modifierName: outside charset": "modifierName may contain only letters, digits, space, '.', '_' or '-'."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Geometry Nodes modifier set.",
+    "undoLabel": "Brokkr nibu/hands: addModifier ive-0302"
+   }
+  },
+  "setModifierInput": {
+   "changesScene": true,
+   "malformed": 7,
+   "messages": {
+    "unknown field": "setModifierInput has no field 'zzUnknown'; its fields: objectName, modifierName, socket, value.",
+    "objectName: wrong type": "objectName must be a string.",
+    "objectName: required missing": "objectName is required.",
+    "modifierName: wrong type": "modifierName must be a string.",
+    "socket: wrong type": "socket must be a string.",
+    "socket: required missing": "socket is required.",
+    "value: required missing": "value is required."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Modifier input Count set.",
+    "undoLabel": "Brokkr nibu/hands: setModifierInput ive-0311"
+   },
+   "note": "the intent changed nothing the signature reads (checked by label only)"
+  },
+  "removeModifier": {
+   "changesScene": true,
+   "malformed": 7,
+   "messages": {
+    "unknown field": "removeModifier has no field 'zzUnknown'; its fields: objectName, modifierName.",
+    "objectName: wrong type": "objectName must be a string.",
+    "objectName: required missing": "objectName is required.",
+    "modifierName: wrong type": "modifierName must be a string.",
+    "modifierName: below minLength": "modifierName must have at least 1 characters.",
+    "modifierName: above maxLength": "modifierName must have at most 255 characters.",
+    "modifierName: forbidden part": "modifierName may not contain '\u0000'."
+   },
+   "valid": {
+    "status": "accepted",
+    "message": "Modifier removed.",
+    "undoLabel": "Brokkr nibu/hands: removeModifier ive-0320"
+   }
+  }
+ },
+ "table_actions": [
+  "createObject",
+  "deleteObject",
+  "setObjectTransform",
+  "setObjectVisibility",
+  "setObjectParent",
+  "setObjectCustomProperty",
+  "selectObject",
+  "assignMaterial",
+  "importGltf",
+  "exportGltf",
+  "setCamera",
+  "setLight",
+  "setWorld",
+  "renderStill",
+  "look",
+  "createNodeGroup",
+  "addNode",
+  "removeNode",
+  "linkSockets",
+  "unlinkSockets",
+  "addModifier",
+  "removeModifier",
+  "setModifierInput"
+ ],
+ "ok": true
+}

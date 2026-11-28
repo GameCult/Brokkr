@@ -31,17 +31,17 @@
   {
    "name": "meshType on LIGHT is refused",
    "ok": true,
-   "detail": "meshType applies only to objectType MESH, not LIGHT."
+   "detail": "meshType applies only when objectType is one of MESH."
   },
   {
    "name": "meshType on EMPTY is refused",
    "ok": true,
-   "detail": "meshType applies only to objectType MESH, not EMPTY."
+   "detail": "meshType applies only when objectType is one of MESH."
   },
   {
    "name": "meshType on CAMERA is refused",
    "ok": true,
-   "detail": "meshType applies only to objectType MESH, not CAMERA."
+   "detail": "meshType applies only when objectType is one of MESH."
   },
   {
    "name": "and nothing was created for them",

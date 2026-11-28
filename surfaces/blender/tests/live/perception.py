@@ -6,7 +6,9 @@
   BROKKR_CULTLIB=<CultLib packages dir>
     blender --python perception.py -- <out>
 
-Run it in a Blender whose resource path is fresh (BLENDER_USER_RESOURCE_PATH) so the add-on's preferences are the
+Run it in Blender with private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS directories
+(Blender 5.3 ignores BLENDER_USER_RESOURCE_PATH; without them the operator's own extensions folder is used). The script
+refuses to run when they are unset. The add-on's preferences are then the
 defaults. The driver stands in for the operator's hands only: it saves the blend, ticks the sink and sets the render
 output directory (the two preferences an operator sets), enters Edit Mode, selects, moves objects and presses undo.
 Every intent is sent by brokkr-ctl and answered by the add-on's own timer. Writes <out>.result.json, then quits.
@@ -24,6 +26,14 @@ from pathlib import Path
 
 import bmesh
 import bpy
+
+import os as _os
+
+for _name in ("BLENDER_USER_CONFIG", "BLENDER_USER_EXTENSIONS", "BLENDER_USER_SCRIPTS"):
+    if not _os.environ.get(_name):  # this Blender ignores BLENDER_USER_RESOURCE_PATH: without these, her own extensions folder is used
+        raise SystemExit(f"{_name} is not set: run this in private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS directories")
+if _os.path.normcase(_os.path.abspath(bpy.utils.user_resource("EXTENSIONS"))) != _os.path.normcase(_os.path.abspath(_os.environ["BLENDER_USER_EXTENSIONS"])):
+    raise SystemExit("Blender's extensions folder is not BLENDER_USER_EXTENSIONS; refusing to touch it")
 
 SCRATCH = Path(os.environ["BROKKR_SCRATCH"]).resolve()
 SCRATCH.mkdir(parents=True, exist_ok=True)
