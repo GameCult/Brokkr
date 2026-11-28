@@ -79,6 +79,13 @@ class HostTableTests(unittest.TestCase):
         ):
             with self.assertRaises(at.TableInvalid, msg=why):
                 at.check_host(bad, self.charsets())
+        for key in ("note", "action", "commandId", "requestedBy", "schema"):  # Brokkr writes these: the operator would never receive the agent's value
+            with self.assertRaises(at.TableInvalid, msg=key):
+                at.check_host(self.host_file(fields=[{"name": key, "type": "string"}]), self.charsets())
+        with self.assertRaises(at.TableInvalid):
+            at.check_host(self.host_file(unknown=1), self.charsets())
+        with self.assertRaises(at.TableInvalid):
+            at.check_host(self.host_file(fields=[{"name": "a", "type": "string"}, {"name": "b", "type": "string", "only": {"field": "a", "in": ["x"]}}]), self.charsets())
         twice = copy.deepcopy(HOST_FILE)
         twice["actions"].append(copy.deepcopy(twice["actions"][0]))
         with self.assertRaises(at.TableInvalid):

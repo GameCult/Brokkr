@@ -17,7 +17,10 @@ brokkr-ctl does and answered by the add-on's own 1 s drain (the sink is on). Pro
   * report is accepted with hostResult equal to what the operator wrote, no new step, humanEditSeq unchanged;
   * refuse is failed with the operator's text and cancel is failed, each with no new step;
   * apply (registered, left out of the file) and wm.save_mainfile are denied Unsupported with no step, the scene
-    unchanged and no 'Applied' object.
+    unchanged and no 'Applied' object;
+  * the file is then rewritten to list apply: apply and the reload operator sent as intents are still denied (no
+    re-read on an intent), the operator refuses inside an agent turn, and only the human's reload (this driver
+    calling bpy.ops.brokkr.reload_host_actions outside a turn) admits apply, as one undo step.
 
 Writes <out>.result.json, then quits Blender.
 """
@@ -66,6 +69,7 @@ prefs.debug_mirror_root = ""
 prefs.auto_drain_commands = True  # the sink
 prefs.cultlib_py_src = os.environ.get("BROKKR_CULTLIB", prefs.cultlib_py_src)
 adapter = addon.target()
+bpy.ops.brokkr.reload_host_actions()  # the human's button: the host files are read here
 
 
 def check(name, ok, detail=None):
@@ -204,6 +208,42 @@ def denied_check(key, action):
     return run
 
 
+def rewrite_listing_apply():
+    path = addons_dir / HOST / "brokkr_actions.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["actions"].append({"name": f"{HOST}.apply", "doc": "applies", "changesScene": True, "editModeSafe": False, "fields": []})
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+
+def reload_refused_in_a_turn():
+    adapter.agent_turn = True
+    try:
+        try:
+            bpy.ops.brokkr.reload_host_actions()
+            refused = False
+        except RuntimeError as error:
+            refused = "human only" in str(error)
+    finally:
+        adapter.agent_turn = False
+    check("the Reload Host Actions operator refuses inside an agent turn", refused)
+    names_now = [r["name"] for r in adapter.host_actions()[0]]
+    check("and re-read nothing: the edited file's apply row is still not admitted", f"{HOST}.apply" not in names_now, names_now)
+
+
+def human_reload_check():
+    bpy.ops.brokkr.reload_host_actions()
+    names_now = [r["name"] for r in adapter.host_actions()[0]]
+    check("the human's reload admits the edited file's apply row", f"{HOST}.apply" in names_now, names_now)
+
+
+def applied_check():
+    r = receipt(S["apply2"])
+    after = steps_now()
+    before = S["apply2:before"]
+    check("apply is accepted after the human's reload as one labelled undo step",
+          r["status"] == "accepted" and len(after) == len(before["steps"]) + 1 and after[-1] == r["undoLabel"] and "Applied" in bpy.data.objects, r)
+
+
 steps = [
     once(snapshot_check),
     once(lambda: send("add", action=f"{HOST}.add_empty", name="LiveEmpty", size=2)), until(done("add")), once(add_check),
@@ -212,6 +252,11 @@ steps = [
     once(lambda: send("cancel", action=f"{HOST}.cancel")), until(done("cancel")), once(failure_check("cancel", "cancelled; nothing changed")),
     once(lambda: send("apply", action=f"{HOST}.apply")), until(done("apply")), once(denied_check("apply", f"{HOST}.apply")),
     once(lambda: send("save", action="wm.save_mainfile")), until(done("save")), once(denied_check("save", "wm.save_mainfile")),
+    once(rewrite_listing_apply),
+    once(lambda: send("apply1", action=f"{HOST}.apply")), until(done("apply1")), once(denied_check("apply1", f"{HOST}.apply after the file was edited")),
+    once(lambda: send("reload", action="brokkr.reload_host_actions")), until(done("reload")), once(denied_check("reload", "brokkr.reload_host_actions")),
+    once(reload_refused_in_a_turn), once(human_reload_check),
+    once(lambda: send("apply2", action=f"{HOST}.apply")), until(done("apply2")), once(applied_check),
 ]
 i = 0
 

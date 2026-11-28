@@ -132,9 +132,12 @@ def check_host(document: Any, charsets: dict[str, Any]) -> None:
         if "result" in row and not (isinstance(row["result"], str) and row["result"].isidentifier()):
             raise TableInvalid(f"{name}.result must be an identifier")
         fields = {}
+        envelope = table()["envelope"]
         for field in row["fields"]:
             if not isinstance(field, dict) or not isinstance(field.get("name"), str) or field["name"] in fields:
                 raise TableInvalid(f"{name} has a missing or repeated field name")
+            if field["name"] in envelope:
+                raise TableInvalid(f"{name}.{field['name']} is an envelope key; Brokkr writes it, so the operator would never receive the agent's value")
             fields[field["name"]] = field
         for field in fields.values():
             where = f"{name}.{field['name']}"

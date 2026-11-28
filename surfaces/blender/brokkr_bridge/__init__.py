@@ -389,6 +389,7 @@ class BROKKR_PT_status(bpy.types.Panel):
 
         row = layout.row(align=True)
         row.operator("brokkr.capture_snapshot", icon="FILE_REFRESH")
+        layout.operator("brokkr.reload_host_actions", icon="FILE_REFRESH")
         row.operator("brokkr.drain_commands", icon="PLAY")
         layout.prop(prefs, "auto_drain_commands")
 
@@ -492,6 +493,23 @@ class BROKKR_OT_stop_agents(bpy.types.Operator):
             self.report({"ERROR"}, f"Agent commands are off, but pending intents could not be stopped: {exc}")
             return {"CANCELLED"}
         self.report({"INFO"}, f"Agent commands off; {stopped} pending intent(s) stopped.")
+        return {"FINISHED"}
+
+
+class BROKKR_OT_reload_host_actions(bpy.types.Operator):
+    bl_idname = "brokkr.reload_host_actions"
+    bl_label = "Reload Host Actions"
+    bl_description = ("Read each enabled add-on's brokkr_actions.json again. Only this button does: an agent cannot cause "
+                      "a re-read, so an edited file admits nothing until you press it")
+
+    def execute(self, context):
+        try:
+            found = target().reload_host_actions()
+        except PermissionError as exc:  # inside an agent turn: a human acts here, never an agent
+            self.report({"ERROR"}, str(exc))
+            return {"CANCELLED"}
+        rows, errors = target().host_actions()
+        self.report({"INFO"}, f"{found} host file(s) read; {len(rows)} host action(s) admitted, {len(errors)} file(s) refused.")
         return {"FINISHED"}
 
 
@@ -741,6 +759,7 @@ classes = (
     BROKKR_PT_status,
     BROKKR_OT_stop_agents,
     BROKKR_OT_capture_snapshot,
+    BROKKR_OT_reload_host_actions,
     BROKKR_OT_drain_commands,
     BROKKR_OT_start_server,
     BROKKR_OT_stop_server,
@@ -750,6 +769,15 @@ classes = (
     BROKKR_OT_refresh_sync_receipt,
     BROKKR_OT_publish_sync_var,
 )
+
+
+def _load_host_actions_once():
+    """One read of the host files shortly after startup, when the other add-ons are enabled (not an intent's doing)."""
+    try:
+        target().reload_host_actions()
+    except Exception:
+        pass
+    return None
 
 
 def register():
@@ -762,6 +790,7 @@ def register():
             getattr(bpy.app.handlers, name).append(handler)
     if not bpy.app.timers.is_registered(_auto_drain_commands):
         bpy.app.timers.register(_auto_drain_commands, first_interval=1.0, persistent=True)
+    bpy.app.timers.register(_load_host_actions_once, first_interval=3.0)
 
 
 def unregister():

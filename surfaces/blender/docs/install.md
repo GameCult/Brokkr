@@ -260,13 +260,26 @@ it never equals a built-in name). Fields are scalar only: `string` (with `enum`,
 with `required` and `default` as for built-ins; no arrays, objects or free JSON, and no `envelope` or
 `charsets` keys. The messages are the built-in ones.
 
-Brokkr admits a file whole or not at all, at every intent and snapshot (a changed file is re-read; a
-disabled add-on's actions are unknown at its next intent). Beyond the file's own shape it checks that each
-named operator exists and is a Python class defined by that add-on's module, that every field is a property
-of the operator of the matching type (a string with an `enum` is an enum property with the same
-identifiers), that the operator's RNA hard limits contain the row's bounds, and that `result` names a
-`StringProperty` on `bpy.types.WindowManager`. A refused file is reported in the host snapshot as
-`hostActionErrors` (`brokkr-ctl blender status` prints each) and none of its rows runs.
+Brokkr admits a file whole or not at all, and reads it only when a human asks: once shortly after Brokkr
+registers, and whenever she presses `Reload Host Actions` in the Brokkr panel. No intent, snapshot or agent
+turn re-reads a file (the operator refuses inside a turn), so rewriting `brokkr_actions.json` to list
+another operator admits nothing until she reloads; press it after enabling a host add-on or editing its
+file. A file is checked when it is read, and the live checks below run at every intent and snapshot, so a
+disabled add-on's actions are unknown at its next intent. A field may not be named like an envelope key
+(`schema`, `commandId`, `action`, `requestedBy`, `note`): Brokkr writes those itself, so the operator would
+never receive the agent's value. The live checks: each named operator exists and is a Python class defined by
+that add-on's module (the module itself or under it: `aetheria_ships` is not `aetheria`'s), every field is a
+property of the operator of the matching type (a string with an `enum` is an enum property with the same
+identifiers), the operator's RNA hard limits contain the row's bounds, a row with `changesScene` false names
+no operator whose `bl_options` has `UNDO`, and `result` names a writable `StringProperty` on
+`bpy.types.WindowManager`. A refused file is reported in the host snapshot as `hostActionErrors`
+(`brokkr-ctl blender status` prints each) and none of its rows runs.
+
+`changesScene` and `editModeSafe` are the host's word: Brokkr cannot see what an operator writes. A row that
+claims to change nothing but writes gets no undo step and no Edit Mode refusal, so keep the flags honest. An
+operator that calls `bpy.ops.ed.undo_push` itself adds that step to Brokkr's own (two for one action), or
+one with `changesScene` false; that is a documented limit, not checked. A `poll` that fails, or a result
+property that cannot be cleared, refuses before anything runs and pushes no undo step.
 
 An admitted action goes through the same agent turn as a built-in: Edit Mode refusal for rows that are not
 `editModeSafe`, one labelled undo step when `changesScene`, a receipt. The operator is called with

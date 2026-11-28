@@ -37,7 +37,7 @@
     "undoLabel": "Brokkr nibu/hands: brokkr_host_fixture.add_empty ost-0001",
     "lookPath": "",
     "hostResult": "",
-    "observedAt": "2026-11-28T05:15:08.910684+00:00"
+    "observedAt": "2026-11-28T06:03:04.276267+00:00"
    }
   },
   {
@@ -126,7 +126,7 @@
     "undoLabel": "",
     "lookPath": "",
     "hostResult": "",
-    "observedAt": "2026-11-28T05:15:13.022948+00:00"
+    "observedAt": "2026-11-28T06:03:08.396168+00:00"
    }
   },
   {
@@ -149,7 +149,7 @@
     "undoLabel": "",
     "lookPath": "",
     "hostResult": "",
-    "observedAt": "2026-11-28T05:15:14.080400+00:00"
+    "observedAt": "2026-11-28T06:03:10.456189+00:00"
    }
   },
   {
@@ -172,7 +172,7 @@
     "undoLabel": "",
     "lookPath": "",
     "hostResult": "",
-    "observedAt": "2026-11-28T05:15:16.137129+00:00"
+    "observedAt": "2026-11-28T06:03:12.513224+00:00"
    }
   },
   {
@@ -200,7 +200,7 @@
     "undoLabel": "",
     "lookPath": "",
     "hostResult": "",
-    "observedAt": "2026-11-28T05:15:18.194603+00:00"
+    "observedAt": "2026-11-28T06:03:14.572017+00:00"
    }
   },
   {
@@ -212,6 +212,106 @@
     "Light",
     "LiveEmpty"
    ]
+  },
+  {
+   "name": "brokkr_host_fixture.apply after the file was edited is denied Unsupported",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "host-0007",
+    "action": "brokkr_host_fixture.apply",
+    "status": "denied",
+    "message": "Unsupported Blender command action: brokkr_host_fixture.apply",
+    "objectName": "",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "",
+    "lookPath": "",
+    "hostResult": "",
+    "observedAt": "2026-11-28T06:03:16.631534+00:00"
+   }
+  },
+  {
+   "name": "brokkr_host_fixture.apply after the file was edited ran nothing: no step, no new object, no 'Applied'",
+   "ok": true,
+   "detail": [
+    "Camera",
+    "Cube",
+    "Light",
+    "LiveEmpty"
+   ]
+  },
+  {
+   "name": "brokkr.reload_host_actions is denied Unsupported",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "host-0008",
+    "action": "brokkr.reload_host_actions",
+    "status": "denied",
+    "message": "Unsupported Blender command action: brokkr.reload_host_actions",
+    "objectName": "",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "",
+    "lookPath": "",
+    "hostResult": "",
+    "observedAt": "2026-11-28T06:03:18.693145+00:00"
+   }
+  },
+  {
+   "name": "brokkr.reload_host_actions ran nothing: no step, no new object, no 'Applied'",
+   "ok": true,
+   "detail": [
+    "Camera",
+    "Cube",
+    "Light",
+    "LiveEmpty"
+   ]
+  },
+  {
+   "name": "the Reload Host Actions operator refuses inside an agent turn",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and re-read nothing: the edited file's apply row is still not admitted",
+   "ok": true,
+   "detail": [
+    "brokkr_host_fixture.add_empty",
+    "brokkr_host_fixture.report",
+    "brokkr_host_fixture.refuse",
+    "brokkr_host_fixture.cancel"
+   ]
+  },
+  {
+   "name": "the human's reload admits the edited file's apply row",
+   "ok": true,
+   "detail": [
+    "brokkr_host_fixture.add_empty",
+    "brokkr_host_fixture.report",
+    "brokkr_host_fixture.refuse",
+    "brokkr_host_fixture.cancel",
+    "brokkr_host_fixture.apply"
+   ]
+  },
+  {
+   "name": "apply is accepted after the human's reload as one labelled undo step",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "host-0009",
+    "action": "brokkr_host_fixture.apply",
+    "status": "accepted",
+    "message": "Operator brokkr_host_fixture.apply finished.",
+    "objectName": "",
+    "requestedBy": "nibu/hands",
+    "note": "",
+    "undoLabel": "Brokkr nibu/hands: brokkr_host_fixture.apply ost-0009",
+    "lookPath": "",
+    "hostResult": "",
+    "observedAt": "2026-11-28T06:03:21.755767+00:00"
+   }
   }
  ],
  "ok": true

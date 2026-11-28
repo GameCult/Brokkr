@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import functools
 import json
@@ -102,10 +103,6 @@ CAPABILITIES = (
 )
 
 
-class _NoHostFile(Exception):
-    """The add-on has no brokkr_actions.json: it is not a host."""
-
-
 def _first_line(text: str) -> str:
     return text.strip().splitlines()[0] if text.strip() else "failed"
 
@@ -131,7 +128,7 @@ class BrokkrBlenderTarget:
         self.agent_turn = False  # true only inside run_intent
         self._wrote = True  # run_intent: false when an accepted action changed nothing
         self._receipted: set[str] = set()
-        self._host_files: dict[str, tuple[tuple, Any]] = {}  # module -> (file stamp, parsed document or error text): a cache of reads, never truth
+        self._host_docs: dict[str, Any] = {}  # module -> parsed host document or the error that refused it; written only by reload_host_actions
         self._unsent: list[tuple[dict[str, Any], str]] = []  # receipts whose write failed: written first on the next drain, never read as truth
         self._recent: deque[dict[str, Any]] = deque(maxlen=RECEIPTS_KEPT)  # display cache of the node's receipts
         self._receipts_loaded = False
@@ -646,25 +643,50 @@ class BrokkrBlenderTarget:
             "hostActionErrors": host_errors,
         }
 
+    def reload_host_actions(self) -> int:
+        """Read every enabled add-on's brokkr_actions.json (this add-on excepted) into the stored host documents,
+        replacing what was stored: the one place a host file is read. A human act: the panel's Reload Host Actions
+        button, and once shortly after this add-on registers. An intent never reaches it (an agent turn cannot
+        cause a re-read: this refuses inside one), so a file rewritten to list another operator admits nothing
+        until she reloads. A file is stored parsed and checked, or as the error that refused it; the live checks in
+        host_actions still run at every intent. Returns the number of host files found."""
+        if self.agent_turn:
+            raise PermissionError("Host actions are reloaded by the human only, never inside an agent turn.")
+        own = __package__ or ""
+        docs: dict[str, Any] = {}
+        for module in self.bpy.context.preferences.addons.keys():
+            if module == own:
+                continue
+            source = getattr(sys.modules.get(module), "__file__", None)
+            path = Path(source).with_name(HOST_ACTIONS_FILE) if source else None
+            if path is None or not path.is_file():
+                continue
+            try:
+                document = json.loads(path.read_text(encoding="utf-8"))
+                at.check_host(document, at.table()["charsets"])
+                docs[module] = document
+            except Exception as error:
+                docs[module] = str(error)
+        self._host_docs = docs
+        return len(docs)
+
     def host_actions(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """The one discovery of host rows: ([row + 'host' module], [{host, error}]). Each enabled add-on but this
-        one may carry brokkr_actions.json beside its __init__.py; the file is admitted whole or not at all. The
-        file is the add-on's word; what is checked here is what Brokkr can see: the operator exists and is a
-        Python class defined by that add-on, every field is a property of it of the matching type whose RNA hard
-        limits contain the row's bounds, and result is a WindowManager string property. Only the parse is cached
-        (on path, mtime and size); the live checks run each time, so a disabled add-on or an unregistered operator
-        is gone at the next intent. A name two files claim fails ownership in all but its owner."""
+        """The host rows admitted now: ([row + 'host' module], [{host, error}]), from the documents the last
+        reload stored (no file is read here). A document is admitted whole or not at all. The file is the add-on's
+        word; what is checked here, at every call, is what Brokkr can see: the add-on is still enabled, the operator
+        exists and is a Python class defined by that add-on (module equal to it or under it: 'aeth_ships' is not
+        under 'aeth'), every field is a property of it of the matching type whose RNA hard limits contain the row's
+        bounds, a row that changes nothing names no operator that pushes undo itself (bl_options UNDO), and result
+        is a writable WindowManager string property. A disabled add-on or an unregistered operator is gone at the
+        next intent. A name two files claim fails ownership in all but its owner."""
         rows: list[dict[str, Any]] = []
         errors: list[dict[str, Any]] = []
-        own = __package__ or ""
-        modules = [m for m in self.bpy.context.preferences.addons.keys() if m != own]
-        for module in modules:
-            try:
-                document = self._host_document(module)
-            except _NoHostFile:
+        enabled = set(self.bpy.context.preferences.addons.keys())
+        for module, document in self._host_docs.items():
+            if module not in enabled:
                 continue
-            except Exception as error:
-                errors.append({"host": module, "error": _first_line(f"{HOST_ACTIONS_FILE}: {error}")})
+            if isinstance(document, str):
+                errors.append({"host": module, "error": _first_line(f"{HOST_ACTIONS_FILE}: {document}")})
                 continue
             try:
                 for row in document["actions"]:
@@ -675,28 +697,6 @@ class BrokkrBlenderTarget:
             rows.extend({**row, "host": module} for row in document["actions"])
         return rows, errors
 
-    def _host_document(self, module: str) -> dict[str, Any]:
-        loaded = sys.modules.get(module)
-        source = getattr(loaded, "__file__", None)
-        path = Path(source).with_name(HOST_ACTIONS_FILE) if source else None
-        if path is None or not path.is_file():
-            self._host_files.pop(module, None)
-            raise _NoHostFile()
-        info = path.stat()
-        stamp = (str(path), info.st_mtime_ns, info.st_size)
-        cached = self._host_files.get(module)
-        if cached is None or cached[0] != stamp:
-            try:
-                document = json.loads(path.read_text(encoding="utf-8"))
-                at.check_host(document, at.table()["charsets"])
-                cached = (stamp, document)
-            except Exception as error:
-                cached = (stamp, str(error))
-            self._host_files[module] = cached
-        if isinstance(cached[1], str):
-            raise ValueError(cached[1])
-        return cached[1]
-
     def _check_host_row(self, module: str, row: dict[str, Any]) -> None:
         bpy = self.bpy
         name = row["name"]
@@ -706,6 +706,8 @@ class BrokkrBlenderTarget:
         owned = getattr(owner, "__module__", None)
         if not isinstance(owner, type) or not isinstance(owned, str) or not (owned == module or owned.startswith(module + ".")):
             raise ValueError(f"{name} is not an operator defined by {module}")
+        if "UNDO" in getattr(owner, "bl_options", ()) and not row["changesScene"]:
+            raise ValueError(f"{name} pushes undo itself (bl_options UNDO) but the row says changesScene is false")
         properties = {p.identifier: p for p in operator.get_rna_type().properties}
         kinds = {"string": "STRING", "number": "FLOAT", "integer": "INT", "boolean": "BOOLEAN"}
         for field in row["fields"]:
@@ -723,8 +725,8 @@ class BrokkrBlenderTarget:
         result = row.get("result")
         if result is not None:
             prop = bpy.types.WindowManager.bl_rna.properties.get(result)
-            if prop is None or prop.type != "STRING":
-                raise ValueError(f"{name} result {result} is not a string property of WindowManager")
+            if prop is None or prop.type != "STRING" or prop.is_readonly:
+                raise ValueError(f"{name} result {result} is not a writable string property of WindowManager")
 
     def run_intent(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         """The one agent turn: admit, run with operator undo off, push one labelled undo step, receipt.
@@ -827,21 +829,32 @@ class BrokkrBlenderTarget:
         kwargs = {k: v for k, v in command.items() if k not in skip}
         result = row.get("result")
         manager = bpy.context.window_manager
-        if result:
-            setattr(manager, result, "")
         first, second = name.split(".")
         operator = getattr(getattr(bpy.ops, first), second)
         windows = manager.windows
+        override = bpy.context.temp_override(window=windows[0]) if windows else contextlib.nullcontext()
+        # Everything that can refuse before the operator runs does so here, as ActionRefused: no undo step is pushed.
         try:
-            if windows:
-                with bpy.context.temp_override(window=windows[0]):
-                    outcome = operator("EXEC_DEFAULT", False, **kwargs)
-            else:
+            with override:
+                runnable = operator.poll()
+        except Exception as error:
+            raise sa.ActionRefused(f"Operator {name} cannot run here: {_first_line(str(error))}") from None
+        if not runnable:
+            raise sa.ActionRefused(f"Operator {name} cannot run in this context (its poll failed); nothing changed.")
+        if result:
+            try:
+                setattr(manager, result, "")
+            except Exception as error:
+                raise sa.ActionRefused(f"Operator {name} result {result} cannot be cleared: {_first_line(str(error))}") from None
+        try:
+            with override:
                 outcome = operator("EXEC_DEFAULT", False, **kwargs)
         except TypeError as error:
             raise sa.ActionRefused(f"Operator {name} refused its arguments: {_first_line(str(error))}") from None
         except RuntimeError as error:
-            raise RuntimeError(_first_line(str(error))) from None
+            lines = [line for line in str(error).splitlines() if line.strip()]
+            cause = lines[-1] if lines and "Traceback" in lines[0] else (lines[0] if lines else "failed")  # a traceback's cause is its last line
+            raise RuntimeError(cause.strip()) from None
         text = ""
         if result:
             text = getattr(manager, result, "") or ""
