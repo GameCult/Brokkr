@@ -236,8 +236,11 @@ class FakeNode:
     """The node database drain_commands reads: intents, receipts, and what it puts and deletes."""
     def __init__(self, intents, receipts=()):
         self.docs = {bt.COMMAND_INTENT_SCHEMA: dict(intents), bt.COMMAND_RECEIPT_SCHEMA: dict(receipts)}
+        self.initial = sorted(intents)
         self.puts = []
         self.deleted = []
+        self.put_failures = 0  # the next n puts raise
+        self.delete_failures = 0  # the next n deletes raise
         self.database = self
         self.runtime_id = "fake"
 
@@ -248,10 +251,19 @@ class FakeNode:
         return {k: dict(v) for k, v in self.docs.items()}
 
     def put(self, document, key, value):
+        if self.put_failures:
+            self.put_failures -= 1
+            raise OSError("store write failed")
         self.puts.append((key, value))
+        if key.startswith("blender/receipts/"):
+            self.docs[bt.COMMAND_RECEIPT_SCHEMA][key] = value
 
     def delete(self, document, key):
+        if self.delete_failures:
+            self.delete_failures -= 1
+            raise OSError("store delete failed")
         self.deleted.append(key)
+        self.docs[bt.COMMAND_INTENT_SCHEMA].pop(key, None)
 
 
 class DrainTests(unittest.TestCase):
@@ -273,7 +285,7 @@ class DrainTests(unittest.TestCase):
             "blender/commands/c-good": self.intent("good-1"),
         })
         receipts = self.drain(node)  # must not raise
-        self.assertEqual(sorted(node.deleted), sorted(node.docs[bt.COMMAND_INTENT_SCHEMA]))
+        self.assertEqual(sorted(node.deleted), node.initial)
         self.assertEqual([r["status"] for r in receipts], ["denied", "denied", "accepted"])
         keys = [k for k, _ in node.puts]
         self.assertTrue(all(isinstance(k, str) and "[" not in k for k in keys), keys)
@@ -297,6 +309,65 @@ class DrainTests(unittest.TestCase):
         denial = dict(node.puts)["blender/receipts/dup-1.denied"]
         self.assertEqual(denial["status"], "denied")
         self.assertEqual(sorted(node.deleted), ["blender/commands/a", "blender/commands/b"])
+
+    # claim-first: an intent leaves the queue before it runs, so no failure can run it twice
+    def test_the_intent_is_deleted_before_its_handler_runs(self):
+        node = FakeNode({"blender/commands/a": self.intent("claim-1")})
+        seen = []
+        original = self.bpy.ops.object.empty_add
+        self.bpy.ops.object.empty_add = lambda *a, **kw: (seen.append(list(node.deleted)), original(*a, **kw))[1]
+        self.drain(node)
+        self.assertEqual(seen, [["blender/commands/a"]])
+        self.assertEqual(node.puts[0][0], "blender/receipts/claim-1")
+
+    def test_a_failed_receipt_write_is_held_and_written_next_drain_and_the_intent_never_reruns(self):
+        node = FakeNode({"blender/commands/a": self.intent("held-1")})
+        node.put_failures = 1
+        with self.assertRaises(OSError):
+            self.drain(node)
+        self.assertEqual(len(self.bpy.created), 1)
+        self.assertEqual(node.docs[bt.COMMAND_INTENT_SCHEMA], {})
+        self.assertEqual(node.puts, [])
+        self.assertEqual(self.drain(node), [])  # nothing queued: it runs nothing and writes the held receipt
+        self.assertEqual([k for k, _ in node.puts], ["blender/receipts/held-1"])  # not '.denied'
+        self.assertEqual(node.puts[0][1]["status"], "accepted")
+        self.assertEqual(len(self.bpy.created), 1)
+        self.assertEqual(self.drain(node), [])
+        self.assertEqual(len(node.puts), 1)  # written once
+
+    def test_a_held_receipt_survives_a_second_failed_write(self):
+        node = FakeNode({"blender/commands/a": self.intent("held-2")})
+        node.put_failures = 2
+        with self.assertRaises(OSError):
+            self.drain(node)
+        with self.assertRaises(OSError):
+            self.drain(node)
+        self.assertEqual(self.drain(node), [])
+        self.assertEqual([k for k, _ in node.puts], ["blender/receipts/held-2"])
+        self.assertEqual(len(self.bpy.created), 1)
+
+    def test_a_fresh_target_on_the_same_node_runs_nothing_after_a_failed_write(self):
+        node = FakeNode({"blender/commands/a": self.intent("fresh-1")})
+        node.put_failures = 1
+        with self.assertRaises(OSError):
+            self.drain(node)
+        fresh = bt.BrokkrBlenderTarget(self.bpy)
+        docs = {"command_intent": "i", "command_receipt": "r"}
+        with unittest.mock.patch.object(fresh, "_open_node", return_value=(node, docs)):
+            self.assertEqual(fresh.drain_commands(self.context, "cache", "src"), [])
+        self.assertEqual(len(self.bpy.created), 1)  # the intent is gone from the queue: nothing re-ran it
+
+    def test_a_delete_that_raises_runs_nothing_and_leaves_the_intent_queued(self):
+        node = FakeNode({"blender/commands/a": self.intent("keep-1")})
+        node.delete_failures = 1
+        with self.assertRaises(OSError):
+            self.drain(node)
+        self.assertEqual(self.bpy.created, [])
+        self.assertEqual(node.puts, [])
+        self.assertIn("blender/commands/a", node.docs[bt.COMMAND_INTENT_SCHEMA])
+        receipts = self.drain(node)  # the retry claims and runs it
+        self.assertEqual([r["status"] for r in receipts], ["accepted"])
+        self.assertEqual(len(self.bpy.created), 1)
 
 
 if __name__ == "__main__":

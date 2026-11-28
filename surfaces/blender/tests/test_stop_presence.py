@@ -52,7 +52,7 @@ class StopPendingTests(StopFixture):
             self.assertEqual(receipt["undoLabel"], "")
             self.assertEqual(receipt["action"], "createObject")
         self.assertEqual(receipts["blender/receipts/q-3"]["requestedBy"], "nibu/soul")
-        self.assertEqual(sorted(node.deleted), sorted(node.docs[bt.COMMAND_INTENT_SCHEMA]))
+        self.assertEqual(sorted(node.deleted), node.initial)
         self.assertEqual(self.bpy.created, [])  # none dispatched
         self.assertEqual(self.bpy.undo.pushes, [])
 

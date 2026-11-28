@@ -121,6 +121,7 @@ class BrokkrBlenderTarget:
         self.agent_turn = False  # true only inside run_intent
         self._wrote = True  # run_intent: false when an accepted action changed nothing
         self._receipted: set[str] = set()
+        self._unsent: list[tuple[dict[str, Any], str]] = []  # receipts whose write failed: written first on the next drain, never read as truth
         self._recent: deque[dict[str, Any]] = deque(maxlen=RECEIPTS_KEPT)  # display cache of the node's receipts
         self._receipts_loaded = False
         self.pending_count = 0  # display cache: intents queued in the node
@@ -167,8 +168,15 @@ class BrokkrBlenderTarget:
         debug_mirror_root: str = "",
         limit: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Run queued intents, oldest key first: all of them, or at most `limit`, the rest staying queued."""
+        """Run queued intents, oldest key first: all of them, or at most `limit`, the rest staying queued.
+
+        At most once: an intent is deleted from the node before it runs, so a failed receipt write or a
+        crash can never run it again. A receipt that could not be written is held and written first on
+        the next drain; the intent is not on the queue to be re-run."""
         node, documents = self._open_node(cache_path, cultlib_py_src)
+        for receipt, suffix in list(self._unsent):
+            self.publish_receipt(cache_path, cultlib_py_src, receipt, debug_mirror_root, key_suffix=suffix)
+            self._unsent.pop(0)
         snapshot = node.database.snapshot()
         commands = snapshot.get(COMMAND_INTENT_SCHEMA, {})
         receipts: list[dict[str, Any]] = []
@@ -178,6 +186,7 @@ class BrokkrBlenderTarget:
             command_id = command.get("commandId")
             valid = _valid_command_id(command_id)
             reused = valid and command_id in self._receipted
+            node.database.delete(documents["command_intent"], command_key)  # claimed: nothing below can run it twice
             receipt = self.run_intent(context, command)
             if not valid:
                 # No safe key exists for this id: the denial is receipted under a fresh key and names the
@@ -185,10 +194,13 @@ class BrokkrBlenderTarget:
                 receipt["message"] += f" (queue key {command_key})"
             # Receipts are write-once: a reused id's denial goes under '<id>.denied', never over the
             # original. The sender learns of it by reading that key (and the drain's returned list).
-            self.publish_receipt(cache_path, cultlib_py_src, receipt, debug_mirror_root,
-                                 key_suffix=".denied" if reused else "")
-            node.database.delete(documents["command_intent"], command_key)
+            suffix = ".denied" if reused else ""
             receipts.append(receipt)
+            try:
+                self.publish_receipt(cache_path, cultlib_py_src, receipt, debug_mirror_root, key_suffix=suffix)
+            except Exception:
+                self._unsent.append((receipt, suffix))
+                raise
 
         return receipts
 
