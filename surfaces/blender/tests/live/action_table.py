@@ -5,7 +5,10 @@
   BROKKR_CULTLIB=<CultLib packages dir>
     blender --python action_table.py -- <out>
 
-Run it in a Blender whose resource path is fresh (BLENDER_USER_RESOURCE_PATH). Every intent is put into the node
+Run it in a Blender with private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS directories
+(this Blender build ignores BLENDER_USER_RESOURCE_PATH, so `extension install-file` would land in the operator's own
+extensions folder), the extension installed there with `blender --command extension install-file --repo user_default
+--enable <zip>` under the same variables. Every intent is put into the node
 database as brokkr-ctl does and answered by the add-on's own 1 s drain (the sink is on). For every action in actions.json:
 
   * malformed intents generated from its table entry (an unknown field, a wrong type, an enum miss, a bound miss,
