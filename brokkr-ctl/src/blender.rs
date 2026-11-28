@@ -115,7 +115,7 @@ pub fn run(args: &[String]) -> Result<i32> {
     }
     let options = parse(rest)?;
     if options.help {
-        print!("{}", if sub == "send" { send_help() } else { group_help() });
+        print!("{}", if sub == "send" { send_help(&options) } else { group_help() });
         return Ok(0);
     }
     match sub.as_str() {
@@ -214,6 +214,7 @@ fn build_intent(
     requested_by: &str,
     note: &str,
     sets: &[String],
+    host: &[Value],
 ) -> Result<Value> {
     let mut map = Map::new();
     for set in sets {
@@ -232,7 +233,7 @@ fn build_intent(
     map.insert("action".into(), action.into());
     map.insert("requestedBy".into(), requested_by.into());
     map.insert("note".into(), note.into());
-    actions::validate(&map).map_err(|message| anyhow!(message))?;
+    actions::validate(&map, host).map_err(|message| anyhow!(message))?;
     Ok(Value::Object(map))
 }
 
@@ -240,7 +241,8 @@ fn send(options: &Options, action: &str) -> Result<i32> {
     let requested_by = requested_by(options)?;
     let mut store = open_store(options)?;
     let command_id = uuid::Uuid::now_v7().simple().to_string();
-    let intent = build_intent(action, &command_id, &requested_by, &options.note, &options.sets)?;
+    let (host, _) = host_rows(&store)?;
+    let intent = build_intent(action, &command_id, &requested_by, &options.note, &options.sets, &host)?;
     store.push(&CultCacheEnvelope {
         key: format!("{INTENT_PREFIX}{command_id}"),
         r#type: INTENT_SCHEMA.to_string(),
@@ -339,6 +341,27 @@ fn receipts(store: &SingleFileMessagePackBackingStore, last: Option<usize>) -> R
     Ok(0)
 }
 
+/// The host snapshot as the add-on last published it, if any.
+fn snapshot(store: &SingleFileMessagePackBackingStore) -> Result<Option<Value>> {
+    for envelope in store.pull_all()? {
+        if envelope.key == SNAPSHOT_KEY && envelope.r#type == SNAPSHOT_SCHEMA {
+            return Ok(Some(decode(&envelope)?));
+        }
+    }
+    Ok(None)
+}
+
+/// The host rows the add-on published and when (`observedAt`); empty before any snapshot. A display and
+/// early-refusal copy: the add-on admits or denies the intent itself.
+fn host_rows(store: &SingleFileMessagePackBackingStore) -> Result<(Vec<Value>, String)> {
+    let Some(snapshot) = snapshot(store)? else {
+        return Ok((Vec::new(), String::new()));
+    };
+    let rows = snapshot["hostActions"].as_array().cloned().unwrap_or_default();
+    let observed = snapshot["observedAt"].as_str().unwrap_or("").to_string();
+    Ok((rows, observed))
+}
+
 fn status(store: &SingleFileMessagePackBackingStore) -> Result<i32> {
     for envelope in store.pull_all()? {
         if envelope.key == SNAPSHOT_KEY && envelope.r#type == SNAPSHOT_SCHEMA {
@@ -357,6 +380,20 @@ fn status(store: &SingleFileMessagePackBackingStore) -> Result<i32> {
                 if let Some(value) = snapshot.get(key) {
                     print_field(key, value);
                 }
+            }
+            let names: Vec<&str> = snapshot["hostActions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|row| row["name"].as_str())
+                .collect();
+            println!("hostActions: {}", names.join(", "));
+            for error in snapshot["hostActionErrors"].as_array().into_iter().flatten() {
+                println!(
+                    "hostActionErrors: {}: {}",
+                    error["host"].as_str().unwrap_or(""),
+                    error["error"].as_str().unwrap_or("")
+                );
             }
             return Ok(0);
         }
@@ -378,6 +415,10 @@ fn print_fields(value: &Value) {
 
 fn print_field(key: &str, value: &Value) {
     match value {
+        Value::String(text) if text.contains('\n') => {
+            println!("{key}:");
+            text.lines().for_each(|line| println!("  {line}"));
+        }
         Value::String(text) => println!("{key}: {text}"),
         other => println!("{key}: {other}"),
     }
@@ -433,7 +474,9 @@ the add-on decides the rest and its refusal comes back in the receipt.
     .to_string()
 }
 
-pub fn send_help() -> String {
+/// `send --help`: the built-ins, then, when a store is named (--store or $BROKKR_BLENDER_STORE), the host
+/// rows its snapshot carries. It never fails for lack of a store.
+fn send_help(options: &Options) -> String {
     let mut text = String::from(
         "\
 brokkr-ctl blender send <action> [--set key=json]... [--note text] [--agent name] [--no-wait] [--timeout secs]
@@ -446,7 +489,29 @@ actions:
 ",
     );
     text.push_str(&actions::help());
+    text.push_str(&host_help(options));
     text
+}
+
+fn host_help(options: &Options) -> String {
+    let named = options.store.is_some() || std::env::var_os("BROKKR_BLENDER_STORE").is_some();
+    if !named {
+        return "\nhost actions: add --store <path> (or set BROKKR_BLENDER_STORE) to list the actions host add-ons publish.\n"
+            .to_string();
+    }
+    match open_store(options).and_then(|store| host_rows(&store)) {
+        Err(error) => format!("\nhost actions: unavailable ({error}).\n"),
+        Ok((_, observed)) if observed.is_empty() => {
+            "\nhost actions: the store holds no host snapshot yet.\n".to_string()
+        }
+        Ok((rows, observed)) if rows.is_empty() => {
+            format!("\nhost actions (published by the add-on at {observed}): none.\n")
+        }
+        Ok((rows, observed)) => format!(
+            "\nhost actions (published by the add-on at {observed}):\n{}",
+            actions::help_rows(&rows)
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -462,17 +527,17 @@ mod tests {
     #[test]
     fn intent_carries_reserved_fields_and_refuses_overrides() {
         let sets = vec!["objectType=\"MESH\"".to_string(), "location=[0,0,1]".to_string()];
-        let intent = build_intent("createObject", "abc", "nibu/hands", "n", &sets).unwrap();
+        let intent = build_intent("createObject", "abc", "nibu/hands", "n", &sets, &[]).unwrap();
         assert_eq!(intent["requestedBy"], "nibu/hands");
         assert_eq!(intent["objectType"], "MESH");
         assert_eq!(intent["location"][2], 1);
         for bad in ["requestedBy=\"x\"", "commandId=\"x\"", "action=\"x\"", "novalue", "k=notjson"] {
             assert!(
-                build_intent("createObject", "abc", "a/b", "", &[bad.to_string()]).is_err(),
+                build_intent("createObject", "abc", "a/b", "", &[bad.to_string()], &[]).is_err(),
                 "{bad}"
             );
         }
-        assert!(build_intent("../x", "abc", "a/b", "", &[]).is_err());
+        assert!(build_intent("../x", "abc", "a/b", "", &[], &[]).is_err());
     }
 
     #[test]
