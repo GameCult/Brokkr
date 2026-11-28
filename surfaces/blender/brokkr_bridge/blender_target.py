@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 import zlib
 from array import array
@@ -59,7 +60,8 @@ SYNC_RECEIPT_SCHEMA = "brokkr.sync.receipt.v0"
 GL_RENDER_ENGINES = ("BLENDER_WORKBENCH", "BLENDER_EEVEE", "BLENDER_EEVEE_NEXT")
 GL_PROBE_TIMEOUT_SECONDS = 120
 EXPORT_STAGE_PREFIX = ".brokkr-export-"
-STAGE_LOCK = ".brokkr-lock"
+LEGACY_STAGE_LOCK = ".brokkr-lock"  # older layout: the lock file inside the stage folder
+STAGE_LOCK_SUFFIX = ".lock"  # the lock file sits beside its stage folder: <stage name>.lock
 STAGE_JOURNAL = ".brokkr-journal"
 
 LOOK_DIR = "look"  # under the output directory: scratch captures named by command id (brush-tree:ruling:look-files-are-scratch)
@@ -1062,7 +1064,7 @@ class BrokkrBlenderTarget:
                 raise sa.ActionRefused(f"glTF export did not finish: {sorted(result)}")
             if not staged.is_file():
                 raise sa.ActionRefused("glTF export wrote no file.")
-            written = sorted(f.relative_to(stage) for f in stage.rglob("*") if f.is_file() and f != stage / STAGE_LOCK)
+            written = sorted(f.relative_to(stage) for f in stage.rglob("*") if f.is_file())
             taken = [str(f) for f in written if os.path.lexists(path.parent / f)]
             if taken:
                 raise sa.ActionRefused("output path already exists; output actions never overwrite: " + taken[0])
@@ -1083,19 +1085,21 @@ class BrokkrBlenderTarget:
                     os.rename(target, source)
                 except OSError:
                     stuck.append(target)
-            if lock_fd is not None:
-                os.close(lock_fd)
             if stage is not None and stuck:
                 # The rollback itself failed: keep the stage with a journal of the files left in the
-                # target. Its lock is released, so the next export's sweep removes them and the retry works.
-                (stage / STAGE_JOURNAL).write_text(
-                    "\n".join(t.relative_to(path.parent).as_posix() for t in stuck), encoding="utf-8")
+                # target. The journal is written while the lock is held, so no sweep can take the stage
+                # first; once the lock is released the next export's sweep removes them and the retry works.
+                try:
+                    (stage / STAGE_JOURNAL).write_text(
+                        "\n".join(t.relative_to(path.parent).as_posix() for t in stuck), encoding="utf-8")
+                finally:
+                    os.close(lock_fd)
                 raise sa.ActionRefused(
                     "glTF export failed and could not be rolled back; files left in the output directory: "
                     + ", ".join(t.relative_to(Path(self.output_dir).resolve()).as_posix() for t in stuck)
                     + ". The next export removes them.") from failure
             if stage is not None:
-                shutil.rmtree(stage, ignore_errors=True)
+                _close_stage(stage, lock_fd)
             for folder in sorted(set(new_dirs), key=lambda f: -len(f.parts)):
                 try:
                     folder.rmdir()
@@ -1107,8 +1111,7 @@ class BrokkrBlenderTarget:
                 except OSError:
                     pass
             raise
-        os.close(lock_fd)
-        shutil.rmtree(stage, ignore_errors=True)
+        _close_stage(stage, lock_fd)
         return self._receipt(command, "accepted", f"Exported glTF to {path} ({path.stat().st_size} bytes).", "")
 
     def _resolve_typed(self, command: dict[str, Any], object_type: str) -> Any:
@@ -1704,34 +1707,78 @@ def _try_lock(fd: int) -> bool:
     return True
 
 
+def _stage_lock_path(stage: Path) -> Path:
+    return stage.with_name(stage.name + STAGE_LOCK_SUFFIX)
+
+
 def _open_stage(parent: Path) -> tuple[Path, int]:
-    """A fresh staging folder in parent whose lock file this export holds, locked, until it closes the
-    descriptor or dies: a held lock is how a sweep knows the stage is live."""
-    stage = Path(tempfile.mkdtemp(prefix=EXPORT_STAGE_PREFIX, dir=parent))
-    fd = os.open(stage / STAGE_LOCK, os.O_RDWR | os.O_CREAT)
-    if not _try_lock(fd):
+    """A fresh staging folder in parent, guarded by a lock file beside it that this export holds until it
+    closes the descriptor or dies. The lock file is created and locked first and the folder second, so
+    every stage on disk is either locked-live or sweepable: a kill at any step leaves a lock file a sweep
+    can take, never a folder no sweep can see."""
+    while True:
+        stage = parent / (EXPORT_STAGE_PREFIX + uuid.uuid4().hex[:16])
+        try:
+            fd = os.open(_stage_lock_path(stage), os.O_RDWR | os.O_CREAT | os.O_EXCL)
+        except FileExistsError:
+            continue
+        break
+    try:
+        for attempt in range(5):  # a sweep may hold a fresh lock file for an instant
+            if _try_lock(fd):
+                break
+            time.sleep(0.02 * (attempt + 1))
+        else:
+            raise OSError(f"could not lock staging folder {stage}")
+        stage.mkdir()
+    except BaseException:
         os.close(fd)
-        raise OSError(f"could not lock staging folder {stage}")
+        _unlink_quietly(_stage_lock_path(stage))
+        raise
     return stage, fd
+
+
+def _close_stage(stage: Path, fd: int) -> None:
+    """End a finished stage: remove the folder while the lock is held, then the lock file."""
+    shutil.rmtree(stage, ignore_errors=True)
+    os.close(fd)
+    _unlink_quietly(_stage_lock_path(stage))
+
+
+def _unlink_quietly(path: Path) -> None:
+    """Remove a lock file; where the OS refuses (Windows, a sweeper holds it) the next sweep removes it."""
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _sweep_stale_stages(top: Path) -> None:
     """Remove every staging folder under top whose lock can be taken: its export is over or its Blender
-    died. A held lock (an export running now, in any process) leaves the folder alone, and so does a
-    folder with no lock file yet (an export between creating it and locking it)."""
-    for root, dirs, _ in os.walk(top):
+    died. A held lock (an export running now, in any process) leaves the stage alone. A lock file with
+    no folder is a stage killed before its folder existed. A folder with no sibling lock file is the
+    older layout, locked by a file inside it, or never locked at all."""
+    for root, dirs, files in os.walk(top):
         for name in [d for d in dirs if d.startswith(EXPORT_STAGE_PREFIX)]:
             dirs.remove(name)
-            _sweep_stage(Path(root) / name)
+            stage = Path(root) / name
+            if not _stage_lock_path(stage).exists():
+                _sweep_stage(stage, stage / LEGACY_STAGE_LOCK)
+        for name in files:
+            if name.startswith(EXPORT_STAGE_PREFIX) and name.endswith(STAGE_LOCK_SUFFIX):
+                stage = Path(root) / name[:-len(STAGE_LOCK_SUFFIX)]
+                _sweep_stage(stage, Path(root) / name)
 
 
-def _sweep_stage(stage: Path) -> None:
+def _sweep_stage(stage: Path, lock_path: Path) -> None:
     try:
-        fd = os.open(stage / STAGE_LOCK, os.O_RDWR)
+        fd = os.open(lock_path, os.O_RDWR)
+    except FileNotFoundError:
+        fd = None  # no lock was ever made for this folder: nothing can hold it
     except OSError:
         return
     try:
-        if not _try_lock(fd):
+        if fd is not None and not _try_lock(fd):
             return
         journal = stage / STAGE_JOURNAL
         if journal.is_file():  # a failed rollback's leftovers in the target
@@ -1750,8 +1797,11 @@ def _sweep_stage(stage: Path) -> None:
                         except OSError:
                             break
     finally:
-        os.close(fd)
+        if fd is not None:
+            os.close(fd)
     shutil.rmtree(stage, ignore_errors=True)
+    if lock_path.parent != stage:
+        _unlink_quietly(lock_path)
 
 
 def _kill_tree(process: "subprocess.Popen[str]") -> None:

@@ -435,11 +435,93 @@ class ActionTests(unittest.TestCase):
         bt._sweep_stale_stages(self.root / "out")
         self.assertFalse(stage.exists())
 
-    def test_a_sweep_leaves_a_folder_whose_lock_is_not_made_yet(self):
-        early = self.root / "out" / ".brokkr-export-early"
-        early.mkdir()
+    def test_a_stage_killed_at_each_step_is_swept_by_the_next_export(self):
+        out = self.root / "out"
+        lock_only = out / ".brokkr-export-1.lock"  # killed after taking the lock, before making the folder
+        lock_only.write_bytes(b"")
+        empty = out / ".brokkr-export-2"  # killed after making the folder, before staging anything
+        empty.mkdir()
+        (out / ".brokkr-export-2.lock").write_bytes(b"")
+        mid = out / ".brokkr-export-3"  # killed mid-export with files staged
+        mid.mkdir()
+        (mid / "a.glb").write_bytes(b"half")
+        (out / ".brokkr-export-3.lock").write_bytes(b"")
+        self.assertEqual(self.run_action(action="exportGltf", filepath="b.glb")["status"], "accepted")
+        self.assertEqual([p.name for p in out.iterdir()], ["b.glb"])
+
+    def test_a_stage_made_the_old_way_is_swept_with_its_journal_so_the_export_can_retry(self):
+        out = self.root / "out"
+        out.mkdir(exist_ok=True)
+        (out / "a.glb").write_bytes(b"left by a failed rollback")
+        old = out / ".brokkr-export-old"
+        old.mkdir()
+        (old / ".brokkr-lock").write_bytes(b"")
+        (old / ".brokkr-journal").write_text("a.glb", encoding="utf-8")
+        unlocked = out / ".brokkr-export-nolock"
+        unlocked.mkdir()
+        self.assertEqual(self.run_action(action="exportGltf", filepath="a.glb")["status"], "accepted")
+        self.assertEqual([p.name for p in out.iterdir()], ["a.glb"])
+        self.assertNotEqual((out / "a.glb").read_bytes(), b"left by a failed rollback")
+
+    def test_a_stage_whose_lock_a_sweep_briefly_holds_is_locked_after_a_short_wait(self):
+        calls = []
+        real = bt._try_lock
+
+        def busy_twice(fd):
+            calls.append(fd)
+            return len(calls) > 2 and real(fd)
+
+        with mock.patch.object(bt, "_try_lock", busy_twice):
+            stage, fd = bt._open_stage(self.root / "out")
+        os.close(fd)
+        self.assertEqual(len(calls), 3)
+
+    def test_a_lock_file_the_os_will_not_unlink_is_left_for_the_next_sweep(self):
+        stage, fd = bt._open_stage(self.root / "out")
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError("held")):
+            bt._close_stage(stage, fd)  # no error
+        self.assertTrue(bt._stage_lock_path(stage).exists())
         bt._sweep_stale_stages(self.root / "out")
-        self.assertTrue(early.exists())
+        self.assertEqual(list((self.root / "out").iterdir()), [])
+
+    def test_every_stage_is_locked_before_its_folder_exists(self):
+        real_mkdir = Path.mkdir
+        seen = []
+
+        def watch(path, *args, **kw):
+            if path.name.startswith(bt.EXPORT_STAGE_PREFIX):
+                seen.append(bt._stage_lock_path(path).exists())
+            return real_mkdir(path, *args, **kw)
+
+        with mock.patch.object(Path, "mkdir", watch):
+            stage, fd = bt._open_stage(self.root / "out")
+        os.close(fd)
+        self.assertEqual(seen, [True])
+
+    def test_a_concurrent_sweep_during_a_failed_move_never_loses_the_journal(self):
+        self.bpy.export_siblings = ["tex1.png"]
+        real_rename = os.rename
+        real_write = Path.write_text
+        calls = []
+
+        def fail_forever_from_third(src, dst):
+            calls.append(dst)
+            if len(calls) >= 3:
+                raise OSError("disk gone")
+            return real_rename(src, dst)
+
+        def sweep_then_write(path, *args, **kw):
+            if path.name == bt.STAGE_JOURNAL:
+                bt._sweep_stale_stages(self.root / "out")  # another export's sweep, mid-failure
+                self.assertTrue(path.parent.is_dir())
+            return real_write(path, *args, **kw)
+
+        with mock.patch.object(bt.os, "rename", fail_forever_from_third),                 mock.patch.object(Path, "write_text", sweep_then_write):
+            receipt = self.run_action(action="exportGltf", filepath="sub/a.gltf")
+        self.assertIn("could not be rolled back", receipt["message"])
+        journals = list((self.root / "out").glob("**/" + bt.STAGE_JOURNAL))
+        self.assertEqual(len(journals), 1)
+        self.assertIn("a.bin", journals[0].read_text(encoding="utf-8"))
 
     def test_a_failed_rollback_is_refused_loudly_naming_the_files_and_the_next_export_recovers(self):
         self.bpy.export_siblings = ["tex1.png"]
