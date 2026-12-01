@@ -160,7 +160,7 @@
     },
     {
       "name": "brokkr_kitbash.detach",
-      "doc": "Clear a kit part's connection: it keeps its place in the world and loses its parent; parts attached to it stay attached to it.",
+      "doc": "Clear a kit part's connection and the closure it states: it keeps its place in the world and loses its parent; parts attached to it stay attached to it.",
       "changesScene": true,
       "editModeSafe": false,
       "result": "brokkr_mesh_polish_result",
@@ -171,6 +171,49 @@
           "required": true,
           "minLength": 1,
           "maxLength": 63
+        }
+      ]
+    },
+    {
+      "name": "brokkr_kitbash.close",
+      "doc": "Close a loop: state that a socket of a kit part meets a socket of another part of its kit, where attach cannot (the part already has its parent). Accepted only when the two sockets already meet, origins together and normals opposed, any roll; it moves nothing. Attach the parts with the rolls that make them meet first; brokkr_kitbash.report shows the closure and whether it holds.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "the closing part: it states the closure, one at most"
+        },
+        {
+          "name": "socket",
+          "type": "string",
+          "required": true,
+          "chars": "id",
+          "minLength": 1,
+          "maxLength": 32,
+          "doc": "the closing part's socket"
+        },
+        {
+          "name": "other_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "the part it closes on"
+        },
+        {
+          "name": "other_socket",
+          "type": "string",
+          "required": true,
+          "chars": "id",
+          "minLength": 1,
+          "maxLength": 32,
+          "doc": "that part's socket"
         }
       ]
     },

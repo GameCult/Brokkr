@@ -646,6 +646,52 @@ class MateTests(unittest.TestCase):
         with_default_tank = core.joint(parts["tank"], core.build(parts["tank"]), "lug_a", parts["bracket"], core.build(parts["bracket"]), "mount")
         self.assertIn("it is larger", core.mate_refusal(self.kit["socketTypes"], *with_default_tank))  # a lug seats a plate up to 0.3 of the tank's radius
 
+    CLOSED = 2.5e-9    # shipped 2.2e-16; least mutant 0.028 (J1, the bracket's pivot face 2*ear_t off its centre plane); separation 1.1e7
+
+    def brace(self, length, turned=180.0, off=0.0):
+        """(leg world, its rod_end, brace world, its end_b) of a braced leg on a tank's +x lugs: a bracket on lug_b
+        carries an actuator by its base, a bracket on lug_a at roll `turned` carries a strut of this length by end_a,
+        and the two rolls are solved by the law of cosines so the strut's end_b meets the rod's pin."""
+        parts = self.kit["parts"]
+        built = {name: core.build(parts[part], given) for name, part, given in (
+            ("tank", "tank", {"radius": 0.3, "length": 1.2}), ("bracket", "bracket", {}), ("leg", "actuator", {}), ("brace", "strut", {"width": 0.09, "length": length}))}
+        socket = lambda name, key: next(s for s in built[name].sockets if s["name"] == key)  # noqa: E731
+        upper = core.mate(socket("tank", "lug_b"), socket("bracket", "mount"), 0.0)
+        lower = core.mate(socket("tank", "lug_a"), socket("bracket", "mount"), turned)
+        p1, p2 = upper @ socket("bracket", "pivot")["matrix"], lower @ socket("bracket", "pivot")["matrix"]
+        a = socket("leg", "rod_end")["matrix"][2, 3] - socket("leg", "base")["matrix"][2, 3]   # pin to pin along the leg
+        b = socket("brace", "end_b")["matrix"][2, 3] - socket("brace", "end_a")["matrix"][2, 3]
+        d = float(np.linalg.norm(p2[:3, 3] - p1[:3, 3]))
+        along, out = (p2[:3, 3] - p1[:3, 3]) / d, np.array([1.0, 0.0, 0.0])                      # down the tank, and away from it
+        angle = math.acos((a * a + d * d - b * b) / (2 * a * d))                                 # at the upper pin, between the tank and the leg
+        knee = p1[:3, 3] + a * (math.cos(angle) * along + math.sin(angle) * out)
+
+        def roll_to(pin, toward):  # the roll that points a pinned member's axis (its socket's y) from this pin toward a point
+            toward = (toward - pin[:3, 3]) / np.linalg.norm(toward - pin[:3, 3])
+            return math.degrees(math.atan2(np.cross(pin[:3, 1], toward) @ pin[:3, 2], pin[:3, 1] @ toward))
+
+        leg = upper @ core.mate(socket("bracket", "pivot"), socket("leg", "base"), roll_to(p1, knee))
+        strut = lower @ core.mate(socket("bracket", "pivot"), socket("brace", "end_a"), roll_to(p2, knee) + off)
+        return leg, socket("leg", "rod_end"), strut, socket("brace", "end_b")
+
+    def test_a_brace_closes_on_a_leg(self):
+        """closure. A tree states the leg and the brace; the brace's far pin meets the leg's only by the rolls. Mutants J1
+        (the bracket's pivot face at x = -ear_t: the turned bracket pins 2*ear_t off the plane), J3 (closure_residual
+        drops the normal term: a bracket not turned reads 0) and J2."""
+        worst = 0.0
+        for length in (0.9, 1.1, 1.3):
+            worst = max(worst, core.closure_residual(*self.brace(length)))
+            self.assertAlmostEqual(core.closure_residual(*self.brace(length, turned=0.0)), 2.0, places=9)  # not turned: the two pin faces look the same way
+            chord = 2 * (length - 0.081) * math.sin(math.radians(0.5))  # the brace swung 1 degree off: its far pin moves this far, and the residual is the move's largest entry
+            self.assertTrue(chord / math.sqrt(3) - 1e-12 <= core.closure_residual(*self.brace(length, off=1.0)) <= chord + 1e-12)
+        self.assertLess(worst, self.CLOSED)
+        leg, rod_end, strut, end_b = self.brace(1.1)
+        turned = strut @ core._roll(0.0)
+        turned[:3, :3] = strut[:3, :3] @ np.linalg.inv(end_b["matrix"][:3, :3]) @ core._rotation((0.0, 0.0, 77.0)) @ end_b["matrix"][:3, :3]
+        turned[:3, 3] += (strut @ end_b["matrix"])[:3, 3] - (turned @ end_b["matrix"])[:3, 3]
+        self.assertLess(core.closure_residual(leg, rod_end, turned, end_b), self.CLOSED)  # a closure is a pin: any turn about it still meets
+        self.assertGreater(core.residual(leg, rod_end, turned, end_b, 0.0), 0.5)
+
     def test_residual_is_how_far_the_child_stands_from_its_mate(self):
         sp, sc = self.sockets(*self.PAIRS[0])
         world = np.eye(4)
@@ -726,7 +772,7 @@ class MateTests(unittest.TestCase):
 
 
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
-        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.boolean", "brokkr_kitbash.apply"]
+        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.close", "brokkr_kitbash.boolean", "brokkr_kitbash.apply"]
 
 
 class HostFileTests(unittest.TestCase):
@@ -767,10 +813,14 @@ class HostFileTests(unittest.TestCase):
         self.assertEqual(at.validate(attach, host)["roll"], 0)
         self.assertEqual(at.validate({**attach, "roll": -360}, host)["roll"], -360)
         boolean = {**envelope, "action": "brokkr_kitbash.boolean", "object_name": "Tank", "cutter": "Box"}
+        close = {**envelope, "action": "brokkr_kitbash.close", "object_name": "Brace", "socket": "end_b", "other_name": "Leg", "other_socket": "rod_end"}
+        self.assertEqual(at.validate(close, host)["other_socket"], "rod_end")
         self.assertEqual(at.validate(boolean, host)["operation"], "DIFFERENCE")
         for bad in ({**attach, "roll": 360.5}, {**attach, "socket": "a b"}, {**attach, "parent_socket": ""}, {**attach, "matrix": [1, 0, 0]},
                     {**boolean, "operation": "SLICE"}, {**boolean, "solver": "EXACT"}, {**boolean, "cutter": ""},
-                    {**envelope, "action": "brokkr_kitbash.apply"}, {**envelope, "action": "brokkr_kitbash.detach", "object_name": "x" * 64}):
+                    {**envelope, "action": "brokkr_kitbash.apply"}, {**envelope, "action": "brokkr_kitbash.detach", "object_name": "x" * 64},
+                    {**close, "socket": "end b"}, {**close, "other_socket": "x" * 33}, {**close, "other_name": ""}, {**close, "roll": 10},
+                    {k: v for k, v in close.items() if k != "other_socket"}):
             with self.assertRaises(at.IntentInvalid, msg=str(bad)):
                 at.validate(bad, host)
         for row in self.document["actions"][4:]:
@@ -818,6 +868,24 @@ class OwnershipTests(unittest.TestCase):
         writes = re.findall(r'[^\n]*(?:\[ROLL\]|\["kit_roll"\])\s*=(?!=)[^\n]*', source)
         self.assertEqual(writes, ["        child[SOCKET], child[PARENT_SOCKET], child[ROLL] = stated"])
         self.assertIn(writes[0], source.split("class BROKKR_KITBASH_OT_attach")[1].split("class BROKKR_KITBASH_OT_")[0])
+
+    def test_only_close_writes_a_closure(self):
+        """A closure is the closing part's three properties: close assigns them, detach deletes them, nothing else does
+        either, and close assigns nothing that places a part (mutant J4: close seats the part)."""
+        source = self.sources()["__init__.py"]
+        bodies = {body.split("(")[0]: body for body in source.split("class BROKKR_KITBASH_OT_")[1:]}
+        keys = r"(?:CLOSE|CLOSE_TO|CLOSE_TO_SOCKET|\"kit_close_\w+\")"
+        assigned = re.findall(rf"[^\n]*\[{keys}\][^\n=]*=(?!=)[^\n]*", source)
+        self.assertEqual(assigned, ["        obj[CLOSE], obj[CLOSE_TO], obj[CLOSE_TO_SOCKET] = self.socket, other, self.other_socket"])
+        self.assertIn(assigned[0], bodies["close"])
+        deleted = re.findall(r"[^\n]*\(SOCKET, PARENT_SOCKET, ROLL, CLOSE, CLOSE_TO, CLOSE_TO_SOCKET\)[^\n]*\n[^\n]*\n\s*del obj\[key\]", source)
+        self.assertEqual((len(deleted), source.count("del obj["), "del obj[key]" in bodies["detach"]), (1, 1, True))
+        self.assertEqual(source.count("CLOSE_TO]"), 1)  # the one subscript write above; every read goes through .get
+        placing = r"matrix_basis|matrix_world\s*=(?!=)|matrix_parent_inverse|\.parent\s*=(?!=)|\bseat\(|\.location|\.rotation"
+        self.assertIsNone(re.search(placing, bodies["close"]))
+        for text in ("child.matrix_basis = basis", "obj.matrix_world = world", "obj.parent = other", "seat(obj, basis)"):
+            self.assertIsNotNone(re.search(placing, text))
+        self.assertIsNotNone(re.search(placing, bodies["attach"]))
 
     def test_the_patterns_bite(self):
         planted = ("value = eval(text)", "from brokkr_bridge import x", 'modifier.solver = "MANIFOLD"', "cutter.hide_render = True", 'obj["kit_parent"] = parent.name',

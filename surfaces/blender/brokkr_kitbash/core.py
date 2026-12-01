@@ -621,6 +621,15 @@ def residual(parent_world, parent_socket: dict, child_world, child_socket: dict,
     return float(np.abs(wanted - np.asarray(child_world, dtype=np.float64) @ child_socket["matrix"]).max())
 
 
+def closure_residual(world_a, socket_a: dict, world_b, socket_b: dict) -> float:
+    """How far two sockets of two placed parts stand from meeting as a pin: the larger of the largest difference
+    between their origins (metres) and the largest entry of the sum of their normals (0 when opposed). Roll is not
+    read: a closure is a pin, free about its axis."""
+    a = np.asarray(world_a, dtype=np.float64) @ socket_a["matrix"]
+    b = np.asarray(world_b, dtype=np.float64) @ socket_b["matrix"]
+    return float(max(np.abs(a[:3, 3] - b[:3, 3]).max(), np.abs(a[:3, 2] + b[:3, 2]).max()))
+
+
 EQUAL, SLACK = 0.01, 1e-9  # 'equal' sizes may differ by 1 percent of the larger; SLACK keeps a size at the limit inside it
 
 

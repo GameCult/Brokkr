@@ -6,7 +6,7 @@ actuators, housings and plumbing an agent assembles offline under a hand-fit arm
 add-on in Brokkr's sense (`install.md`, "Host add-on actions"), a sibling of `brokkr_mesh_polish` and `brokkr_rig`:
 it imports the polish package's operator base, `Refused` and `mesh_object`, and nothing from `brokkr_bridge`.
 Enable `brokkr_mesh_polish` first; `brokkr_kitbash` refuses to register without it. `brokkr_actions.json` beside
-its `__init__.py` lists the eight operators agents may run. Every action writes a JSON report to
+its `__init__.py` lists the nine operators agents may run. Every action writes a JSON report to
 `brokkr_mesh_polish_result`, returned in the receipt's `hostResult`.
 
 Who owns what:
@@ -27,6 +27,9 @@ Who owns what:
 - A connection between two parts belongs to the child: its parent pointer and its `kit_socket`,
   `kit_parent_socket` and `kit_roll` properties. Where the child stands is derived from them
   ("Assembling parts").
+- A closure, the joint that closes a loop, belongs to the closing part: its `kit_close_socket`, `kit_close_to`
+  and `kit_close_to_socket` properties. Only `close` writes them and only `detach` clears them. A closure places
+  nothing: whether it holds is derived at each report.
 - A boolean belongs to its Boolean modifier on the part that is cut. `kit_baked` says `apply` replaced the part's
   mesh with the evaluated one.
 
@@ -143,11 +146,54 @@ refuses, changing nothing:
 - a child that has a parent (`detach` it; `setObjectParent` with an empty parent clears a parent it was not
   attached to);
 - a parent that is the child, or is below it (a loop);
-- an occupied socket: one a child is already attached to, or the one the part itself is attached by;
+- an occupied socket: one a child is already attached to, the one the part itself is attached by, or one a
+  closure holds, at either end;
 - a part that is not a kit part, or is scaled in the world.
 
-A part may carry a child on every socket but the one it hangs by, so assemblies are trees: tank, then a tee on
-its port, then a nozzle on each free flange of the tee.
+A part may carry a child on every socket but the one it hangs by. Connections are a tree: tank, then a tee on
+its port, then a nozzle on each free flange of the tee. Nothing moves a part but `attach` and `set_params`,
+through that tree.
+
+**A closure** states the one thing a tree cannot: that a part's second socket also meets something. A brace
+hangs from its own bracket by one pin (a connection); its other pin meets the leg's rod (a closure), and the
+hull, leg and brace are then a loop. The closing part owns it, one at most, as three ID properties:
+`kit_close_socket` (its own socket), `kit_close_to` (the other part, held as a pointer, so it follows a rename
+and reads empty once that part is deleted) and `kit_close_to_socket`. A spanning tree plus loop-closing
+constraints is how closed chains are usually stated (Featherstone, Rigid Body Dynamics Algorithms, ch. 8;
+MuJoCo's `connect` equality on its kinematic tree).
+
+`close` writes those three properties and nothing else. It never moves a part: it is accepted only when the two
+sockets already meet, origins together and normals opposed within 1e-5, at any roll (a closure is a pin). It
+refuses, changing nothing: a part that is not a kit part or is scaled, a part closing on itself, two sockets
+that may not mate (the part it names counts as the parent), an occupied socket at either end, a part that
+already states a closure, and two sockets that do not meet, saying how far apart they stand.
+
+Making them meet is the caller's work, and nothing in the add-on solves a loop. For two members pinned in one
+plane it is a triangle. With `a` and `b` the two members' pin-to-pin lengths and `d` the distance between the
+two fixed pins, the angle at the first fixed pin between the line to the second and the first member is
+
+```text
+acos((a*a + d*d - b*b) / (2*a*d))
+```
+
+which gives the point where the free pins meet. Each member's roll is then the angle, about its fixed pin's
+`z`, from that socket's `y` to the direction of the meeting point. `report` gives every socket's world frame to
+read these from.
+
+A part's report carries `closure`: `null`, or
+
+```json
+{"to": "Leg", "socket": "end_b", "toSocket": "rod_end", "residual": 3.9e-07, "holds": true}
+```
+
+`residual` is the larger of the largest difference between the two origins and the largest entry of the sum of
+the two normals; `holds` is true when it is at most 1e-5. `to` is `null`, and `holds` false, when the other part
+is gone or is not a part of this kit. A closure is never seated. `set_params` on either end refuses a change
+after which the two sockets may no longer mate (a pin of another size), naming the closure. A change that only
+moves a socket (an actuator's `extension` under a closed brace) is accepted and opens the closure: the report
+of `set_params` lists every closure in the scene as `closures: [{part, to, holds}]`, so the caller sees which
+ones it opened and can solve the rolls again, `detach` and `attach` the members, and find the closure holding.
+`detach` clears the closing part's closure together with its connection.
 
 **`set_params` keeps an assembly together.** Sockets move with params (an actuator's `rod_end` with `extension`, a
 tank's `port_b` with `length`). After the rebuild `set_params` writes the derived `matrix_basis` of the part
@@ -219,10 +265,11 @@ vertices overflow.
 | --- | --- | --- |
 | `brokkr_kitbash.describe` | `kit` (default `mechanical`), `part` (default: all) | Parts with their params (type, min, max, default, doc) and sockets in the part frame at default params. Changes nothing. |
 | `brokkr_kitbash.place_part` | `kit`, `part`, `object_name`, `params` | A new mesh object at the origin: the part's mesh, a `Kit Bevel` modifier when the part has a bevel, and the three ID properties. Refuses a name an object already has. |
-| `brokkr_kitbash.set_params` | `object_name`, `params` | Overlays `params` on the stored ones and rebuilds the mesh in the same datablock: modifiers and material slots stay, and the Bevel width follows. Per-face materials are carried by shape: each shape of the part keeps the material most of its faces had, whatever the new face count. Seats the part and the parts attached to it again; refuses a change that breaks a connection, and a baked part. |
-| `brokkr_kitbash.report` | `object_name` (default: every kit part) | Each part as the scene has it: kit, part, params, faces, shells, each socket's world frame, `connection` and `baked`. Changes nothing and evaluates no modifier. |
+| `brokkr_kitbash.set_params` | `object_name`, `params` | Overlays `params` on the stored ones and rebuilds the mesh in the same datablock: modifiers and material slots stay, and the Bevel width follows. Per-face materials are carried by shape: each shape of the part keeps the material most of its faces had, whatever the new face count. Seats the part and the parts attached to it again; refuses a change that breaks a connection or a closure's mate, and a baked part. Reports the part and `closures`, every closure in the scene as `{part, to, holds}` (with `closuresOmitted`, a count, if they would not fit a receipt). |
+| `brokkr_kitbash.report` | `object_name` (default: every kit part) | Each part as the scene has it: kit, part, params, faces, shells, each socket's world frame, `connection`, `closure` and `baked`. Changes nothing and evaluates no modifier. |
 | `brokkr_kitbash.attach` | `object_name` (the child), `socket`, `parent_name`, `parent_socket`, `roll` (degrees, -360 to 360, default 0) | Seats the child's socket on the parent's and parents it there. Reports the child. |
-| `brokkr_kitbash.detach` | `object_name` | Clears the part's connection; it stays where it stands. Refuses a part that is not attached. |
+| `brokkr_kitbash.detach` | `object_name` | Clears the part's connection and the closure it states; it stays where it stands. Refuses a part that has neither. |
+| `brokkr_kitbash.close` | `object_name` (the closing part), `socket`, `other_name`, `other_socket` | States that the closing part's socket meets the other part's, closing a loop. Accepted only when they already meet; moves nothing. Reports the closing part. |
 | `brokkr_kitbash.boolean` | `object_name`, `cutter`, `operation` (`DIFFERENCE`, `UNION` or `INTERSECT`; default `DIFFERENCE`) | Adds a live Exact Boolean above the Bevel. Refuses a cutter that is the part, is not a mesh, or already cuts it. Reports the part, `booleans: [{cutter, operation}]` and `evaluated`. |
 | `brokkr_kitbash.apply` | `object_name` | Bakes the evaluated mesh into the part and clears its modifiers. Refuses a part with no modifiers and a mesh another object shares. Reports the part, `faces`, `volume`, `nonManifoldEdges` and the `cutters` it no longer refers to. |
 
@@ -323,4 +370,4 @@ builds: a `min` or `max` in an expression keeps a derived length positive where 
 part of `mechanical` also joins the part and socket list in `test_the_kit_is_the_eleven_parts_and_three_socket_types`.
 `MateTests` covers the mate arithmetic and what may mate. The operators are exercised in a real Blender by
 `tests/live/kitbash.py` (placing and re-parameterising) and `tests/live/kitbash_assembly.py` (attach, detach,
-`set_params` on assemblies, boolean and apply).
+`set_params` on assemblies, a braced leg closed by `close`, boolean and apply).
