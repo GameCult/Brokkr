@@ -22,6 +22,11 @@
    "detail": null
   },
   {
+   "name": "place_part nozzle: sharp_edge is true on exactly core's sharp edges (0)",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "place_part nozzle: core's faces, a valid mesh, core's flat faces, at the origin",
    "ok": true,
    "detail": null
@@ -33,6 +38,11 @@
   },
   {
    "name": "place_part nozzle: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part tank: sharp_edge is true on exactly core's sharp edges (0)",
    "ok": true,
    "detail": null
   },
@@ -52,6 +62,11 @@
    "detail": null
   },
   {
+   "name": "place_part ribbed_cylinder: sharp_edge is true on exactly core's sharp edges (0)",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "place_part ribbed_cylinder: core's faces, a valid mesh, core's flat faces, at the origin",
    "ok": true,
    "detail": null
@@ -63,6 +78,11 @@
   },
   {
    "name": "place_part ribbed_cylinder: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part strut: sharp_edge is true on exactly core's sharp edges (0)",
    "ok": true,
    "detail": null
   },
@@ -82,6 +102,11 @@
    "detail": null
   },
   {
+   "name": "place_part actuator: sharp_edge is true on exactly core's sharp edges (0)",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "place_part actuator: core's faces, a valid mesh, core's flat faces, at the origin",
    "ok": true,
    "detail": null
@@ -93,6 +118,11 @@
   },
   {
    "name": "place_part actuator: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part pipe_fitting: sharp_edge is true on exactly core's sharp edges (0)",
    "ok": true,
    "detail": null
   },
@@ -112,6 +142,11 @@
    "detail": null
   },
   {
+   "name": "place_part radiator_stack: sharp_edge is true on exactly core's sharp edges (0)",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "place_part radiator_stack: core's faces, a valid mesh, core's flat faces, at the origin",
    "ok": true,
    "detail": null
@@ -123,6 +158,11 @@
   },
   {
    "name": "place_part radiator_stack: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part vent: sharp_edge is true on exactly core's sharp edges (0)",
    "ok": true,
    "detail": null
   },
@@ -142,6 +182,11 @@
    "detail": null
   },
   {
+   "name": "place_part plate: sharp_edge is true on exactly core's sharp edges (0)",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "place_part plate: core's faces, a valid mesh, core's flat faces, at the origin",
    "ok": true,
    "detail": null
@@ -153,6 +198,11 @@
   },
   {
    "name": "place_part plate: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part reducer: sharp_edge is true on exactly core's sharp edges (48)",
    "ok": true,
    "detail": null
   },
@@ -173,6 +223,11 @@
   },
   {
    "name": "ten parts are ten mesh objects",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the reducer's creases are its two cone rings, 24 edges each at 24 segments, and set_params writes them again: 12 each at 12",
    "ok": true,
    "detail": null
   },

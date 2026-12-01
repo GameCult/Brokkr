@@ -72,7 +72,7 @@ then y, then z, about the shape's own origin) place it, rotation first; both def
 | --- | --- | --- |
 | `tube` | `r0`, `r1`, `length`, `segments`, `inner0`?, `inner1`?, `smooth`? | A frustum on +z from radius `r0` at z=0 to `r1` at z=`length`, with n-gon caps. Inner radii above 0 make it hollow (an inner wall and two flat end rings); they are both above 0 or both 0, and below the outer radius. `segments` is 3 to 128. `smooth` shades the walls smooth; caps stay flat. |
 | `box` | `size` | A box centred on its origin; every size above 0. |
-| `lathe` | `profile`, `segments`, `loop`?, `smooth`? | A profile of `[r, z]` points revolved about +z into one shell, a ring of `segments` (3 to 128) vertices per point. An open profile's end on the axis (`r` exactly 0) is a pole; an end off the axis gets a flat n-gon cap. With `loop` true the last point joins the first and there are no caps (a ring: 3 points or more). `smooth` shades the walls smooth; a band between two points of one `z` (an annulus) and the caps stay flat. |
+| `lathe` | `profile`, `segments`, `loop`?, `smooth`? | A profile of `[r, z]` points revolved about +z into one shell, a ring of `segments` (3 to 128) vertices per point. An open profile's end on the axis (`r` exactly 0) is a pole; an end off the axis gets a flat n-gon cap. With `loop` true the last point joins the first and there are no caps (a ring: 3 points or more). `smooth` shades the walls smooth; a band between two points of one `z` (an annulus) and the caps stay flat. A point written `[r, z, "sharp"]` is a crease. |
 | `repeat` | `count`, `of`, and `step` or `around` with `center`? | `count` copies (1 to 256) of one tube, box or lathe: at `k * step`, k from 0, or turned `k * 360 / count` degrees, right-handed, about the axis `around` (one of `+x -x +y -y +z -z`) through `center` (default the origin). Exactly one of `step` and `around`. A repeat cannot hold a repeat. |
 
 A lathe's profile is listed out along the bottom and up the outside, as this flanged stub is: a cap of radius 0.1
@@ -85,10 +85,24 @@ at z=0, the flange's rim, its top face, the pipe, and a cap of radius 0.05 at z=
 
 The rule behind "up the outside": the profile, closed down the axis from its last `z` to its first (a loop closes
 itself), has positive area in (r, z). A profile listed the other way is refused, and so are a negative `r`, an
-`r` of 0 anywhere but an open profile's two ends, and a point that repeats the one before it. A profile may turn
-back down inside itself (a bell's inner wall); one that crosses itself is not caught, and builds a shell that is
-not a solid. A turned part with many steps is one lathe, and so one shell, where a stack of tubes is one shell
-each: a Boolean on it costs less ("Assembling parts").
+`r` of 0 anywhere but an open profile's two ends, and a point that repeats the one before it. A flat profile
+(every point at one `z`) encloses nothing and is refused whatever its digits: the area must be above 5.1e-10 of
+the square of the profile's largest coordinate, which float rounding does not reach and no real profile comes
+near. A profile may turn back down inside itself (a bell's inner wall); one that crosses itself is not caught by
+`core`, and builds a shell that is not a solid. For a shipped kit `test_no_lathe_profile_crosses_itself` catches
+it, at every corner of the part's params. A turned part with many steps is one lathe, and so one shell, where a
+stack of tubes is one shell each: a Boolean on it costs less ("Assembling parts").
+
+Smooth shading rounds every bend of a smooth lathe, and the Bevel only cuts edges sharper than 30 degrees. Where
+a turned part should show a hard line at a shallower bend (a cone leaving a neck), mark the point:
+
+```json
+["big_r", "flange_t+0.15*(length-2*flange_t)", "sharp"]
+```
+
+The ring of edges at that point is then shaded as a crease (`Built.sharp`, written to the mesh's `sharp_edge`
+attribute by `place_part` and `set_params`). The mark is per point and authored: no angle decides it. It is
+refused at an open profile's two ends, which are a cap or a pole. No modifier or auto-smooth setting takes part.
 
 Shells may overlap (a pad that runs into a tank), and a part is then not one solid: reports give the shell count.
 
@@ -159,9 +173,12 @@ cut's edges are bevelled with the rest. The modifier's object is the cutter; the
 always Exact with self-intersection on: a kit part is several overlapping closed shells, and without it the
 shells cancel where they overlap (the 1.8 m tank with a box cut through a cradle, the pad, a strap and the
 barrel keeps 0.251 m3 with self-intersection and 0.006 m3 without). The cost grows with the shells that
-overlap, so each turned body of the kit is one lathe: on Blender 5.3 a box cut from a part at its defaults takes
-0.51 s for the tank (6 shells; 1.53 s when it was 20), 0.40 s for the nozzle (9 shells; 1.25 s at 24) and 0.24 s
-for a pipe fitting (14 shells; 0.31 s at 19), each time the part is evaluated. Keep live booleans few and
+overlap, so each turned body of the kit is one lathe. What carries from machine to machine is the ratio to the
+same part built as a stack of tubes: 0.31 for the tank (6 shells against 20), 0.33 for the nozzle (9 against
+24) and 0.81 for a pipe fitting (14 against 19). As absolute times, a box cut from a part at its defaults,
+placed through the add-on with its Bevel below the Boolean, evaluated in 0.55 s for the tank, 0.49 s for the
+nozzle and 0.31 s for a pipe fitting on Blender 5.3 on the workstation Starfire (medians of four processes of
+five evaluations); the part pays it each time it is evaluated. Keep live booleans few and
 `apply` them when the shape is settled. `boolean`
 evaluates the part once and reports `evaluated: {faces, volume, nonManifoldEdges}`; `report` never evaluates a
 modifier. The cutter is any other mesh object and is not changed: hide it with `setObjectVisibility`. A cutter
@@ -270,7 +287,8 @@ three faces `2*pipe_r` (0.06 to 0.14), a nozzle's mount `2*throat_r` (0.08 to 0.
 `2*radius` (0.16 to 0.6). So tanks, fittings and nozzles plumb together, and a ribbed cylinder takes a nozzle
 (throat 0.08 and up) or another ribbed cylinder face to face: its smallest flange is larger than the largest
 pipe. A reducer joins the two: its `big` face is `2*big_r` (0.16 to 0.6, a ribbed cylinder's whole range) and
-its `small` face `2*small_r` (0.048 to 0.14, the tank ports' and the fittings'), so a chamber hangs in a tank's
+its `small` face `2*small_r` (0.048 to 0.14): a tank port over that whole range, and a fitting's face only from
+`small_r` 0.03, the smallest pipe. So a chamber hangs in a tank's
 tree as tank, tee, reducer, ribbed cylinder, nozzle. Struts and actuators pin together when `0.6*width` equals
 `0.9*body_r`; both ends of each lie on its own axis, so pinned parts chain in a line. Mounts (`fits`) take any
 part whose seat is no larger than theirs.

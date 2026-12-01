@@ -395,6 +395,11 @@
    "name": "apply leaves no face outside the material slots when a cutter's first slot is empty",
    "ok": true,
    "detail": null
+  },
+  {
+   "name": "and each face keeps its own slot: the cutter's brass faces are brass, the faces from its empty slot and the plate's own are the plate's paint",
+   "ok": true,
+   "detail": null
   }
  ],
  "hostErrors": [],

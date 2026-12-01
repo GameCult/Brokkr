@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import itertools
 import json
 import math
 import random
@@ -319,7 +320,12 @@ class ShapeTests(unittest.TestCase):
                 (lathe([[1, 0]]), r"shape 0 \(lathe\) profile must be an array of at least 2 \[r, z\] points"),
                 (lathe([[1, 0], [1, 1]], loop=True), r"profile must be an array of at least 3 \[r, z\] points \(it is a loop\)"),
                 (lathe("round"), r"profile must be an array of at least 2"),
-                (lathe([[1, 0], [1, 1, 0]]), r"profile\[1\] must be \[r, z\]"),
+                (lathe([[1, 0], [1, 1, 0]]), r"profile\[1\] must be \[r, z\] or \[r, z, \"sharp\"\]"),
+                (lathe([[1, 0], [1, 1, "soft"], [0.5, 1]]), r"profile\[1\] must be \[r, z\] or \[r, z, \"sharp\"\]"),
+                (lathe([[1, 0], [1, 1, "sharp", 0], [0.5, 1]]), r"profile\[1\] must be \[r, z\] or"),
+                (lathe([[1, 0, "sharp"], [1, 1], [0.5, 1]]), r"profile\[0\] is marked sharp at an end of an open profile"),
+                (lathe([[1, 0], [1, 1], [0.5, 1, "sharp"]]), r"profile\[2\] is marked sharp at an end of an open profile"),
+                (lathe([[1, 0], [1, 1], [0, 1.5, "sharp"]]), r"profile\[2\] is marked sharp at an end"),  # a pole is an end
                 (lathe([[1, 0], 1]), r"profile\[1\] must be \[r, z\]"),
                 (lathe([[1, 0], [1, "q"]]), r"profile\[1\]\[1\]: 'q' names 'q'"),
                 (lathe([[1, 0], [1, 1]], loop=1), r"loop must be true or false"),
@@ -333,9 +339,33 @@ class ShapeTests(unittest.TestCase):
                 (lathe([[1, 1], [1, 0]]), r"shape 0 \(lathe\) profile: list it out along the bottom and up the outside"),
                 (lathe(ring[::-1], loop=True), r"profile: list it out along the bottom and up the outside"),
                 (lathe([[0, 0], [0, 1]]), r"enclose nothing \(signed area 0 in r, z\)"),
+                # flat-profile. Mutant J10 (the tolerance back to 0): the first builds, on an area of 1.6e-17 that is float rounding
+                (lathe([[0.129, 0.686], [1.592, 0.686]]), r"enclose nothing \(signed area \S+e-17 in r, z\)"),
+                (lathe([[1.592, 0.686], [0.129, 0.686]]), r"enclose nothing \(signed area 0 in r, z\)"),
+                (lathe([[0.1, 0.3], [0.7, 0.3]]), r"enclose nothing \(signed area 0 in r, z\)"),
                 (lathe([[1, 0], [1, 1]], segments=2), r"segments is 2\.0: it must be a whole number from 3 to 128")):
             with self.assertRaisesRegex(core.KitError, message):
                 built(shapes)
+
+    def test_a_sharp_point_marks_its_ring_in_every_copy(self):
+        """sharp-points. Mutant J9 (a copy's pairs not offset by the vertices before it): every copy names the first's ring."""
+        n = 8
+        profile = [[0, 0], [0.5, 0.2, "sharp"], [0.5, 0.6], [0.3, 0.8, "sharp"], [0.3, 1.0]]   # a pole first: its ring is one vertex
+        b = built([{"shape": "box", "size": [1, 1, 1]},
+                   {"shape": "repeat", "count": 3, "step": [2, 0, 0], "of": {"shape": "lathe", "profile": profile, "segments": n, "smooth": True}}])
+        each = 1 + 4 * n
+        expected = [[8 + c * each + 1 + i * n + k, 8 + c * each + 1 + i * n + (k + 1) % n] for c in range(3) for i in (0, 2) for k in range(n)]
+        self.assertEqual(b.sharp.tolist(), expected)
+        self.assertEqual((b.sharp.dtype, b.sharp.shape, len(b.V)), (np.int32, (48, 2), 8 + 3 * each))
+        radius = np.linalg.norm(b.V[b.sharp[:, 0]][:, :2] - np.repeat([[0, 0], [2, 0], [4, 0]], 2 * n, axis=0), axis=1)
+        self.assertTrue(np.allclose(radius, np.tile(np.repeat([0.5, 0.3], n), 3), atol=1e-12))  # each pair lies on its own copy's marked ring
+        plain = built([{"shape": "lathe", "profile": [point[:2] for point in profile], "segments": n}, {"shape": "tube", "r0": 1, "r1": 1, "length": 1, "segments": n}])
+        self.assertEqual((plain.sharp.shape, plain.sharp.dtype), ((0, 2), np.int32))
+        self.assertEqual(plain.V.tobytes(), built([{"shape": "lathe", "profile": profile, "segments": n}, {"shape": "tube", "r0": 1, "r1": 1, "length": 1, "segments": n}]).V.tobytes())
+        ring = built([{"shape": "lathe", "loop": True, "segments": n, "profile": [[0.4, 0, "sharp"], [0.6, 0], [0.6, 0.2], [0.4, 0.2, "sharp"]]}])  # a loop has no end
+        self.assertEqual(ring.sharp.tolist(), [[i * n + k, i * n + (k + 1) % n] for i in (0, 3) for k in range(n)])
+        thin = built([{"shape": "lathe", "profile": [[0.5, 0], [0.5, 1e-6]], "segments": n}])  # thin is not flat: 2e-6 of its extent squared
+        self.assertGreater(signed_volume(thin), 0.0)
 
     def test_repeat_around_turns_copies_about_the_axis(self):
         """repeat-around. Mutants K5 (copy k turned k*360/(count+1)) and K6 (center ignored)."""
@@ -451,6 +481,42 @@ class MechanicalKitTests(unittest.TestCase):
                     self.assertLess(abs(np.linalg.det(frame) - 1.0), 1e-9)
                     self.assertLess(socket_seat(b, socket), 1e-6, f"{name}.{socket['name']} {given}")
                     self.assertGreater(socket["size"], 0.0)
+
+    def test_no_lathe_profile_crosses_itself(self):
+        """profile-simple: closed, outward and positive volume do not see a profile that crosses itself, and core does not
+        check it. Mutant J11 (the nozzle's lip min(2.5*wall, 0.08*length) to 0.2*length): crosses at length 0.25, wall 0.015."""
+        def side(a, b, c):
+            return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+        def cross(a, b, c, d):  # the two segments share a point (touching counts): their boxes overlap and each straddles the other's line
+            if any(max(min(a[x], b[x]), min(c[x], d[x])) > min(max(a[x], b[x]), max(c[x], d[x])) for x in (0, 1)):
+                return False  # also what tells two stretches of one straight line apart (the bell between its hoops)
+            return side(a, b, c) * side(a, b, d) <= 0 and side(c, d, a) * side(c, d, b) <= 0
+
+        self.assertTrue(cross((0, 0), (2, 2), (0, 2), (2, 0)) and cross((0, 0), (2, 0), (1, 0), (1, 1)) and cross((0, 0), (2, 0), (1, 0), (3, 0)))
+        self.assertFalse(cross((0, 0), (2, 0), (0, 1), (2, 1)) or cross((0, 0), (1, 1), (2, 2), (3, 3)) or cross((0, 0), (2, 0), (3, -1), (3, 1)))
+        lathes = 0
+        for name, part in self.kit["parts"].items():
+            found = [s if s["shape"] == "lathe" else s["of"] for s in part["shapes"] if "lathe" in (s["shape"], s.get("of", {}).get("shape"))]
+            rng = random.Random(f"mechanical.{name}")
+            draws = [{p["name"]: p[key] for p in part["params"]} for key in ("default", "min", "max")]
+            for _ in range(16):
+                draws.append({p["name"]: rng.randint(p["min"], p["max"]) if p["type"] == "integer" else rng.uniform(p["min"], p["max"])
+                              for p in part["params"]})
+            draws += [dict(zip([p["name"] for p in part["params"]], corner)) for corner in itertools.product(*[(p["min"], p["max"]) for p in part["params"]])]
+            for lathe in found:
+                lathes += 1
+                for given in draws:
+                    env = core.resolve_params(part, given)
+                    points = [(r.value(env), z.value(env)) for r, z in lathe["profile"]]
+                    segments = list(zip(points, points[1:] + points[:1] if lathe["loop"] else points[1:]))
+                    count = len(segments)
+                    for i in range(count):
+                        for j in range(i + 2, count):
+                            if lathe["loop"] and i == 0 and j == count - 1:
+                                continue  # neighbours round the loop
+                            self.assertFalse(cross(*segments[i], *segments[j]), f"{name} profile segments {i} and {j} at {given}")
+        self.assertEqual(lathes, 6)
 
     def test_extension_moves_the_rod_end_and_nothing_else(self):
         part = self.kit["parts"]["actuator"]

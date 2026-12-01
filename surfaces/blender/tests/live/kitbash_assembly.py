@@ -491,6 +491,7 @@ send("createObject", objectType="MESH", name="Gap", location=[0.1, -12.0, 0.0], 
 gap = bpy.data.objects["Gap"]
 gap.data.materials.append(None)                                                                    # the cutter's faces are in an empty first slot
 gap.data.materials.append(bpy.data.materials["Boss Brass"])
+gap.data.polygons[0].material_index = gap.data.polygons[1].material_index = 1                      # two of its faces are brass; the rest stay in the empty slot
 send("brokkr_kitbash.boolean", object_name="Gapped", cutter="Gap")
 receipt, baked = send("brokkr_kitbash.apply", object_name="Gapped")
 used = np.zeros(len(gapped.data.polygons), dtype=np.int32)
@@ -498,6 +499,12 @@ gapped.data.polygons.foreach_get("material_index", used)
 check("apply leaves no face outside the material slots when a cutter's first slot is empty", receipt["status"] == "accepted" and len(used) > 44
       and used.min() >= 0 and used.max() < len(gapped.data.materials) and not gapped.data.validate_material_indices() and not gapped.data.validate(verbose=False),
       [receipt["message"], int(used.min()), int(used.max()), [m and m.name for m in gapped.data.materials]])
+names = [m and m.name for m in gapped.data.materials]
+brass = [p.index for p in gapped.data.polygons if "Boss Brass" in names and p.material_index == names.index("Boss Brass")]
+far = [p.index for p in gapped.data.polygons if (gapped.matrix_world @ p.center).x < -0.05]         # the plate's half the cutter does not reach
+check("and each face keeps its own slot: the cutter's brass faces are brass, the faces from its empty slot and the plate's own are the plate's paint",
+      names[0] == "Plate Paint" and 0 < len(brass) < len(used) and far and all(used[i] == 0 for i in far)
+      and all(abs((gapped.matrix_world @ gapped.data.polygons[i].center).x - 0.1) < 0.051 for i in brass), [names, len(brass), len(far), sorted(set(used.tolist()))])
 
 R["ok"] = all(c["ok"] for c in R["checks"])
 R["readings"] = {name: float(f"{value:.2g}") for name, value in sorted(R["readings"].items())}

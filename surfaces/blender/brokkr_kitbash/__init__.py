@@ -59,7 +59,8 @@ def kit_work(work):
 
 
 def write_mesh(mesh, built) -> None:
-    """The built part into an empty mesh datablock: vertices, n-gon faces, and flat shading on every face not marked smooth."""
+    """The built part into an empty mesh datablock: vertices, n-gon faces, flat shading on every face not marked
+    smooth, and sharp_edge on exactly the edges built.sharp lists."""
     mesh.vertices.add(len(built.V))
     mesh.vertices.foreach_set("co", built.V.astype(np.float32).ravel())
     mesh.loops.add(len(built.faces))
@@ -69,6 +70,11 @@ def write_mesh(mesh, built) -> None:
     sharp = mesh.attributes.get("sharp_face") or mesh.attributes.new("sharp_face", "BOOLEAN", "FACE")
     sharp.data.foreach_set("value", ~built.smooth)
     mesh.update(calc_edges=True)
+    ends = np.zeros(2 * len(mesh.edges), dtype=np.int32)
+    mesh.edges.foreach_get("vertices", ends)
+    key = lambda pairs: pairs.min(axis=1).astype(np.int64) * len(built.V) + pairs.max(axis=1)  # noqa: E731
+    crease = mesh.attributes.get("sharp_edge") or mesh.attributes.new("sharp_edge", "BOOLEAN", "EDGE")
+    crease.data.foreach_set("value", np.isin(key(ends.reshape(-1, 2)), key(built.sharp)))
 
 
 def sync_bevel(obj, width: float) -> None:

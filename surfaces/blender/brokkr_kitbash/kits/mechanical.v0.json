@@ -285,8 +285,8 @@
    "bevel": "0.15*flange_t",
    "shapes": [
     {"shape": "lathe", "segments": "segments", "smooth": true, "profile": [
-      ["1.35*big_r", 0], ["1.35*big_r", "flange_t"], ["big_r", "flange_t"], ["big_r", "flange_t+0.15*(length-2*flange_t)"],
-      ["small_r", "length-flange_t-0.15*(length-2*flange_t)"], ["small_r", "length-flange_t"], ["1.9*small_r", "length-flange_t"], ["1.9*small_r", "length"]]},
+      ["1.35*big_r", 0], ["1.35*big_r", "flange_t"], ["big_r", "flange_t"], ["big_r", "flange_t+0.15*(length-2*flange_t)", "sharp"],
+      ["small_r", "length-flange_t-0.15*(length-2*flange_t)", "sharp"], ["small_r", "length-flange_t"], ["1.9*small_r", "length-flange_t"], ["1.9*small_r", "length"]]},
     {"shape": "repeat", "count": 8, "around": "+z", "of":
      {"shape": "tube", "r0": "0.077*big_r", "r1": "0.077*big_r", "length": "1.35*flange_t", "segments": 6, "at": ["1.175*big_r", 0, "0.15*flange_t"]}},
     {"shape": "repeat", "count": 4, "around": "+z", "of":

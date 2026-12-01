@@ -100,6 +100,13 @@ for index, name in enumerate(names):
     flat = np.zeros(max(faces, 0), dtype=bool)
     if obj:
         obj.data.attributes["sharp_face"].data.foreach_get("value", flat)
+    crease = obj.data.attributes.get("sharp_edge") if obj else None
+    creased = np.zeros(len(obj.data.edges) if crease else 0, dtype=bool)
+    if crease:
+        crease.data.foreach_get("value", creased)
+    marked = sorted(tuple(sorted(edge.vertices)) for edge, on in zip(obj.data.edges, creased) if on) if crease else None
+    check(f"place_part {name}: sharp_edge is true on exactly core's sharp edges ({len(reference.sharp)})",
+          marked == sorted(tuple(sorted(pair)) for pair in reference.sharp.tolist()), [marked and len(marked), len(reference.sharp)])
     bevel = obj.modifiers.get("Kit Bevel") if obj else None
     evaluated = len(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.polygons) if obj else -1
     placed[name] = report
@@ -117,6 +124,14 @@ for index, name in enumerate(names):
 check("ten parts are ten mesh objects", len(bpy.data.objects) == 10 and all(o.type == "MESH" for o in bpy.data.objects), len(bpy.data.objects))
 
 # --- set_params keeps what is not derived --------------------------------------------------------------------------------
+reducer = bpy.data.objects["P_reducer"]
+send("brokkr_kitbash.set_params", object_name="P_reducer", params="segments=12")
+creased = np.zeros(len(reducer.data.edges), dtype=bool)
+reducer.data.attributes["sharp_edge"].data.foreach_get("value", creased)
+rings = [np.array([reducer.data.vertices[v].co[:] for edge, on in zip(reducer.data.edges, creased) if on for v in edge.vertices])]
+check("the reducer's creases are its two cone rings, 24 edges each at 24 segments, and set_params writes them again: 12 each at 12",
+      len(core.build(kit["parts"]["reducer"]).sharp) == 48 and int(creased.sum()) == 24
+      and sorted(set(np.round(np.linalg.norm(rings[0][:, :2], axis=1), 5).tolist())) == [0.05, 0.12], int(creased.sum()))
 tank = bpy.data.objects["P_tank"]
 send("setObjectTransform", targetObjectName="P_tank", location=[1.0, 2.0, 3.0], rotationEuler=[0.3, -0.2, 0.5], scale=[1.0, 1.0, 1.0])
 send("assignMaterial", targetObjectName="P_tank", materialName="Tank Paint", color=[0.35, 0.35, 0.35])

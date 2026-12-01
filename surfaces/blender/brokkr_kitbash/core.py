@@ -3,14 +3,16 @@
 numpy and the standard library only, no Blender: tests/test_kitbash.py runs this file as it is. A kit is data
 (kits/<name>.v0.json beside this file). A part is a list of shapes (tube, box, lathe, and a repeat of one of
 them, a step apart or turned about an axis) whose numbers may be expressions over the part's params, and a list of
-sockets, each a frame on one of the part's flat faces. An expression is parsed with ast.parse and walked against a
+sockets, each a frame on one of the part's flat faces. A lathe profile point may be marked sharp: its ring of edges
+is then a crease (Built.sharp). An expression is parsed with ast.parse and walked against a
 whitelist; nothing in a kit is ever run as Python.
 
     kit = load_kit("mechanical")
-    built = build(part(kit, "tank"), {"length": 1.2})     # Built: V, faces, counts, smooth, shell_count, sockets
+    built = build(part(kit, "tank"), {"length": 1.2})     # Built: V, faces, counts, smooth, sharp, shell_count, sockets
 
 Two sockets mate through mate (the child's matrix under its parent), mate_refusal (what may mate) and residual
-(how far a placed child stands from its mate).
+(how far a placed child stands from its mate). closure_residual is how far two sockets stand from meeting as a pin,
+whatever the roll: what closes a loop the tree of connections cannot state.
 
 Every refusal is a KitError whose message names the kit, part and field.
 """
@@ -223,11 +225,15 @@ def _shape(shape: Any, names, where: str, inside_repeat: bool = False) -> dict:
         profile = shape["profile"]
         if not isinstance(profile, list) or len(profile) < least:
             raise KitError(f"{where} profile must be an array of at least {least} [r, z] points{' (it is a loop)' if made['loop'] else ''}")
-        made["profile"] = []
+        made["profile"], made["sharp"] = [], []
         for i, point in enumerate(profile):
-            if not isinstance(point, list) or len(point) != 2:
-                raise KitError(f"{where} profile[{i}] must be [r, z]: two numbers or expressions")
-            made["profile"].append([parse(value, names, f"{where} profile[{i}][{c}]") for c, value in enumerate(point)])
+            if not isinstance(point, list) or len(point) not in (2, 3) or (len(point) == 3 and point[2] != "sharp"):
+                raise KitError(f"{where} profile[{i}] must be [r, z] or [r, z, \"sharp\"]: two numbers or expressions, and the mark")
+            if len(point) == 3 and not made["loop"] and i in (0, len(profile) - 1):
+                raise KitError(f"{where} profile[{i}] is marked sharp at an end of an open profile: an end is a flat cap or a pole, "
+                               "and has no ring to crease")
+            made["profile"].append([parse(value, names, f"{where} profile[{i}][{c}]") for c, value in enumerate(point[:2])])
+            made["sharp"].append(len(point) == 3)
         return made
     for key in ("r0", "r1", "length"):
         made[key] = parse(shape[key], names, f"{where} {key}")
@@ -388,7 +394,9 @@ def resolve_params(part: dict, given: dict, base: dict | None = None) -> dict:
 class Built(NamedTuple):
     """A part at given params, in the part's frame, metres. Face i has counts[i] corners, listed in order in
     faces (quads, a lathe's triangles at a pole, and n-gon caps, wound outward); smooth[i] marks the walls to shade smooth; shape[i] is the index,
-    in the part's shapes list, of the shape the face belongs to (every copy of a repeat shares one). Each socket is
+    in the part's shapes list, of the shape the face belongs to (every copy of a repeat shares one). sharp is an
+    (E, 2) array of vertex index pairs: the edges shaded as a crease, which are the rings of the lathe profile points
+    marked "sharp", in every copy. Each socket is
     {'name', 'type', 'size', 'matrix'} with matrix the 4x4 frame: column 2 the outward normal, column 1 up,
     column 0 = y cross z, column 3 the origin."""
     V: np.ndarray
@@ -396,6 +404,7 @@ class Built(NamedTuple):
     counts: np.ndarray
     smooth: np.ndarray
     shape: np.ndarray
+    sharp: np.ndarray
     shell_count: int
     sockets: list
     bevel: float
@@ -448,14 +457,24 @@ def _tube(shape: dict, env):
         faces = np.concatenate([side.ravel(), k[::-1], n + k])
         counts = np.concatenate([np.full(n, 4), [n, n]])
         smooth = np.concatenate([np.full(n, shape["smooth"]), [False, False]])
-    return V, faces, counts, smooth
+    return V, faces, counts, smooth, NO_SHARP
+
+
+NO_SHARP = np.zeros((0, 2), dtype=np.int64)
+# A lathe profile encloses nothing when its closing polygon's area is at most FLAT times the square of its largest
+# coordinate. Shipped least 6.1e-3 (the tank's strap, over every lathe of the kit at each corner of its part's params
+# and 16 draws); the largest a flat profile reads through float rounding 4.3e-17 (the 266 constant-z profiles among
+# 3000 random ones of three decimals); FLAT is their geometric mean, separation 1.2e7 each side
+# (lodur:ruling:deterministic-bound-margin).
+FLAT = 5.1e-10
 
 
 def _lathe(shape: dict, env):
     """A profile of [r, z] points revolved about +z, one ring per point. Open: an end on the axis (r exactly 0) is a
     pole and the band to it triangles; an end off the axis gets a flat n-gon cap. Loop: the last point joins the
     first. The profile is listed out along the bottom and up the outside (its closing polygon, down the axis for an
-    open one, has positive area in (r, z)), which makes every band and cap wind as a tube's."""
+    open one, has positive area in (r, z)), which makes every band and cap wind as a tube's. The fifth array returned
+    is the ring edges of the points marked sharp."""
     where = shape["where"]
     P = np.array([[r.value(env), z.value(env)] for r, z in shape["profile"]])
     n = _whole(shape["segments"], env, SEGMENTS)
@@ -470,7 +489,7 @@ def _lathe(shape: dict, env):
     ring = P if loop else np.vstack([P, [[0.0, P[last, 1]], [0.0, P[0, 1]]]])
     after = np.roll(ring, -1, axis=0)
     area = 0.5 * float((ring[:, 0] * after[:, 1] - after[:, 0] * ring[:, 1]).sum())
-    if not area > 0:
+    if not area > FLAT * float(np.abs(P).max()) ** 2:
         raise KitError(f"{where} profile: list it out along the bottom and up the outside; these points run the other way or enclose nothing "
                        f"(signed area {area:.6g} in r, z)")
     angle = 2.0 * math.pi * np.arange(n) / n
@@ -497,7 +516,8 @@ def _lathe(shape: dict, env):
                 faces.append(start[end] + corners)
                 counts.append([n])
                 smooth.append([False])
-    return V, np.concatenate(faces), np.concatenate(counts), np.concatenate(smooth).astype(bool)
+    sharp = [np.column_stack([start[i] + k, start[i] + j]) for i in range(len(P)) if shape["sharp"][i]]  # never an end (check_kit), so never a pole
+    return V, np.concatenate(faces), np.concatenate(counts), np.concatenate(smooth).astype(bool), np.concatenate(sharp) if sharp else NO_SHARP
 
 
 BOX_FACES = np.array([[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]])
@@ -508,13 +528,13 @@ def _box(shape: dict, env):
     size = np.array([e.value(env) for e in shape["size"]])
     if not (size > 0).all():
         raise KitError(f"{shape['where']}: every size must be above 0, got {size.tolist()}")
-    return BOX_SIGNS * size, BOX_FACES.ravel(), np.full(6, 4), np.zeros(6, dtype=bool)
+    return BOX_SIGNS * size, BOX_FACES.ravel(), np.full(6, 4), np.zeros(6, dtype=bool), NO_SHARP
 
 
 def _placed(shape: dict, env):
-    V, faces, counts, smooth = {"tube": _tube, "box": _box, "lathe": _lathe}[shape["shape"]](shape, env)
+    V, faces, counts, smooth, sharp = {"tube": _tube, "box": _box, "lathe": _lathe}[shape["shape"]](shape, env)
     rotation = _rotation([e.value(env) for e in shape["rot"]])
-    return V @ rotation.T + np.array([e.value(env) for e in shape["at"]]), faces, counts, smooth
+    return V @ rotation.T + np.array([e.value(env) for e in shape["at"]]), faces, counts, smooth, sharp
 
 
 def build(part: dict, params: dict | None = None) -> Built:
@@ -527,13 +547,13 @@ def build(part: dict, params: dict | None = None) -> Built:
         for index, shape in enumerate(part["shapes"]):
             if shape["shape"] == "repeat":
                 count = _whole(shape["count"], env, COPIES)
-                V, faces, counts, smooth = _placed(shape["of"], env)
+                V, faces, counts, smooth, sharp = _placed(shape["of"], env)
                 if "step" in shape:
                     step = np.array([e.value(env) for e in shape["step"]])
-                    made = [(V + k * step, faces, counts, smooth) for k in range(count)]
+                    made = [(V + k * step, faces, counts, smooth, sharp) for k in range(count)]
                 else:  # copy k turned k/count of a turn, right-handed, about the axis through center
                     axis, center = np.array(AXES[shape["around"]]), np.array([e.value(env) for e in shape["center"]])
-                    made = [((V - center) @ _rotation(axis * (360.0 * k / count)).T + center, faces, counts, smooth) for k in range(count)]
+                    made = [((V - center) @ _rotation(axis * (360.0 * k / count)).T + center, faces, counts, smooth, sharp) for k in range(count)]
             else:
                 made = [_placed(shape, env)]
             for shell in made:
@@ -560,6 +580,7 @@ def build(part: dict, params: dict | None = None) -> Built:
                  counts=np.concatenate([s[2] for s in shells]).astype(np.int32),
                  smooth=np.concatenate([s[3] for s in shells]).astype(bool),
                  shape=np.concatenate([np.full(len(s[2]), o) for s, o in zip(shells, owner)]).astype(np.int32),
+                 sharp=np.concatenate([s[4] + o for s, o in zip(shells, offsets)]).astype(np.int32),
                  shell_count=len(shells), sockets=sockets, bevel=bevel, params=env)
 
 
