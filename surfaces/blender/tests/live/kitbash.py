@@ -1,5 +1,5 @@
 """Live proof, in a background Blender, that the brokkr_kitbash rows are admitted by Brokkr as host actions and that
-the mechanical kit goes through run_intent: describe, place_part for all nine parts, setObjectTransform,
+the mechanical kit goes through run_intent: describe, place_part for all ten parts, setObjectTransform,
 assignMaterial, set_params, report, the refusals, and exportGltf. Not part of the unittest run: it needs Blender.
 
   blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/kitbash.py -- <out>
@@ -81,7 +81,7 @@ check("the eight kitbash rows load as host actions with no errors", not R["hostE
 kit = core.load_kit("mechanical")
 receipt, described = send("brokkr_kitbash.describe")
 names = [p["name"] for p in described["parts"]] if described else []
-check("describe lists nine parts, whole, inside a receipt", receipt["status"] == "accepted" and names == list(kit["parts"]) and len(names) == 9
+check("describe lists ten parts, whole, inside a receipt", receipt["status"] == "accepted" and names == list(kit["parts"]) and len(names) == 10
       and "[truncated]" not in receipt["hostResult"], [names, len(receipt.get("hostResult") or "")])
 receipt, one = send("brokkr_kitbash.describe", part="actuator")
 check("describe of one part gives its params and its sockets at default params", one and [p["name"] for p in one["parts"]] == ["actuator"]
@@ -114,7 +114,7 @@ for index, name in enumerate(names):
     check(f"place_part {name}: kit, part and every resolved param stored on the object, sockets reported in the part frame", obj is not None
           and obj["kit_kit"] == "mechanical" and obj["kit_part"] == name and json.loads(obj["kit_params"]) == reference.params == report["params"]
           and report["sockets"] == core.socket_rows(reference.sockets), report)
-check("nine parts are nine mesh objects", len(bpy.data.objects) == 9 and all(o.type == "MESH" for o in bpy.data.objects), len(bpy.data.objects))
+check("ten parts are ten mesh objects", len(bpy.data.objects) == 10 and all(o.type == "MESH" for o in bpy.data.objects), len(bpy.data.objects))
 
 # --- set_params keeps what is not derived --------------------------------------------------------------------------------
 tank = bpy.data.objects["P_tank"]
@@ -225,7 +225,7 @@ receipt, alone = send("brokkr_kitbash.set_params", object_name="P_vent", params=
 check("with the duplicate gone the vent's mesh is its own again and set_params rebuilds it", receipt["status"] == "accepted" and alone
       and alone["params"]["slats"] == 9 and len(bpy.data.objects["P_vent"].data.polygons) == len(core.build(kit["parts"]["vent"], {"slats": 9}).counts), receipt["message"])
 receipt, whole = send("brokkr_kitbash.report")
-check("with scale back at 1 every part reports again", receipt["status"] == "accepted" and whole and len(whole["parts"]) == 9, receipt["message"])
+check("with scale back at 1 every part reports again", receipt["status"] == "accepted" and whole and len(whole["parts"]) == 10, receipt["message"])
 
 # --- export ---------------------------------------------------------------------------------------------------------------
 receipt, _ = send("exportGltf", filepath="kit.glb", extras=False, yUp=True, applyModifiers=True, selection=[f"P_{n}" for n in names])
@@ -234,7 +234,7 @@ meshes = -1
 if glb.is_file():
     blob = glb.read_bytes()
     meshes = len(json.loads(blob[20:20 + int.from_bytes(blob[12:16], "little")]).get("meshes", []))
-check("exportGltf of all nine parts succeeds", receipt["status"] == "accepted" and meshes == 9, [receipt["message"], meshes])
+check("exportGltf of all ten parts succeeds", receipt["status"] == "accepted" and meshes == 10, [receipt["message"], meshes])
 
 R["placed"] = {name: {"faces": report["faces"], "shells": report["shells"], "bevel": report["bevel"], "sockets": [s["name"] for s in report["sockets"]]}
                for name, report in placed.items() if report}

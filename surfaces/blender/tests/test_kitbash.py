@@ -282,6 +282,91 @@ class ShapeTests(unittest.TestCase):
             with self.assertRaisesRegex(core.KitError, "count is .*whole number from 1 to 256"):
                 built([shape], [param("n", 0, 300, 4), param("a")], {"n": count})
 
+    def test_lathes_are_closed_oriented_and_hold_their_volume(self):
+        """lathe-shape. Mutants K1 (first cap not reversed), K2 (pole triangles reversed) and K7 (a loop's closing
+        band dropped) break the edge census; K3 (horizontal bands smooth) the smooth flags."""
+        capped = [[0.5, 0], [0.5, 0.4], [0.3, 0.4], [0.3, 1.0], [0.6, 1.0], [0.6, 1.2]]           # a cap at each end, two annuli
+        spindle = [[0, 0], [0.5, 0.3], [0.5, 1.0], [0, 1.4]]                                      # a pole at each end
+        cup = [[0, 0], [0.5, 0], [0.7, 1.0], [0.6, 1.0], [0.4, 0.1]]                              # a pole, then back down inside to a cap
+        ring = [[0.4, 0], [0.6, 0], [0.6, 0.2], [0.4, 0.2]]
+        for n in (3, 32):
+            for profile, loop, faces, flat in ((capped, False, 5 * n + 2, [1, 3]), (spindle, False, 3 * n, []), (cup, False, 4 * n + 1, [0, 2]),
+                                               (ring, True, 4 * n, [0, 2])):
+                b = built([{"shape": "lathe", "profile": profile, "segments": n, "smooth": True, "loop": loop}])
+                joined = profile + profile[:1] if loop else profile
+                expected = sum(frustum(r0, r1, z1 - z0, n) for (r0, z0), (r1, z1) in zip(joined, joined[1:]))
+                self.assertTrue(closed_and_oriented(b), (profile, n))
+                self.assertGreater(expected, 0.01)
+                self.assertLess(abs(signed_volume(b) - expected), 1e-9 * expected)
+                self.assertEqual((len(b.counts), b.shell_count), (faces, 1))
+                bands = len(joined) - 1
+                self.assertEqual(b.smooth.tolist(), [i not in flat for i in range(bands) for _ in range(n)] + [False] * (faces - bands * n))
+                self.assertFalse(built([{"shape": "lathe", "profile": profile, "segments": n, "loop": loop}]).smooth.any())
+        b = built([{"shape": "lathe", "profile": spindle, "segments": 8}])
+        self.assertEqual(b.counts.tolist(), [3] * 8 + [4] * 8 + [3] * 8)
+        self.assertEqual((len(b.V), b.V[0].tolist(), b.V[-1].tolist()), (18, [0.0, 0.0, 0.0], [0.0, 0.0, 1.4]))
+        b = built([{"shape": "lathe", "profile": capped, "segments": 8, "rot": [0, 90, 0], "at": [1, 0, 0]}])  # placed as a tube is: +z turns to +x
+        self.assertTrue(np.allclose([b.V[:, 0].min(), b.V[:, 0].max()], [1.0, 2.2], atol=1e-12))
+        self.assertEqual(b.counts.tolist(), [4] * 40 + [8, 8])
+        grown = built([{"shape": "lathe", "profile": [["a", 0], ["a", "2*a"]], "segments": 8}], [param("a")], {"a": 0.5})  # expressions, and the least profile
+        self.assertLess(abs(signed_volume(grown) - frustum(0.5, 0.5, 1.0, 8)), 1e-12)
+
+    def test_what_a_lathe_refuses_names_the_point(self):
+        """Mutants K4 (the orientation refusal dropped) and K8 (r = 0 allowed inside a profile)."""
+        ring = [[0.4, 0], [0.6, 0], [0.6, 0.2], [0.4, 0.2]]
+        lathe = lambda profile, **more: [{"shape": "lathe", "profile": profile, "segments": 8, **more}]  # noqa: E731
+        for shapes, message in (
+                (lathe([[1, 0]]), r"shape 0 \(lathe\) profile must be an array of at least 2 \[r, z\] points"),
+                (lathe([[1, 0], [1, 1]], loop=True), r"profile must be an array of at least 3 \[r, z\] points \(it is a loop\)"),
+                (lathe("round"), r"profile must be an array of at least 2"),
+                (lathe([[1, 0], [1, 1, 0]]), r"profile\[1\] must be \[r, z\]"),
+                (lathe([[1, 0], 1]), r"profile\[1\] must be \[r, z\]"),
+                (lathe([[1, 0], [1, "q"]]), r"profile\[1\]\[1\]: 'q' names 'q'"),
+                (lathe([[1, 0], [1, 1]], loop=1), r"loop must be true or false"),
+                (lathe([[1, 0], [1, 1]], smooth="yes"), r"smooth must be true or false"),
+                (lathe([[1, 0], [1, 1]], inner0=0.5), r"shape 0 \(lathe\) has no key 'inner0'"),
+                (lathe([[1, 0], [-0.1, 0.5], [1, 1]]), r"profile\[1\]: r is -0\.1, below 0"),
+                (lathe([[1, 0], [0, 0.5], [1, 1]]), r"profile\[1\]: r is 0; only the first and last point of an open profile"),
+                (lathe([[0, 0], [0.6, 0], [0.6, 0.2]], loop=True), r"profile\[0\]: r is 0; only the first and last"),
+                (lathe([[1, 0], [1, 1], [1, 1], [0.5, 1]]), r"profile\[2\]: \[1\.0, 1\.0\] repeats the point before it"),
+                (lathe(ring + ring[:1], loop=True), r"profile\[0\]: \[0\.4, 0\.0\] repeats the point before it \(a loop closes itself\)"),
+                (lathe([[1, 1], [1, 0]]), r"shape 0 \(lathe\) profile: list it out along the bottom and up the outside"),
+                (lathe(ring[::-1], loop=True), r"profile: list it out along the bottom and up the outside"),
+                (lathe([[0, 0], [0, 1]]), r"enclose nothing \(signed area 0 in r, z\)"),
+                (lathe([[1, 0], [1, 1]], segments=2), r"segments is 2\.0: it must be a whole number from 3 to 128")):
+            with self.assertRaisesRegex(core.KitError, message):
+                built(shapes)
+
+    def test_repeat_around_turns_copies_about_the_axis(self):
+        """repeat-around. Mutants K5 (copy k turned k*360/(count+1)) and K6 (center ignored)."""
+        box = {"shape": "box", "size": [0.2, 0.2, 0.2]}
+        for shape, expected in (
+                ({"count": 4, "around": "+z", "of": {**box, "at": [1, 0, 0.5]}}, [[1, 0, 0.5], [0, 1, 0.5], [-1, 0, 0.5], [0, -1, 0.5]]),
+                ({"count": 4, "around": "-z", "of": {**box, "at": [1, 0, 0.5]}}, [[1, 0, 0.5], [0, -1, 0.5], [-1, 0, 0.5], [0, 1, 0.5]]),
+                ({"count": 4, "around": "+x", "center": [0, 1, "2*a"], "of": {**box, "at": [3, 1, 3]}}, [[3, 1, 3], [3, 0, 2], [3, 1, 1], [3, 2, 2]]),
+                ({"count": "n", "around": "+y", "center": [1, 0, 0], "of": {**box, "at": [1, 5, 1]}}, [[1, 5, 1], [1 + 0.75 ** 0.5, 5, -0.5], [1 - 0.75 ** 0.5, 5, -0.5]])):
+            b = built([{"shape": "box", "size": [1, 1, 1]}, {"shape": "repeat", **shape}], [param("a"), param("n", 1, 300, 3)])
+            copies = len(expected)
+            self.assertEqual((b.shell_count, b.shape.tolist()), (1 + copies, [0] * 6 + [1] * 6 * copies))
+            self.assertTrue(np.allclose(b.V[8:].reshape(copies, 8, 3).mean(axis=1), expected, atol=1e-12), shape)
+            self.assertTrue(closed_and_oriented(b))
+            self.assertLess(abs(signed_volume(b) - 1.0 - 0.008 * copies), 1e-12)
+        turned = built([{"shape": "repeat", "count": 3, "around": "+z", "of": {"shape": "lathe", "profile": [[0.1, 0], [0.1, 1]], "segments": 8, "at": [1, 0, 0]}}])
+        self.assertTrue(closed_and_oriented(turned))
+        self.assertEqual((turned.shell_count, len(turned.counts)), (3, 30))
+        of = {"shape": "repeat", "count": 2, "of": box}
+        for change, message in (({"step": [1, 0, 0], "around": "+z"}, r"shape 0 \(repeat\) takes exactly one of step .* and around"),
+                                ({}, r"takes exactly one of step .* and around"),
+                                ({"center": [0, 0, 0]}, r"takes exactly one of step"),
+                                ({"step": [1, 0, 0], "center": [0, 0, 0]}, r"shape 0 \(repeat\): center goes with around, not with step"),
+                                ({"around": "up"}, r"around must be one of \+x, -x, \+y, -y, \+z, -z"),
+                                ({"around": ["+z"]}, r"around must be one of"),
+                                ({"around": "+z", "center": [0, 0]}, r"center must be an array of three"),
+                                ({"around": "+z", "of": {"shape": "repeat", "count": 2, "around": "+x", "of": box}}, r"a repeat cannot hold a repeat"),
+                                ({"around": "+z", "count": 257}, r"count is .*whole number from 1 to 256")):
+            with self.assertRaisesRegex(core.KitError, message):
+                built([{**of, **change}])
+
     def test_every_face_names_its_shape(self):
         """What set_params carries per-face materials by: a repeat's copies share their shape's index."""
         b = built([{"shape": "box", "size": [1, 1, 1]},
@@ -330,20 +415,21 @@ class ParamTests(unittest.TestCase):
 
 @unittest.skipIf(np is None, "numpy is not installed")
 class MechanicalKitTests(unittest.TestCase):
-    PARTS = ["nozzle", "tank", "ribbed_cylinder", "strut", "actuator", "pipe_fitting", "radiator_stack", "vent", "plate"]
+    PARTS = ["nozzle", "tank", "ribbed_cylinder", "strut", "actuator", "pipe_fitting", "radiator_stack", "vent", "plate", "reducer"]
 
     @classmethod
     def setUpClass(cls):
         cls.kit = core.load_kit("mechanical")
 
-    def test_the_kit_is_the_nine_parts_and_three_socket_types(self):
+    def test_the_kit_is_the_ten_parts_and_three_socket_types(self):
         self.assertEqual(list(self.kit["parts"]), self.PARTS)
         self.assertEqual({k: v["match"] for k, v in self.kit["socketTypes"].items()}, {"flange": "equal", "mount": "fits", "pivot": "equal"})
         self.assertEqual({name: [(s["name"], s["type"]) for s in part["sockets"]] for name, part in self.kit["parts"].items()}, {
             "nozzle": [("mount", "flange")], "tank": [("port_a", "flange"), ("port_b", "flange"), ("saddle", "mount")],
             "ribbed_cylinder": [("end_a", "flange"), ("end_b", "flange")], "strut": [("end_a", "pivot"), ("end_b", "pivot")],
             "actuator": [("base", "pivot"), ("rod_end", "pivot")], "pipe_fitting": [("a", "flange"), ("b", "flange"), ("c", "flange")],
-            "radiator_stack": [("base", "mount")], "vent": [("back", "mount")], "plate": [("back", "mount"), ("front", "mount")]})
+            "radiator_stack": [("base", "mount")], "vent": [("back", "mount")], "plate": [("back", "mount"), ("front", "mount")],
+            "reducer": [("big", "flange"), ("small", "flange")]})
 
     def test_every_part_holds_everywhere(self):
         """kit-parts-hold-everywhere. Mutant M8 (flip one socket's z in the kit): no face at that origin faces it."""
@@ -451,7 +537,7 @@ class MateTests(unittest.TestCase):
         self.assertEqual(core.FLIP.tolist(), [[-1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0], [0.0, 0.0, 0.0, 1.0]])
 
     def test_what_may_mate(self):
-        """mate-refusal. Mutants A3 (fits reversed) and A4 (equal at 10 percent)."""
+        """mate-refusal. Mutants A3 (fits reversed), A4 (equal at 10 percent) and K10 (the equal rule's slack 5e-3)."""
         types = self.kit["socketTypes"]
         socket = lambda name, kind, size: {"name": name, "type": kind, "size": size, "matrix": np.eye(4)}  # noqa: E731
         self.assertRegex(core.mate_refusal(types, socket("p", "flange", 0.1), socket("c", "mount", 0.1)),
@@ -462,18 +548,46 @@ class MateTests(unittest.TestCase):
             self.assertIsNone(core.mate_refusal(types, socket("p", kind, 0.2), socket("c", kind, 0.198)))
             self.assertIn("mate at equal sizes", core.mate_refusal(types, socket("p", kind, 100.0), socket("c", kind, 98.99)))
             self.assertIn("mate at equal sizes", core.mate_refusal(types, socket("p", kind, 98.99), socket("c", kind, 100.0)))
+            # equal-slack: past the 1 percent by 2.2e-6 of it. Shipped slack 1e-9; least mutant 5e-3 (K10); separation 2200 each side
+            self.assertIn("mate at equal sizes", core.mate_refusal(types, socket("p", kind, 100.0), socket("c", kind, 100.0 - 1.0000022)))
+            self.assertIn("mate at equal sizes", core.mate_refusal(types, socket("p", kind, 100.0 - 1.0000022), socket("c", kind, 100.0)))
         self.assertIsNone(core.mate_refusal(types, socket("p", "mount", 0.3), socket("c", "mount", 0.3)))  # fits: the child at most the parent
         self.assertIsNone(core.mate_refusal(types, socket("p", "mount", 0.3), socket("c", "mount", 0.1)))
         self.assertIn("it is larger", core.mate_refusal(types, socket("p", "mount", 0.3), socket("c", "mount", 0.3 + 1e-6)))
         self.assertIn("it is larger", core.mate_refusal(types, socket("p", "mount", 0.1), socket("c", "mount", 0.3)))
+        self.assertIn("it is larger", core.mate_refusal(types, socket("p", "mount", 0.3), socket("c", "mount", 0.3 * (1 + 2.2e-6))))
 
     def test_the_kit_s_own_flanges_do_not_meet_everywhere(self):
-        """A chamber flange (ribbed_cylinder, 0.16 and up) and the plumbing (pipe_fitting, 0.14 and down) never mate."""
+        """A chamber flange (ribbed_cylinder, 0.16 and up) and the plumbing (pipe_fitting, 0.14 and down) never mate
+        face to face."""
         parts = self.kit["parts"]
         drum = core.build(parts["ribbed_cylinder"], {"radius": 0.08}).sockets[1]
         pipe = core.build(parts["pipe_fitting"], {"pipe_r": 0.07}).sockets[0]
         self.assertEqual((drum["size"], pipe["size"]), (0.16, 0.14))
         self.assertIn("mate at equal sizes", core.mate_refusal(self.kit["socketTypes"], drum, pipe))
+
+    def test_a_reducer_bridges_chamber_and_plumbing(self):
+        """reducer-bridges, at the ends of each range. Mutant K16 (the reducer's sockets swapped end for end): each
+        socket then lies on the other flange's face."""
+        parts, types = self.kit["parts"], self.kit["socketTypes"]
+        for big_r, small_r in ((0.08, 0.024), (0.3, 0.07), (0.08, 0.07), (0.3, 0.024)):
+            reducer = core.build(parts["reducer"], {"big_r": big_r, "small_r": small_r})
+            big, small = reducer.sockets
+            self.assertEqual((big["name"], small["name"], big["size"], small["size"]), ("big", "small", 2 * big_r, 2 * small_r))
+            drum = core.build(parts["ribbed_cylinder"], {"radius": big_r}).sockets[1]
+            tee = core.build(parts["pipe_fitting"], {"pipe_r": max(small_r, 0.03)}).sockets[0]
+            port = core.build(parts["tank"], {"radius": {0.024: 0.12, 0.07: 0.35}[small_r]}).sockets[1]
+            self.assertIsNone(core.mate_refusal(types, drum, big))
+            self.assertIsNone(core.mate_refusal(types, big, drum))
+            self.assertIsNone(core.mate_refusal(types, port, small))
+            if small_r >= 0.03:
+                self.assertIsNone(core.mate_refusal(types, small, tee))
+            for a, b in ((big, small), (small, big), (drum, small), (tee, big), (port, big)):
+                self.assertIn("mate at equal sizes", core.mate_refusal(types, a, b))
+            for socket, flange in ((big, 1.35 * big_r), (small, 1.9 * small_r)):  # the face a socket lies on is its own flange's
+                face = reducer.V[np.abs(reducer.V[:, 2] - socket["matrix"][2, 3]) < 1e-12]
+                self.assertAlmostEqual(float(np.linalg.norm(face[:, :2], axis=1).max()), flange, places=12)
+        self.assertEqual([s["matrix"][:3, 2].tolist() for s in reducer.sockets], [[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]])
 
     def test_a_joint_is_two_named_sockets_of_one_kit(self):
         """The cross-kit refusal (one kit ships, so no scene can show it) and the unknown-socket refusals."""
@@ -548,7 +662,8 @@ class OwnershipTests(unittest.TestCase):
     PACKAGE = (r"\beval\(|\bexec\(|\bcompile\(", r"brokkr_bridge",
                r"\bsolver\s*=\s*[\"']MANIFOLD|\buse_self\s*=\s*False",  # a boolean is Exact with self-intersection, nothing else
                r"hide_render|hide_viewport|display_type",                # a cutter's visibility is setObjectVisibility's
-               r"kit_parent_name|kit_parent\b|matrix_world_stored")      # obj.parent has no second owner
+               r"kit_parent_name|kit_parent\b|matrix_world_stored",      # obj.parent has no second owner
+               r"SCREW|\"ARRAY\"|spin\(")                                # core makes every vertex: no modifier or bmesh op makes kit geometry
     CORE = r"^import bpy|^from bpy|^import bmesh"
     SCHEMAS = r"brokkr\.kit\.v0"
 
@@ -576,8 +691,18 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(source.count("evaluated_of("), 3)
         self.assertEqual(source.count("to_mesh("), 1)
 
+    def test_only_attach_writes_the_roll(self):
+        """kit_roll is the one statement of a connection's roll: set_params and the reports read it and never write it back."""
+        source = self.sources()["__init__.py"]
+        writes = re.findall(r'[^\n]*(?:\[ROLL\]|\["kit_roll"\])\s*=(?!=)[^\n]*', source)
+        self.assertEqual(writes, ["        child[SOCKET], child[PARENT_SOCKET], child[ROLL] = stated"])
+        self.assertIn(writes[0], source.split("class BROKKR_KITBASH_OT_attach")[1].split("class BROKKR_KITBASH_OT_")[0])
+
     def test_the_patterns_bite(self):
-        planted = ("value = eval(text)", "from brokkr_bridge import x", 'modifier.solver = "MANIFOLD"', "cutter.hide_render = True", 'obj["kit_parent"] = parent.name')
+        planted = ("value = eval(text)", "from brokkr_bridge import x", 'modifier.solver = "MANIFOLD"', "cutter.hide_render = True", 'obj["kit_parent"] = parent.name',
+                   'obj.modifiers.new("Turn", "SCREW")')
+        for text in ('obj.modifiers.new("Bolts", "ARRAY")', "bmesh.ops.spin(bm, geom=geom)"):
+            self.assertIsNotNone(re.search(self.PACKAGE[5], text))
         self.assertEqual(len(planted), len(self.PACKAGE))
         for pattern, text in zip(self.PACKAGE, planted):
             self.assertIsNotNone(re.search(pattern, text))

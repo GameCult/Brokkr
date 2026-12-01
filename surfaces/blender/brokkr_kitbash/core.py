@@ -1,9 +1,10 @@
 """The kit format: what a kit document may say, and the geometry and socket frames a part and its params produce.
 
 numpy and the standard library only, no Blender: tests/test_kitbash.py runs this file as it is. A kit is data
-(kits/<name>.v0.json beside this file). A part is a list of shapes (tube, box, repeat) whose numbers may be
-expressions over the part's params, and a list of sockets, each a frame on one of the part's flat faces. An
-expression is parsed with ast.parse and walked against a whitelist; nothing in a kit is ever run as Python.
+(kits/<name>.v0.json beside this file). A part is a list of shapes (tube, box, lathe, and a repeat of one of
+them, a step apart or turned about an axis) whose numbers may be expressions over the part's params, and a list of
+sockets, each a frame on one of the part's flat faces. An expression is parsed with ast.parse and walked against a
+whitelist; nothing in a kit is ever run as Python.
 
     kit = load_kit("mechanical")
     built = build(part(kit, "tank"), {"length": 1.2})     # Built: V, faces, counts, smooth, shell_count, sockets
@@ -34,7 +35,8 @@ AXES = {"+x": (1.0, 0.0, 0.0), "-x": (-1.0, 0.0, 0.0), "+y": (0.0, 1.0, 0.0), "-
 PLACED = ("at", "rot")
 SHAPES = {"tube": (("r0", "r1", "length", "segments"), ("inner0", "inner1", "smooth") + PLACED),
           "box": (("size",), PLACED),
-          "repeat": (("count", "step", "of"), ())}
+          "lathe": (("profile", "segments"), ("loop", "smooth") + PLACED),
+          "repeat": (("count", "of"), ("step", "around", "center"))}
 SEGMENTS = (3, 128)
 COPIES = (1, 256)
 
@@ -190,22 +192,47 @@ def _shape(shape: Any, names, where: str, inside_repeat: bool = False) -> dict:
     if kind == "repeat":
         if inside_repeat:
             raise KitError(f"{where}: a repeat cannot hold a repeat")
-        return {"shape": kind, "count": parse(shape["count"], names, f"{where} count"),
-                "step": _vector(shape["step"], names, f"{where} step"),
+        if ("step" in shape) == ("around" in shape):
+            raise KitError(f"{where} takes exactly one of step (copies a step apart) and around (copies turned about an axis)")
+        made = {"shape": kind, "count": parse(shape["count"], names, f"{where} count"),
                 "of": _shape(shape["of"], names, f"{where} of", inside_repeat=True)}
+        if "step" in shape:
+            if "center" in shape:
+                raise KitError(f"{where}: center goes with around, not with step")
+            made["step"] = _vector(shape["step"], names, f"{where} step")
+        else:
+            if not isinstance(shape["around"], str) or shape["around"] not in AXES:
+                raise KitError(f"{where}: around must be one of {', '.join(AXES)}")
+            made["around"] = shape["around"]
+            made["center"] = _vector(shape["center"], names, f"{where} center") if "center" in shape else ZERO
+        return made
     made = {"shape": kind, "where": where,
             "at": _vector(shape["at"], names, f"{where} at") if "at" in shape else ZERO,
             "rot": _vector(shape["rot"], names, f"{where} rot") if "rot" in shape else ZERO}
     if kind == "box":
         made["size"] = _vector(shape["size"], names, f"{where} size")
         return made
-    for key in ("r0", "r1", "length", "segments"):
+    for key in ("loop", "smooth"):
+        if not isinstance(shape.get(key, False), bool):
+            raise KitError(f"{where} {key} must be true or false")
+    made["smooth"] = shape.get("smooth", False)
+    made["segments"] = parse(shape["segments"], names, f"{where} segments")
+    if kind == "lathe":
+        made["loop"] = shape.get("loop", False)
+        least = 3 if made["loop"] else 2
+        profile = shape["profile"]
+        if not isinstance(profile, list) or len(profile) < least:
+            raise KitError(f"{where} profile must be an array of at least {least} [r, z] points{' (it is a loop)' if made['loop'] else ''}")
+        made["profile"] = []
+        for i, point in enumerate(profile):
+            if not isinstance(point, list) or len(point) != 2:
+                raise KitError(f"{where} profile[{i}] must be [r, z]: two numbers or expressions")
+            made["profile"].append([parse(value, names, f"{where} profile[{i}][{c}]") for c, value in enumerate(point)])
+        return made
+    for key in ("r0", "r1", "length"):
         made[key] = parse(shape[key], names, f"{where} {key}")
     for key in ("inner0", "inner1"):
         made[key] = parse(shape.get(key, 0), names, f"{where} {key}")
-    if not isinstance(shape.get("smooth", False), bool):
-        raise KitError(f"{where} smooth must be true or false")
-    made["smooth"] = shape.get("smooth", False)
     return made
 
 
@@ -360,7 +387,7 @@ def resolve_params(part: dict, given: dict, base: dict | None = None) -> dict:
 
 class Built(NamedTuple):
     """A part at given params, in the part's frame, metres. Face i has counts[i] corners, listed in order in
-    faces (quads and n-gon caps, wound outward); smooth[i] marks tube sides to shade smooth; shape[i] is the index,
+    faces (quads, a lathe's triangles at a pole, and n-gon caps, wound outward); smooth[i] marks the walls to shade smooth; shape[i] is the index,
     in the part's shapes list, of the shape the face belongs to (every copy of a repeat shares one). Each socket is
     {'name', 'type', 'size', 'matrix'} with matrix the 4x4 frame: column 2 the outward normal, column 1 up,
     column 0 = y cross z, column 3 the origin."""
@@ -424,6 +451,55 @@ def _tube(shape: dict, env):
     return V, faces, counts, smooth
 
 
+def _lathe(shape: dict, env):
+    """A profile of [r, z] points revolved about +z, one ring per point. Open: an end on the axis (r exactly 0) is a
+    pole and the band to it triangles; an end off the axis gets a flat n-gon cap. Loop: the last point joins the
+    first. The profile is listed out along the bottom and up the outside (its closing polygon, down the axis for an
+    open one, has positive area in (r, z)), which makes every band and cap wind as a tube's."""
+    where = shape["where"]
+    P = np.array([[r.value(env), z.value(env)] for r, z in shape["profile"]])
+    n = _whole(shape["segments"], env, SEGMENTS)
+    loop, last = shape["loop"], len(P) - 1
+    for i, (r, z) in enumerate(P):
+        if r < 0:
+            raise KitError(f"{where} profile[{i}]: r is {r}, below 0")
+        if r == 0 and (loop or 0 < i < last):
+            raise KitError(f"{where} profile[{i}]: r is 0; only the first and last point of an open profile may lie on the axis")
+        if (i > 0 or loop) and (P[i] == P[i - 1]).all():
+            raise KitError(f"{where} profile[{i}]: [{r}, {z}] repeats the point before it{' (a loop closes itself)' if i == 0 else ''}")
+    ring = P if loop else np.vstack([P, [[0.0, P[last, 1]], [0.0, P[0, 1]]]])
+    after = np.roll(ring, -1, axis=0)
+    area = 0.5 * float((ring[:, 0] * after[:, 1] - after[:, 0] * ring[:, 1]).sum())
+    if not area > 0:
+        raise KitError(f"{where} profile: list it out along the bottom and up the outside; these points run the other way or enclose nothing "
+                       f"(signed area {area:.6g} in r, z)")
+    angle = 2.0 * math.pi * np.arange(n) / n
+    cos, sin = np.cos(angle), np.sin(angle)
+    pole = P[:, 0] == 0
+    start = np.concatenate([[0], np.cumsum(np.where(pole, 1, n))[:-1]])
+    V = np.vstack([[[0.0, 0.0, z]] if on_axis else np.column_stack([r * cos, r * sin, np.full(n, z)]) for (r, z), on_axis in zip(P, pole)])
+    k = np.arange(n)
+    j = (k + 1) % n
+    faces, counts, smooth = [], [], []
+    for a, b in [(i, i + 1) for i in range(last)] + ([(last, 0)] if loop else []):
+        if pole[a]:
+            band = np.column_stack([np.full(n, start[a]), start[b] + j, start[b] + k])
+        elif pole[b]:
+            band = np.column_stack([start[a] + k, start[a] + j, np.full(n, start[b])])
+        else:
+            band = np.column_stack([start[a] + k, start[a] + j, start[b] + j, start[b] + k])
+        faces.append(band.ravel())
+        counts.append(np.full(n, band.shape[1]))
+        smooth.append(np.full(n, shape["smooth"] and P[a, 1] != P[b, 1]))  # an annulus is flat
+    if not loop:
+        for end, corners in ((0, k[::-1]), (last, k)):
+            if not pole[end]:
+                faces.append(start[end] + corners)
+                counts.append([n])
+                smooth.append([False])
+    return V, np.concatenate(faces), np.concatenate(counts), np.concatenate(smooth).astype(bool)
+
+
 BOX_FACES = np.array([[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]])
 BOX_SIGNS = np.array([[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]]) * 0.5
 
@@ -436,7 +512,7 @@ def _box(shape: dict, env):
 
 
 def _placed(shape: dict, env):
-    V, faces, counts, smooth = (_tube if shape["shape"] == "tube" else _box)(shape, env)
+    V, faces, counts, smooth = {"tube": _tube, "box": _box, "lathe": _lathe}[shape["shape"]](shape, env)
     rotation = _rotation([e.value(env) for e in shape["rot"]])
     return V @ rotation.T + np.array([e.value(env) for e in shape["at"]]), faces, counts, smooth
 
@@ -451,9 +527,13 @@ def build(part: dict, params: dict | None = None) -> Built:
         for index, shape in enumerate(part["shapes"]):
             if shape["shape"] == "repeat":
                 count = _whole(shape["count"], env, COPIES)
-                step = np.array([e.value(env) for e in shape["step"]])
                 V, faces, counts, smooth = _placed(shape["of"], env)
-                made = [(V + k * step, faces, counts, smooth) for k in range(count)]
+                if "step" in shape:
+                    step = np.array([e.value(env) for e in shape["step"]])
+                    made = [(V + k * step, faces, counts, smooth) for k in range(count)]
+                else:  # copy k turned k/count of a turn, right-handed, about the axis through center
+                    axis, center = np.array(AXES[shape["around"]]), np.array([e.value(env) for e in shape["center"]])
+                    made = [((V - center) @ _rotation(axis * (360.0 * k / count)).T + center, faces, counts, smooth) for k in range(count)]
             else:
                 made = [_placed(shape, env)]
             for shell in made:
