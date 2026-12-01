@@ -38,9 +38,11 @@ blender --background --factory-startup --python surfaces/blender/tools/run_inten
 ```
 
 The runner opens no CultMesh node: receipts go to `<recipe>.receipts.json` only. It is the human of its own
-Blender (it enables the host add-ons, reloads host actions once, opens and saves the `.blend`), and it refuses to
-start without private `BLENDER_USER_CONFIG`, `BLENDER_USER_EXTENSIONS` and `BLENDER_USER_SCRIPTS`. Its exit status is
-0 when every intent was accepted, 3 when one was not, 2 when the recipe could not run.
+Blender (it enables the host add-ons, reloads host actions once, opens and saves the `.blend`). It refuses to
+start unless `BLENDER_USER_CONFIG`, `BLENDER_USER_EXTENSIONS` and `BLENDER_USER_SCRIPTS` are each set to a folder
+outside a person's own Blender folders (`%APPDATA%\Blender Foundation`, `~/.config/blender`,
+`~/Library/Application Support/Blender`) and Blender reports that it is using them (`tools/private_dirs.py`). Its
+exit status is 0 when every intent was accepted, 3 when one was not, 2 when the recipe could not run.
 
 `surfaces/blender/tools/turntable_recipe.py` writes a recipe of Brokkr's own scene actions (`setWorld`,
 `createObject`, `setCamera`, `setObjectTransform`, `renderStill`) for an orthographic turntable of a `.blend` whose
@@ -49,7 +51,7 @@ an after compare view by view. `--look flat` lights with a uniform white world a
 stored, baked shadows included; `--look lit` adds a sun.
 
 A polish pass that works, in order: `audit`, `orient` (render a flat turntable and pick `roll_quarter_turns` and
-`flip_forward` by eye), `repair`, `delight`, then `pick` and `scrub_markings` for each patch of lettering, then
+`flip_forward` by eye; give `principal: false` on any later call, or the axes are found again), `repair`, `delight`, then `pick` and `scrub_markings` for each patch of lettering, then
 `pick` and `cut_parts` when parts must move, `audit` again, `exportGltf`.
 
 ## Actions
@@ -63,7 +65,13 @@ as all open edges.
 - `triangles`, `vertices`, `weldedVertices`, `extent`, `surfaceArea`, `degenerateTriangles`.
 - `boundaryEdges` (one triangle on the edge: an open rim), `nonManifoldEdges` (three or more), `shells` and
   the triangle count of the largest twelve.
-- `uvIslands`, `uvFlippedTriangles` (mirrored in UV space), `uvZeroAreaTriangles`, `uvOutsideUnitTriangles`,
+- `windingAgainstNormals`: triangles whose corner order faces away from their own shading normals (the custom
+  normals a generated mesh carries). A single-sided material culls them. A mesh without custom normals is shaded
+  from its windings, so this reads 0 whatever its windings are.
+- `uvMirroredTriangles`: triangles whose texture reads mirrored on the surface as shaded, that is negative UV area
+  on a triangle wound with its normals, or positive UV area on one wound against them. A triangle that is merely
+  wound backwards is not counted here.
+- `uvIslands`, `uvZeroAreaTriangles`, `uvOutsideUnitTriangles`,
   `uvCoverage` (share of the texture some triangle covers) and `uvOverlap` (share of covered texels that more
   than one triangle covers), both counted at texel centres on a `raster` x `raster` grid.
 - `texelDensityMedian`, `P5`, `P95` (texels per unit length for the base colour texture's size, area-weighted) and
@@ -73,13 +81,24 @@ as all open edges.
 ### repair
 
 Welds coincident vertices (UVs live on face corners, so seams keep their UVs), removes degenerate faces and loose
-edges and vertices, optionally deletes shells below `min_shell_area` of the surface, optionally closes holes of up
-to `fill_holes_sides` edges, and makes face normals consistent. With `sharp_angle` above 0 the generator's custom
-normals are dropped and shading is recomputed: smooth, hard across edges sharper than the angle.
+edges and vertices, optionally deletes shells below `min_shell_area` of the surface, and optionally closes holes of
+up to `fill_holes_sides` edges.
+
+It turns no face. The winding of every face is left as the generator made it, and the mesh's custom shading normals
+are carried through the weld as plain directions and set back afterwards (Blender stores a custom normal against
+its corner's automatic normal, which welding changes). `windingFlipped` in the report is 0 and
+`windingAgainstNormals` is the same before and after, less any triangle that was removed.
+
+`recalc_normals: true` asks Blender to rewind each shell to face outward. On a closed shell that is right. On the
+open, intersecting shells generators make it is a guess: on three Tripo hulls it turned 83 of 10,406, 4,564 of
+23,341 and 15,734 of 28,426 triangles, and a single-sided material then culls whatever was turned the wrong way.
+The report says how many faces it turned (`windingFlipped`); the custom normals cannot outlive a rewind and are
+dropped (`customNormalsDropped`). With `sharp_angle` above 0 the custom normals are also dropped and shading is
+recomputed: smooth, hard across edges sharper than the angle.
 
 A filled hole has no place in the UV map: each new face takes one UV point from the old face beside it, so it shows
-that texel's colour and adds no UV overlap (it counts in `uvZeroAreaTriangles`). Making normals consistent flips the
-winding of shells that faced inward, which mirrors their UVs; `uvFlippedTriangles` can rise.
+that texel's colour and adds no UV overlap (it counts in `uvZeroAreaTriangles`); it is shaded by its own direction,
+not by its neighbours' custom normals.
 
 Welding does not join shells that merely touch or intersect. A mesh assembled from open, interpenetrating shells
 stays one: its open edges and non-manifold edges are reported, not repaired. Closing such a mesh means remeshing it
@@ -87,9 +106,11 @@ and rebaking its texture, which this add-on does not do.
 
 ### orient
 
-Turns every mesh in the scene, as one rigid body, onto its area-weighted principal axes: longest on Y, shortest on
-Z, centred on the origin, the longest side scaled to `length` when given. The transform is baked into the mesh data
-and the objects are left unparented at identity. Principal axes do not know bow from stern or up from down:
+Turns `object_name` and everything parented under it (every object in the scene when absent), as one rigid body,
+onto its area-weighted principal axes: longest on Y, shortest on Z, centred on the origin, the longest side scaled
+to `length` when given. Objects outside that root are not touched. Rotation and scale are baked into the mesh data;
+every object keeps its parent and its pivot point (a cut part's origin stays at the centre of its cut), and meshes
+and empties end unrotated and unscaled. Principal axes do not know bow from stern or up from down:
 `flip_forward` and `roll_quarter_turns` choose, and `mirrorError` in the report (per axis, 0 is a perfect mirror)
 says which plane the body is symmetric across. `principal: false` keeps the current axes and applies only the
 turns, the centring and the scale.
@@ -98,8 +119,9 @@ turns, the centring and the scale.
 
 Undoes lighting baked into the base colour texture, as far as the surface's own shape explains it.
 
-For each texel the add-on knows the surface normal and the ambient occlusion there (cosine-weighted rays against
-the mesh, per vertex). It fits log luminance as an intercept per hue cluster (`clusters`: how many distinct paints
+For each texel the add-on knows the shading normal (the mesh's custom normals when it has them, so a shell wound
+inside out is still read as it is drawn) and the ambient occlusion there (cosine-weighted rays against the mesh,
+per vertex). It fits log luminance as an intercept per hue cluster (`clusters`: how many distinct paints
 the texture holds) plus a light term: the order-2 spherical harmonics of the normal and the log of occlusion. The
 fit follows the upper envelope of luminance (an expectile regression at 0.85), because within one hue the
 brightest paint at a given normal and occlusion shows how much light the bake put there, while darker paint in the
@@ -115,7 +137,11 @@ is the share of texels that hit `max_gain`.
 
 What it cannot do. It removes smooth, shape-following light: sky-over-ground gradients and occlusion darkening.
 It does not remove cast shadows, specular highlights, or light the shape does not explain. It cannot tell dark
-paint from shadow where a hue has no bright paint at all in some range of occlusion. Texels the generator filled
+paint from shadow where a hue has no bright paint at all in some range of occlusion. It cannot tell paint from light
+when the paint itself follows the shape: a smooth fade of one hue that runs with the normal (a hull painted lighter
+above than below) is read as sky-over-ground light and flattened; in a probe such a fade kept 0.35 of its slope.
+Paint in panels, bands or patches keeps its contrast (slope 1.00 in the same probe). On a mesh without custom
+normals whose shells are wound inside out, the normals it reads are wrong; `audit` cannot see that case. Texels the generator filled
 with black stay black: there is no colour there to recover. It raises shaded paint by gain, so 8-bit noise and
 JPEG blocks in dark areas are raised with it.
 
@@ -151,7 +177,8 @@ crease. `through` above 0 also seeds the far face of each part off the body, fou
 no longer than that share of the diagonal: a thin shell (a petal, a fin) is then held from both faces.
 
 The mesh is welded and triangulated first. Each part becomes an object `<object>.<name>`; both sides of every cut
-are capped with faces of a dark `Polish Cap` material (pinned to one UV point each, as in `repair`); each part off
+are capped with faces of a dark `Polish Cap` material (pinned to one UV point each, as in `repair`); no existing
+face is turned and the custom shading normals are carried through, as in `repair`; each part off
 the body gets its origin at the centre of its cut and is parented to the body without moving; custom properties
 `polish_cut_normal` and `polish_cut_radius` record the cut's plane and mean radius. `joint_scale` above 0 adds a
 ball of that share of the cut radius at each root, parented to the body. The original object is removed.
@@ -167,6 +194,9 @@ centre of the cut, not a designed hinge: it is a sensible pivot to start from.
 ## Tests
 
 - `tests/test_mesh_polish.py`: the arithmetic on hand-built meshes and textures, `brokkr_actions.json` against
-  Brokkr's own host-file checker, and the turntable recipe against the action table. No Blender; needs numpy.
+  Brokkr's own host-file checker, the private-directory guard, and the turntable recipe against the action table.
+  No Blender; needs numpy.
 - `tests/live/mesh_polish.py`: every action through `run_intent` in a background Blender against real bpy
-  (`mesh_polish.result.json` is the last run, Blender 5.3.0).
+  (`mesh_polish.result.json` is the last run, Blender 5.3.0). Its sphere is a generator's in miniature: torn at
+  every edge, half its faces wound inside out under outward custom normals. With `BROKKR_POLISH_HULLS` set to a
+  directory of generated `.glb` hulls it also repairs each and checks that no face was turned.
