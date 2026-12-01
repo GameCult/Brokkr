@@ -1,0 +1,253 @@
+"""Writes kits/mech.v0.json: mech-scale structure for the armor-shell experiment. Run: python gen_kit.py"""
+import json, sys
+from pathlib import Path
+
+SURFACE = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(SURFACE))
+
+
+def P(name, lo, hi, default, doc="", integer=False):
+    return {"name": name, "type": "integer" if integer else "number", "min": lo, "max": hi, "default": default, "doc": doc or name}
+
+
+def xtube(r, length, x0, y, z, seg=24, smooth=True):
+    return {"shape": "tube", "r0": r, "r1": r, "length": length, "segments": seg, "smooth": smooth, "rot": [0, 90, 0], "at": [x0, y, z]}
+
+
+def ytube(r, length, x, y0, z, seg=24, smooth=True):
+    return {"shape": "tube", "r0": r, "r1": r, "length": length, "segments": seg, "smooth": smooth, "rot": [-90, 0, 0], "at": [x, y0, z]}
+
+
+def ztube(r, length, x, y, z, seg=24, smooth=True):
+    return {"shape": "tube", "r0": r, "r1": r, "length": length, "segments": seg, "smooth": smooth, "at": [x, y, z]}
+
+
+def box(size, at):
+    return {"shape": "box", "size": size, "at": at}
+
+
+def rep(count, step, of):
+    return {"shape": "repeat", "count": count, "step": step, "of": of}
+
+
+def around(count, of, axis="+z"):
+    return {"shape": "repeat", "count": count, "around": axis, "of": of}
+
+
+def S(name, kind, size, at, z, y):
+    return {"name": name, "type": kind, "size": size, "at": at, "z": z, "y": y}
+
+
+def clevis(w, d, top, p):
+    """Two ears, their round ends, the pin and its heads, about a pin along x at z=top."""
+    return [
+        rep(2, [f"0.86*{w}", 0, 0], xtube(f"0.5*{d}", f"0.14*{w}", f"-0.5*{w}", 0, top, 32)),
+        xtube(p, f"1.2*{w}", f"-0.6*{w}", 0, top),
+        rep(2, [f"1.24*{w}", 0, 0], xtube(f"1.5*{p}", f"0.08*{w}", f"-0.66*{w}", 0, top, 6, False)),
+    ]
+
+
+parts = []
+
+parts.append({
+    "name": "link", "doc": "Limb girder along +z: a tongue on a pin axis (x) at z=0, a clevis at z=length, side plates, web, ribs and bolt rows. Pin sockets lie on the centre plane, so links of any width hinge centred.",
+    "params": [P("length", 0.3, 5.0, 1.2), P("width", 0.08, 1.0, 0.3, "x extent"), P("depth", 0.08, 1.0, 0.3, "y extent"), P("pin_r", 0.015, 0.2, 0.05)],
+    "bevel": "0.02*min(width,depth)",
+    "shapes": [
+        xtube("1.6*pin_r", "0.6*width", "-0.3*width", 0, 0, 32),
+        box(["0.6*width", "min(depth,3.2*pin_r)", "0.3*length"], [0, 0, "0.15*length"]),
+        box(["0.56*width", "0.72*depth", "max(0.85*length-2.2*pin_r,0.02)"], [0, 0, "0.15*length+0.5*max(0.85*length-2.2*pin_r,0.02)"]),
+        rep(2, ["0.86*width", 0, 0], box(["0.14*width", "depth", "0.8*length"], ["-0.43*width", 0, "0.6*length"])),
+        *clevis("width", "depth", "length", "pin_r"),
+        rep(2, [0, "0.92*depth", 0], box(["0.72*width", "0.08*depth", "0.5*length"], [0, "-0.46*depth", "0.5*length"])),
+        rep(4, [0, 0, "0.12*length"], box(["0.74*width", "0.9*depth", "0.02*length"], [0, 0, "0.32*length"])),
+        rep(5, [0, 0, "0.13*length"], xtube("0.03*depth+0.004", "1.04*width", "-0.52*width", "0.32*depth", "0.28*length", 6, False)),
+        rep(5, [0, 0, "0.13*length"], xtube("0.03*depth+0.004", "1.04*width", "-0.52*width", "-0.32*depth", "0.28*length", 6, False)),
+    ],
+    "sockets": [
+        S("tongue", "pivot", "2*pin_r", [0, 0, 0], "+x", "+z"), S("clevis", "pivot", "2*pin_r", [0, 0, "length"], "-x", "+z"),
+        S("front_a", "mount", "0.7*width", [0, "0.5*depth", "0.35*length"], "+y", "+z"), S("front_b", "mount", "0.7*width", [0, "0.5*depth", "0.65*length"], "+y", "+z"),
+        S("back_a", "mount", "0.7*width", [0, "-0.5*depth", "0.35*length"], "-y", "+z"), S("back_b", "mount", "0.7*width", [0, "-0.5*depth", "0.65*length"], "-y", "+z"),
+        S("side_l", "mount", "depth", ["-0.5*width", 0, "0.5*length"], "-x", "+z"), S("side_r", "mount", "depth", ["0.5*width", 0, "0.5*length"], "+x", "+z"),
+    ]})
+
+parts.append({
+    "name": "yoke", "doc": "A bolted flange at z=0 carrying a clevis at z=drop: what turns a slew ring's face into a hinge.",
+    "params": [P("ring_r", 0.05, 1.5, 0.2), P("drop", 0.15, 2.0, 0.5), P("width", 0.08, 1.0, 0.3), P("depth", 0.08, 1.0, 0.3), P("pin_r", 0.015, 0.2, 0.05)],
+    "bevel": "0.02*min(width,depth)",
+    "shapes": [
+        {"shape": "lathe", "segments": 48, "smooth": True, "profile": [["1.2*ring_r", 0], ["1.2*ring_r", "0.25*ring_r"], ["0.8*ring_r", "0.25*ring_r"], ["0.6*ring_r", "0.5*ring_r"]]},
+        around(12, ztube("0.06*ring_r", "0.06*ring_r", "ring_r", 0, "0.25*ring_r", 6, False)),
+        box(["width", "depth", "0.3*drop"], [0, 0, "0.15*drop+0.1*ring_r"]),
+        rep(2, ["0.86*width", 0, 0], box(["0.14*width", "depth", "0.8*drop"], ["-0.43*width", 0, "0.6*drop"])),
+        *clevis("width", "depth", "drop", "pin_r"),
+    ],
+    "sockets": [
+        S("base", "flange", "2*ring_r", [0, 0, 0], "-z", "+y"), S("clevis", "pivot", "2*pin_r", [0, 0, "drop"], "-x", "+z"),
+        S("front", "mount", "0.7*width", [0, "0.5*depth", "0.15*drop+0.1*ring_r"], "+y", "+z"), S("back", "mount", "0.7*width", [0, "-0.5*depth", "0.15*drop+0.1*ring_r"], "-y", "+z"),
+    ]})
+
+parts.append({
+    "name": "slew_ring", "doc": "Slewing bearing: a bolted base flange, a toothed race, a top race, and its drive motor beside it. The roll of what sits on `top` is the rotation.",
+    "params": [P("r", 0.05, 1.5, 0.2, "bore radius of both faces"), P("height", 0.03, 0.6, 0.1), P("bolts", 6, 64, 16, integer=True), P("teeth", 12, 128, 48, integer=True)],
+    "bevel": "0.03*height",
+    "shapes": [
+        {"shape": "lathe", "segments": 64, "smooth": True, "profile": [["1.3*r", 0], ["1.3*r", "0.4*height"], ["1.12*r", "0.4*height"], ["1.12*r", "0.6*height"], ["1.25*r", "0.6*height"], ["1.25*r", "height"], ["0.7*r", "height"]]},
+        around("teeth", box(["0.1*r", "3.6*r/teeth", "0.2*height"], ["1.16*r", 0, "0.5*height"])),
+        around("bolts", ztube("0.045*r", "0.06*height+0.004", "0.95*r", 0, "height", 6, False)),
+        around("bolts", ztube("0.045*r", "0.06*height+0.004", "1.21*r", 0, "0.4*height", 6, False)),
+        ztube("0.24*r", "1.9*height", "1.5*r", 0, 0),
+        ztube("0.17*r", "0.5*height", "1.5*r", 0, "1.9*height"),
+        box(["0.5*r", "0.56*r", "0.4*height"], ["1.38*r", 0, "0.2*height"]),
+    ],
+    "sockets": [S("base", "flange", "2*r", [0, 0, 0], "-z", "+y"), S("top", "flange", "2*r", [0, 0, "height"], "+z", "+y")]})
+
+parts.append({
+    "name": "ram", "doc": "Hydraulic cylinder: turned barrel with end caps and gland, a hard line between two port blocks, chromed rod, an eye at each end on a pin along x. `extension` moves the rod eye.",
+    "params": [P("bore_r", 0.02, 0.3, 0.06, "barrel radius; the pins are bore_r across"), P("body_len", 0.1, 3.0, 0.5), P("extension", 0.0, 3.0, 0.2)],
+    "bevel": "0.04*bore_r",
+    "shapes": [
+        xtube("0.95*bore_r", "bore_r", "-0.5*bore_r", 0, 0, 32),
+        box(["bore_r", "1.3*bore_r", "0.9*bore_r"], [0, 0, "0.45*bore_r"]),
+        {"shape": "lathe", "segments": 32, "smooth": True, "profile": [
+            ["1.2*bore_r", "0.8*bore_r"], ["1.2*bore_r", "1.15*bore_r"], ["bore_r", "1.15*bore_r"], ["bore_r", "1.15*bore_r+body_len"],
+            ["1.2*bore_r", "1.15*bore_r+body_len"], ["1.2*bore_r", "1.5*bore_r+body_len"], ["0.7*bore_r", "1.5*bore_r+body_len"], ["0.7*bore_r", "1.8*bore_r+body_len"]]},
+        ztube("0.1*bore_r", "body_len", 0, "1.12*bore_r", "1.15*bore_r", 12),
+        rep(2, [0, 0, "body_len+0.35*bore_r"], box(["0.5*bore_r", "0.5*bore_r", "0.3*bore_r"], [0, "1.15*bore_r", "0.975*bore_r"])),
+        ztube("0.45*bore_r", "extension+bore_r", 0, 0, "1.8*bore_r+body_len", 32),
+        box(["bore_r", "1.1*bore_r", "0.7*bore_r"], [0, 0, "2.9*bore_r+body_len+extension"]),
+        xtube("0.95*bore_r", "bore_r", "-0.5*bore_r", 0, "3.4*bore_r+body_len+extension", 32),
+    ],
+    "sockets": [S("base", "pivot", "bore_r", [0, 0, 0], "+x", "+z"), S("rod_end", "pivot", "bore_r", [0, 0, "3.4*bore_r+body_len+extension"], "+x", "+z")]})
+
+parts.append({
+    "name": "lug", "doc": "Clevis bracket: a bolted foot and two ears carrying a pin along x at `height`. A ram's eye sits between the ears.",
+    "params": [P("pin_r", 0.01, 0.15, 0.03), P("height", 0.04, 0.8, 0.12), P("width", 0.04, 0.8, 0.14)],
+    "bevel": "0.08*pin_r",
+    "shapes": [
+        box(["width", "width", "0.5*pin_r"], [0, 0, "0.25*pin_r"]),
+        rep(2, ["3.0*pin_r", 0, 0], box(["0.8*pin_r", "2.8*pin_r", "height"], ["-1.5*pin_r", 0, "0.5*height"])),
+        rep(2, ["3.0*pin_r", 0, 0], xtube("1.6*pin_r", "0.8*pin_r", "-1.9*pin_r", 0, "height")),
+        xtube("pin_r", "4.4*pin_r", "-2.2*pin_r", 0, "height"),
+        rep(2, ["4.5*pin_r", 0, 0], xtube("1.4*pin_r", "0.25*pin_r", "-2.375*pin_r", 0, "height", 6, False)),
+        rep(2, ["0.7*width", 0, 0], ztube("0.07*width", "0.25*pin_r", "-0.35*width", "0.35*width", "0.5*pin_r", 6, False)),
+        rep(2, ["0.7*width", 0, 0], ztube("0.07*width", "0.25*pin_r", "-0.35*width", "-0.35*width", "0.5*pin_r", 6, False)),
+    ],
+    "sockets": [S("mount", "mount", "width", [0, 0, 0], "-z", "+y"), S("pivot", "pivot", "2*pin_r", [0, 0, "height"], "-x", "+z")]})
+
+parts.append({
+    "name": "foot", "doc": "A foot on an ankle pin (x) at z=0: column, sole with tread bars at z=drop, two toe caps forward (+y), a heel spur.",
+    "params": [P("width", 0.1, 1.5, 0.5), P("length", 0.2, 2.5, 0.9), P("drop", 0.1, 1.0, 0.3), P("pin_r", 0.015, 0.2, 0.05)],
+    "bevel": "0.02*width",
+    "shapes": [
+        xtube("1.6*pin_r", "0.6*width", "-0.3*width", 0, 0, 32),
+        box(["0.6*width", "3.2*pin_r", "0.8*drop"], [0, 0, "0.4*drop"]),
+        box(["width", "length", "0.25*drop"], [0, "0.15*length", "0.875*drop"]),
+        rep(2, ["0.6*width", 0, 0], box(["0.34*width", "0.35*length", "0.34*drop"], ["-0.3*width", "0.6*length", "0.83*drop"])),
+        box(["0.4*width", "0.25*length", "0.32*drop"], [0, "-0.4*length", "0.84*drop"]),
+        rep(5, [0, "0.2*length", 0], box(["1.04*width", "0.06*length", "0.06*drop"], [0, "-0.25*length", "0.99*drop"])),
+    ],
+    "sockets": [S("tongue", "pivot", "2*pin_r", [0, 0, 0], "+x", "+z"),
+                S("instep", "mount", "0.5*width", [0, "0.36*length", "0.75*drop"], "-z", "+y"), S("heel", "mount", "0.5*width", [0, "-0.22*length", "0.75*drop"], "-z", "+y")]})
+
+parts.append({
+    "name": "pelvis", "doc": "Hip beam along x: a downward flange under each end for a hip slew ring, a raised boss with an upward flange for the waist.",
+    "params": [P("span", 0.3, 4.0, 1.2, "between hip axes"), P("ring_r", 0.05, 1.0, 0.2), P("top_r", 0.05, 1.5, 0.3), P("depth", 0.1, 2.0, 0.5), P("height", 0.1, 1.5, 0.35)],
+    "bevel": "0.02*height",
+    "shapes": [
+        box(["span", "depth", "0.8*height"], [0, 0, "0.5*height"]),
+        rep(2, ["span", 0, 0], {"shape": "lathe", "segments": 48, "smooth": True, "at": ["-0.5*span", 0, 0], "profile": [["1.35*ring_r", 0], ["1.35*ring_r", "0.2*height"], ["1.15*ring_r", "0.2*height"], ["1.15*ring_r", "0.9*height"], ["0.9*ring_r", "height"]]}),
+        {"shape": "lathe", "segments": 48, "smooth": True, "profile": [["1.4*top_r", "0.5*height"], ["1.4*top_r", "0.92*height"], ["1.2*top_r", "0.92*height"], ["1.2*top_r", "height"]]},
+        rep(5, ["0.16*span", 0, 0], box(["0.03*span", "1.04*depth", "0.86*height"], ["-0.32*span", 0, "0.5*height"])),
+    ],
+    "sockets": [S("hip_l", "flange", "2*ring_r", ["-0.5*span", 0, 0], "-z", "+y"), S("hip_r", "flange", "2*ring_r", ["0.5*span", 0, 0], "-z", "+y"),
+                S("top", "flange", "2*top_r", [0, 0, "height"], "+z", "+y"),
+                S("front", "mount", "height", [0, "0.5*depth", "0.5*height"], "+y", "+z"), S("back", "mount", "height", [0, "-0.5*depth", "0.5*height"], "-y", "+z")]})
+
+parts.append({
+    "name": "deck", "doc": "Four-legged hull plate: a downward hip flange under each corner, an upward flange in the middle for a turret ring, edge rails.",
+    "params": [P("span_x", 0.3, 5.0, 1.6), P("span_y", 0.3, 5.0, 1.6), P("ring_r", 0.05, 1.0, 0.22), P("top_r", 0.05, 1.5, 0.5), P("thickness", 0.05, 1.0, 0.3)],
+    "bevel": "0.03*thickness",
+    "shapes": [
+        box(["span_x", "span_y+2*ring_r", "0.7*thickness"], [0, 0, "0.5*thickness"]),
+        box(["span_x+2*ring_r", "span_y", "0.7*thickness"], [0, 0, "0.5*thickness"]),
+        rep(2, ["span_x", 0, 0], {"shape": "lathe", "segments": 48, "smooth": True, "at": ["-0.5*span_x", "-0.5*span_y", 0], "profile": [["1.35*ring_r", 0], ["1.35*ring_r", "0.2*thickness"], ["1.15*ring_r", "0.2*thickness"], ["1.15*ring_r", "0.9*thickness"], ["0.9*ring_r", "thickness"]]}),
+        rep(2, ["span_x", 0, 0], {"shape": "lathe", "segments": 48, "smooth": True, "at": ["-0.5*span_x", "0.5*span_y", 0], "profile": [["1.35*ring_r", 0], ["1.35*ring_r", "0.2*thickness"], ["1.15*ring_r", "0.2*thickness"], ["1.15*ring_r", "0.9*thickness"], ["0.9*ring_r", "thickness"]]}),
+        {"shape": "lathe", "segments": 64, "smooth": True, "profile": [["1.4*top_r", "0.5*thickness"], ["1.4*top_r", "0.94*thickness"], ["1.2*top_r", "0.94*thickness"], ["1.2*top_r", "thickness"]]},
+        rep(6, ["0.14*span_x", 0, 0], box(["0.025*span_x", "span_y+2.06*ring_r", "0.8*thickness"], ["-0.35*span_x", 0, "0.5*thickness"])),
+    ],
+    "sockets": [S("hip_fl", "flange", "2*ring_r", ["-0.5*span_x", "0.5*span_y", 0], "-z", "+y"), S("hip_fr", "flange", "2*ring_r", ["0.5*span_x", "0.5*span_y", 0], "-z", "+y"),
+                S("hip_bl", "flange", "2*ring_r", ["-0.5*span_x", "-0.5*span_y", 0], "-z", "+y"), S("hip_br", "flange", "2*ring_r", ["0.5*span_x", "-0.5*span_y", 0], "-z", "+y"),
+                S("top", "flange", "2*top_r", [0, 0, "thickness"], "+z", "+y"), S("belly", "mount", "min(span_x,span_y)", [0, 0, "0.15*thickness"], "-z", "+y"),
+                S("front", "mount", "thickness", [0, "0.5*span_y+ring_r", "0.5*thickness"], "+y", "+z"), S("back", "mount", "thickness", [0, "-0.5*span_y-ring_r", "0.5*thickness"], "-y", "+z")]})
+
+parts.append({
+    "name": "chassis", "doc": "Torso frame: floor and roof plates on four posts round a ribbed spine, a shelf, and a cross tube whose ends are the shoulder faces.",
+    "params": [P("width", 0.3, 4.0, 1.2), P("depth", 0.3, 4.0, 0.9), P("height", 0.3, 4.0, 1.3), P("ring_r", 0.05, 1.5, 0.3), P("top_r", 0.05, 1.5, 0.2), P("side_r", 0.05, 1.0, 0.2), P("shoulder", 0.2, 0.9, 0.65, "height of the cross tube, as a fraction")],
+    "bevel": "0.01*min(width,depth)",
+    "shapes": [
+        rep(2, [0, 0, "0.94*height"], box(["width*0.92", "depth", "0.06*height"], [0, 0, "0.03*height"])),
+        rep(2, ["0.84*width", 0, 0], box(["0.07*width", "0.07*depth", "height"], ["-0.42*width", "-0.46*depth", "0.5*height"])),
+        rep(2, ["0.84*width", 0, 0], box(["0.07*width", "0.07*depth", "height"], ["-0.42*width", "0.46*depth", "0.5*height"])),
+        {"shape": "lathe", "segments": 32, "smooth": True, "profile": [["0.9*ring_r", "0.02*height"], ["0.9*ring_r", "0.2*height"], ["0.5*ring_r", "0.25*height"], ["0.5*ring_r", "0.8*height"], ["0.9*top_r", "0.85*height"], ["0.9*top_r", "0.98*height"]]},
+        rep(6, [0, 0, "0.09*height"], {"shape": "lathe", "segments": 32, "smooth": True, "loop": True, "profile": [["0.5*ring_r", "0.28*height"], ["0.62*ring_r", "0.28*height"], ["0.62*ring_r", "0.31*height"], ["0.5*ring_r", "0.31*height"]]}),
+        box(["0.84*width", "0.9*depth", "0.025*height"], [0, 0, "0.42*height"]),
+        xtube("1.25*side_r", "width", "-0.5*width", 0, "shoulder*height", 48),
+        rep(2, ["width-0.1*side_r", 0, 0], xtube("1.5*side_r", "0.1*side_r", "-0.5*width", 0, "shoulder*height", 48)),
+    ],
+    "sockets": [S("bottom", "flange", "2*ring_r", [0, 0, 0], "-z", "+y"), S("top", "flange", "2*top_r", [0, 0, "height"], "+z", "+y"),
+                S("left", "flange", "2*side_r", ["-0.5*width", 0, "shoulder*height"], "-x", "+z"), S("right", "flange", "2*side_r", ["0.5*width", 0, "shoulder*height"], "+x", "+z"),
+                S("front", "mount", "min(width,height)", [0, "0.5*depth", "0.5*height"], "+y", "+z"), S("back", "mount", "min(width,height)", [0, "-0.5*depth", "0.5*height"], "-y", "+z")]})
+
+parts.append({
+    "name": "wrist", "doc": "A tongue on a pin (x) at z=0 carrying a bolted flange at z=drop: the end of an arm, for a weapon or a tool.",
+    "params": [P("ring_r", 0.04, 1.0, 0.15), P("drop", 0.1, 2.0, 0.35), P("width", 0.08, 1.0, 0.3), P("pin_r", 0.015, 0.2, 0.05)],
+    "bevel": "0.02*width",
+    "shapes": [
+        xtube("1.6*pin_r", "0.6*width", "-0.3*width", 0, 0, 32),
+        box(["0.6*width", "3.2*pin_r", "drop-0.2*ring_r"], [0, 0, "0.5*drop-0.1*ring_r"]),
+        {"shape": "lathe", "segments": 48, "smooth": True, "profile": [["0.6*ring_r", "drop-0.5*ring_r"], ["1.2*ring_r", "drop-0.25*ring_r"], ["1.2*ring_r", "drop"]]},
+        around(12, ztube("0.06*ring_r", "0.3*ring_r", "ring_r", 0, "drop-0.33*ring_r", 6, False)),
+    ],
+    "sockets": [S("tongue", "pivot", "2*pin_r", [0, 0, 0], "+x", "+z"), S("face", "flange", "2*ring_r", [0, 0, "drop"], "+z", "+y"),
+                S("front", "mount", "0.5*width", [0, "1.6*pin_r", "0.5*drop-0.1*ring_r"], "+y", "+z"), S("back", "mount", "0.5*width", [0, "-1.6*pin_r", "0.5*drop-0.1*ring_r"], "-y", "+z")]})
+
+parts.append({
+    "name": "barrel", "doc": "A gun on a flange: breech collar, finned jacket, stepped tube, muzzle collar, an open bore.",
+    "params": [P("r", 0.03, 0.6, 0.1), P("length", 0.4, 6.0, 1.8), P("fins", 4, 24, 10, integer=True)],
+    "bevel": "0.03*r",
+    "shapes": [
+        {"shape": "lathe", "segments": 32, "smooth": True, "profile": [["1.3*r", 0], ["1.3*r", "0.06*length"], ["r", "0.06*length"], ["r", "0.3*length"], ["0.75*r", "0.32*length"], ["0.75*r", "0.5*length"], ["0.55*r", "0.52*length"],
+                                                                      ["0.55*r", "0.86*length"], ["0.8*r", "0.86*length"], ["0.8*r", "length"], ["0.35*r", "length"], ["0.35*r", "0.8*length"]]},
+        around("fins", box(["0.5*r", "0.1*r", "0.2*length"], ["1.1*r", 0, "0.18*length"])),
+        around(6, box(["0.3*r", "0.12*r", "0.08*length"], ["0.85*r", 0, "0.93*length"])),
+    ],
+    "sockets": [S("mount", "flange", "2*r", [0, 0, 0], "-z", "+y")]})
+
+parts.append({
+    "name": "sensor", "doc": "A hooded lens on a seat.",
+    "params": [P("r", 0.01, 0.5, 0.06)],
+    "bevel": "0.04*r",
+    "shapes": [{"shape": "lathe", "segments": 32, "smooth": True, "profile": [["1.1*r", 0], ["1.1*r", "0.9*r"], ["r", "1.4*r"], ["0.85*r", "1.4*r"], ["0.85*r", "0.9*r"], [0, "1.05*r"]]}],
+    "sockets": [S("mount", "mount", "2*r", [0, 0, 0], "-z", "+y")]})
+
+kit = {"schema": "brokkr.kit.v0", "kit": "mech", "doc": "Mech-scale structure for the armor-shell experiment: girders, yokes, slew rings, rams, lugs, feet, hull frames, guns.",
+       "socketTypes": {"flange": {"match": "equal", "doc": "bolted face; size is the bore diameter"}, "mount": {"match": "fits", "doc": "flat seat"}, "pivot": {"match": "equal", "doc": "pin joint on the pin's centre plane; size is the pin diameter"}},
+       "parts": parts}
+out = SURFACE / "brokkr_kitbash" / "kits" / "mech.v0.json"
+out.write_text(json.dumps(kit, indent=1), encoding="utf-8")
+
+import importlib.util
+spec = importlib.util.spec_from_file_location("kit_core", SURFACE / "brokkr_kitbash" / "core.py")
+core = importlib.util.module_from_spec(spec); sys.modules["kit_core"] = core; spec.loader.exec_module(core)
+checked = core.check_kit(json.loads(out.read_text(encoding="utf-8")))
+for name, part in checked["parts"].items():
+    built = core.build(part, core.resolve_params(part, {}))
+    edges = {}
+    start = 0
+    for count in built.counts:
+        loop = built.faces[start:start + count]; start += count
+        for a, b in zip(loop, list(loop[1:]) + [loop[0]]):
+            edges[(int(a), int(b))] = edges.get((int(a), int(b)), 0) + 1
+    bad = sum(1 for (a, b), n in edges.items() if n != 1 or (b, a) not in edges)
+    print(name, "faces", len(built.counts), "shells", built.shell_count, "open/bad edges", bad)

@@ -1,0 +1,2632 @@
+{
+ "schema": "brokkr.kit.v0",
+ "kit": "mech",
+ "doc": "Mech-scale structure for the armor-shell experiment: girders, yokes, slew rings, rams, lugs, feet, hull frames, guns.",
+ "socketTypes": {
+  "flange": {
+   "match": "equal",
+   "doc": "bolted face; size is the bore diameter"
+  },
+  "mount": {
+   "match": "fits",
+   "doc": "flat seat"
+  },
+  "pivot": {
+   "match": "equal",
+   "doc": "pin joint on the pin's centre plane; size is the pin diameter"
+  }
+ },
+ "parts": [
+  {
+   "name": "link",
+   "doc": "Limb girder along +z: a tongue on a pin axis (x) at z=0, a clevis at z=length, side plates, web, ribs and bolt rows. Pin sockets lie on the centre plane, so links of any width hinge centred.",
+   "params": [
+    {
+     "name": "length",
+     "type": "number",
+     "min": 0.3,
+     "max": 5.0,
+     "default": 1.2,
+     "doc": "length"
+    },
+    {
+     "name": "width",
+     "type": "number",
+     "min": 0.08,
+     "max": 1.0,
+     "default": 0.3,
+     "doc": "x extent"
+    },
+    {
+     "name": "depth",
+     "type": "number",
+     "min": 0.08,
+     "max": 1.0,
+     "default": 0.3,
+     "doc": "y extent"
+    },
+    {
+     "name": "pin_r",
+     "type": "number",
+     "min": 0.015,
+     "max": 0.2,
+     "default": 0.05,
+     "doc": "pin_r"
+    }
+   ],
+   "bevel": "0.02*min(width,depth)",
+   "shapes": [
+    {
+     "shape": "tube",
+     "r0": "1.6*pin_r",
+     "r1": "1.6*pin_r",
+     "length": "0.6*width",
+     "segments": 32,
+     "smooth": true,
+     "rot": [
+      0,
+      90,
+      0
+     ],
+     "at": [
+      "-0.3*width",
+      0,
+      0
+     ]
+    },
+    {
+     "shape": "box",
+     "size": [
+      "0.6*width",
+      "min(depth,3.2*pin_r)",
+      "0.3*length"
+     ],
+     "at": [
+      0,
+      0,
+      "0.15*length"
+     ]
+    },
+    {
+     "shape": "box",
+     "size": [
+      "0.56*width",
+      "0.72*depth",
+      "max(0.85*length-2.2*pin_r,0.02)"
+     ],
+     "at": [
+      0,
+      0,
+      "0.15*length+0.5*max(0.85*length-2.2*pin_r,0.02)"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "0.86*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.14*width",
+       "depth",
+       "0.8*length"
+      ],
+      "at": [
+       "-0.43*width",
+       0,
+       "0.6*length"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "0.86*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "0.5*depth",
+      "r1": "0.5*depth",
+      "length": "0.14*width",
+      "segments": 32,
+      "smooth": true,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-0.5*width",
+       0,
+       "length"
+      ]
+     }
+    },
+    {
+     "shape": "tube",
+     "r0": "pin_r",
+     "r1": "pin_r",
+     "length": "1.2*width",
+     "segments": 24,
+     "smooth": true,
+     "rot": [
+      0,
+      90,
+      0
+     ],
+     "at": [
+      "-0.6*width",
+      0,
+      "length"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "1.24*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "1.5*pin_r",
+      "r1": "1.5*pin_r",
+      "length": "0.08*width",
+      "segments": 6,
+      "smooth": false,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-0.66*width",
+       0,
+       "length"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      0,
+      "0.92*depth",
+      0
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.72*width",
+       "0.08*depth",
+       "0.5*length"
+      ],
+      "at": [
+       0,
+       "-0.46*depth",
+       "0.5*length"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 4,
+     "step": [
+      0,
+      0,
+      "0.12*length"
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.74*width",
+       "0.9*depth",
+       "0.02*length"
+      ],
+      "at": [
+       0,
+       0,
+       "0.32*length"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 5,
+     "step": [
+      0,
+      0,
+      "0.13*length"
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "0.03*depth+0.004",
+      "r1": "0.03*depth+0.004",
+      "length": "1.04*width",
+      "segments": 6,
+      "smooth": false,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-0.52*width",
+       "0.32*depth",
+       "0.28*length"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 5,
+     "step": [
+      0,
+      0,
+      "0.13*length"
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "0.03*depth+0.004",
+      "r1": "0.03*depth+0.004",
+      "length": "1.04*width",
+      "segments": 6,
+      "smooth": false,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-0.52*width",
+       "-0.32*depth",
+       "0.28*length"
+      ]
+     }
+    }
+   ],
+   "sockets": [
+    {
+     "name": "tongue",
+     "type": "pivot",
+     "size": "2*pin_r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "+x",
+     "y": "+z"
+    },
+    {
+     "name": "clevis",
+     "type": "pivot",
+     "size": "2*pin_r",
+     "at": [
+      0,
+      0,
+      "length"
+     ],
+     "z": "-x",
+     "y": "+z"
+    },
+    {
+     "name": "front_a",
+     "type": "mount",
+     "size": "0.7*width",
+     "at": [
+      0,
+      "0.5*depth",
+      "0.35*length"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "front_b",
+     "type": "mount",
+     "size": "0.7*width",
+     "at": [
+      0,
+      "0.5*depth",
+      "0.65*length"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "back_a",
+     "type": "mount",
+     "size": "0.7*width",
+     "at": [
+      0,
+      "-0.5*depth",
+      "0.35*length"
+     ],
+     "z": "-y",
+     "y": "+z"
+    },
+    {
+     "name": "back_b",
+     "type": "mount",
+     "size": "0.7*width",
+     "at": [
+      0,
+      "-0.5*depth",
+      "0.65*length"
+     ],
+     "z": "-y",
+     "y": "+z"
+    },
+    {
+     "name": "side_l",
+     "type": "mount",
+     "size": "depth",
+     "at": [
+      "-0.5*width",
+      0,
+      "0.5*length"
+     ],
+     "z": "-x",
+     "y": "+z"
+    },
+    {
+     "name": "side_r",
+     "type": "mount",
+     "size": "depth",
+     "at": [
+      "0.5*width",
+      0,
+      "0.5*length"
+     ],
+     "z": "+x",
+     "y": "+z"
+    }
+   ]
+  },
+  {
+   "name": "yoke",
+   "doc": "A bolted flange at z=0 carrying a clevis at z=drop: what turns a slew ring's face into a hinge.",
+   "params": [
+    {
+     "name": "ring_r",
+     "type": "number",
+     "min": 0.05,
+     "max": 1.5,
+     "default": 0.2,
+     "doc": "ring_r"
+    },
+    {
+     "name": "drop",
+     "type": "number",
+     "min": 0.15,
+     "max": 2.0,
+     "default": 0.5,
+     "doc": "drop"
+    },
+    {
+     "name": "width",
+     "type": "number",
+     "min": 0.08,
+     "max": 1.0,
+     "default": 0.3,
+     "doc": "width"
+    },
+    {
+     "name": "depth",
+     "type": "number",
+     "min": 0.08,
+     "max": 1.0,
+     "default": 0.3,
+     "doc": "depth"
+    },
+    {
+     "name": "pin_r",
+     "type": "number",
+     "min": 0.015,
+     "max": 0.2,
+     "default": 0.05,
+     "doc": "pin_r"
+    }
+   ],
+   "bevel": "0.02*min(width,depth)",
+   "shapes": [
+    {
+     "shape": "lathe",
+     "segments": 48,
+     "smooth": true,
+     "profile": [
+      [
+       "1.2*ring_r",
+       0
+      ],
+      [
+       "1.2*ring_r",
+       "0.25*ring_r"
+      ],
+      [
+       "0.8*ring_r",
+       "0.25*ring_r"
+      ],
+      [
+       "0.6*ring_r",
+       "0.5*ring_r"
+      ]
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 12,
+     "around": "+z",
+     "of": {
+      "shape": "tube",
+      "r0": "0.06*ring_r",
+      "r1": "0.06*ring_r",
+      "length": "0.06*ring_r",
+      "segments": 6,
+      "smooth": false,
+      "at": [
+       "ring_r",
+       0,
+       "0.25*ring_r"
+      ]
+     }
+    },
+    {
+     "shape": "box",
+     "size": [
+      "width",
+      "depth",
+      "0.3*drop"
+     ],
+     "at": [
+      0,
+      0,
+      "0.15*drop+0.1*ring_r"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "0.86*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.14*width",
+       "depth",
+       "0.8*drop"
+      ],
+      "at": [
+       "-0.43*width",
+       0,
+       "0.6*drop"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "0.86*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "0.5*depth",
+      "r1": "0.5*depth",
+      "length": "0.14*width",
+      "segments": 32,
+      "smooth": true,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-0.5*width",
+       0,
+       "drop"
+      ]
+     }
+    },
+    {
+     "shape": "tube",
+     "r0": "pin_r",
+     "r1": "pin_r",
+     "length": "1.2*width",
+     "segments": 24,
+     "smooth": true,
+     "rot": [
+      0,
+      90,
+      0
+     ],
+     "at": [
+      "-0.6*width",
+      0,
+      "drop"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "1.24*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "1.5*pin_r",
+      "r1": "1.5*pin_r",
+      "length": "0.08*width",
+      "segments": 6,
+      "smooth": false,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-0.66*width",
+       0,
+       "drop"
+      ]
+     }
+    }
+   ],
+   "sockets": [
+    {
+     "name": "base",
+     "type": "flange",
+     "size": "2*ring_r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "clevis",
+     "type": "pivot",
+     "size": "2*pin_r",
+     "at": [
+      0,
+      0,
+      "drop"
+     ],
+     "z": "-x",
+     "y": "+z"
+    },
+    {
+     "name": "front",
+     "type": "mount",
+     "size": "0.7*width",
+     "at": [
+      0,
+      "0.5*depth",
+      "0.15*drop+0.1*ring_r"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "back",
+     "type": "mount",
+     "size": "0.7*width",
+     "at": [
+      0,
+      "-0.5*depth",
+      "0.15*drop+0.1*ring_r"
+     ],
+     "z": "-y",
+     "y": "+z"
+    }
+   ]
+  },
+  {
+   "name": "slew_ring",
+   "doc": "Slewing bearing: a bolted base flange, a toothed race, a top race, and its drive motor beside it. The roll of what sits on `top` is the rotation.",
+   "params": [
+    {
+     "name": "r",
+     "type": "number",
+     "min": 0.05,
+     "max": 1.5,
+     "default": 0.2,
+     "doc": "bore radius of both faces"
+    },
+    {
+     "name": "height",
+     "type": "number",
+     "min": 0.03,
+     "max": 0.6,
+     "default": 0.1,
+     "doc": "height"
+    },
+    {
+     "name": "bolts",
+     "type": "integer",
+     "min": 6,
+     "max": 64,
+     "default": 16,
+     "doc": "bolts"
+    },
+    {
+     "name": "teeth",
+     "type": "integer",
+     "min": 12,
+     "max": 128,
+     "default": 48,
+     "doc": "teeth"
+    }
+   ],
+   "bevel": "0.03*height",
+   "shapes": [
+    {
+     "shape": "lathe",
+     "segments": 64,
+     "smooth": true,
+     "profile": [
+      [
+       "1.3*r",
+       0
+      ],
+      [
+       "1.3*r",
+       "0.4*height"
+      ],
+      [
+       "1.12*r",
+       "0.4*height"
+      ],
+      [
+       "1.12*r",
+       "0.6*height"
+      ],
+      [
+       "1.25*r",
+       "0.6*height"
+      ],
+      [
+       "1.25*r",
+       "height"
+      ],
+      [
+       "0.7*r",
+       "height"
+      ]
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": "teeth",
+     "around": "+z",
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.1*r",
+       "3.6*r/teeth",
+       "0.2*height"
+      ],
+      "at": [
+       "1.16*r",
+       0,
+       "0.5*height"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": "bolts",
+     "around": "+z",
+     "of": {
+      "shape": "tube",
+      "r0": "0.045*r",
+      "r1": "0.045*r",
+      "length": "0.06*height+0.004",
+      "segments": 6,
+      "smooth": false,
+      "at": [
+       "0.95*r",
+       0,
+       "height"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": "bolts",
+     "around": "+z",
+     "of": {
+      "shape": "tube",
+      "r0": "0.045*r",
+      "r1": "0.045*r",
+      "length": "0.06*height+0.004",
+      "segments": 6,
+      "smooth": false,
+      "at": [
+       "1.21*r",
+       0,
+       "0.4*height"
+      ]
+     }
+    },
+    {
+     "shape": "tube",
+     "r0": "0.24*r",
+     "r1": "0.24*r",
+     "length": "1.9*height",
+     "segments": 24,
+     "smooth": true,
+     "at": [
+      "1.5*r",
+      0,
+      0
+     ]
+    },
+    {
+     "shape": "tube",
+     "r0": "0.17*r",
+     "r1": "0.17*r",
+     "length": "0.5*height",
+     "segments": 24,
+     "smooth": true,
+     "at": [
+      "1.5*r",
+      0,
+      "1.9*height"
+     ]
+    },
+    {
+     "shape": "box",
+     "size": [
+      "0.5*r",
+      "0.56*r",
+      "0.4*height"
+     ],
+     "at": [
+      "1.38*r",
+      0,
+      "0.2*height"
+     ]
+    }
+   ],
+   "sockets": [
+    {
+     "name": "base",
+     "type": "flange",
+     "size": "2*r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "top",
+     "type": "flange",
+     "size": "2*r",
+     "at": [
+      0,
+      0,
+      "height"
+     ],
+     "z": "+z",
+     "y": "+y"
+    }
+   ]
+  },
+  {
+   "name": "ram",
+   "doc": "Hydraulic cylinder: turned barrel with end caps and gland, a hard line between two port blocks, chromed rod, an eye at each end on a pin along x. `extension` moves the rod eye.",
+   "params": [
+    {
+     "name": "bore_r",
+     "type": "number",
+     "min": 0.02,
+     "max": 0.3,
+     "default": 0.06,
+     "doc": "barrel radius; the pins are bore_r across"
+    },
+    {
+     "name": "body_len",
+     "type": "number",
+     "min": 0.1,
+     "max": 3.0,
+     "default": 0.5,
+     "doc": "body_len"
+    },
+    {
+     "name": "extension",
+     "type": "number",
+     "min": 0.0,
+     "max": 3.0,
+     "default": 0.2,
+     "doc": "extension"
+    }
+   ],
+   "bevel": "0.04*bore_r",
+   "shapes": [
+    {
+     "shape": "tube",
+     "r0": "0.95*bore_r",
+     "r1": "0.95*bore_r",
+     "length": "bore_r",
+     "segments": 32,
+     "smooth": true,
+     "rot": [
+      0,
+      90,
+      0
+     ],
+     "at": [
+      "-0.5*bore_r",
+      0,
+      0
+     ]
+    },
+    {
+     "shape": "box",
+     "size": [
+      "bore_r",
+      "1.3*bore_r",
+      "0.9*bore_r"
+     ],
+     "at": [
+      0,
+      0,
+      "0.45*bore_r"
+     ]
+    },
+    {
+     "shape": "lathe",
+     "segments": 32,
+     "smooth": true,
+     "profile": [
+      [
+       "1.2*bore_r",
+       "0.8*bore_r"
+      ],
+      [
+       "1.2*bore_r",
+       "1.15*bore_r"
+      ],
+      [
+       "bore_r",
+       "1.15*bore_r"
+      ],
+      [
+       "bore_r",
+       "1.15*bore_r+body_len"
+      ],
+      [
+       "1.2*bore_r",
+       "1.15*bore_r+body_len"
+      ],
+      [
+       "1.2*bore_r",
+       "1.5*bore_r+body_len"
+      ],
+      [
+       "0.7*bore_r",
+       "1.5*bore_r+body_len"
+      ],
+      [
+       "0.7*bore_r",
+       "1.8*bore_r+body_len"
+      ]
+     ]
+    },
+    {
+     "shape": "tube",
+     "r0": "0.1*bore_r",
+     "r1": "0.1*bore_r",
+     "length": "body_len",
+     "segments": 12,
+     "smooth": true,
+     "at": [
+      0,
+      "1.12*bore_r",
+      "1.15*bore_r"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      0,
+      0,
+      "body_len+0.35*bore_r"
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.5*bore_r",
+       "0.5*bore_r",
+       "0.3*bore_r"
+      ],
+      "at": [
+       0,
+       "1.15*bore_r",
+       "0.975*bore_r"
+      ]
+     }
+    },
+    {
+     "shape": "tube",
+     "r0": "0.45*bore_r",
+     "r1": "0.45*bore_r",
+     "length": "extension+bore_r",
+     "segments": 32,
+     "smooth": true,
+     "at": [
+      0,
+      0,
+      "1.8*bore_r+body_len"
+     ]
+    },
+    {
+     "shape": "box",
+     "size": [
+      "bore_r",
+      "1.1*bore_r",
+      "0.7*bore_r"
+     ],
+     "at": [
+      0,
+      0,
+      "2.9*bore_r+body_len+extension"
+     ]
+    },
+    {
+     "shape": "tube",
+     "r0": "0.95*bore_r",
+     "r1": "0.95*bore_r",
+     "length": "bore_r",
+     "segments": 32,
+     "smooth": true,
+     "rot": [
+      0,
+      90,
+      0
+     ],
+     "at": [
+      "-0.5*bore_r",
+      0,
+      "3.4*bore_r+body_len+extension"
+     ]
+    }
+   ],
+   "sockets": [
+    {
+     "name": "base",
+     "type": "pivot",
+     "size": "bore_r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "+x",
+     "y": "+z"
+    },
+    {
+     "name": "rod_end",
+     "type": "pivot",
+     "size": "bore_r",
+     "at": [
+      0,
+      0,
+      "3.4*bore_r+body_len+extension"
+     ],
+     "z": "+x",
+     "y": "+z"
+    }
+   ]
+  },
+  {
+   "name": "lug",
+   "doc": "Clevis bracket: a bolted foot and two ears carrying a pin along x at `height`. A ram's eye sits between the ears.",
+   "params": [
+    {
+     "name": "pin_r",
+     "type": "number",
+     "min": 0.01,
+     "max": 0.15,
+     "default": 0.03,
+     "doc": "pin_r"
+    },
+    {
+     "name": "height",
+     "type": "number",
+     "min": 0.04,
+     "max": 0.8,
+     "default": 0.12,
+     "doc": "height"
+    },
+    {
+     "name": "width",
+     "type": "number",
+     "min": 0.04,
+     "max": 0.8,
+     "default": 0.14,
+     "doc": "width"
+    }
+   ],
+   "bevel": "0.08*pin_r",
+   "shapes": [
+    {
+     "shape": "box",
+     "size": [
+      "width",
+      "width",
+      "0.5*pin_r"
+     ],
+     "at": [
+      0,
+      0,
+      "0.25*pin_r"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "3.0*pin_r",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.8*pin_r",
+       "2.8*pin_r",
+       "height"
+      ],
+      "at": [
+       "-1.5*pin_r",
+       0,
+       "0.5*height"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "3.0*pin_r",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "1.6*pin_r",
+      "r1": "1.6*pin_r",
+      "length": "0.8*pin_r",
+      "segments": 24,
+      "smooth": true,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-1.9*pin_r",
+       0,
+       "height"
+      ]
+     }
+    },
+    {
+     "shape": "tube",
+     "r0": "pin_r",
+     "r1": "pin_r",
+     "length": "4.4*pin_r",
+     "segments": 24,
+     "smooth": true,
+     "rot": [
+      0,
+      90,
+      0
+     ],
+     "at": [
+      "-2.2*pin_r",
+      0,
+      "height"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "4.5*pin_r",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "1.4*pin_r",
+      "r1": "1.4*pin_r",
+      "length": "0.25*pin_r",
+      "segments": 6,
+      "smooth": false,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-2.375*pin_r",
+       0,
+       "height"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "0.7*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "0.07*width",
+      "r1": "0.07*width",
+      "length": "0.25*pin_r",
+      "segments": 6,
+      "smooth": false,
+      "at": [
+       "-0.35*width",
+       "0.35*width",
+       "0.5*pin_r"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "0.7*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "0.07*width",
+      "r1": "0.07*width",
+      "length": "0.25*pin_r",
+      "segments": 6,
+      "smooth": false,
+      "at": [
+       "-0.35*width",
+       "-0.35*width",
+       "0.5*pin_r"
+      ]
+     }
+    }
+   ],
+   "sockets": [
+    {
+     "name": "mount",
+     "type": "mount",
+     "size": "width",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "pivot",
+     "type": "pivot",
+     "size": "2*pin_r",
+     "at": [
+      0,
+      0,
+      "height"
+     ],
+     "z": "-x",
+     "y": "+z"
+    }
+   ]
+  },
+  {
+   "name": "foot",
+   "doc": "A foot on an ankle pin (x) at z=0: column, sole with tread bars at z=drop, two toe caps forward (+y), a heel spur.",
+   "params": [
+    {
+     "name": "width",
+     "type": "number",
+     "min": 0.1,
+     "max": 1.5,
+     "default": 0.5,
+     "doc": "width"
+    },
+    {
+     "name": "length",
+     "type": "number",
+     "min": 0.2,
+     "max": 2.5,
+     "default": 0.9,
+     "doc": "length"
+    },
+    {
+     "name": "drop",
+     "type": "number",
+     "min": 0.1,
+     "max": 1.0,
+     "default": 0.3,
+     "doc": "drop"
+    },
+    {
+     "name": "pin_r",
+     "type": "number",
+     "min": 0.015,
+     "max": 0.2,
+     "default": 0.05,
+     "doc": "pin_r"
+    }
+   ],
+   "bevel": "0.02*width",
+   "shapes": [
+    {
+     "shape": "tube",
+     "r0": "1.6*pin_r",
+     "r1": "1.6*pin_r",
+     "length": "0.6*width",
+     "segments": 32,
+     "smooth": true,
+     "rot": [
+      0,
+      90,
+      0
+     ],
+     "at": [
+      "-0.3*width",
+      0,
+      0
+     ]
+    },
+    {
+     "shape": "box",
+     "size": [
+      "0.6*width",
+      "3.2*pin_r",
+      "0.8*drop"
+     ],
+     "at": [
+      0,
+      0,
+      "0.4*drop"
+     ]
+    },
+    {
+     "shape": "box",
+     "size": [
+      "width",
+      "length",
+      "0.25*drop"
+     ],
+     "at": [
+      0,
+      "0.15*length",
+      "0.875*drop"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "0.6*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.34*width",
+       "0.35*length",
+       "0.34*drop"
+      ],
+      "at": [
+       "-0.3*width",
+       "0.6*length",
+       "0.83*drop"
+      ]
+     }
+    },
+    {
+     "shape": "box",
+     "size": [
+      "0.4*width",
+      "0.25*length",
+      "0.32*drop"
+     ],
+     "at": [
+      0,
+      "-0.4*length",
+      "0.84*drop"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 5,
+     "step": [
+      0,
+      "0.2*length",
+      0
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "1.04*width",
+       "0.06*length",
+       "0.06*drop"
+      ],
+      "at": [
+       0,
+       "-0.25*length",
+       "0.99*drop"
+      ]
+     }
+    }
+   ],
+   "sockets": [
+    {
+     "name": "tongue",
+     "type": "pivot",
+     "size": "2*pin_r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "+x",
+     "y": "+z"
+    },
+    {
+     "name": "instep",
+     "type": "mount",
+     "size": "0.5*width",
+     "at": [
+      0,
+      "0.36*length",
+      "0.75*drop"
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "heel",
+     "type": "mount",
+     "size": "0.5*width",
+     "at": [
+      0,
+      "-0.22*length",
+      "0.75*drop"
+     ],
+     "z": "-z",
+     "y": "+y"
+    }
+   ]
+  },
+  {
+   "name": "pelvis",
+   "doc": "Hip beam along x: a downward flange under each end for a hip slew ring, a raised boss with an upward flange for the waist.",
+   "params": [
+    {
+     "name": "span",
+     "type": "number",
+     "min": 0.3,
+     "max": 4.0,
+     "default": 1.2,
+     "doc": "between hip axes"
+    },
+    {
+     "name": "ring_r",
+     "type": "number",
+     "min": 0.05,
+     "max": 1.0,
+     "default": 0.2,
+     "doc": "ring_r"
+    },
+    {
+     "name": "top_r",
+     "type": "number",
+     "min": 0.05,
+     "max": 1.5,
+     "default": 0.3,
+     "doc": "top_r"
+    },
+    {
+     "name": "depth",
+     "type": "number",
+     "min": 0.1,
+     "max": 2.0,
+     "default": 0.5,
+     "doc": "depth"
+    },
+    {
+     "name": "height",
+     "type": "number",
+     "min": 0.1,
+     "max": 1.5,
+     "default": 0.35,
+     "doc": "height"
+    }
+   ],
+   "bevel": "0.02*height",
+   "shapes": [
+    {
+     "shape": "box",
+     "size": [
+      "span",
+      "depth",
+      "0.8*height"
+     ],
+     "at": [
+      0,
+      0,
+      "0.5*height"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "span",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "lathe",
+      "segments": 48,
+      "smooth": true,
+      "at": [
+       "-0.5*span",
+       0,
+       0
+      ],
+      "profile": [
+       [
+        "1.35*ring_r",
+        0
+       ],
+       [
+        "1.35*ring_r",
+        "0.2*height"
+       ],
+       [
+        "1.15*ring_r",
+        "0.2*height"
+       ],
+       [
+        "1.15*ring_r",
+        "0.9*height"
+       ],
+       [
+        "0.9*ring_r",
+        "height"
+       ]
+      ]
+     }
+    },
+    {
+     "shape": "lathe",
+     "segments": 48,
+     "smooth": true,
+     "profile": [
+      [
+       "1.4*top_r",
+       "0.5*height"
+      ],
+      [
+       "1.4*top_r",
+       "0.92*height"
+      ],
+      [
+       "1.2*top_r",
+       "0.92*height"
+      ],
+      [
+       "1.2*top_r",
+       "height"
+      ]
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 5,
+     "step": [
+      "0.16*span",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.03*span",
+       "1.04*depth",
+       "0.86*height"
+      ],
+      "at": [
+       "-0.32*span",
+       0,
+       "0.5*height"
+      ]
+     }
+    }
+   ],
+   "sockets": [
+    {
+     "name": "hip_l",
+     "type": "flange",
+     "size": "2*ring_r",
+     "at": [
+      "-0.5*span",
+      0,
+      0
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "hip_r",
+     "type": "flange",
+     "size": "2*ring_r",
+     "at": [
+      "0.5*span",
+      0,
+      0
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "top",
+     "type": "flange",
+     "size": "2*top_r",
+     "at": [
+      0,
+      0,
+      "height"
+     ],
+     "z": "+z",
+     "y": "+y"
+    },
+    {
+     "name": "front",
+     "type": "mount",
+     "size": "height",
+     "at": [
+      0,
+      "0.5*depth",
+      "0.5*height"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "back",
+     "type": "mount",
+     "size": "height",
+     "at": [
+      0,
+      "-0.5*depth",
+      "0.5*height"
+     ],
+     "z": "-y",
+     "y": "+z"
+    }
+   ]
+  },
+  {
+   "name": "deck",
+   "doc": "Four-legged hull plate: a downward hip flange under each corner, an upward flange in the middle for a turret ring, edge rails.",
+   "params": [
+    {
+     "name": "span_x",
+     "type": "number",
+     "min": 0.3,
+     "max": 5.0,
+     "default": 1.6,
+     "doc": "span_x"
+    },
+    {
+     "name": "span_y",
+     "type": "number",
+     "min": 0.3,
+     "max": 5.0,
+     "default": 1.6,
+     "doc": "span_y"
+    },
+    {
+     "name": "ring_r",
+     "type": "number",
+     "min": 0.05,
+     "max": 1.0,
+     "default": 0.22,
+     "doc": "ring_r"
+    },
+    {
+     "name": "top_r",
+     "type": "number",
+     "min": 0.05,
+     "max": 1.5,
+     "default": 0.5,
+     "doc": "top_r"
+    },
+    {
+     "name": "thickness",
+     "type": "number",
+     "min": 0.05,
+     "max": 1.0,
+     "default": 0.3,
+     "doc": "thickness"
+    }
+   ],
+   "bevel": "0.03*thickness",
+   "shapes": [
+    {
+     "shape": "box",
+     "size": [
+      "span_x",
+      "span_y+2*ring_r",
+      "0.7*thickness"
+     ],
+     "at": [
+      0,
+      0,
+      "0.5*thickness"
+     ]
+    },
+    {
+     "shape": "box",
+     "size": [
+      "span_x+2*ring_r",
+      "span_y",
+      "0.7*thickness"
+     ],
+     "at": [
+      0,
+      0,
+      "0.5*thickness"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "span_x",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "lathe",
+      "segments": 48,
+      "smooth": true,
+      "at": [
+       "-0.5*span_x",
+       "-0.5*span_y",
+       0
+      ],
+      "profile": [
+       [
+        "1.35*ring_r",
+        0
+       ],
+       [
+        "1.35*ring_r",
+        "0.2*thickness"
+       ],
+       [
+        "1.15*ring_r",
+        "0.2*thickness"
+       ],
+       [
+        "1.15*ring_r",
+        "0.9*thickness"
+       ],
+       [
+        "0.9*ring_r",
+        "thickness"
+       ]
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "span_x",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "lathe",
+      "segments": 48,
+      "smooth": true,
+      "at": [
+       "-0.5*span_x",
+       "0.5*span_y",
+       0
+      ],
+      "profile": [
+       [
+        "1.35*ring_r",
+        0
+       ],
+       [
+        "1.35*ring_r",
+        "0.2*thickness"
+       ],
+       [
+        "1.15*ring_r",
+        "0.2*thickness"
+       ],
+       [
+        "1.15*ring_r",
+        "0.9*thickness"
+       ],
+       [
+        "0.9*ring_r",
+        "thickness"
+       ]
+      ]
+     }
+    },
+    {
+     "shape": "lathe",
+     "segments": 64,
+     "smooth": true,
+     "profile": [
+      [
+       "1.4*top_r",
+       "0.5*thickness"
+      ],
+      [
+       "1.4*top_r",
+       "0.94*thickness"
+      ],
+      [
+       "1.2*top_r",
+       "0.94*thickness"
+      ],
+      [
+       "1.2*top_r",
+       "thickness"
+      ]
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 6,
+     "step": [
+      "0.14*span_x",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.025*span_x",
+       "span_y+2.06*ring_r",
+       "0.8*thickness"
+      ],
+      "at": [
+       "-0.35*span_x",
+       0,
+       "0.5*thickness"
+      ]
+     }
+    }
+   ],
+   "sockets": [
+    {
+     "name": "hip_fl",
+     "type": "flange",
+     "size": "2*ring_r",
+     "at": [
+      "-0.5*span_x",
+      "0.5*span_y",
+      0
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "hip_fr",
+     "type": "flange",
+     "size": "2*ring_r",
+     "at": [
+      "0.5*span_x",
+      "0.5*span_y",
+      0
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "hip_bl",
+     "type": "flange",
+     "size": "2*ring_r",
+     "at": [
+      "-0.5*span_x",
+      "-0.5*span_y",
+      0
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "hip_br",
+     "type": "flange",
+     "size": "2*ring_r",
+     "at": [
+      "0.5*span_x",
+      "-0.5*span_y",
+      0
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "top",
+     "type": "flange",
+     "size": "2*top_r",
+     "at": [
+      0,
+      0,
+      "thickness"
+     ],
+     "z": "+z",
+     "y": "+y"
+    },
+    {
+     "name": "belly",
+     "type": "mount",
+     "size": "min(span_x,span_y)",
+     "at": [
+      0,
+      0,
+      "0.15*thickness"
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "front",
+     "type": "mount",
+     "size": "thickness",
+     "at": [
+      0,
+      "0.5*span_y+ring_r",
+      "0.5*thickness"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "back",
+     "type": "mount",
+     "size": "thickness",
+     "at": [
+      0,
+      "-0.5*span_y-ring_r",
+      "0.5*thickness"
+     ],
+     "z": "-y",
+     "y": "+z"
+    }
+   ]
+  },
+  {
+   "name": "chassis",
+   "doc": "Torso frame: floor and roof plates on four posts round a ribbed spine, a shelf, and a cross tube whose ends are the shoulder faces.",
+   "params": [
+    {
+     "name": "width",
+     "type": "number",
+     "min": 0.3,
+     "max": 4.0,
+     "default": 1.2,
+     "doc": "width"
+    },
+    {
+     "name": "depth",
+     "type": "number",
+     "min": 0.3,
+     "max": 4.0,
+     "default": 0.9,
+     "doc": "depth"
+    },
+    {
+     "name": "height",
+     "type": "number",
+     "min": 0.3,
+     "max": 4.0,
+     "default": 1.3,
+     "doc": "height"
+    },
+    {
+     "name": "ring_r",
+     "type": "number",
+     "min": 0.05,
+     "max": 1.5,
+     "default": 0.3,
+     "doc": "ring_r"
+    },
+    {
+     "name": "top_r",
+     "type": "number",
+     "min": 0.05,
+     "max": 1.5,
+     "default": 0.2,
+     "doc": "top_r"
+    },
+    {
+     "name": "side_r",
+     "type": "number",
+     "min": 0.05,
+     "max": 1.0,
+     "default": 0.2,
+     "doc": "side_r"
+    },
+    {
+     "name": "shoulder",
+     "type": "number",
+     "min": 0.2,
+     "max": 0.9,
+     "default": 0.65,
+     "doc": "height of the cross tube, as a fraction"
+    }
+   ],
+   "bevel": "0.01*min(width,depth)",
+   "shapes": [
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      0,
+      0,
+      "0.94*height"
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "width*0.92",
+       "depth",
+       "0.06*height"
+      ],
+      "at": [
+       0,
+       0,
+       "0.03*height"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "0.84*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.07*width",
+       "0.07*depth",
+       "height"
+      ],
+      "at": [
+       "-0.42*width",
+       "-0.46*depth",
+       "0.5*height"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "0.84*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.07*width",
+       "0.07*depth",
+       "height"
+      ],
+      "at": [
+       "-0.42*width",
+       "0.46*depth",
+       "0.5*height"
+      ]
+     }
+    },
+    {
+     "shape": "lathe",
+     "segments": 32,
+     "smooth": true,
+     "profile": [
+      [
+       "0.9*ring_r",
+       "0.02*height"
+      ],
+      [
+       "0.9*ring_r",
+       "0.2*height"
+      ],
+      [
+       "0.5*ring_r",
+       "0.25*height"
+      ],
+      [
+       "0.5*ring_r",
+       "0.8*height"
+      ],
+      [
+       "0.9*top_r",
+       "0.85*height"
+      ],
+      [
+       "0.9*top_r",
+       "0.98*height"
+      ]
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 6,
+     "step": [
+      0,
+      0,
+      "0.09*height"
+     ],
+     "of": {
+      "shape": "lathe",
+      "segments": 32,
+      "smooth": true,
+      "loop": true,
+      "profile": [
+       [
+        "0.5*ring_r",
+        "0.28*height"
+       ],
+       [
+        "0.62*ring_r",
+        "0.28*height"
+       ],
+       [
+        "0.62*ring_r",
+        "0.31*height"
+       ],
+       [
+        "0.5*ring_r",
+        "0.31*height"
+       ]
+      ]
+     }
+    },
+    {
+     "shape": "box",
+     "size": [
+      "0.84*width",
+      "0.9*depth",
+      "0.025*height"
+     ],
+     "at": [
+      0,
+      0,
+      "0.42*height"
+     ]
+    },
+    {
+     "shape": "tube",
+     "r0": "1.25*side_r",
+     "r1": "1.25*side_r",
+     "length": "width",
+     "segments": 48,
+     "smooth": true,
+     "rot": [
+      0,
+      90,
+      0
+     ],
+     "at": [
+      "-0.5*width",
+      0,
+      "shoulder*height"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "width-0.1*side_r",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "1.5*side_r",
+      "r1": "1.5*side_r",
+      "length": "0.1*side_r",
+      "segments": 48,
+      "smooth": true,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-0.5*width",
+       0,
+       "shoulder*height"
+      ]
+     }
+    }
+   ],
+   "sockets": [
+    {
+     "name": "bottom",
+     "type": "flange",
+     "size": "2*ring_r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "top",
+     "type": "flange",
+     "size": "2*top_r",
+     "at": [
+      0,
+      0,
+      "height"
+     ],
+     "z": "+z",
+     "y": "+y"
+    },
+    {
+     "name": "left",
+     "type": "flange",
+     "size": "2*side_r",
+     "at": [
+      "-0.5*width",
+      0,
+      "shoulder*height"
+     ],
+     "z": "-x",
+     "y": "+z"
+    },
+    {
+     "name": "right",
+     "type": "flange",
+     "size": "2*side_r",
+     "at": [
+      "0.5*width",
+      0,
+      "shoulder*height"
+     ],
+     "z": "+x",
+     "y": "+z"
+    },
+    {
+     "name": "front",
+     "type": "mount",
+     "size": "min(width,height)",
+     "at": [
+      0,
+      "0.5*depth",
+      "0.5*height"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "back",
+     "type": "mount",
+     "size": "min(width,height)",
+     "at": [
+      0,
+      "-0.5*depth",
+      "0.5*height"
+     ],
+     "z": "-y",
+     "y": "+z"
+    }
+   ]
+  },
+  {
+   "name": "wrist",
+   "doc": "A tongue on a pin (x) at z=0 carrying a bolted flange at z=drop: the end of an arm, for a weapon or a tool.",
+   "params": [
+    {
+     "name": "ring_r",
+     "type": "number",
+     "min": 0.04,
+     "max": 1.0,
+     "default": 0.15,
+     "doc": "ring_r"
+    },
+    {
+     "name": "drop",
+     "type": "number",
+     "min": 0.1,
+     "max": 2.0,
+     "default": 0.35,
+     "doc": "drop"
+    },
+    {
+     "name": "width",
+     "type": "number",
+     "min": 0.08,
+     "max": 1.0,
+     "default": 0.3,
+     "doc": "width"
+    },
+    {
+     "name": "pin_r",
+     "type": "number",
+     "min": 0.015,
+     "max": 0.2,
+     "default": 0.05,
+     "doc": "pin_r"
+    }
+   ],
+   "bevel": "0.02*width",
+   "shapes": [
+    {
+     "shape": "tube",
+     "r0": "1.6*pin_r",
+     "r1": "1.6*pin_r",
+     "length": "0.6*width",
+     "segments": 32,
+     "smooth": true,
+     "rot": [
+      0,
+      90,
+      0
+     ],
+     "at": [
+      "-0.3*width",
+      0,
+      0
+     ]
+    },
+    {
+     "shape": "box",
+     "size": [
+      "0.6*width",
+      "3.2*pin_r",
+      "drop-0.2*ring_r"
+     ],
+     "at": [
+      0,
+      0,
+      "0.5*drop-0.1*ring_r"
+     ]
+    },
+    {
+     "shape": "lathe",
+     "segments": 48,
+     "smooth": true,
+     "profile": [
+      [
+       "0.6*ring_r",
+       "drop-0.5*ring_r"
+      ],
+      [
+       "1.2*ring_r",
+       "drop-0.25*ring_r"
+      ],
+      [
+       "1.2*ring_r",
+       "drop"
+      ]
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 12,
+     "around": "+z",
+     "of": {
+      "shape": "tube",
+      "r0": "0.06*ring_r",
+      "r1": "0.06*ring_r",
+      "length": "0.3*ring_r",
+      "segments": 6,
+      "smooth": false,
+      "at": [
+       "ring_r",
+       0,
+       "drop-0.33*ring_r"
+      ]
+     }
+    }
+   ],
+   "sockets": [
+    {
+     "name": "tongue",
+     "type": "pivot",
+     "size": "2*pin_r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "+x",
+     "y": "+z"
+    },
+    {
+     "name": "face",
+     "type": "flange",
+     "size": "2*ring_r",
+     "at": [
+      0,
+      0,
+      "drop"
+     ],
+     "z": "+z",
+     "y": "+y"
+    },
+    {
+     "name": "front",
+     "type": "mount",
+     "size": "0.5*width",
+     "at": [
+      0,
+      "1.6*pin_r",
+      "0.5*drop-0.1*ring_r"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "back",
+     "type": "mount",
+     "size": "0.5*width",
+     "at": [
+      0,
+      "-1.6*pin_r",
+      "0.5*drop-0.1*ring_r"
+     ],
+     "z": "-y",
+     "y": "+z"
+    }
+   ]
+  },
+  {
+   "name": "barrel",
+   "doc": "A gun on a flange: breech collar, finned jacket, stepped tube, muzzle collar, an open bore.",
+   "params": [
+    {
+     "name": "r",
+     "type": "number",
+     "min": 0.03,
+     "max": 0.6,
+     "default": 0.1,
+     "doc": "r"
+    },
+    {
+     "name": "length",
+     "type": "number",
+     "min": 0.4,
+     "max": 6.0,
+     "default": 1.8,
+     "doc": "length"
+    },
+    {
+     "name": "fins",
+     "type": "integer",
+     "min": 4,
+     "max": 24,
+     "default": 10,
+     "doc": "fins"
+    }
+   ],
+   "bevel": "0.03*r",
+   "shapes": [
+    {
+     "shape": "lathe",
+     "segments": 32,
+     "smooth": true,
+     "profile": [
+      [
+       "1.3*r",
+       0
+      ],
+      [
+       "1.3*r",
+       "0.06*length"
+      ],
+      [
+       "r",
+       "0.06*length"
+      ],
+      [
+       "r",
+       "0.3*length"
+      ],
+      [
+       "0.75*r",
+       "0.32*length"
+      ],
+      [
+       "0.75*r",
+       "0.5*length"
+      ],
+      [
+       "0.55*r",
+       "0.52*length"
+      ],
+      [
+       "0.55*r",
+       "0.86*length"
+      ],
+      [
+       "0.8*r",
+       "0.86*length"
+      ],
+      [
+       "0.8*r",
+       "length"
+      ],
+      [
+       "0.35*r",
+       "length"
+      ],
+      [
+       "0.35*r",
+       "0.8*length"
+      ]
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": "fins",
+     "around": "+z",
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.5*r",
+       "0.1*r",
+       "0.2*length"
+      ],
+      "at": [
+       "1.1*r",
+       0,
+       "0.18*length"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 6,
+     "around": "+z",
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.3*r",
+       "0.12*r",
+       "0.08*length"
+      ],
+      "at": [
+       "0.85*r",
+       0,
+       "0.93*length"
+      ]
+     }
+    }
+   ],
+   "sockets": [
+    {
+     "name": "mount",
+     "type": "flange",
+     "size": "2*r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "-z",
+     "y": "+y"
+    }
+   ]
+  },
+  {
+   "name": "sensor",
+   "doc": "A hooded lens on a seat.",
+   "params": [
+    {
+     "name": "r",
+     "type": "number",
+     "min": 0.01,
+     "max": 0.5,
+     "default": 0.06,
+     "doc": "r"
+    }
+   ],
+   "bevel": "0.04*r",
+   "shapes": [
+    {
+     "shape": "lathe",
+     "segments": 32,
+     "smooth": true,
+     "profile": [
+      [
+       "1.1*r",
+       0
+      ],
+      [
+       "1.1*r",
+       "0.9*r"
+      ],
+      [
+       "r",
+       "1.4*r"
+      ],
+      [
+       "0.85*r",
+       "1.4*r"
+      ],
+      [
+       "0.85*r",
+       "0.9*r"
+      ],
+      [
+       0,
+       "1.05*r"
+      ]
+     ]
+    }
+   ],
+   "sockets": [
+    {
+     "name": "mount",
+     "type": "mount",
+     "size": "2*r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "-z",
+     "y": "+y"
+    }
+   ]
+  }
+ ]
+}
