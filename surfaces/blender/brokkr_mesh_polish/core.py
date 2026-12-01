@@ -111,13 +111,24 @@ def weighted_quantile(values: np.ndarray, weights: np.ndarray, q: float) -> floa
     return float(values[order][min(np.searchsorted(cumulative, q * cumulative[-1]), len(values) - 1)])
 
 
+def winding_against(V: np.ndarray, T: np.ndarray, CN: np.ndarray) -> np.ndarray:
+    """True for each triangle whose corner order faces away from its own shading normals CN (m,3,3): the
+    triangle is drawn from behind, and a single-sided material culls it."""
+    a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]
+    return (np.cross(b - a, c - a) * CN.sum(axis=1)).sum(axis=1) < 0
+
+
 def audit(V: np.ndarray, T: np.ndarray, UV: np.ndarray | None, texture_size: int = 0,
-          weld_fraction: float = 1e-5, raster: int = 1024) -> dict:
+          weld_fraction: float = 1e-5, raster: int = 1024, CN: np.ndarray | None = None) -> dict:
     """The measurements a polish pass is judged by. Lengths are in the mesh's own units.
 
     Topology is counted after welding positions within weld_fraction of the bounding diagonal. UV overlap is
     the share of covered texels (on a raster x raster grid) that more than one triangle covers. Texel density is
-    texels per unit length for a texture_size texture, area-weighted over triangles; its spread is p95 / p5."""
+    texels per unit length for a texture_size texture, area-weighted over triangles; its spread is p95 / p5.
+    With CN, the per-corner shading normals, windingAgainstNormals counts triangles wound away from them, and
+    uvMirroredTriangles counts triangles whose texture reads mirrored on the surface as shaded: negative UV
+    area on a triangle wound with its normals, or positive on one wound against them. Without CN the winding is
+    taken as right, so uvMirroredTriangles is the triangles of negative UV area."""
     V = np.asarray(V, dtype=np.float64)
     T = np.asarray(T, dtype=np.int64)
     extent = V.max(axis=0) - V.min(axis=0) if len(V) else np.zeros(3)
@@ -128,6 +139,9 @@ def audit(V: np.ndarray, T: np.ndarray, UV: np.ndarray | None, texture_size: int
               "extent": [round(float(x), 6) for x in extent], "surfaceArea": float(areas.sum()),
               "degenerateTriangles": int((areas <= 1e-14 * diagonal * diagonal).sum())}
     report.update(edge_census(TW))
+    against = winding_against(V, T, np.asarray(CN, dtype=np.float64)) & (areas > 0) if CN is not None else np.zeros(len(T), dtype=bool)
+    if CN is not None:
+        report["windingAgainstNormals"] = int(against.sum())
     shells = triangle_components(TW)
     _, shell_sizes = np.unique(shells, return_counts=True)
     report["shells"] = int(len(shell_sizes))
@@ -141,7 +155,7 @@ def audit(V: np.ndarray, T: np.ndarray, UV: np.ndarray | None, texture_size: int
     covered = int((cover > 0).sum())
     report.update({
         "uvIslands": uv_islands(TW, UV),
-        "uvFlippedTriangles": int((signed < 0).sum()),
+        "uvMirroredTriangles": int(((signed < 0) ^ against)[np.abs(signed) >= 1e-12].sum()),
         "uvZeroAreaTriangles": int((np.abs(signed) < 1e-12).sum()),
         "uvOutsideUnitTriangles": int(((UV < -1e-6) | (UV > 1 + 1e-6)).any(axis=(1, 2)).sum()),
         "uvCoverage": covered / float(raster * raster),

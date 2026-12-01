@@ -37,6 +37,7 @@ def load(name: str, path: Path):
 
 
 turntable = load("turntable_recipe", SURFACE / "tools" / "turntable_recipe.py")
+private_dirs = load("private_dirs", SURFACE / "tools" / "private_dirs.py")
 core = load("brokkr_mesh_polish_core", SURFACE / "brokkr_mesh_polish" / "core.py") if np is not None else None
 
 
@@ -83,6 +84,23 @@ class TopologyTests(unittest.TestCase):
         self.assertEqual(report["shells"], 2)
         self.assertEqual(report["shellTriangles"], [4, 4])
 
+    def test_a_triangle_the_weld_collapses_adds_no_edges(self):
+        V, T = quad_strip(3)
+        sliver = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [1.0, 1.0, 0.0]])  # two corners weld into one
+        _, TW = core.weld(np.concatenate([V, sliver]), np.concatenate([T, [[len(V), len(V) + 1, len(V) + 2]]]), 1e-6)
+        census = core.edge_census(TW)
+        self.assertEqual((census["collapsedTriangles"], census["boundaryEdges"], census["nonManifoldEdges"]), (1, 8, 0))
+
+    def test_winding_against_shading_normals_is_counted_per_triangle(self):
+        V, T = quad_strip(3)  # every triangle faces +z
+        up = np.tile([0.0, 0.0, 1.0], (len(T), 3, 1))
+        self.assertEqual(int(core.winding_against(V, T, up).sum()), 0)
+        mixed = T.copy()
+        mixed[:2] = mixed[:2, ::-1]  # two triangles wound the other way, their shading normals still up
+        self.assertEqual(core.winding_against(V, mixed, up).tolist(), [True, True, False, False, False, False])
+        self.assertEqual(core.audit(V, mixed, None, CN=up)["windingAgainstNormals"], 2)
+        self.assertNotIn("windingAgainstNormals", core.audit(V, mixed, None))
+
     def test_components_follow_long_chains(self):
         pairs = np.array([[i, i + 1] for i in range(999)])
         self.assertEqual(len(np.unique(core.components(1000, pairs[::-1]))), 1)
@@ -101,7 +119,34 @@ class UvTests(unittest.TestCase):
         self.assertLess(report["uvOverlap"], 0.02)  # only texel centres exactly on the shared diagonal
         self.assertAlmostEqual(report["texelDensityMedian"], 1024.0, places=3)
         self.assertAlmostEqual(report["texelDensitySpread"], 1.0, places=6)
-        self.assertEqual((report["uvIslands"], report["uvFlippedTriangles"]), (1, 0))
+        self.assertEqual((report["uvIslands"], report["uvMirroredTriangles"]), (1, 0))
+
+    def test_a_seam_in_uv_space_makes_two_islands_of_one_surface(self):
+        apart = self.SQUARE_UV * 0.4
+        apart[1] += 0.5  # the second triangle's UVs moved away: the 3D edge is shared, the UV edge is not
+        self.assertEqual(core.audit(self.SQUARE_V, self.SQUARE_T, apart, 1024, raster=64)["uvIslands"], 2)
+        self.assertEqual(core.audit(self.SQUARE_V, self.SQUARE_T, self.SQUARE_UV * 0.4, 1024, raster=64)["uvIslands"], 1)
+
+    def test_texel_density_is_weighted_by_surface_area(self):
+        # one large triangle at 1024 texels per unit and four tiny ones at 4096: by count the median is 4096, by area 1024
+        tiny = np.array([[0, 0, 0], [0.01, 0, 0], [0, 0.01, 0]], dtype=float)
+        V = np.concatenate([self.SQUARE_V[[0, 1, 2]] * 0.5] + [tiny + [2 + i, 0, 0] for i in range(4)])
+        T = np.arange(15).reshape(5, 3)
+        UV = np.concatenate([self.SQUARE_UV[:1] * 0.5] + [tiny[None, :, :2] * 4 + [0.6 + 0.05 * i, 0.6] for i in range(4)])
+        report = core.audit(V, T, UV, texture_size=1024, raster=64)
+        self.assertAlmostEqual(report["texelDensityMedian"], 1024.0, places=3)
+        self.assertAlmostEqual(report["texelDensityP95"], 1024.0, places=3)
+
+    def test_mirrored_texture_is_judged_against_the_shading_normals_not_the_winding(self):
+        up = np.tile([0.0, 0.0, 1.0], (2, 3, 1))
+        wound_back = self.SQUARE_T[:, ::-1]
+        uv_back = self.SQUARE_UV[:, ::-1]  # the same texel at each vertex, listed in the reversed corner order
+        report = core.audit(self.SQUARE_V, wound_back, uv_back, 1024, raster=64, CN=up)
+        self.assertEqual((report["windingAgainstNormals"], report["uvMirroredTriangles"]), (2, 0))  # culled, but not mirrored
+        mirrored = self.SQUARE_UV.copy()
+        mirrored[..., 0] = 1 - mirrored[..., 0]
+        report = core.audit(self.SQUARE_V, self.SQUARE_T, mirrored, 1024, raster=64, CN=up)
+        self.assertEqual((report["windingAgainstNormals"], report["uvMirroredTriangles"]), (0, 2))  # drawn, and mirrored
 
     def test_two_triangles_on_the_same_texels_overlap(self):
         stacked = np.array([self.SQUARE_UV[0], self.SQUARE_UV[0]])
@@ -111,7 +156,7 @@ class UvTests(unittest.TestCase):
     def test_a_mirrored_island_counts_as_flipped_and_half_the_area_doubles_nothing_but_density(self):
         mirrored = self.SQUARE_UV.copy()
         mirrored[..., 0] = 1 - mirrored[..., 0]
-        self.assertEqual(core.audit(self.SQUARE_V, self.SQUARE_T, mirrored, 1024, raster=64)["uvFlippedTriangles"], 2)
+        self.assertEqual(core.audit(self.SQUARE_V, self.SQUARE_T, mirrored, 1024, raster=64)["uvMirroredTriangles"], 2)
         half = core.audit(self.SQUARE_V, self.SQUARE_T, self.SQUARE_UV * 0.5, 1024, raster=64)
         self.assertAlmostEqual(half["texelDensityMedian"], 512.0, places=3)
         self.assertAlmostEqual(half["uvCoverage"], 0.25, places=2)
@@ -137,6 +182,22 @@ class OrientTests(unittest.TestCase):
         self.assertTrue(np.allclose(extent, [6, 1, 0], atol=0.08))
         self.assertLess(extent[2], 1e-9)
         self.assertAlmostEqual(float(np.linalg.det(R)), 1.0, places=9)
+
+    def test_principal_frame_is_a_rotation_for_a_shape_and_for_its_mirror_image(self):
+        rng = np.random.default_rng(4)
+        V = rng.random((60, 3)) * [5.0, 2.0, 1.0]
+        T = rng.integers(0, 60, size=(40, 3))
+        T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]
+        determinants = [float(np.linalg.det(core.principal_frame(V * flip, T)[1])) for flip in ([1, 1, 1], [-1, 1, 1], [1, -1, 1], [1, 1, -1])]
+        self.assertTrue(np.allclose(determinants, 1.0), determinants)  # never a reflection: it would turn the mesh inside out
+
+    def test_mirror_error_is_about_the_axis_asked(self):
+        rng = np.random.default_rng(1)
+        half = rng.random((400, 3))
+        about_y = np.concatenate([half, half * [1, -1, 1]]) + [0.7, 0.0, 0.3]  # a mirror across y = 0 only
+        self.assertEqual(core.mirror_error(about_y, 1), 0.0)
+        self.assertGreater(core.mirror_error(about_y, 0), 0.05)
+        self.assertGreater(core.mirror_error(about_y, 2), 0.05)
 
     def test_mirror_error_tells_a_symmetric_cloud_from_a_lopsided_one(self):
         rng = np.random.default_rng(1)
@@ -321,6 +382,16 @@ class TextureFillTests(unittest.TestCase):
         outside = np.zeros((40, 40), dtype=bool)
         self.assertFalse(core.marking_mask(panel, outside, 0.25, 1).any())
 
+    def test_marking_mask_judges_against_the_median_so_heavy_lettering_does_not_move_the_panel_colour(self):
+        panel = np.full((40, 40, 3), [0.1, 0.35, 0.4], dtype=np.float32)
+        panel[:, ::3] = [0.95, 0.9, 0.3]  # a third of the region is lettering: the mean colour is 0.3 from the panel
+        region = np.ones((40, 40), dtype=bool)
+        mask = core.marking_mask(panel, region, 0.25, 0)
+        self.assertTrue(np.array_equal(mask, np.repeat((np.arange(40) % 3 == 0)[None, :], 40, axis=0)))
+
+    def test_srgb_known_values(self):
+        self.assertTrue(np.allclose(core.srgb_to_linear(np.array([0.0, 0.04045, 0.5, 1.0])), [0.0, 0.0031308, 0.21404, 1.0], atol=2e-5))
+
     def test_box_blur_keeps_a_flat_field_and_spreads_a_point(self):
         flat = np.full((9, 9), 0.5)
         self.assertTrue(np.allclose(core.box_blur(flat, 2), 0.5))
@@ -358,6 +429,46 @@ class HostFileTests(unittest.TestCase):
             at.validate({**envelope, "action": "brokkr_mesh_polish.delight", "object_name": "Hull", "max_gain": 9}, host)
         with self.assertRaises(at.IntentInvalid):
             at.validate({**envelope, "action": "brokkr_mesh_polish.cut_parts", "object_name": "Hull"}, host)  # seeds required
+
+
+class PrivateDirsTests(unittest.TestCase):
+    """The guard a driver script runs before it touches Blender's user folders."""
+    HOME = str(Path("/home/her"))
+    APPDATA = str(Path("/users/her/AppData/Roaming"))
+
+    def environ(self, **changes):
+        base = {"BLENDER_USER_CONFIG": "/scratch/bl/cfg", "BLENDER_USER_EXTENSIONS": "/scratch/bl/ext",
+                "BLENDER_USER_SCRIPTS": "/scratch/bl/scripts", "APPDATA": self.APPDATA}
+        base.update(changes)
+        return {k: v for k, v in base.items() if v is not None}
+
+    def test_scratch_directories_pass(self):
+        self.assertIsNone(private_dirs.refusal(self.environ(), self.HOME))
+        used = {"CONFIG": "/scratch/bl/cfg", "EXTENSIONS": "/scratch/bl/ext", "SCRIPTS": "/scratch/bl/scripts"}
+        self.assertIsNone(private_dirs.refusal(self.environ(), self.HOME, lambda kind: used[kind]))
+
+    def test_an_unset_or_empty_variable_is_refused(self):
+        for name in private_dirs.VARIABLES:
+            for value in (None, ""):
+                self.assertIn(name, private_dirs.refusal(self.environ(**{name: value}), self.HOME))
+
+    def test_a_variable_pointing_into_her_own_blender_folders_is_refused(self):
+        own = [str(Path(self.APPDATA) / "Blender Foundation" / "Blender" / "5.3" / "extensions"),
+               str(Path(self.APPDATA) / "Blender Foundation"),
+               str(Path(self.HOME) / ".config" / "blender" / "5.3" / "scripts"),
+               str(Path(self.HOME) / "Library" / "Application Support" / "Blender" / "5.3" / "config")]
+        for folder in own:
+            for name in private_dirs.VARIABLES:
+                refused = private_dirs.refusal(self.environ(**{name: folder}), self.HOME)
+                self.assertIsNotNone(refused, folder)
+                self.assertIn("own Blender folder", refused)
+        beside = str(Path(self.APPDATA) / "Blender Foundation Scratch")  # a sibling that only shares a prefix
+        self.assertIsNone(private_dirs.refusal(self.environ(BLENDER_USER_EXTENSIONS=beside), self.HOME))
+
+    def test_a_blender_that_is_not_using_the_variables_is_refused(self):
+        hers = str(Path(self.APPDATA) / "Blender Foundation" / "Blender" / "5.3")
+        self.assertIn("refusing to touch it", private_dirs.refusal(self.environ(), self.HOME, lambda kind: hers))
+        self.assertIn("refusing", private_dirs.refusal(self.environ(), self.HOME, lambda kind: ""))
 
 
 class TurntableRecipeTests(unittest.TestCase):

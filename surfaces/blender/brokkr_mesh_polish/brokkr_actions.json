@@ -14,7 +14,7 @@
     },
     {
       "name": "brokkr_mesh_polish.repair",
-      "doc": "Weld coincident vertices, drop degenerate and loose geometry and small shells, close small holes, fix normals.",
+      "doc": "Weld coincident vertices, drop degenerate and loose geometry and small shells, close small holes; windings are left alone unless recalc_normals.",
       "changesScene": true,
       "editModeSafe": false,
       "result": "brokkr_mesh_polish_result",
@@ -23,16 +23,18 @@
         {"name": "weld_fraction", "type": "number", "minimum": 0, "maximum": 0.01, "default": 0.0001, "doc": "weld distance as a share of the bounding diagonal"},
         {"name": "min_shell_area", "type": "number", "minimum": 0, "maximum": 0.5, "default": 0, "doc": "delete shells below this share of the surface; 0 keeps all"},
         {"name": "fill_holes_sides", "type": "integer", "minimum": 0, "maximum": 1000, "default": 0, "doc": "close holes of up to this many edges"},
+        {"name": "recalc_normals", "type": "boolean", "default": false, "doc": "rewind each shell to face outward as Blender judges it; off leaves every winding as it is. Can turn faces wrongly on open shells: read windingFlipped"},
         {"name": "sharp_angle", "type": "number", "minimum": 0, "maximum": 180, "default": 0, "doc": "degrees; above 0 drops generated custom normals and shades edges sharper than this hard"}
       ]
     },
     {
       "name": "brokkr_mesh_polish.orient",
-      "doc": "Turn all meshes as one body onto their principal axes (long on Y, short on Z), centre, scale, and bake it in.",
+      "doc": "Turn an object and its descendants (or the scene) as one body onto its principal axes (long on Y, short on Z), centre, scale; parents and pivots are kept.",
       "changesScene": true,
       "editModeSafe": false,
       "result": "brokkr_mesh_polish_result",
       "fields": [
+        {"name": "object_name", "type": "string", "maxLength": 63, "doc": "the root of what to turn, with its descendants; every object in the scene when absent"},
         {"name": "length", "type": "number", "minimum": 0, "maximum": 1000000, "default": 0, "doc": "longest side after scaling; 0 keeps the size"},
         {"name": "flip_forward", "type": "boolean", "default": false, "doc": "half a turn about Z"},
         {"name": "roll_quarter_turns", "type": "integer", "minimum": 0, "maximum": 3, "default": 0, "doc": "quarter turns about the long axis"},

@@ -37,26 +37,27 @@
     "boundaryEdges": 0,
     "nonManifoldEdges": 0,
     "collapsedTriangles": 0,
+    "windingAgainstNormals": 1104,
     "shells": 1,
     "shellTriangles": [
      2208
     ],
     "uvIslands": 1,
-    "uvFlippedTriangles": 0,
+    "uvMirroredTriangles": 0,
     "uvZeroAreaTriangles": 0,
     "uvOutsideUnitTriangles": 0,
-    "uvCoverage": 0.95831298828125,
+    "uvCoverage": 0.6139068603515625,
     "uvOverlap": 0.0,
-    "texelDensityMedian": 61.97425923665604,
-    "texelDensityP5": 57.66165269744736,
-    "texelDensityP95": 113.44982327717632,
-    "texelDensitySpread": 1.9675090457856172,
+    "texelDensityMedian": 49.579448658498315,
+    "texelDensityP5": 46.12933107377486,
+    "texelDensityP95": 90.75985098993894,
+    "texelDensitySpread": 1.9675085000644446,
     "baseColorImage": "ball_bake",
     "baseColorSize": [
      256,
      256
     ],
-    "customNormals": false
+    "customNormals": true
    }
   },
   {
@@ -77,27 +78,37 @@
     "boundaryEdges": 0,
     "nonManifoldEdges": 0,
     "collapsedTriangles": 0,
+    "windingAgainstNormals": 1104,
     "shells": 1,
     "shellTriangles": [
      2208
     ],
     "uvIslands": 1,
-    "uvFlippedTriangles": 0,
+    "uvMirroredTriangles": 0,
     "uvZeroAreaTriangles": 0,
     "uvOutsideUnitTriangles": 0,
-    "uvCoverage": 0.95831298828125,
+    "uvCoverage": 0.6139068603515625,
     "uvOverlap": 0.0,
-    "texelDensityMedian": 61.97425923665604,
-    "texelDensityP5": 57.66165269744736,
-    "texelDensityP95": 113.44982327717632,
-    "texelDensitySpread": 1.9675090457856172,
+    "texelDensityMedian": 49.579448658498315,
+    "texelDensityP5": 46.12933107377486,
+    "texelDensityP95": 90.75985098993894,
+    "texelDensitySpread": 1.9675085000644446,
     "baseColorImage": "ball_bake",
     "baseColorSize": [
      256,
      256
     ],
-    "customNormals": false
+    "customNormals": true
    }
+  },
+  {
+   "name": "audit: counts the triangles wound against their shading normals, and none of them as a mirrored texture",
+   "ok": true,
+   "detail": [
+    1104,
+    1104,
+    0
+   ]
   },
   {
    "name": "repair: accepted as one undo step",
@@ -113,8 +124,8 @@
     "note": "",
     "undoLabel": "Brokkr test/driver: brokkr_mesh_polish.repair live-2",
     "lookPath": "",
-    "hostResult": "{\"object\":\"Ball\",\"changes\":{\"welded\":3406,\"degenerateFacesRemoved\":0,\"looseEdgesRemoved\":0,\"looseVertsRemoved\":0,\"shellsRemoved\":0,\"holesFilled\":0},\"before\":{\"triangles\":2208,\"vertices\":4512,\"boundaryEdges\":0,\"nonManifoldEdges\":0,\"shells\":1},\"after\":{\"triangles\":2208,\"vertices\":1106,\"boundaryEdges\":0,\"nonManifoldEdges\":0,\"shells\":1}}",
-    "observedAt": "2026-12-01T00:06:45.524772+00:00"
+    "hostResult": "{\"object\":\"Ball\",\"changes\":{\"welded\":3406,\"facesCollapsedByWeld\":0,\"degenerateFacesRemoved\":0,\"looseEdgesRemoved\":0,\"looseVertsRemoved\":0,\"shellsRemoved\":0,\"holesFilled\":0,\"windingFlipped\":0,\"customNormalsDropped\":false},\"before\":{\"triangles\":2208,\"vertices\":4512,\"boundaryEdges\":0,\"nonManifoldEdges\":0,\"shells\":1,\"windingAgainstNormals\":1104},\"after\":{\"triangles\":2208,\"vertices\":1106,\"boundaryEdges\":0,\"nonManifoldEdges\":0,\"shells\":1,\"windingAgainstNormals\":1104}}",
+    "observedAt": "2026-12-01T01:10:29.202522+00:00"
    }
   },
   {
@@ -124,25 +135,30 @@
     "object": "Ball",
     "changes": {
      "welded": 3406,
+     "facesCollapsedByWeld": 0,
      "degenerateFacesRemoved": 0,
      "looseEdgesRemoved": 0,
      "looseVertsRemoved": 0,
      "shellsRemoved": 0,
-     "holesFilled": 0
+     "holesFilled": 0,
+     "windingFlipped": 0,
+     "customNormalsDropped": false
     },
     "before": {
      "triangles": 2208,
      "vertices": 4512,
      "boundaryEdges": 0,
      "nonManifoldEdges": 0,
-     "shells": 1
+     "shells": 1,
+     "windingAgainstNormals": 1104
     },
     "after": {
      "triangles": 2208,
      "vertices": 1106,
      "boundaryEdges": 0,
      "nonManifoldEdges": 0,
-     "shells": 1
+     "shells": 1,
+     "windingAgainstNormals": 1104
     }
    }
   },
@@ -152,9 +168,58 @@
    "detail": 2256
   },
   {
-   "name": "delight: accepted, new packed image on the material",
+   "name": "repair: by default turns no face (a single-sided material would cull a turned one)",
    "ok": true,
-   "detail": "Operator brokkr_mesh_polish.delight finished."
+   "detail": [
+    0,
+    {
+     "object": "Ball",
+     "changes": {
+      "welded": 3406,
+      "facesCollapsedByWeld": 0,
+      "degenerateFacesRemoved": 0,
+      "looseEdgesRemoved": 0,
+      "looseVertsRemoved": 0,
+      "shellsRemoved": 0,
+      "holesFilled": 0,
+      "windingFlipped": 0,
+      "customNormalsDropped": false
+     },
+     "before": {
+      "triangles": 2208,
+      "vertices": 4512,
+      "boundaryEdges": 0,
+      "nonManifoldEdges": 0,
+      "shells": 1,
+      "windingAgainstNormals": 1104
+     },
+     "after": {
+      "triangles": 2208,
+      "vertices": 1106,
+      "boundaryEdges": 0,
+      "nonManifoldEdges": 0,
+      "shells": 1,
+      "windingAgainstNormals": 1104
+     }
+    }
+   ]
+  },
+  {
+   "name": "repair: the shading normals survive the weld",
+   "ok": true,
+   "detail": {
+    "reversedTriangles": 1104,
+    "turnedByDefaultRepair": 0,
+    "shadingErrorDegrees": 0.03426402062177658
+   }
+  },
+  {
+   "name": "delight: accepted, new packed image on the material, in the old image's colour space",
+   "ok": true,
+   "detail": [
+    "Operator brokkr_mesh_polish.delight finished.",
+    "Non-Color"
+   ]
   },
   {
    "name": "delight: finds the baked light",
@@ -166,22 +231,22 @@
      "Ball"
     ],
     "explainedByLight": {
-     "before": 0.9722586649734903,
-     "after": 0.005096664890544278
+     "before": 0.9718638595466577,
+     "after": 0.0005166823179215685
     },
     "before": {
-     "upDownLuminanceRatio": 2.5686425388668988,
+     "upDownLuminanceRatio": 2.562451830544031,
      "occlusionCorrelation": 0.0
     },
     "after": {
-     "upDownLuminanceRatio": 1.0190418174045521,
+     "upDownLuminanceRatio": 1.0166067038538378,
      "occlusionCorrelation": 0.0
     },
     "gain": {
-     "min": 0.9849698054726783,
-     "median": 1.454503966956526,
-     "max": 3.0,
-     "clamped": 0.05147808358817533
+     "min": 0.9857558709602762,
+     "median": 1.457103285957073,
+     "max": 3.0649151172981792,
+     "clamped": 0.0
     }
    }
   },
@@ -189,9 +254,148 @@
    "name": "delight: levels top against bottom",
    "ok": true,
    "detail": [
-    3.2905027932960893,
-    1.119760513305664
+    3.2607489597780868,
+    1.1137723922729492
    ]
+  },
+  {
+   "name": "delight: the gain reaches the island's border unweakened",
+   "ok": true,
+   "detail": 0.0
+  },
+  {
+   "name": "repair: recalc_normals rewinds the inside-out half and says how many faces it turned",
+   "ok": true,
+   "detail": {
+    "object": "Ball",
+    "changes": {
+     "welded": 0,
+     "facesCollapsedByWeld": 0,
+     "degenerateFacesRemoved": 0,
+     "looseEdgesRemoved": 0,
+     "looseVertsRemoved": 0,
+     "shellsRemoved": 0,
+     "holesFilled": 0,
+     "windingFlipped": 576,
+     "customNormalsDropped": true
+    },
+    "before": {
+     "triangles": 2208,
+     "vertices": 1106,
+     "boundaryEdges": 0,
+     "nonManifoldEdges": 0,
+     "shells": 1,
+     "windingAgainstNormals": 1104
+    },
+    "after": {
+     "triangles": 2208,
+     "vertices": 1106,
+     "boundaryEdges": 0,
+     "nonManifoldEdges": 0,
+     "shells": 1,
+     "windingAgainstNormals": 0
+    }
+   }
+  },
+  {
+   "name": "repair: fills the 4-edge hole, leaves the 8-edge hole and the rim, drops the chip",
+   "ok": true,
+   "detail": {
+    "object": "Sheet",
+    "changes": {
+     "welded": 0,
+     "facesCollapsedByWeld": 0,
+     "degenerateFacesRemoved": 0,
+     "looseEdgesRemoved": 0,
+     "looseVertsRemoved": 0,
+     "shellsRemoved": 1,
+     "holesFilled": 1,
+     "windingFlipped": 0,
+     "customNormalsDropped": false
+    },
+    "before": {
+     "triangles": 63,
+     "vertices": 51,
+     "boundaryEdges": 39,
+     "nonManifoldEdges": 0,
+     "shells": 2,
+     "windingAgainstNormals": 0
+    },
+    "after": {
+     "triangles": 64,
+     "vertices": 48,
+     "boundaryEdges": 32,
+     "nonManifoldEdges": 0,
+     "shells": 1,
+     "windingAgainstNormals": 0
+    }
+   }
+  },
+  {
+   "name": "repair: a filled hole is wound as the faces around it",
+   "ok": true,
+   "detail": [
+    33,
+    -1.0
+   ]
+  },
+  {
+   "name": "repair: old faces keep their shading normals through the weld and the fill; the fill is shaded by its own direction",
+   "ok": true,
+   "detail": [
+    6,
+    [
+     [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    ],
+    [
+     0.6000571846961975,
+     7.155610326492479e-09,
+     -0.7999570965766907
+    ]
+   ]
+  },
+  {
+   "name": "delight: lifts occluded surface to the level of open surface",
+   "ok": true,
+   "detail": {
+    "report": {
+     "image": "twins_bake",
+     "newImage": "twins_bake.delit",
+     "objects": [
+      "Twins"
+     ],
+     "explainedByLight": {
+      "before": 0.9999597575085393,
+      "after": 0.028075104342772272
+     },
+     "before": {
+      "upDownLuminanceRatio": 1.0000084632254227,
+      "occlusionCorrelation": 0.983967648279407
+     },
+     "after": {
+      "upDownLuminanceRatio": 0.9999964767503613,
+      "occlusionCorrelation": 0.40471079036691976
+     },
+     "gain": {
+      "min": 0.9999809983875252,
+      "median": 1.0000990920451596,
+      "max": 5.493916964800697,
+      "clamped": 0.0
+     }
+    },
+    "occludedTexels": 2209,
+    "shadeBefore": 0.42187492665834836,
+    "shadeAfter": 1.0
+   }
   },
   {
    "name": "orient: long on Y, thin on Z, scaled to the length, centred",
@@ -230,6 +434,18 @@
    }
   },
   {
+   "name": "orient: an object outside the named root is not touched",
+   "ok": true,
+   "detail": [
+    "Slab"
+   ]
+  },
+  {
+   "name": "orient: an unknown root is refused",
+   "ok": true,
+   "detail": "Error: No object named 'Nobody'."
+  },
+  {
    "name": "cut fixture is one closed skin",
    "ok": true,
    "detail": {
@@ -247,12 +463,13 @@
     "boundaryEdges": 0,
     "nonManifoldEdges": 0,
     "collapsedTriangles": 0,
+    "windingAgainstNormals": 0,
     "shells": 1,
     "shellTriangles": [
      28
     ],
     "uvIslands": 1,
-    "uvFlippedTriangles": 0,
+    "uvMirroredTriangles": 0,
     "uvZeroAreaTriangles": 28,
     "uvOutsideUnitTriangles": 0,
     "uvCoverage": 0.0,
@@ -312,14 +529,75 @@
    }
   },
   {
-   "name": "cut_parts: caps carry the cap material and a joint sits at the root",
+   "name": "cut_parts: exactly the cap faces carry the cap material",
+   "ok": true,
+   "detail": {
+    "Block.body": 2,
+    "Block.knob": 2
+   }
+  },
+  {
+   "name": "cut_parts: each cap faces out of its own part, and no old face was turned",
+   "ok": true,
+   "detail": {
+    "Block.body": [
+     1.0,
+     1.0
+    ],
+    "Block.knob": [
+     -1.0,
+     -1.0
+    ]
+   }
+  },
+  {
+   "name": "cut_parts: a joint sits at the root",
    "ok": true,
    "detail": "Block.knob.joint"
+  },
+  {
+   "name": "orient: after a cut the parts keep their parent and their pivot at the cut",
+   "ok": true,
+   "detail": {
+    "report": {
+     "objects": [
+      "Block.body",
+      "Block.knob",
+      "Block.knob.joint"
+     ],
+     "scale": 1.9999999986467376,
+     "extent": [
+      5.656854,
+      6.0,
+      5.656854
+     ],
+     "mirrorError": {
+      "X": 1.8120748396336225e-08,
+      "Y": 0.1508370330678463,
+      "Z": 1.8363068583553207e-08
+     }
+    },
+    "knobPivot": [
+     1.407290284305418e-09,
+     1.0,
+     -1.8218171415895767e-09
+    ],
+    "knobReach": 3.0,
+    "parent": "Block.body"
+   }
   },
   {
    "name": "cut_parts: one part is refused with nothing changed",
    "ok": true,
    "detail": "Error: Cutting needs seeds for at least two parts."
+  },
+  {
+   "name": "cut_parts: through seeds the far face of a thin part",
+   "ok": true,
+   "detail": {
+    "without": 0,
+    "with": 93
+   }
   },
   {
    "name": "pick: names the surface point under (u, v) of a picture of that shape",
@@ -328,7 +606,7 @@
     "hit": true,
     "object": "Sign",
     "point": [
-     -1.0,
+     39.0,
      0.0,
      5.0
     ],
@@ -375,6 +653,72 @@
    "name": "a bound miss is denied by Brokkr's table before the operator runs",
    "ok": true,
    "detail": "max_gain must be between 1 and 8."
+  },
+  {
+   "name": "hull fourth.glb: repair turns no face and keeps the shading normals' sides",
+   "ok": true,
+   "detail": {
+    "polygons": 28426,
+    "polygonsAfter": 28420,
+    "turned": null,
+    "againstBefore": 388,
+    "againstAfter": 387,
+    "changes": {
+     "welded": 6437,
+     "facesCollapsedByWeld": 2,
+     "degenerateFacesRemoved": 4,
+     "looseEdgesRemoved": 0,
+     "looseVertsRemoved": 0,
+     "shellsRemoved": 0,
+     "holesFilled": 0,
+     "windingFlipped": 0,
+     "customNormalsDropped": false
+    }
+   }
+  },
+  {
+   "name": "hull sub.glb: repair turns no face and keeps the shading normals' sides",
+   "ok": true,
+   "detail": {
+    "polygons": 10406,
+    "polygonsAfter": 10406,
+    "turned": 0,
+    "againstBefore": 64,
+    "againstAfter": 64,
+    "changes": {
+     "welded": 2454,
+     "facesCollapsedByWeld": 0,
+     "degenerateFacesRemoved": 0,
+     "looseEdgesRemoved": 0,
+     "looseVertsRemoved": 0,
+     "shellsRemoved": 0,
+     "holesFilled": 0,
+     "windingFlipped": 0,
+     "customNormalsDropped": false
+    }
+   }
+  },
+  {
+   "name": "hull third.glb: repair turns no face and keeps the shading normals' sides",
+   "ok": true,
+   "detail": {
+    "polygons": 23341,
+    "polygonsAfter": 23340,
+    "turned": null,
+    "againstBefore": 189,
+    "againstAfter": 189,
+    "changes": {
+     "welded": 3810,
+     "facesCollapsedByWeld": 0,
+     "degenerateFacesRemoved": 1,
+     "looseEdgesRemoved": 0,
+     "looseVertsRemoved": 0,
+     "shellsRemoved": 0,
+     "holesFilled": 0,
+     "windingFlipped": 0,
+     "customNormalsDropped": false
+    }
+   }
   }
  ],
  "hostErrors": [],
@@ -387,6 +731,11 @@
   "brokkr_mesh_polish.cut_parts",
   "brokkr_mesh_polish.pick"
  ],
+ "winding": {
+  "reversedTriangles": 1104,
+  "turnedByDefaultRepair": 0,
+  "shadingErrorDegrees": 0.03426402062177658
+ },
  "delight": {
   "report": {
    "image": "ball_bake",
@@ -395,26 +744,87 @@
     "Ball"
    ],
    "explainedByLight": {
-    "before": 0.9722586649734903,
-    "after": 0.005096664890544278
+    "before": 0.9718638595466577,
+    "after": 0.0005166823179215685
    },
    "before": {
-    "upDownLuminanceRatio": 2.5686425388668988,
+    "upDownLuminanceRatio": 2.562451830544031,
     "occlusionCorrelation": 0.0
    },
    "after": {
-    "upDownLuminanceRatio": 1.0190418174045521,
+    "upDownLuminanceRatio": 1.0166067038538378,
     "occlusionCorrelation": 0.0
    },
    "gain": {
-    "min": 0.9849698054726783,
-    "median": 1.454503966956526,
-    "max": 3.0,
-    "clamped": 0.05147808358817533
+    "min": 0.9857558709602762,
+    "median": 1.457103285957073,
+    "max": 3.0649151172981792,
+    "clamped": 0.0
    }
   },
-  "ratioBefore": 3.2905027932960893,
-  "ratioAfter": 1.119760513305664
+  "ratioBefore": 3.2607489597780868,
+  "ratioAfter": 1.1137723922729492,
+  "borderDeficit": 0.0
+ },
+ "mend": {
+  "object": "Sheet",
+  "changes": {
+   "welded": 0,
+   "facesCollapsedByWeld": 0,
+   "degenerateFacesRemoved": 0,
+   "looseEdgesRemoved": 0,
+   "looseVertsRemoved": 0,
+   "shellsRemoved": 1,
+   "holesFilled": 1,
+   "windingFlipped": 0,
+   "customNormalsDropped": false
+  },
+  "before": {
+   "triangles": 63,
+   "vertices": 51,
+   "boundaryEdges": 39,
+   "nonManifoldEdges": 0,
+   "shells": 2,
+   "windingAgainstNormals": 0
+  },
+  "after": {
+   "triangles": 64,
+   "vertices": 48,
+   "boundaryEdges": 32,
+   "nonManifoldEdges": 0,
+   "shells": 1,
+   "windingAgainstNormals": 0
+  }
+ },
+ "occlusion": {
+  "report": {
+   "image": "twins_bake",
+   "newImage": "twins_bake.delit",
+   "objects": [
+    "Twins"
+   ],
+   "explainedByLight": {
+    "before": 0.9999597575085393,
+    "after": 0.028075104342772272
+   },
+   "before": {
+    "upDownLuminanceRatio": 1.0000084632254227,
+    "occlusionCorrelation": 0.983967648279407
+   },
+   "after": {
+    "upDownLuminanceRatio": 0.9999964767503613,
+    "occlusionCorrelation": 0.40471079036691976
+   },
+   "gain": {
+    "min": 0.9999809983875252,
+    "median": 1.0000990920451596,
+    "max": 5.493916964800697,
+    "clamped": 0.0
+   }
+  },
+  "occludedTexels": 2209,
+  "shadeBefore": 0.42187492665834836,
+  "shadeAfter": 1.0
  },
  "cut": {
   "body": "Block.body",
@@ -456,6 +866,37 @@
    }
   ]
  },
+ "orientParts": {
+  "report": {
+   "objects": [
+    "Block.body",
+    "Block.knob",
+    "Block.knob.joint"
+   ],
+   "scale": 1.9999999986467376,
+   "extent": [
+    5.656854,
+    6.0,
+    5.656854
+   ],
+   "mirrorError": {
+    "X": 1.8120748396336225e-08,
+    "Y": 0.1508370330678463,
+    "Z": 1.8363068583553207e-08
+   }
+  },
+  "knobPivot": [
+   1.407290284305418e-09,
+   1.0,
+   -1.8218171415895767e-09
+  ],
+  "knobReach": 3.0,
+  "parent": "Block.body"
+ },
+ "through": {
+  "without": 0,
+  "with": 93
+ },
  "scrub": {
   "report": {
    "object": "Sign",
@@ -466,6 +907,62 @@
   },
   "inkInsideBefore": 192,
   "inkInsideAfter": 0
+ },
+ "hulls": {
+  "fourth.glb": {
+   "polygons": 28426,
+   "polygonsAfter": 28420,
+   "turned": null,
+   "againstBefore": 388,
+   "againstAfter": 387,
+   "changes": {
+    "welded": 6437,
+    "facesCollapsedByWeld": 2,
+    "degenerateFacesRemoved": 4,
+    "looseEdgesRemoved": 0,
+    "looseVertsRemoved": 0,
+    "shellsRemoved": 0,
+    "holesFilled": 0,
+    "windingFlipped": 0,
+    "customNormalsDropped": false
+   }
+  },
+  "sub.glb": {
+   "polygons": 10406,
+   "polygonsAfter": 10406,
+   "turned": 0,
+   "againstBefore": 64,
+   "againstAfter": 64,
+   "changes": {
+    "welded": 2454,
+    "facesCollapsedByWeld": 0,
+    "degenerateFacesRemoved": 0,
+    "looseEdgesRemoved": 0,
+    "looseVertsRemoved": 0,
+    "shellsRemoved": 0,
+    "holesFilled": 0,
+    "windingFlipped": 0,
+    "customNormalsDropped": false
+   }
+  },
+  "third.glb": {
+   "polygons": 23341,
+   "polygonsAfter": 23340,
+   "turned": null,
+   "againstBefore": 189,
+   "againstAfter": 189,
+   "changes": {
+    "welded": 3810,
+    "facesCollapsedByWeld": 0,
+    "degenerateFacesRemoved": 1,
+    "looseEdgesRemoved": 0,
+    "looseVertsRemoved": 0,
+    "shellsRemoved": 0,
+    "holesFilled": 0,
+    "windingFlipped": 0,
+    "customNormalsDropped": false
+   }
+  }
  },
  "ok": true
 }

@@ -45,15 +45,17 @@ def mesh_objects(name: str) -> list:
 
 
 def arrays(obj) -> dict:
-    """World-space triangle arrays of a mesh object: V, T, UV (per corner, or None), N (vertex normals),
-    polygon (the polygon each triangle came from)."""
+    """World-space triangle arrays of a mesh object: V, T, UV (per corner, or None), CN (per corner, the
+    normals the mesh is shaded with: its custom normals when it has them), N (per vertex, the mean of its
+    corners' CN) and polygon (the polygon each triangle came from). The normals never come from the winding
+    alone when the mesh carries custom normals, so a shell wound inside out still reads as it is drawn."""
     mesh = obj.data
     mesh.calc_loop_triangles()
     count = len(mesh.loop_triangles)
     V = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
     mesh.vertices.foreach_get("co", V)
-    N = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
-    mesh.vertex_normals.foreach_get("vector", N)
+    corner = np.empty(len(mesh.loops) * 3, dtype=np.float32)
+    mesh.corner_normals.foreach_get("vector", corner)
     T = np.empty(count * 3, dtype=np.int32)
     mesh.loop_triangles.foreach_get("vertices", T)
     L = np.empty(count * 3, dtype=np.int32)
@@ -62,14 +64,18 @@ def arrays(obj) -> dict:
     mesh.loop_triangles.foreach_get("polygon_index", P)
     world = np.array(obj.matrix_world, dtype=np.float64)
     V = V.reshape(-1, 3).astype(np.float64) @ world[:3, :3].T + world[:3, 3]
-    N = N.reshape(-1, 3).astype(np.float64) @ np.linalg.inv(world[:3, :3])
+    corner = corner.reshape(-1, 3).astype(np.float64) @ np.linalg.inv(world[:3, :3])
+    corner /= np.maximum(np.linalg.norm(corner, axis=1, keepdims=True), 1e-30)
+    CN = corner[L.reshape(-1, 3)]
+    N = np.zeros((len(V), 3))
+    np.add.at(N, T.reshape(-1), CN.reshape(-1, 3))
     N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-30)
     UV = None
     if mesh.uv_layers.active is not None:
         flat = np.empty(len(mesh.loops) * 2, dtype=np.float32)
         mesh.uv_layers.active.uv.foreach_get("vector", flat)
         UV = flat.reshape(-1, 2).astype(np.float64)[L.reshape(-1, 3)]
-    return {"V": V, "T": T.reshape(-1, 3).astype(np.int64), "UV": UV, "N": N, "polygon": P}
+    return {"V": V, "T": T.reshape(-1, 3).astype(np.int64), "UV": UV, "N": N, "CN": CN, "polygon": P}
 
 
 def merged(objects: list) -> dict:
@@ -78,6 +84,7 @@ def merged(objects: list) -> dict:
     offsets = np.cumsum([0] + [len(p["V"]) for p in parts[:-1]])
     uv = None if any(p["UV"] is None for p in parts) else np.concatenate([p["UV"] for p in parts])
     return {"V": np.concatenate([p["V"] for p in parts]), "N": np.concatenate([p["N"] for p in parts]),
+            "CN": np.concatenate([p["CN"] for p in parts]),
             "T": np.concatenate([p["T"] + o for p, o in zip(parts, offsets)]), "UV": uv}
 
 
@@ -198,7 +205,14 @@ def upsample(field: np.ndarray, height: int, width: int) -> np.ndarray:
 def pin_uvs(bm, faces) -> None:
     """Give each new face (a filled hole, a cap) one UV point, taken from an old face beside it, so it shows
     that texel's colour and takes no area of the texture: a face made by filling has no place in the UV map,
-    and corners copied from several islands would smear the atlas across it and overlap everything."""
+    and corners copied from several islands would smear the atlas across it and overlap everything. The fill
+    also copies its neighbours' stashed shading normals onto the new corners; those are cleared, so the new
+    face is shaded by its own direction."""
+    kept = bm.loops.layers.float_vector.get(KEPT_NORMAL)
+    if kept is not None:
+        for face in faces:
+            for loop in face.loops:
+                loop[kept] = (0.0, 0.0, 0.0)
     layer = bm.loops.layers.uv.active
     if layer is None:
         return
@@ -216,6 +230,41 @@ def pin_uvs(bm, faces) -> None:
             anchor = face.loops[0][layer].uv.copy()
         for loop in face.loops:
             loop[layer].uv = anchor
+
+
+KEPT_NORMAL = "polish_kept_normal"
+
+
+def stash_normals(mesh, bm) -> bool:
+    """Copy the mesh's custom shading normals onto the bmesh's face corners, as plain vectors, so they survive
+    edits. Blender stores a custom normal against the automatic normal of its corner; welding or cutting
+    changes the automatic normals, and the stored ones would then be read as different directions."""
+    if "custom_normal" not in mesh.attributes:
+        return False
+    flat = np.empty(len(mesh.loops) * 3, dtype=np.float32)
+    mesh.corner_normals.foreach_get("vector", flat)
+    normals = flat.reshape(-1, 3)
+    layer = bm.loops.layers.float_vector.new(KEPT_NORMAL)
+    for face in bm.faces:
+        for loop in face.loops:
+            loop[layer] = normals[loop.index]
+    return True
+
+
+def restore_normals(mesh, keep: bool = True) -> None:
+    """Set the stashed vectors back as the mesh's custom normals (a new face's zero vector means automatic),
+    or with keep False only drop the stash."""
+    attribute = mesh.attributes.get(KEPT_NORMAL)
+    if attribute is None:
+        return
+    flat = np.empty(len(mesh.loops) * 3, dtype=np.float32)
+    attribute.data.foreach_get("vector", flat)
+    mesh.attributes.remove(attribute)
+    if keep:
+        stale = mesh.attributes.get("custom_normal")
+        if stale is not None:  # else a zero vector would keep the stale value instead of meaning automatic
+            mesh.attributes.remove(stale)
+        mesh.normals_split_custom_set(flat.reshape(-1, 3).tolist())
 
 
 def cap_surface():
@@ -261,7 +310,7 @@ class BROKKR_MESH_POLISH_OT_audit(PolishOperator):
             data = arrays(obj)
             nodes = base_color_nodes(obj)
             size = max(nodes[0].image.size) if nodes else 0
-            entry = core.audit(data["V"], data["T"], data["UV"], size, raster=self.raster)
+            entry = core.audit(data["V"], data["T"], data["UV"], size, raster=self.raster, CN=data["CN"])
             entry["baseColorImage"] = nodes[0].image.name if nodes else ""
             entry["baseColorSize"] = list(nodes[0].image.size) if nodes else [0, 0]
             entry["customNormals"] = "custom_normal" in obj.data.attributes
@@ -271,7 +320,7 @@ class BROKKR_MESH_POLISH_OT_audit(PolishOperator):
 
 class BROKKR_MESH_POLISH_OT_repair(PolishOperator):
     """Weld coincident vertices (UV seams keep their UVs), drop degenerate and loose geometry, drop shells
-    below an area share, close small holes, make normals consistent and recompute shading from a sharp angle"""
+    below an area share, close small holes; on request rewind faces outward or recompute shading from a sharp angle"""
     bl_idname = "brokkr_mesh_polish.repair"
     bl_label = "Repair Mesh"
     object_name: bpy.props.StringProperty(name="Object")
@@ -281,20 +330,26 @@ class BROKKR_MESH_POLISH_OT_repair(PolishOperator):
                                             description="Delete shells holding less than this share of the surface; 0 keeps all")
     fill_holes_sides: bpy.props.IntProperty(name="Fill Holes", default=0, min=0, max=1000,
                                             description="Close holes of up to this many edges; 0 leaves holes")
+    recalc_normals: bpy.props.BoolProperty(name="Recalculate Normals", default=False,
+                                           description="Rewind each shell so Blender judges it to face outward. Off leaves every face's winding as it is. On an open or intersecting shell the judgement can be wrong, and a face it turns is culled by a single-sided material: read windingFlipped in the report")
     sharp_angle: bpy.props.FloatProperty(name="Sharp Angle", default=0.0, min=0.0, max=180.0,
                                          description="Degrees; above 0, generated custom normals are dropped and edges sharper than this shade hard")
 
     def work(self, context):
         obj = mesh_object(self.object_name)
         mesh = obj.data
-        before = core.audit(arrays(obj)["V"], arrays(obj)["T"], None)
+        start = arrays(obj)
+        before = core.audit(start["V"], start["T"], None, CN=start["CN"])
         bm = bmesh.new()
         bm.from_mesh(mesh)
+        stash_normals(mesh, bm)
         diagonal = (Vector(obj.bound_box[6]) - Vector(obj.bound_box[0])).length
         counts = {"vertices": len(bm.verts)}
+        faces = len(bm.faces)
         if self.weld_fraction > 0:
             bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=diagonal * self.weld_fraction)
         counts["welded"] = counts.pop("vertices") - len(bm.verts)
+        counts["facesCollapsedByWeld"] = faces - len(bm.faces)
         faces = len(bm.faces)
         bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=diagonal * 1e-7)
         counts["degenerateFacesRemoved"] = faces - len(bm.faces)
@@ -323,26 +378,39 @@ class BROKKR_MESH_POLISH_OT_repair(PolishOperator):
             counts["holesFilled"] = len(filled["faces"])
             pin_uvs(bm, filled["faces"])
             bmesh.ops.triangulate(bm, faces=[f for f in filled["faces"] if len(f.verts) > 3])
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        counts["windingFlipped"] = 0
+        if self.recalc_normals:
+            was = [face.normal.copy() for face in bm.faces]
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+            bm.normal_update()
+            counts["windingFlipped"] = sum(1 for face, normal in zip(bm.faces, was) if face.normal.dot(normal) < 0)
         bm.to_mesh(mesh)
         bm.free()
+        # Custom normals are stored against each face's own normal: a face that was turned would carry its
+        # custom normal turned with it, so they cannot outlive a rewind.
+        drop_custom = self.sharp_angle > 0 or counts["windingFlipped"] > 0
+        counts["customNormalsDropped"] = bool(drop_custom and "custom_normal" in mesh.attributes)
+        if drop_custom and "custom_normal" in mesh.attributes:
+            mesh.attributes.remove(mesh.attributes["custom_normal"])
+        restore_normals(mesh, keep=not drop_custom)
         if self.sharp_angle > 0:
-            if "custom_normal" in mesh.attributes:
-                mesh.attributes.remove(mesh.attributes["custom_normal"])
             mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
             mesh.set_sharp_from_angle(angle=math.radians(self.sharp_angle))
         mesh.update()
-        after = core.audit(arrays(obj)["V"], arrays(obj)["T"], None)
+        end = arrays(obj)
+        after = core.audit(end["V"], end["T"], None, CN=end["CN"])
+        keys = ("triangles", "vertices", "boundaryEdges", "nonManifoldEdges", "shells", "windingAgainstNormals")
         return {"object": obj.name, "changes": counts,
-                "before": {k: before[k] for k in ("triangles", "vertices", "boundaryEdges", "nonManifoldEdges", "shells")},
-                "after": {k: after[k] for k in ("triangles", "vertices", "boundaryEdges", "nonManifoldEdges", "shells")}}
+                "before": {k: before[k] for k in keys}, "after": {k: after[k] for k in keys}}
 
 
 class BROKKR_MESH_POLISH_OT_orient(PolishOperator):
-    """Turn every mesh in the scene, as one rigid body, onto its principal axes (longest on Y, shortest on Z),
-    centre it at the origin, scale its longest side to a length, and bake that into the mesh data"""
+    """Turn an object and everything parented under it (or the whole scene), as one rigid body, onto its
+    principal axes (longest on Y, shortest on Z), centre it at the origin and scale its longest side to a length.
+    Rotation and scale are baked into the mesh data; every object keeps its parent and its pivot point"""
     bl_idname = "brokkr_mesh_polish.orient"
     bl_label = "Orient Meshes"
+    object_name: bpy.props.StringProperty(name="Object", description="The root of what to turn: it and its descendants; every object in the scene when empty")
     length: bpy.props.FloatProperty(name="Length", default=0.0, min=0.0, max=1e6,
                                     description="Longest side after scaling, in scene units; 0 keeps the size")
     flip_forward: bpy.props.BoolProperty(name="Flip Forward", description="Turn half a turn about Z: swap bow and stern")
@@ -352,7 +420,17 @@ class BROKKR_MESH_POLISH_OT_orient(PolishOperator):
                                       description="Off keeps the current axes and only applies the turns, centre and scale")
 
     def work(self, context):
-        objects = mesh_objects("")
+        if self.object_name:
+            top = bpy.data.objects.get(self.object_name)
+            if top is None:
+                raise Refused(f"No object named {self.object_name!r}.")
+            members = [top] + list(top.children_recursive)
+        else:
+            members = list(context.scene.objects)
+        objects = [o for o in members if o.type == "MESH"]
+        if not objects:
+            raise Refused("There is no mesh to orient.")
+        context.view_layer.update()
         data = merged(objects)
         centre, rotation = core.principal_frame(data["V"], data["T"])
         if self.principal:
@@ -371,15 +449,20 @@ class BROKKR_MESH_POLISH_OT_orient(PolishOperator):
         middle = (low + high) / 2.0
         frame = Matrix.Translation(Vector(-middle * scale)) @ Matrix.Diagonal((scale, scale, scale, 1.0)) \
             @ Matrix([list(row) + [0.0] for row in rotation] + [[0, 0, 0, 1]]) @ Matrix.Translation(Vector(-centre))
-        originals = {o.name: frame @ o.matrix_world for o in objects}
-        for obj in objects:
-            if obj.data.users > 1:
-                obj.data = obj.data.copy()
-            obj.data.transform(originals[obj.name])
-            obj.data.update()
-        for obj in objects:
-            obj.parent = None
-            obj.matrix_world = Matrix.Identity(4)
+        def depth(obj):
+            return 0 if obj.parent is None else 1 + depth(obj.parent)
+
+        world = {o.name: o.matrix_world.copy() for o in members}
+        for obj in sorted(members, key=depth):  # parents first: a child's new place is set against its parent's
+            target = frame @ world[obj.name]
+            pivot = Matrix.Translation(target.translation)
+            if obj.type == "MESH":
+                if obj.data.users > 1:
+                    obj.data = obj.data.copy()
+                obj.data.transform(pivot.inverted() @ target)
+                obj.data.update()
+            obj.matrix_world = pivot if obj.type in ("MESH", "EMPTY") else target
+            context.view_layer.update()
         final = (local - middle) * scale
         return {"objects": [o.name for o in objects], "scale": scale,
                 "extent": [round(float(x), 6) for x in (high - low) * scale],
@@ -413,7 +496,7 @@ class BROKKR_MESH_POLISH_OT_delight(PolishOperator):
         covered = owner >= 0
         if covered.sum() < 64:
             raise Refused("The UV map covers too little of the texture to fit lighting.")
-        normals = core.interpolate(owner, bary, N[T])[covered]
+        normals = core.interpolate(owner, bary, data["CN"])[covered]
         normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-30)
         sky = core.interpolate(owner, bary, occlusion[T][..., None])[covered][:, 0]
         pixels = read_pixels(image)
@@ -536,6 +619,7 @@ class BROKKR_MESH_POLISH_OT_cut_parts(PolishOperator):
         world = obj.matrix_world.copy()
         bm = bmesh.new()
         bm.from_mesh(mesh)
+        stash_normals(mesh, bm)
         diagonal = (Vector(obj.bound_box[6]) - Vector(obj.bound_box[0])).length
         bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=diagonal * 1e-5)
         bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
@@ -568,8 +652,8 @@ class BROKKR_MESH_POLISH_OT_cut_parts(PolishOperator):
         for edge in bm.edges:
             edge[was_open] = int(edge.is_boundary)
         cap_material = cap_surface()
-        cap_slot = len(mesh.materials)
-        materials = list(mesh.materials) + [cap_material]
+        materials = (list(mesh.materials) or [None]) + [cap_material]  # a bare mesh keeps a bare first slot: only caps are dark
+        cap_slot = len(materials) - 1
         collection = obj.users_collection[0] if obj.users_collection else context.scene.collection
         made, report = [], []
         for index, name in enumerate(names):
@@ -593,11 +677,11 @@ class BROKKR_MESH_POLISH_OT_cut_parts(PolishOperator):
             for face in caps:
                 face.material_index = cap_slot
                 face.smooth = False
-            bmesh.ops.recalc_face_normals(piece, faces=piece.faces[:])
             new_mesh = bpy.data.meshes.new(f"{obj.name}.{name}")
             root_world = world @ Vector(root_local) if index else world.translation.copy()
             piece.to_mesh(new_mesh)
             piece.free()
+            restore_normals(new_mesh)
             for material in materials:
                 new_mesh.materials.append(material)
             new_obj = bpy.data.objects.new(f"{obj.name}.{name}", new_mesh)
