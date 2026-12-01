@@ -26,6 +26,7 @@ from pathlib import Path
 import bmesh
 import bpy
 import numpy as np
+from mathutils import Matrix
 
 SURFACE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SURFACE / "tools"))
@@ -330,6 +331,16 @@ check("refused, scene unchanged: close of a brace that stands 1 degree off, nami
       and named and abs(float(named.group(1)) - apart) < 1e-5 and 0.01 < apart < 0.02 and scene_state() == state, [receipt["message"], apart])
 send("brokkr_kitbash.detach", object_name="Brace")
 send("brokkr_kitbash.attach", object_name="Brace", socket="end_a", parent_name="Lower", parent_socket="pivot", roll=roll_to(p2, knee))
+# close-tolerance: the brace moved NUDGE (3.2e-4) off its seat. close accepts up to HELD, 1e-5; least claimed mutant 5e-4 (N2, 50 times
+# HELD); NUDGE is 32 times the one and 0.64 of the other, as for the connection's own check below.
+seat_was = np.array(brace.matrix_basis)[:3, 3]
+send("setObjectTransform", targetObjectName="Brace", location=(seat_was + np.array(lower.matrix_world)[:3, :3].T @ [0.0, 0.0, NUDGE]).tolist())
+state = scene_state()
+receipt, _ = send("brokkr_kitbash.close", **CLOSING)
+named = re.search(r"stand (\S+) m apart", str(receipt["message"]))
+check("refused, scene unchanged: close of a brace moved by NUDGE, which a report would read as not held", receipt["status"] != "accepted" and named
+      and abs(reading("close nudged", float(named.group(1))) - NUDGE) < 0.1 * NUDGE and scene_state() == state, receipt["message"])
+send("brokkr_kitbash.set_params", object_name="Brace", params="length=1.1")  # seats it again
 state = scene_state()
 receipt, report = send("brokkr_kitbash.close", **CLOSING)
 check("close states the closure on the brace when its end_b meets the leg's rod pin, and moves nothing", receipt["status"] == "accepted"
@@ -339,7 +350,7 @@ check("close states the closure on the brace when its end_b meets the leg's rod 
       and not [k for k in leg.keys() if k.startswith("kit_close")], [receipt["message"], dict(brace.items())])
 check("close reports the part: its closure holds, and its connection still does", report and report["object"] == "Brace"
       and report["closure"] == {**report["closure"], "to": "Leg", "socket": "end_b", "toSocket": "rod_end", "holds": True}
-      and reading("closed", report["closure"]["residual"]) <= 1e-5 and held(report) and closure_of("Brace") == report["closure"]
+      and reading("closed", report["closure"]["residual"]) <= 1e-5 and report["closure"]["reason"] is None and held(report) and closure_of("Brace") == report["closure"]
       and closure_of("Leg") is None, report)
 refused("a second closure on a part that states one", "brokkr_kitbash.close",
         {"object_name": "Brace", "socket": "end_b_back", "other_name": "Leg", "other_socket": "rod_end_back"}, "'Brace' already states a closure (its socket 'end_b')")
@@ -372,6 +383,51 @@ check("set_params that moves the leg's rod pin is accepted and moves no brace: t
 receipt, report = send("brokkr_kitbash.set_params", object_name="Leg", params="extension=0.15")
 check("and with the rod back the closure holds again: it is read from where the parts stand, not stored", receipt["status"] == "accepted"
       and report["closures"] == [{"part": "Brace", "to": "Leg", "holds": True}] and closure_row("Brace").get("holds") is True, [report and report.get("closures"), closure_of("Brace")])
+# closures-omitted: a second closure, named to sort first, far from the leg; then a receipt with room for one row. Mutant N5 (never
+# omit) lists two rows; rows by name alone would keep Aa_Loose and drop the one this call opened.
+anchor, loose = place("Aa_Anchor", "strut", "width=0.09", location=[0.0, -20.0, 0.0]), place("Aa_Loose", "strut", "width=0.09")
+meet = Matrix((np.array(anchor.matrix_world) @ core.mate(next(s for s in core.build(kit["parts"]["strut"], {"width": 0.09}).sockets if s["name"] == "end_b"),
+                                                          next(s for s in core.build(kit["parts"]["strut"], {"width": 0.09}).sockets if s["name"] == "end_a"), 40.0)).tolist())
+send("setObjectTransform", targetObjectName="Aa_Loose", location=list(meet.translation), rotationEuler=list(meet.to_euler("XYZ")))
+receipt, report = send("brokkr_kitbash.close", object_name="Aa_Loose", socket="end_a", other_name="Aa_Anchor", other_socket="end_b")
+check("a loose part placed to meet a socket closes on it", receipt["status"] == "accepted" and report and report["closure"]["holds"] is True, [receipt["message"], report and report["closure"]])
+receipt, report = send("brokkr_kitbash.set_params", object_name="Leg", params="extension=0.3")
+ROWS = [{"part": "Brace", "to": "Leg", "holds": False}, {"part": "Aa_Loose", "to": "Aa_Anchor", "holds": True}]
+check("set_params lists the closures its own part is an end of first, then the rest", receipt["status"] == "accepted" and report["closures"] == ROWS
+      and "closuresOmitted" not in report, report and report.get("closures"))
+addon = sys.modules["brokkr_kitbash"]
+limit = addon.REPORT_LIMIT
+addon.REPORT_LIMIT = len(json.dumps({k: v for k, v in report.items() if k != "closures"}, separators=(",", ":"))) + 40 + len(json.dumps(ROWS[0], separators=(",", ":"))) + 1
+receipt, report = send("brokkr_kitbash.set_params", object_name="Leg", params="extension=0.3")
+addon.REPORT_LIMIT = limit
+check("with room for one row in the receipt, set_params keeps the closure it opened and counts the other in closuresOmitted", receipt["status"] == "accepted"
+      and report["closures"] == ROWS[:1] and report.get("closuresOmitted") == 1 and np.array_equal(np.array(brace.matrix_world), was), report and [report.get("closures"), report.get("closuresOmitted")])
+receipt, report = send("brokkr_kitbash.set_params", object_name="Aa_Anchor", params="length=0.9")
+check("and a closure another part's set_params opened comes before one that holds", receipt["status"] == "accepted"
+      and report["closures"] == [{"part": "Aa_Loose", "to": "Aa_Anchor", "holds": False}, {"part": "Brace", "to": "Leg", "holds": False}], report and report.get("closures"))
+send("brokkr_kitbash.detach", object_name="Aa_Loose")
+send("brokkr_kitbash.set_params", object_name="Leg", params="extension=0.15")
+leg.scale = (1.0001, 1.0, 1.0)
+bpy.context.view_layer.update()
+found = closure_row("Brace")
+leg.scale = (1.0, 1.0, 1.0)
+bpy.context.view_layer.update()
+check("a closure on a part scaled by hand reads broken, naming the part and why, not gone", found.get("to") == "Leg" and found.get("holds") is False and found.get("residual") is None
+      and "'Leg' is scaled, mirrored or sheared" in str(found.get("reason")) and closure_row("Brace").get("holds") is True, found)
+twin = brace.copy()  # as Shift-D leaves it: a second part stating the same closure
+twin.data = brace.data.copy()
+twin.name = "Brace_twin"
+bpy.context.scene.collection.objects.link(twin)
+found, other = closure_row("Brace"), closure_row("Brace_twin")
+check("two parts that state a closure on one socket both read not held, each naming the other", found.get("holds") is False and other.get("holds") is False
+      and "is also closed on by 'Brace_twin'" in str(found.get("reason")) and "is also closed on by 'Brace'" in str(other.get("reason")), [found, other])
+tie["keeper"] = twin  # something still points at the copy, so Delete leaves it in the file with its closure properties
+with bpy.context.temp_override(selected_objects=[twin], active_object=twin):
+    bpy.ops.object.delete()
+check("and with the copy deleted the closure holds again, though the copy is still in the file stating its own", closure_row("Brace").get("holds") is True
+      and bpy.data.objects.get("Brace_twin") is not None and "kit_close_to" in bpy.data.objects["Brace_twin"], closure_of("Brace"))
+del tie["keeper"]
+bpy.data.objects.remove(bpy.data.objects["Brace_twin"])
 refused("set_params on the part a closure names, to a size its pin no longer mates", "brokkr_kitbash.set_params", {"object_name": "Leg", "params": "body_r=0.07"},
         "'Brace' closing on 'Leg': socket 'end_b' (pivot, size 0.054) and parent socket 'rod_end' (pivot, size 0.063)")
 refused("set_params on the closing part, to a size its pin no longer mates", "brokkr_kitbash.set_params", {"object_name": "Brace", "params": "width=0.1"},
@@ -393,7 +449,24 @@ found = closure_row("Brace")
 check("a closure follows its other part through a rename", found.get("to") == "Shin" and found.get("holds") is True, found)
 leg.name = "Leg"
 send("brokkr_kitbash.detach", object_name="Leg")
-bpy.data.objects.remove(leg)
+homes = list(leg.users_collection)
+for home in homes:
+    home.objects.unlink(leg)
+found = closure_row("Brace")
+check("a closure on a part unlinked from every collection reads to null, holds false, with the reason", found.get("to", 0) is None and found.get("holds") is False
+      and "gone" in str(found.get("reason")) and "Leg" in bpy.data.objects, found)
+for home in homes:
+    home.objects.link(leg)
+check("and holds again once the part is linked back", closure_row("Brace").get("holds") is True, closure_of("Brace"))
+with bpy.context.temp_override(selected_objects=[leg], active_object=leg):
+    bpy.ops.object.delete()  # the ordinary Delete: the closure's pointer keeps the object in the file as an orphan
+found = closure_row("Brace")
+check("a closure on a part deleted with the Delete operator reads to null, holds false, though the object is still in the file", found.get("to", 0) is None
+      and found.get("holds") is False and found.get("residual", 0) is None and bpy.data.objects.get("Leg") is not None and brace.get("kit_close_to") is not None, [found, list(bpy.data.objects.keys())])
+refused("close onto a deleted part that is still in the file", "brokkr_kitbash.close",
+        {"object_name": "Tie", "socket": "end_a", "other_name": "Leg", "other_socket": "rod_end_back"}, "'Leg' is in no collection")
+if "Leg" in bpy.data.objects:
+    bpy.data.objects.remove(bpy.data.objects["Leg"])
 found = closure_row("Brace")
 receipt, report = send("brokkr_kitbash.set_params", object_name="Brace", params="length=1.0")
 check("a closure whose other part is gone reads to null and holds false, and set_params on the closing part still works", found and found == {**found, "to": None, "residual": None, "holds": False}

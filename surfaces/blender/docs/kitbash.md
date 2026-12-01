@@ -157,14 +157,15 @@ through that tree.
 **A closure** states the one thing a tree cannot: that a part's second socket also meets something. A brace
 hangs from its own bracket by one pin (a connection); its other pin meets the leg's rod (a closure), and the
 hull, leg and brace are then a loop. The closing part owns it, one at most, as three ID properties:
-`kit_close_socket` (its own socket), `kit_close_to` (the other part, held as a pointer, so it follows a rename
-and reads empty once that part is deleted) and `kit_close_to_socket`. A spanning tree plus loop-closing
+`kit_close_socket` (its own socket), `kit_close_to` (the other part, held as a pointer, so it follows a rename)
+and `kit_close_to_socket`. The pointer keeps a deleted part in the file as an orphan, so a part counts as gone
+when the pointer is empty or the object is in no collection. A spanning tree plus loop-closing
 constraints is how closed chains are usually stated (Featherstone, Rigid Body Dynamics Algorithms, ch. 8;
 MuJoCo's `connect` equality on its kinematic tree).
 
 `close` writes those three properties and nothing else. It never moves a part: it is accepted only when the two
 sockets already meet, origins together and normals opposed within 1e-5, at any roll (a closure is a pin). It
-refuses, changing nothing: a part that is not a kit part or is scaled, a part closing on itself, two sockets
+refuses, changing nothing: a part that is not a kit part, is scaled or is in no collection, a part closing on itself, two sockets
 that may not mate (the part it names counts as the parent), an occupied socket at either end, a part that
 already states a closure, and two sockets that do not meet, saying how far apart they stand.
 
@@ -183,15 +184,19 @@ read these from.
 A part's report carries `closure`: `null`, or
 
 ```json
-{"to": "Leg", "socket": "end_b", "toSocket": "rod_end", "residual": 3.9e-07, "holds": true}
+{"to": "Leg", "socket": "end_b", "toSocket": "rod_end", "residual": 3.9e-07, "holds": true, "reason": null}
 ```
 
 `residual` is the larger of the largest difference between the two origins and the largest entry of the sum of
-the two normals; `holds` is true when it is at most 1e-5. `to` is `null`, and `holds` false, when the other part
-is gone or is not a part of this kit. A closure is never seated. `set_params` on either end refuses a change
+the two normals; `holds` is true when it is at most 1e-5 and nothing below applies. When it does not hold,
+`reason` says why in a sentence: the other part is gone (`to` is then `null`); the other part cannot be read
+against (not a kit part, of another kit, scaled by hand, or without that socket; `residual` is then `null`);
+another part's closure names the same socket, which a duplicated closing part leaves behind and which makes
+both read not held until one is detached; or the two sockets stand apart. A closure is never seated. `set_params` on either end refuses a change
 after which the two sockets may no longer mate (a pin of another size), naming the closure. A change that only
 moves a socket (an actuator's `extension` under a closed brace) is accepted and opens the closure: the report
-of `set_params` lists every closure in the scene as `closures: [{part, to, holds}]`, so the caller sees which
+of `set_params` lists every closure in the scene as `closures: [{part, to, holds}]`, those its own part is an
+end of first, then those that do not hold, then the rest, so the caller sees which
 ones it opened and can solve the rolls again, `detach` and `attach` the members, and find the closure holding.
 `detach` clears the closing part's closure together with its connection.
 
@@ -265,7 +270,7 @@ vertices overflow.
 | --- | --- | --- |
 | `brokkr_kitbash.describe` | `kit` (default `mechanical`), `part` (default: all) | Parts with their params (type, min, max, default, doc) and sockets in the part frame at default params. Changes nothing. |
 | `brokkr_kitbash.place_part` | `kit`, `part`, `object_name`, `params` | A new mesh object at the origin: the part's mesh, a `Kit Bevel` modifier when the part has a bevel, and the three ID properties. Refuses a name an object already has. |
-| `brokkr_kitbash.set_params` | `object_name`, `params` | Overlays `params` on the stored ones and rebuilds the mesh in the same datablock: modifiers and material slots stay, and the Bevel width follows. Per-face materials are carried by shape: each shape of the part keeps the material most of its faces had, whatever the new face count. Seats the part and the parts attached to it again; refuses a change that breaks a connection or a closure's mate, and a baked part. Reports the part and `closures`, every closure in the scene as `{part, to, holds}` (with `closuresOmitted`, a count, if they would not fit a receipt). |
+| `brokkr_kitbash.set_params` | `object_name`, `params` | Overlays `params` on the stored ones and rebuilds the mesh in the same datablock: modifiers and material slots stay, and the Bevel width follows. Per-face materials are carried by shape: each shape of the part keeps the material most of its faces had, whatever the new face count. Seats the part and the parts attached to it again; refuses a change that breaks a connection or a closure's mate, and a baked part. Reports the part and `closures`, every closure in the scene as `{part, to, holds}`: its own first, then the broken, then the rest; rows that would not fit a receipt are left off the end and counted in `closuresOmitted`. Each closure in the scene adds a few milliseconds (both its parts are built again to find their sockets). |
 | `brokkr_kitbash.report` | `object_name` (default: every kit part) | Each part as the scene has it: kit, part, params, faces, shells, each socket's world frame, `connection`, `closure` and `baked`. Changes nothing and evaluates no modifier. |
 | `brokkr_kitbash.attach` | `object_name` (the child), `socket`, `parent_name`, `parent_socket`, `roll` (degrees, -360 to 360, default 0) | Seats the child's socket on the parent's and parents it there. Reports the child. |
 | `brokkr_kitbash.detach` | `object_name` | Clears the part's connection and the closure it states; it stays where it stands. Refuses a part that has neither. |
