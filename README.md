@@ -32,6 +32,9 @@ broker.
 - `surfaces/blender/brokkr_bridge`: Blender add-on target backed by
   CultLib's Python CultMesh node/server, with an optional debug export
   probes.
+- `surfaces/blender/brokkr_mesh_polish`: Blender host add-on that measures and polishes generated meshes
+  (audit, repair, orient, delight, scrub markings, cut parts), agent-callable through Brokkr's host actions;
+  `surfaces/blender/tools` runs intent recipes in a background Blender (`surfaces/blender/docs/mesh-polish.md`).
 - `brokkr-command`: .NET CLI that writes one Unity command intent through the
   project's directory store and reports the editor's receipt (`docs/provider-contract.md`).
 - `brokkr-daemon`: Rust CLI that emits Brokkr's provider advertisement and

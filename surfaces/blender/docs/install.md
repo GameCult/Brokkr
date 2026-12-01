@@ -290,6 +290,9 @@ with nothing pushed; an argument Blender will not convert, or an `ERROR` report 
 agent turn clears that WindowManager property before the call and copies it, up to 16000 characters and then
 `[truncated]`, into the receipt's `hostResult` (empty for every other action).
 
+`surfaces/blender/brokkr_mesh_polish` is a host add-on that ships with Brokkr (`mesh-polish.md`), and
+`surfaces/blender/tools/run_intents.py` runs a list of intents, host rows included, in a background Blender.
+
 The admitted rows are published in the host snapshot as `hostActions` (each with its `host` module).
 `brokkr-ctl blender send --help --store <path>` lists them after the built-ins, `send` refuses an intent
 they refuse before writing anything, and the add-on still decides. Human-only is absence: an operator only a
