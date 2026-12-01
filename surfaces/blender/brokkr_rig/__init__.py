@@ -174,7 +174,7 @@ def shape_diameter(w: SimpleNamespace) -> np.ndarray:
     live = (w.TW[:, 0] != w.TW[:, 1]) & (w.TW[:, 1] != w.TW[:, 2]) & (w.TW[:, 0] != w.TW[:, 2])
     tree = BVHTree.FromPolygons([tuple(p) for p in w.Vw], [tuple(int(i) for i in t) for t in w.TW[live]])
     jitter = np.random.default_rng(0).normal(0.0, 0.35, (w.count, 4, 3))
-    reach, lift = 0.5 * w.length, 1e-5 * w.length
+    reach, lift = w.length, 1e-5 * w.length
     out = np.zeros(w.count)
     for i in range(w.count):
         inward = -w.N[i]
@@ -264,9 +264,7 @@ class BROKKR_RIG_OT_body(PolishOperator):
         nearest = lambda point: int(np.argmin(((centroid - np.asarray(point)) ** 2).sum(axis=1)))  # noqa: E731
         sd = shape_diameter(w)  # the spine's seeds take body surface: a triangle with a thin vertex is a tendril or a sheet
         solid = (sd[w.TW] >= SPINE_THICK * w.length).all(axis=1)
-        pool = np.flatnonzero(solid) if solid.any() else np.arange(len(w.TW))
-        nearest_solid = lambda point: int(pool[np.argmin(((centroid[pool] - np.asarray(point)) ** 2).sum(axis=1))])  # noqa: E731
-        placed = [(nearest_solid(point), 0) for point in ([a for a, _ in spine] + [spine[-1][1]])]
+        placed = [(core.seed_triangle(centroid, solid, point), 0) for point in ([a for a, _ in spine] + [spine[-1][1]])]
         placed += [(nearest(point), parts.index(name) if name in parts else 0) for name, point in seeds]
         part, _ = polish.grow_parts(len(w.TW), pairs, polish.crease_costs(w.Vw, w.TW, pairs, self.crease_cost), placed)
         part[part < 0] = 0
@@ -407,19 +405,14 @@ class BROKKR_RIG_OT_tendrils(PolishOperator):
         shells = len(np.unique(polish.components(w.count, w.E[lost[w.E[:, 0]] & lost[w.E[:, 1]]])[lost])) if lost.any() else 0
         branches = int(sum(1 for r in range(len(found.parent)) if not found.on_main[r] and found.parent[r] >= 0
                            and found.on_main[found.parent[r]] and found.tree[r] in {c.tree for c in kept}))
-        on_chain = (found.ring >= 0) & np.isin(found.tree[np.maximum(found.ring, 0)], [c.tree for c in kept])
-        kept_trees = [c.tree for c in kept]
-        trees = found.tree[found.ring[on_chain]]
-        open_share = float(np.bincount(trees).max() / w.count) if on_chain.any() else 0.0  # the biggest chain's share of the mesh
-        ring_of = np.where(found.ring >= 0, found.tree[np.maximum(found.ring, 0)], -1)
-        a, b = ring_of[w.E[:, 0]], ring_of[w.E[:, 1]]
-        fused = int(((a >= 0) & (b >= 0) & (a != b) & np.isin(a, [c.tree for c in kept]) & np.isin(b, [c.tree for c in kept])).sum())
+        gauges = core.chain_gauges(found, w.E, [c.tree for c in kept], w.count)
+        open_share = gauges["largestChainShare"]
         warnings = []
         if open_share >= OPEN_SHEET_WARN:
             warnings.append(f"one chain holds {open_share:.0%} of the mesh: a plate of a hull may have become a chain; "
                             "raise tau or fold_bands, or rig a mesh whose tendrils are tubes")
         return {"object": obj.name, "armature": arm.name, "bodyVertices": int(found.body.sum()), "chains": len(springs),
-                "chainVertexShare": float(on_chain.mean()), "largestChainShare": open_share, "fusedContacts": fused, "warnings": warnings,
+                **gauges, "warnings": warnings,
                 "springBones": int(sum(len(s.pos) for s in springs)), "branchesRigid": branches,
                 "veinsFolded": len(found.chains) - len(kept), "shellsAttached": shells,
                 "unreachedVertices": int(lost.sum()), "rings": int(len(found.parent)),
@@ -469,7 +462,7 @@ class BROKKR_RIG_OT_colliders(PolishOperator):
             if cleared < radius:
                 made["shrunk"] += 1
                 made["shrinks"].append({"bone": bone.name, "before": round(float(radius), 6), "after": round(float(max(cleared, 0.0)), 6)})
-                made["shrunkMax"] = round(max(made["shrunkMax"], float(1.0 - max(cleared, 0.0) / radius)), 4)
+                made["shrunkMax"] = round(max(made["shrunkMax"], core.shrink_fraction(radius, cleared)), 4)
             if cleared <= 0:
                 made["dropped"] += 1
                 continue

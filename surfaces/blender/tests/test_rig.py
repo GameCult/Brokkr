@@ -40,7 +40,7 @@ if np is not None:
 BAND, TAU = 0.25, 0.1
 
 
-def tube_graph(vein: bool = True, perm=None):
+def tube_graph(vein: bool = True, perm=None, trunk_stations: int = 9):
     """A body of three stations (thick), a trunk of nine stations along x that forks at station 5 into a branch of
     three along y, a short vein of two stations off the body (vein=True also adds a lone far
     ring joined by one long edge and a detached shell). Every station is two vertices 0.01 apart, so a
@@ -61,7 +61,7 @@ def tube_graph(vein: bool = True, perm=None):
     for a, b in zip(body, body[1:]):
         join(a, b)
     trunk, last = [], body[-1]
-    for k in range(1, 10):
+    for k in range(1, trunk_stations + 1):
         trunk.append(station(0.11 * k, 0.0))
         join(last, trunk[-1])
         last = trunk[-1]
@@ -95,8 +95,8 @@ def tube_graph(vein: bool = True, perm=None):
     return V, E, sd, {"body": body, "trunk": trunk, "branch": branch, "vein": veins, "lone": lone, "shell": shell}
 
 
-def extract(fold_bands=1.5, min_joints=1, vein=True, perm=None):
-    V, E, sd, at_ = tube_graph(vein, perm)
+def extract(fold_bands=1.5, min_joints=1, vein=True, perm=None, trunk_stations=9):
+    V, E, sd, at_ = tube_graph(vein, perm, trunk_stations)
     return V, E, sd, at_, core.extract(V, E, sd, TAU, BAND, 0.0, fold_bands, min_joints)
 
 
@@ -157,12 +157,52 @@ class RingTests(unittest.TestCase):
 
     @unittest.skipIf(np is None, "numpy")
     def test_the_main_path_is_the_tallest_subtree_however_the_vertices_are_numbered(self):
-        """Dies if the main path is the shortest subtree, or the lowest ring id."""
+        """Dies if the main path is the shortest subtree, or the lowest ring id. The long trunk (12 stations, six rings
+        past the fork) is taller than the branch (one ring), so the height alone decides, never the size tie-break."""
         for seed in range(8):
-            perm = np.random.default_rng(seed).permutation(len(tube_graph(False)[0]))
-            V, E, sd, s, f = extract(vein=False, perm=perm)
+            perm = np.random.default_rng(seed).permutation(len(tube_graph(False, trunk_stations=12)[0]))
+            V, E, sd, s, f = extract(vein=False, perm=perm, trunk_stations=12)
             leaf = f.chains[0].rings[-1]
-            self.assertIn(int(perm[s["trunk"][8]]), np.flatnonzero(f.ring == leaf).tolist(), seed)
+            self.assertIn(int(perm[s["trunk"][11]]), np.flatnonzero(f.ring == leaf).tolist(), seed)
+            self.assertEqual(len(f.chains[0].rings), 6)
+
+    @unittest.skipIf(np is None, "numpy")
+    def test_a_mesh_with_no_thin_part_has_no_rings_and_no_chains(self):
+        V, E, sd, s = tube_graph(False)
+        f = core.extract(V, E, np.ones(len(V)), TAU, BAND, 0.0, 1.5, 1)
+        self.assertEqual((len(f.parent), f.chains, int(f.body.sum())), (0, [], len(V)))
+        self.assertEqual(core.plan(V, np.ones(len(V)), f, BAND), [])
+        self.assertEqual(core.chain_gauges(f, E, [], len(V)), {"chainVertexShare": 0.0, "largestChainShare": 0.0, "fusedContacts": 0})
+        idx, w, start = core.tendril_weights(V, E, f, [], np.zeros((len(V), 4), dtype=np.int64), np.eye(4)[[0] * len(V)], 1, BAND, 0.5)
+        self.assertTrue((w[:, 0] == 1.0).all() and start == [])
+
+    @unittest.skipIf(np is None, "numpy")
+    def test_gauges_count_the_biggest_chain_the_total_and_only_edges_between_chains(self):
+        """Dies if the largest share is the total, or fused contacts count edges inside one chain."""
+        V, E, sd, s, f = extract()
+        kept = [c.tree for c in f.chains if not c.folded]
+        self.assertEqual(len(kept), 2)  # the trunk and the lone ring
+        n = len(V)
+        own = core.chain_gauges(f, E, kept, n)
+        self.assertAlmostEqual(own["largestChainShare"], 24 / n)  # the trunk's 9 stations and the branch's 3, two vertices each
+        self.assertAlmostEqual(own["chainVertexShare"], 26 / n)
+        self.assertEqual(own["fusedContacts"], 0)  # trunk-branch edges are one chain
+        crossed = np.vstack([E, [s["trunk"][2], s["lone"][0]], [s["trunk"][3], s["lone"][0]]])
+        self.assertEqual(core.chain_gauges(f, crossed, kept, n)["fusedContacts"], 2)
+
+    @unittest.skipIf(np is None, "numpy")
+    def test_a_spine_seed_takes_the_nearest_solid_triangle_not_the_nearest_triangle(self):
+        """Dies if the seed is the nearest triangle whatever its thickness, or if no solid triangle leaves it nowhere."""
+        centre = np.array([[0.0, 0, 0], [1.0, 0, 0], [3.0, 0, 0]])
+        solid = np.array([False, True, True])
+        self.assertEqual(core.seed_triangle(centre, solid, np.array([0.1, 0, 0])), 1)
+        self.assertEqual(core.seed_triangle(centre, np.array([False] * 3), np.array([0.1, 0, 0])), 0)  # nothing solid: the nearest
+
+    @unittest.skipIf(np is None, "numpy")
+    def test_shrink_fraction_is_the_share_of_the_radius_taken(self):
+        self.assertAlmostEqual(core.shrink_fraction(0.1, 0.0079), 0.921)
+        self.assertEqual(core.shrink_fraction(0.2, 0.2), 0.0)
+        self.assertEqual(core.shrink_fraction(0.2, -0.1), 1.0)
 
 
 class WeightTests(unittest.TestCase):

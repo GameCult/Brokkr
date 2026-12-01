@@ -206,8 +206,9 @@ check("tendrils, other knobs, then the first knobs again restores the weights an
 check("the tendrils report says what it sees", tendrils and {"warnings", "largestChainShare", "chainVertexShare", "fusedContacts"} <= set(tendrils)
       and len(tendrils["warnings"]) == 1 and "one chain holds" in tendrils["warnings"][0], tendrils)  # five chains hold 13% each at most: hull-like by the gauge
 receipt, colliders = send("brokkr_rig.colliders", object_name="Whale")
-check("the colliders report lists each shrink", colliders and len(colliders["shrinks"]) == colliders["shrunk"]
-      and all(x["after"] < x["before"] for x in colliders["shrinks"]), colliders)
+check("the colliders report lists each shrink and the largest share taken", colliders and colliders["shrunk"] > 0
+      and len(colliders["shrinks"]) == colliders["shrunk"] and all(x["after"] < x["before"] for x in colliders["shrinks"])
+      and abs(colliders["shrunkMax"] - max(1 - x["after"] / x["before"] for x in colliders["shrinks"])) < 1e-3, colliders)
 R["colliders"] = colliders
 
 # --- export: the five attributes, weights, extension, structure ----------------------------------------------------
@@ -294,6 +295,7 @@ chain_bones = sum(1 for b in arm.data.bones if "rig_chain" in b)
 receipt, rebody = send("brokkr_rig.body", object_name="Whale", armature_name=arm.name, seeds="jaw=0,0.45,0.05")
 check("body again clears the chain bones it would orphan",
       rebody and rebody["chainBonesCleared"] == chain_bones > 0 and not any("rig_chain" in b for b in arm.data.bones), rebody)
+check("body again leaves no collider from the old body", not any("rig_colliders" in b for b in arm.data.bones), None)
 send("exportGltf", filepath="cleared.glb", extras=False, yUp=True, applyModifiers=True)
 cleared_json, _, _ = glb_json(WORK / "cleared.glb")
 check("an armature with no chains exports no springs", "VRMC_springBone" not in cleared_json.get("extensions", {}), None)
@@ -305,6 +307,29 @@ check("colliders without chains export no VRMC_springBone", lone and lone["capsu
 receipt, rerun = send("brokkr_rig.tendrils", object_name="Whale", tau=0.05, band=0.04, dilate=0.01)
 check("tendrils after the second body rebuilds the same chains", rerun and tendrils and rerun["chains"] == tendrils["chains"]
       and rerun["springBones"] == tendrils["springBones"], [rerun, tendrils])
+
+# --- a mesh with no thin part: no chains is an outcome, not a crash, and the skin stays the body's --------------------------
+ball = bmesh.new()
+bmesh.ops.create_uvsphere(ball, u_segments=24, v_segments=12, radius=0.3, calc_uvs=True)
+ball_mesh = bpy.data.meshes.new("Ball")
+ball.to_mesh(ball_mesh)
+ball.free()
+ball_obj = bpy.data.objects.new("Ball", ball_mesh)
+bpy.context.scene.collection.objects.link(ball_obj)
+send("brokkr_rig.body", object_name="Ball", spine_bones=4)
+
+
+def ball_weights():
+    names = [g.name for g in ball_obj.vertex_groups]
+    return [sorted((names[e.group], e.weight) for e in v.groups) for v in ball_obj.data.vertices]
+
+
+before = ball_weights()
+receipt, bald = send("brokkr_rig.tendrils", object_name="Ball", tau=0.05, band=0.04, dilate=0.01)
+check("tendrils on a mesh with no thin part is accepted and reports no chains", receipt["status"] == "accepted" and bald and bald["chains"] == 0
+      and bald["springBones"] == 0 and bald["rings"] == 0 and bald["fusedContacts"] == 0, [receipt["message"], bald])
+check("and leaves the skin as body made it, with no chain bones", ball_weights() == before
+      and not any("rig_chain" in b for b in bpy.data.objects["Ball.rig"].data.bones), None)
 
 R["ok"] = all(c["ok"] for c in R["checks"])
 Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")

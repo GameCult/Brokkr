@@ -356,3 +356,28 @@ def joint_params(sd: np.ndarray, stiffness: float, tip_ratio: float, hit_scale: 
     linearly from the root's value to tip_ratio times it at the tip; the hit radius is half the diameter times hit_scale."""
     last = len(sd) - 1
     return stiffness * (1.0 + (tip_ratio - 1.0) * np.arange(last + 1) / last), 0.5 * np.asarray(sd) * hit_scale
+
+
+# --- seeds and gauges ------------------------------------------------------------------------------------
+
+def seed_triangle(centroid: np.ndarray, solid: np.ndarray, point: np.ndarray) -> int:
+    """The triangle nearest point among the solid ones (all of them when none is solid)."""
+    pool = np.flatnonzero(solid) if solid.any() else np.arange(len(centroid))
+    return int(pool[np.argmin(((centroid[pool] - np.asarray(point)) ** 2).sum(axis=1))])
+
+
+def chain_gauges(found: SimpleNamespace, E: np.ndarray, kept: list, count: int) -> dict:
+    """What a rig looks like from outside: the share of the mesh on kept chains, the biggest chain's share, and the
+    mesh edges joining two different kept chains. kept are the trees of the chains that are not folded."""
+    ring = np.maximum(found.ring, 0)
+    tree = np.where(found.ring >= 0, found.tree[ring] if len(found.tree) else -1, -1)
+    mine = np.isin(tree, kept) & (found.ring >= 0)
+    a, b = tree[E[:, 0]], tree[E[:, 1]]
+    return {"chainVertexShare": float(mine.sum() / max(count, 1)),
+            "largestChainShare": float(np.bincount(tree[mine]).max() / max(count, 1)) if mine.any() else 0.0,
+            "fusedContacts": int((np.isin(a, kept) & np.isin(b, kept) & (a != b)).sum())}
+
+
+def shrink_fraction(before: float, after: float) -> float:
+    """How much of a collider's radius a shrink took: 0 none, 1 all."""
+    return 1.0 - max(after, 0.0) / before

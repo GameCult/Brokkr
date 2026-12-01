@@ -125,7 +125,7 @@
     "shellsAttached": 1,
     "unreachedVertices": 42,
     "rings": 59,
-    "shapeDiameterMedian": 0.15453927963972092,
+    "shapeDiameterMedian": 0.15566504001617432,
     "tau": 0.05000000074505806,
     "band": 0.03999999910593033
    }
@@ -165,13 +165,13 @@
     "shellsAttached": 1,
     "unreachedVertices": 42,
     "rings": 59,
-    "shapeDiameterMedian": 0.15453927963972092,
+    "shapeDiameterMedian": 0.15566504001617432,
     "tau": 0.05000000074505806,
     "band": 0.03999999910593033
    }
   },
   {
-   "name": "the colliders report lists each shrink",
+   "name": "the colliders report lists each shrink and the largest share taken",
    "ok": true,
    "detail": {
     "capsules": 6,
@@ -210,7 +210,7 @@
   {
    "name": "exportGltf accepted",
    "ok": true,
-   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-rig-live-237ky4n3\\whale.glb (301188 bytes)."
+   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-rig-live-l9ustbpi\\whale.glb (301188 bytes)."
   },
   {
    "name": "VRMC_springBone is in extensions and extensionsUsed",
@@ -384,6 +384,11 @@
    }
   },
   {
+   "name": "body again leaves no collider from the old body",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "an armature with no chains exports no springs",
    "ok": true,
    "detail": null
@@ -425,7 +430,7 @@
      "shellsAttached": 1,
      "unreachedVertices": 42,
      "rings": 59,
-     "shapeDiameterMedian": 0.15453927963972092,
+     "shapeDiameterMedian": 0.15566504001617432,
      "tau": 0.05000000074505806,
      "band": 0.03999999910593033
     },
@@ -446,11 +451,42 @@
      "shellsAttached": 1,
      "unreachedVertices": 42,
      "rings": 59,
-     "shapeDiameterMedian": 0.15453927963972092,
+     "shapeDiameterMedian": 0.15566504001617432,
      "tau": 0.05000000074505806,
      "band": 0.03999999910593033
     }
    ]
+  },
+  {
+   "name": "tendrils on a mesh with no thin part is accepted and reports no chains",
+   "ok": true,
+   "detail": [
+    "Operator brokkr_rig.tendrils finished.",
+    {
+     "object": "Ball",
+     "armature": "Ball.rig",
+     "bodyVertices": 266,
+     "chains": 0,
+     "chainVertexShare": 0.0,
+     "largestChainShare": 0.0,
+     "fusedContacts": 0,
+     "warnings": [],
+     "springBones": 0,
+     "branchesRigid": 0,
+     "veinsFolded": 0,
+     "shellsAttached": 0,
+     "unreachedVertices": 0,
+     "rings": 0,
+     "shapeDiameterMedian": 0.5665553510189056,
+     "tau": 0.03000000163912775,
+     "band": 0.024000000417232492
+    }
+   ]
+  },
+  {
+   "name": "and leaves the skin as body made it, with no chain bones",
+   "ok": true,
+   "detail": null
   }
  ],
  "hostErrors": [],
@@ -566,7 +602,7 @@
   "shellsAttached": 1,
   "unreachedVertices": 42,
   "rings": 59,
-  "shapeDiameterMedian": 0.15453927963972092,
+  "shapeDiameterMedian": 0.15566504001617432,
   "tau": 0.05000000074505806,
   "band": 0.03999999910593033
  },

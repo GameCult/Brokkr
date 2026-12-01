@@ -94,7 +94,14 @@ gauges the rig: `chainVertexShare`, `largestChainShare` (the biggest chain's sha
 (mesh edges joining two different chains). `warnings` says when one chain holds 4.2% of the mesh or more, which
 is what a hull plate that became a chain looks like (the lace leviathan reads 2.3%, the skeletal and mantle hulls
 7.7% and 11.2%; the bound is the geometric mean of the first two). An open sheet reads shape diameter 0, so on a
-hull the builder succeeds; read the warning.
+hull the builder succeeds; read the warning. The gauge is fitted to four meshes and catches a hull whose plates
+merge into a few big chains. It does not catch one that fragments into many small plate chains: the submarine
+reads 2.7% largest (9 chains, 11% of the mesh on chains) and gets no warning, and no second signal tried
+(open-sheet share, ring width in shape diameters, share of the mesh on chains) separated it from the leviathan.
+Look at the chains in a render before trusting a hull's rig.
+
+A mesh with no thin part (the crystal emblem) has no rings: `tendrils` is accepted, reports `chains` 0, removes
+any chains from an earlier run, and leaves the skin as `body` made it.
 
 ### colliders
 
