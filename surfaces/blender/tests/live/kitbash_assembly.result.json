@@ -2,7 +2,7 @@
  "blender": "5.3.0",
  "checks": [
   {
-   "name": "the eight kitbash rows load as host actions with no errors",
+   "name": "the nine kitbash rows load as host actions with no errors",
    "ok": true,
    "detail": null
   },
@@ -138,6 +138,201 @@
   },
   {
    "name": "extending the actuator above moves the strut on its rod and the ram below with it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a bracket turned half on the next lug pins on the first one's plane, facing it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: close of a brace that stands 1 degree off, naming how far apart the two sockets are",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: close of a brace moved by NUDGE, which a report would read as not held",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "close states the closure on the brace when its end_b meets the leg's rod pin, and moves nothing",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "close reports the part: its closure holds, and its connection still does",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a second closure on a part that states one",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: close on a socket a closure holds",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: close on the closing socket itself",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: close on a socket a part is attached by",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: close by a socket a part is attached by",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: attach onto a socket a closure holds",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: attach onto the closing socket",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: close of a part on itself",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: close of sockets that may not mate",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: close of two sockets that are apart",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: close on a mesh that is not a kit part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: close of a socket the part does not have",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params that moves the leg's rod pin is accepted and moves no brace: the closure reads holds false with the rod's travel, here and in the report's closures",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and with the rod back the closure holds again: it is read from where the parts stand, not stored",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a loose part placed to meet a socket closes on it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params lists the closures its own part is an end of first, then the rest",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "with room for one row in the receipt, set_params keeps the closure it opened and counts the other in closuresOmitted",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and a closure another part's set_params opened comes before one that holds",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a closure on a part scaled by hand reads broken, naming the part and why, not gone",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "two parts that state a closure on one socket both read not held, each naming the other",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and with the copy deleted the closure holds again, though the copy is still in the file stating its own",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params on the part a closure names, to a size its pin no longer mates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params on the closing part, to a size its pin no longer mates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params on the closing part that keeps its pin size is accepted and lists its own closure: a brace 0.1 shorter stops 0.1 short of the rod pin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "detach clears the brace's closure with its connection, and it stays where it stood",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a loose part that meets a socket may state a closure too",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a closure follows its other part through a rename",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a closure on a part unlinked from every collection reads to null, holds false, with the reason",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and holds again once the part is linked back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a closure on a part deleted with the Delete operator reads to null, holds false, though the object is still in the file",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: close onto a deleted part that is still in the file",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a closure whose other part is gone reads to null and holds false, and set_params on the closing part still works",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "detach of a part that states only a closure clears it and leaves the part where it stood",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and the socket the closure held is free again",
    "ok": true,
    "detail": null
   },
@@ -395,26 +590,33 @@
    "name": "apply leaves no face outside the material slots when a cutter's first slot is empty",
    "ok": true,
    "detail": null
+  },
+  {
+   "name": "and each face keeps its own slot: the cutter's brass faces are brass, the faces from its empty slot and the plate's own are the plate's paint",
+   "ok": true,
+   "detail": null
   }
  ],
  "hostErrors": [],
  "readings": {
-  "carried": 2.7e-07,
+  "carried": 2.6e-07,
+  "close nudged": 0.00032,
+  "closed": 3.9e-07,
   "cut": 0.25,
-  "kept": 1.5e-08,
+  "kept": 6e-08,
   "nudged": 0.00032,
-  "roll": 6.3e-06,
-  "seated": 1.5e-07
+  "roll": 6.6e-06,
+  "seated": 3.9e-07
  },
  "tank": {
   "raw": {
-   "faces": 764,
-   "volume": 0.264485537,
+   "faces": 788,
+   "volume": 0.264932753,
    "nonManifoldEdges": 0
   },
   "cut": {
-   "faces": 2250,
-   "volume": 0.250847643,
+   "faces": 2566,
+   "volume": 0.251287573,
    "nonManifoldEdges": 0
   }
  },

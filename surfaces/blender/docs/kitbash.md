@@ -6,7 +6,7 @@ actuators, housings and plumbing an agent assembles offline under a hand-fit arm
 add-on in Brokkr's sense (`install.md`, "Host add-on actions"), a sibling of `brokkr_mesh_polish` and `brokkr_rig`:
 it imports the polish package's operator base, `Refused` and `mesh_object`, and nothing from `brokkr_bridge`.
 Enable `brokkr_mesh_polish` first; `brokkr_kitbash` refuses to register without it. `brokkr_actions.json` beside
-its `__init__.py` lists the eight operators agents may run. Every action writes a JSON report to
+its `__init__.py` lists the nine operators agents may run. Every action writes a JSON report to
 `brokkr_mesh_polish_result`, returned in the receipt's `hostResult`.
 
 Who owns what:
@@ -27,6 +27,9 @@ Who owns what:
 - A connection between two parts belongs to the child: its parent pointer and its `kit_socket`,
   `kit_parent_socket` and `kit_roll` properties. Where the child stands is derived from them
   ("Assembling parts").
+- A closure, the joint that closes a loop, belongs to the closing part: its `kit_close_socket`, `kit_close_to`
+  and `kit_close_to_socket` properties. Only `close` writes them and only `detach` clears them. A closure places
+  nothing: whether it holds is derived at each report.
 - A boolean belongs to its Boolean modifier on the part that is cut. `kit_baked` says `apply` replaced the part's
   mesh with the evaluated one.
 
@@ -72,7 +75,7 @@ then y, then z, about the shape's own origin) place it, rotation first; both def
 | --- | --- | --- |
 | `tube` | `r0`, `r1`, `length`, `segments`, `inner0`?, `inner1`?, `smooth`? | A frustum on +z from radius `r0` at z=0 to `r1` at z=`length`, with n-gon caps. Inner radii above 0 make it hollow (an inner wall and two flat end rings); they are both above 0 or both 0, and below the outer radius. `segments` is 3 to 128. `smooth` shades the walls smooth; caps stay flat. |
 | `box` | `size` | A box centred on its origin; every size above 0. |
-| `lathe` | `profile`, `segments`, `loop`?, `smooth`? | A profile of `[r, z]` points revolved about +z into one shell, a ring of `segments` (3 to 128) vertices per point. An open profile's end on the axis (`r` exactly 0) is a pole; an end off the axis gets a flat n-gon cap. With `loop` true the last point joins the first and there are no caps (a ring: 3 points or more). `smooth` shades the walls smooth; a band between two points of one `z` (an annulus) and the caps stay flat. |
+| `lathe` | `profile`, `segments`, `loop`?, `smooth`? | A profile of `[r, z]` points revolved about +z into one shell, a ring of `segments` (3 to 128) vertices per point. An open profile's end on the axis (`r` exactly 0) is a pole; an end off the axis gets a flat n-gon cap. With `loop` true the last point joins the first and there are no caps (a ring: 3 points or more). `smooth` shades the walls smooth; a band between two points of one `z` (an annulus) and the caps stay flat. A point written `[r, z, "sharp"]` is a crease. |
 | `repeat` | `count`, `of`, and `step` or `around` with `center`? | `count` copies (1 to 256) of one tube, box or lathe: at `k * step`, k from 0, or turned `k * 360 / count` degrees, right-handed, about the axis `around` (one of `+x -x +y -y +z -z`) through `center` (default the origin). Exactly one of `step` and `around`. A repeat cannot hold a repeat. |
 
 A lathe's profile is listed out along the bottom and up the outside, as this flanged stub is: a cap of radius 0.1
@@ -85,10 +88,24 @@ at z=0, the flange's rim, its top face, the pipe, and a cap of radius 0.05 at z=
 
 The rule behind "up the outside": the profile, closed down the axis from its last `z` to its first (a loop closes
 itself), has positive area in (r, z). A profile listed the other way is refused, and so are a negative `r`, an
-`r` of 0 anywhere but an open profile's two ends, and a point that repeats the one before it. A profile may turn
-back down inside itself (a bell's inner wall); one that crosses itself is not caught, and builds a shell that is
-not a solid. A turned part with many steps is one lathe, and so one shell, where a stack of tubes is one shell
-each: a Boolean on it costs less ("Assembling parts").
+`r` of 0 anywhere but an open profile's two ends, and a point that repeats the one before it. A flat profile
+(every point at one `z`) encloses nothing and is refused whatever its digits: the area must be above 5.1e-10 of
+the square of the profile's largest coordinate, which float rounding does not reach and no real profile comes
+near. A profile may turn back down inside itself (a bell's inner wall); one that crosses itself is not caught by
+`core`, and builds a shell that is not a solid. For a shipped kit `test_no_lathe_profile_crosses_itself` catches
+it, at every corner of the part's params. A turned part with many steps is one lathe, and so one shell, where a
+stack of tubes is one shell each: a Boolean on it costs less ("Assembling parts").
+
+Smooth shading rounds every bend of a smooth lathe, and the Bevel only cuts edges sharper than 30 degrees. Where
+a turned part should show a hard line at a shallower bend (a cone leaving a neck), mark the point:
+
+```json
+["big_r", "flange_t+0.15*(length-2*flange_t)", "sharp"]
+```
+
+The ring of edges at that point is then shaded as a crease (`Built.sharp`, written to the mesh's `sharp_edge`
+attribute by `place_part` and `set_params`). The mark is per point and authored: no angle decides it. It is
+refused at an open profile's two ends, which are a cap or a pole. No modifier or auto-smooth setting takes part.
 
 Shells may overlap (a pad that runs into a tank), and a part is then not one solid: reports give the shell count.
 
@@ -101,6 +118,11 @@ roll reference), and x is y cross z; each is one of `+x -x +y -y +z -z` in the p
 be compared when sockets are mated: `equal` (within 1 percent) or `fits` (the child at most the parent). A socket
 sits on a flat face of the part whose normal is its `z`; `test_kitbash` checks this for every part of a shipped
 kit at its default, smallest and largest params and at seeded draws between.
+
+A pin joint is a socket whose `z` runs along the pin, with its origin on the pin's end face and its `y` along the
+part. Two such sockets mate face to face on one pin axis, and the roll of the connection is then the hinge
+angle: at 0 the two parts line up, side by side. A pin carries a socket on each of its end faces (`end_a` and
+`end_a_back`), so a part can be pinned from either side, and by both at once.
 
 ## Assembling parts
 
@@ -124,11 +146,59 @@ refuses, changing nothing:
 - a child that has a parent (`detach` it; `setObjectParent` with an empty parent clears a parent it was not
   attached to);
 - a parent that is the child, or is below it (a loop);
-- an occupied socket: one a child is already attached to, or the one the part itself is attached by;
+- an occupied socket: one a child is already attached to, the one the part itself is attached by, or one a
+  closure holds, at either end;
 - a part that is not a kit part, or is scaled in the world.
 
-A part may carry a child on every socket but the one it hangs by, so assemblies are trees: tank, then a tee on
-its port, then a nozzle on each free flange of the tee.
+A part may carry a child on every socket but the one it hangs by. Connections are a tree: tank, then a tee on
+its port, then a nozzle on each free flange of the tee. Nothing moves a part but `attach` and `set_params`,
+through that tree.
+
+**A closure** states the one thing a tree cannot: that a part's second socket also meets something. A brace
+hangs from its own bracket by one pin (a connection); its other pin meets the leg's rod (a closure), and the
+hull, leg and brace are then a loop. The closing part owns it, one at most, as three ID properties:
+`kit_close_socket` (its own socket), `kit_close_to` (the other part, held as a pointer, so it follows a rename)
+and `kit_close_to_socket`. The pointer keeps a deleted part in the file as an orphan, so a part counts as gone
+when the pointer is empty or the object is in no collection. A spanning tree plus loop-closing
+constraints is how closed chains are usually stated (Featherstone, Rigid Body Dynamics Algorithms, ch. 8;
+MuJoCo's `connect` equality on its kinematic tree).
+
+`close` writes those three properties and nothing else. It never moves a part: it is accepted only when the two
+sockets already meet, origins together and normals opposed within 1e-5, at any roll (a closure is a pin). It
+refuses, changing nothing: a part that is not a kit part, is scaled or is in no collection, a part closing on itself, two sockets
+that may not mate (the part it names counts as the parent), an occupied socket at either end, a part that
+already states a closure, and two sockets that do not meet, saying how far apart they stand.
+
+Making them meet is the caller's work, and nothing in the add-on solves a loop. For two members pinned in one
+plane it is a triangle. With `a` and `b` the two members' pin-to-pin lengths and `d` the distance between the
+two fixed pins, the angle at the first fixed pin between the line to the second and the first member is
+
+```text
+acos((a*a + d*d - b*b) / (2*a*d))
+```
+
+which gives the point where the free pins meet. Each member's roll is then the angle, about its fixed pin's
+`z`, from that socket's `y` to the direction of the meeting point. `report` gives every socket's world frame to
+read these from.
+
+A part's report carries `closure`: `null`, or
+
+```json
+{"to": "Leg", "socket": "end_b", "toSocket": "rod_end", "residual": 3.9e-07, "holds": true, "reason": null}
+```
+
+`residual` is the larger of the largest difference between the two origins and the largest entry of the sum of
+the two normals; `holds` is true when it is at most 1e-5 and nothing below applies. When it does not hold,
+`reason` says why in a sentence: the other part is gone (`to` is then `null`); the other part cannot be read
+against (not a kit part, of another kit, scaled by hand, or without that socket; `residual` is then `null`);
+another part's closure names the same socket, which a duplicated closing part leaves behind and which makes
+both read not held until one is detached; or the two sockets stand apart. A closure is never seated. `set_params` on either end refuses a change
+after which the two sockets may no longer mate (a pin of another size), naming the closure. A change that only
+moves a socket (an actuator's `extension` under a closed brace) is accepted and opens the closure: the report
+of `set_params` lists every closure in the scene as `closures: [{part, to, holds}]`, those its own part is an
+end of first, then those that do not hold, then the rest, so the caller sees which
+ones it opened and can solve the rolls again, `detach` and `attach` the members, and find the closure holding.
+`detach` clears the closing part's closure together with its connection.
 
 **`set_params` keeps an assembly together.** Sockets move with params (an actuator's `rod_end` with `extension`, a
 tank's `port_b` with `length`). After the rebuild `set_params` writes the derived `matrix_basis` of the part
@@ -159,9 +229,13 @@ cut's edges are bevelled with the rest. The modifier's object is the cutter; the
 always Exact with self-intersection on: a kit part is several overlapping closed shells, and without it the
 shells cancel where they overlap (the 1.8 m tank with a box cut through a cradle, the pad, a strap and the
 barrel keeps 0.251 m3 with self-intersection and 0.006 m3 without). The cost grows with the shells that
-overlap, so each turned body of the kit is one lathe: on Blender 5.3 a box cut from a part at its defaults takes
-0.51 s for the tank (6 shells; 1.53 s when it was 20), 0.40 s for the nozzle (9 shells; 1.25 s at 24) and 0.24 s
-for a pipe fitting (14 shells; 0.31 s at 19), each time the part is evaluated. Keep live booleans few and
+overlap, so each turned body of the kit is one lathe. What carries from machine to machine is the ratio to the
+same part built as a stack of tubes: 0.31 for the tank's turned body (6 shells against 20), 0.33 for the nozzle
+(9 against 24) and 0.81 for a pipe fitting (14 against 19). As absolute times, a box cut from a part at its
+defaults, placed through the add-on with its Bevel below the Boolean, evaluated in 0.50 to 0.55 s for the tank
+(two sessions), 0.49 s for the nozzle and 0.31 s for a pipe fitting on Blender 5.3 on the workstation Starfire
+(medians of four processes of five evaluations). The tank's four lugs, shells 7 to 10, add 1 percent to a cut
+that misses them and 4 percent to one through them. The part pays this each time it is evaluated. Keep live booleans few and
 `apply` them when the shape is settled. `boolean`
 evaluates the part once and reports `evaluated: {faces, volume, nonManifoldEdges}`; `report` never evaluates a
 modifier. The cutter is any other mesh object and is not changed: hide it with `setObjectVisibility`. A cutter
@@ -196,10 +270,11 @@ vertices overflow.
 | --- | --- | --- |
 | `brokkr_kitbash.describe` | `kit` (default `mechanical`), `part` (default: all) | Parts with their params (type, min, max, default, doc) and sockets in the part frame at default params. Changes nothing. |
 | `brokkr_kitbash.place_part` | `kit`, `part`, `object_name`, `params` | A new mesh object at the origin: the part's mesh, a `Kit Bevel` modifier when the part has a bevel, and the three ID properties. Refuses a name an object already has. |
-| `brokkr_kitbash.set_params` | `object_name`, `params` | Overlays `params` on the stored ones and rebuilds the mesh in the same datablock: modifiers and material slots stay, and the Bevel width follows. Per-face materials are carried by shape: each shape of the part keeps the material most of its faces had, whatever the new face count. Seats the part and the parts attached to it again; refuses a change that breaks a connection, and a baked part. |
-| `brokkr_kitbash.report` | `object_name` (default: every kit part) | Each part as the scene has it: kit, part, params, faces, shells, each socket's world frame, `connection` and `baked`. Changes nothing and evaluates no modifier. |
+| `brokkr_kitbash.set_params` | `object_name`, `params` | Overlays `params` on the stored ones and rebuilds the mesh in the same datablock: modifiers and material slots stay, and the Bevel width follows. Per-face materials are carried by shape: each shape of the part keeps the material most of its faces had, whatever the new face count. Seats the part and the parts attached to it again; refuses a change that breaks a connection or a closure's mate, and a baked part. Reports the part and `closures`, every closure in the scene as `{part, to, holds}`: its own first, then the broken, then the rest; rows that would not fit a receipt are left off the end and counted in `closuresOmitted`. Each closure in the scene adds a few milliseconds (both its parts are built again to find their sockets). |
+| `brokkr_kitbash.report` | `object_name` (default: every kit part) | Each part as the scene has it: kit, part, params, faces, shells, each socket's world frame, `connection`, `closure` and `baked`. Changes nothing and evaluates no modifier. |
 | `brokkr_kitbash.attach` | `object_name` (the child), `socket`, `parent_name`, `parent_socket`, `roll` (degrees, -360 to 360, default 0) | Seats the child's socket on the parent's and parents it there. Reports the child. |
-| `brokkr_kitbash.detach` | `object_name` | Clears the part's connection; it stays where it stands. Refuses a part that is not attached. |
+| `brokkr_kitbash.detach` | `object_name` | Clears the part's connection and the closure it states; it stays where it stands. Refuses a part that has neither. |
+| `brokkr_kitbash.close` | `object_name` (the closing part), `socket`, `other_name`, `other_socket` | States that the closing part's socket meets the other part's, closing a loop. Accepted only when they already meet; moves nothing. Reports the closing part. |
 | `brokkr_kitbash.boolean` | `object_name`, `cutter`, `operation` (`DIFFERENCE`, `UNION` or `INTERSECT`; default `DIFFERENCE`) | Adds a live Exact Boolean above the Bevel. Refuses a cutter that is the part, is not a mesh, or already cuts it. Reports the part, `booleans: [{cutter, operation}]` and `evaluated`. |
 | `brokkr_kitbash.apply` | `object_name` | Bakes the evaluated mesh into the part and clears its modifiers. Refuses a part with no modifiers and a mesh another object shares. Reports the part, `faces`, `volume`, `nonManifoldEdges` and the `cutters` it no longer refers to. |
 
@@ -247,21 +322,22 @@ file holds each report in `hostResult`. `tools/turntable_recipe.py` renders the 
 
 ## The mechanical kit
 
-`kits/mechanical.v0.json`: ten parts, each along +z, with socket types `flange` (equal), `mount` (fits) and
+`kits/mechanical.v0.json`: eleven parts, each along +z, with socket types `flange` (equal), `mount` (fits) and
 `pivot` (equal).
 
 | part | params | sockets |
 | --- | --- | --- |
 | `nozzle` | `throat_r`, `exit_r`, `length`, `wall`, `segments` | `mount` (flange) |
-| `tank` | `radius`, `length`, `segments` | `port_a`, `port_b` (flange), `saddle` (mount) |
+| `tank` | `radius`, `length`, `segments` | `port_a`, `port_b` (flange), `saddle` (mount), `lug_a`, `lug_b`, `lug_a_back`, `lug_b_back` (mount): a lug on each side (+x, and -x for `_back`) of each strap |
 | `ribbed_cylinder` | `radius`, `length`, `ribs`, `rib_depth`, `rib_width`, `segments` | `end_a`, `end_b` (flange) |
-| `strut` | `length`, `width`, `thickness`, `segments` | `end_a`, `end_b` (pivot) |
-| `actuator` | `body_r`, `body_len`, `rod_r`, `extension`, `segments` | `base`, `rod_end` (pivot); `rod_end` moves with `extension` |
+| `strut` | `length`, `width`, `thickness`, `segments` | `end_a`, `end_a_back`, `end_b`, `end_b_back` (pivot): the two end faces of the pin at each end |
+| `actuator` | `body_r`, `body_len`, `rod_r`, `extension`, `segments` | `base`, `base_back`, `rod_end`, `rod_end_back` (pivot); the rod end's two move with `extension` |
 | `pipe_fitting` | `pipe_r`, `run`, `branch`, `flange_r`, `flange_t`, `segments` | `a`, `b`, `c` (flange) |
 | `radiator_stack` | `fins`, `fin_w`, `fin_h`, `fin_t`, `pitch`, `segments` | `base` (mount) |
 | `vent` | `width`, `height`, `depth`, `slats`, `slat_t`, `tilt` | `back` (mount) |
 | `plate` | `width`, `height`, `thickness` | `back`, `front` (mount) |
 | `reducer` | `big_r`, `small_r`, `length`, `flange_t`, `segments` | `big`, `small` (flange) |
+| `bracket` | `pin_r`, `height`, `width`, `ear_t`, `segments` | `mount` (mount), `pivot`, `pivot_back` (pivot) |
 
 `describe` gives the bounds and docs.
 
@@ -270,10 +346,19 @@ three faces `2*pipe_r` (0.06 to 0.14), a nozzle's mount `2*throat_r` (0.08 to 0.
 `2*radius` (0.16 to 0.6). So tanks, fittings and nozzles plumb together, and a ribbed cylinder takes a nozzle
 (throat 0.08 and up) or another ribbed cylinder face to face: its smallest flange is larger than the largest
 pipe. A reducer joins the two: its `big` face is `2*big_r` (0.16 to 0.6, a ribbed cylinder's whole range) and
-its `small` face `2*small_r` (0.048 to 0.14, the tank ports' and the fittings'), so a chamber hangs in a tank's
-tree as tank, tee, reducer, ribbed cylinder, nozzle. Struts and actuators pin together when `0.6*width` equals
-`0.9*body_r`; both ends of each lie on its own axis, so pinned parts chain in a line. Mounts (`fits`) take any
-part whose seat is no larger than theirs.
+its `small` face `2*small_r` (0.048 to 0.14): a tank port over that whole range, and a fitting's face only from
+`small_r` 0.03, the smallest pipe. So a chamber hangs in a tank's
+tree as tank, tee, reducer, ribbed cylinder, nozzle. Mounts (`fits`) take any part whose seat is no larger than
+theirs.
+
+Pins: a strut's are `0.6*width` across (0.024 to 0.072), an actuator's `0.9*body_r` (0.045 to 0.108) and a
+bracket's `2*pin_r` (0.024 to 0.108), so a bracket can be sized to either, and a strut pins to an actuator when
+`0.6*width` equals `0.9*body_r`. Pinned parts hinge: the roll is the angle between them. A bracket is how a pin
+meets a flat seat: its `mount` sits on a plate, a saddle or a tank lug (a lug seats a plate up to `0.3*radius`
+wide), and its pin runs across the seat's up axis, so on a tank lug at roll 0 a leg swings in a plane through
+the tank's axis. The bracket's `pivot` face lies on its plate's centre plane, so a bracket on a second lug of
+the same side, turned half (roll 180), pins on the same plane facing the first. An actuator on one and a strut
+on the other then lie in one plane and can meet at a pin: a braced leg.
 
 ## Adding a part or a kit
 
@@ -287,7 +372,7 @@ python -m unittest discover -s surfaces/blender/tests -p "test_kitbash.py" -v
 16 seeded draws, and checks that every shell is closed and wound outward, every socket frame is right-handed and
 seated on a face that faces its `z`, and no build passes 20000 faces. Choose param ranges so every combination
 builds: a `min` or `max` in an expression keeps a derived length positive where two params could cross. A new
-part of `mechanical` also joins the part and socket list in `test_the_kit_is_the_ten_parts_and_three_socket_types`.
+part of `mechanical` also joins the part and socket list in `test_the_kit_is_the_eleven_parts_and_three_socket_types`.
 `MateTests` covers the mate arithmetic and what may mate. The operators are exercised in a real Blender by
 `tests/live/kitbash.py` (placing and re-parameterising) and `tests/live/kitbash_assembly.py` (attach, detach,
-`set_params` on assemblies, boolean and apply).
+`set_params` on assemblies, a braced leg closed by `close`, boolean and apply).

@@ -2,12 +2,12 @@
  "blender": "5.3.0",
  "checks": [
   {
-   "name": "the eight kitbash rows load as host actions with no errors",
+   "name": "the nine kitbash rows load as host actions with no errors",
    "ok": true,
    "detail": null
   },
   {
-   "name": "describe lists ten parts, whole, inside a receipt",
+   "name": "describe lists eleven parts, whole, inside a receipt",
    "ok": true,
    "detail": null
   },
@@ -18,6 +18,11 @@
   },
   {
    "name": "describe changes nothing",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part nozzle: sharp_edge is true on exactly core's sharp edges (0)",
    "ok": true,
    "detail": null
   },
@@ -37,6 +42,11 @@
    "detail": null
   },
   {
+   "name": "place_part tank: sharp_edge is true on exactly core's sharp edges (0)",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "place_part tank: core's faces, a valid mesh, core's flat faces, at the origin",
    "ok": true,
    "detail": null
@@ -48,6 +58,11 @@
   },
   {
    "name": "place_part tank: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part ribbed_cylinder: sharp_edge is true on exactly core's sharp edges (0)",
    "ok": true,
    "detail": null
   },
@@ -67,6 +82,11 @@
    "detail": null
   },
   {
+   "name": "place_part strut: sharp_edge is true on exactly core's sharp edges (0)",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "place_part strut: core's faces, a valid mesh, core's flat faces, at the origin",
    "ok": true,
    "detail": null
@@ -78,6 +98,11 @@
   },
   {
    "name": "place_part strut: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part actuator: sharp_edge is true on exactly core's sharp edges (0)",
    "ok": true,
    "detail": null
   },
@@ -97,6 +122,11 @@
    "detail": null
   },
   {
+   "name": "place_part pipe_fitting: sharp_edge is true on exactly core's sharp edges (0)",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "place_part pipe_fitting: core's faces, a valid mesh, core's flat faces, at the origin",
    "ok": true,
    "detail": null
@@ -108,6 +138,11 @@
   },
   {
    "name": "place_part pipe_fitting: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part radiator_stack: sharp_edge is true on exactly core's sharp edges (0)",
    "ok": true,
    "detail": null
   },
@@ -127,6 +162,11 @@
    "detail": null
   },
   {
+   "name": "place_part vent: sharp_edge is true on exactly core's sharp edges (0)",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "place_part vent: core's faces, a valid mesh, core's flat faces, at the origin",
    "ok": true,
    "detail": null
@@ -138,6 +178,11 @@
   },
   {
    "name": "place_part vent: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part plate: sharp_edge is true on exactly core's sharp edges (0)",
    "ok": true,
    "detail": null
   },
@@ -157,6 +202,11 @@
    "detail": null
   },
   {
+   "name": "place_part reducer: sharp_edge is true on exactly core's sharp edges (48)",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "place_part reducer: core's faces, a valid mesh, core's flat faces, at the origin",
    "ok": true,
    "detail": null
@@ -172,7 +222,32 @@
    "detail": null
   },
   {
-   "name": "ten parts are ten mesh objects",
+   "name": "place_part bracket: sharp_edge is true on exactly core's sharp edges (0)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part bracket: core's faces, a valid mesh, core's flat faces, at the origin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part bracket: a Bevel of the part's width, 2 segments, angle 30, that evaluates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part bracket: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "eleven parts are eleven mesh objects",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the reducer's creases are its two cone rings, 24 edges each at 24 segments, and set_params writes them again: 12 each at 12",
    "ok": true,
    "detail": null
   },
@@ -317,7 +392,7 @@
    "detail": null
   },
   {
-   "name": "exportGltf of all ten parts succeeds",
+   "name": "exportGltf of all eleven parts succeeds",
    "ok": true,
    "detail": null
   }
@@ -337,6 +412,7 @@
   "brokkr_kitbash.report",
   "brokkr_kitbash.attach",
   "brokkr_kitbash.detach",
+  "brokkr_kitbash.close",
   "brokkr_kitbash.boolean",
   "brokkr_kitbash.apply"
  ],
@@ -350,13 +426,17 @@
    ]
   },
   "tank": {
-   "faces": 764,
-   "shells": 6,
+   "faces": 788,
+   "shells": 10,
    "bevel": 0.00176,
    "sockets": [
     "port_a",
     "port_b",
-    "saddle"
+    "saddle",
+    "lug_a",
+    "lug_b",
+    "lug_a_back",
+    "lug_b_back"
    ]
   },
   "ribbed_cylinder": {
@@ -374,7 +454,9 @@
    "bevel": 0.0015,
    "sockets": [
     "end_a",
-    "end_b"
+    "end_a_back",
+    "end_b",
+    "end_b_back"
    ]
   },
   "actuator": {
@@ -383,7 +465,9 @@
    "bevel": 0.0024,
    "sockets": [
     "base",
-    "rod_end"
+    "base_back",
+    "rod_end",
+    "rod_end_back"
    ]
   },
   "pipe_fitting": {
@@ -428,6 +512,16 @@
    "sockets": [
     "big",
     "small"
+   ]
+  },
+  "bracket": {
+   "faces": 64,
+   "shells": 4,
+   "bevel": 0.00168,
+   "sockets": [
+    "mount",
+    "pivot",
+    "pivot_back"
    ]
   }
  },

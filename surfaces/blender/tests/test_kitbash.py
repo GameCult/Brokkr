@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import itertools
 import json
 import math
 import random
@@ -319,7 +320,12 @@ class ShapeTests(unittest.TestCase):
                 (lathe([[1, 0]]), r"shape 0 \(lathe\) profile must be an array of at least 2 \[r, z\] points"),
                 (lathe([[1, 0], [1, 1]], loop=True), r"profile must be an array of at least 3 \[r, z\] points \(it is a loop\)"),
                 (lathe("round"), r"profile must be an array of at least 2"),
-                (lathe([[1, 0], [1, 1, 0]]), r"profile\[1\] must be \[r, z\]"),
+                (lathe([[1, 0], [1, 1, 0]]), r"profile\[1\] must be \[r, z\] or \[r, z, \"sharp\"\]"),
+                (lathe([[1, 0], [1, 1, "soft"], [0.5, 1]]), r"profile\[1\] must be \[r, z\] or \[r, z, \"sharp\"\]"),
+                (lathe([[1, 0], [1, 1, "sharp", 0], [0.5, 1]]), r"profile\[1\] must be \[r, z\] or"),
+                (lathe([[1, 0, "sharp"], [1, 1], [0.5, 1]]), r"profile\[0\] is marked sharp at an end of an open profile"),
+                (lathe([[1, 0], [1, 1], [0.5, 1, "sharp"]]), r"profile\[2\] is marked sharp at an end of an open profile"),
+                (lathe([[1, 0], [1, 1], [0, 1.5, "sharp"]]), r"profile\[2\] is marked sharp at an end"),  # a pole is an end
                 (lathe([[1, 0], 1]), r"profile\[1\] must be \[r, z\]"),
                 (lathe([[1, 0], [1, "q"]]), r"profile\[1\]\[1\]: 'q' names 'q'"),
                 (lathe([[1, 0], [1, 1]], loop=1), r"loop must be true or false"),
@@ -333,9 +339,33 @@ class ShapeTests(unittest.TestCase):
                 (lathe([[1, 1], [1, 0]]), r"shape 0 \(lathe\) profile: list it out along the bottom and up the outside"),
                 (lathe(ring[::-1], loop=True), r"profile: list it out along the bottom and up the outside"),
                 (lathe([[0, 0], [0, 1]]), r"enclose nothing \(signed area 0 in r, z\)"),
+                # flat-profile. Mutant J10 (the tolerance back to 0): the first builds, on an area of 1.6e-17 that is float rounding
+                (lathe([[0.129, 0.686], [1.592, 0.686]]), r"enclose nothing \(signed area \S+e-17 in r, z\)"),
+                (lathe([[1.592, 0.686], [0.129, 0.686]]), r"enclose nothing \(signed area 0 in r, z\)"),
+                (lathe([[0.1, 0.3], [0.7, 0.3]]), r"enclose nothing \(signed area 0 in r, z\)"),
                 (lathe([[1, 0], [1, 1]], segments=2), r"segments is 2\.0: it must be a whole number from 3 to 128")):
             with self.assertRaisesRegex(core.KitError, message):
                 built(shapes)
+
+    def test_a_sharp_point_marks_its_ring_in_every_copy(self):
+        """sharp-points. Mutant J9 (a copy's pairs not offset by the vertices before it): every copy names the first's ring."""
+        n = 8
+        profile = [[0, 0], [0.5, 0.2, "sharp"], [0.5, 0.6], [0.3, 0.8, "sharp"], [0.3, 1.0]]   # a pole first: its ring is one vertex
+        b = built([{"shape": "box", "size": [1, 1, 1]},
+                   {"shape": "repeat", "count": 3, "step": [2, 0, 0], "of": {"shape": "lathe", "profile": profile, "segments": n, "smooth": True}}])
+        each = 1 + 4 * n
+        expected = [[8 + c * each + 1 + i * n + k, 8 + c * each + 1 + i * n + (k + 1) % n] for c in range(3) for i in (0, 2) for k in range(n)]
+        self.assertEqual(b.sharp.tolist(), expected)
+        self.assertEqual((b.sharp.dtype, b.sharp.shape, len(b.V)), (np.int32, (48, 2), 8 + 3 * each))
+        radius = np.linalg.norm(b.V[b.sharp[:, 0]][:, :2] - np.repeat([[0, 0], [2, 0], [4, 0]], 2 * n, axis=0), axis=1)
+        self.assertTrue(np.allclose(radius, np.tile(np.repeat([0.5, 0.3], n), 3), atol=1e-12))  # each pair lies on its own copy's marked ring
+        plain = built([{"shape": "lathe", "profile": [point[:2] for point in profile], "segments": n}, {"shape": "tube", "r0": 1, "r1": 1, "length": 1, "segments": n}])
+        self.assertEqual((plain.sharp.shape, plain.sharp.dtype), ((0, 2), np.int32))
+        self.assertEqual(plain.V.tobytes(), built([{"shape": "lathe", "profile": profile, "segments": n}, {"shape": "tube", "r0": 1, "r1": 1, "length": 1, "segments": n}]).V.tobytes())
+        ring = built([{"shape": "lathe", "loop": True, "segments": n, "profile": [[0.4, 0, "sharp"], [0.6, 0], [0.6, 0.2], [0.4, 0.2, "sharp"]]}])  # a loop has no end
+        self.assertEqual(ring.sharp.tolist(), [[i * n + k, i * n + (k + 1) % n] for i in (0, 3) for k in range(n)])
+        thin = built([{"shape": "lathe", "profile": [[0.5, 0], [0.5, 1e-6]], "segments": n}])  # thin is not flat: 2e-6 of its extent squared
+        self.assertGreater(signed_volume(thin), 0.0)
 
     def test_repeat_around_turns_copies_about_the_axis(self):
         """repeat-around. Mutants K5 (copy k turned k*360/(count+1)) and K6 (center ignored)."""
@@ -415,21 +445,27 @@ class ParamTests(unittest.TestCase):
 
 @unittest.skipIf(np is None, "numpy is not installed")
 class MechanicalKitTests(unittest.TestCase):
-    PARTS = ["nozzle", "tank", "ribbed_cylinder", "strut", "actuator", "pipe_fitting", "radiator_stack", "vent", "plate", "reducer"]
+    PARTS = ["nozzle", "tank", "ribbed_cylinder", "strut", "actuator", "pipe_fitting", "radiator_stack", "vent", "plate", "reducer", "bracket"]
 
     @classmethod
     def setUpClass(cls):
         cls.kit = core.load_kit("mechanical")
 
-    def test_the_kit_is_the_ten_parts_and_three_socket_types(self):
+    def test_the_kit_is_the_eleven_parts_and_three_socket_types(self):
         self.assertEqual(list(self.kit["parts"]), self.PARTS)
         self.assertEqual({k: v["match"] for k, v in self.kit["socketTypes"].items()}, {"flange": "equal", "mount": "fits", "pivot": "equal"})
         self.assertEqual({name: [(s["name"], s["type"]) for s in part["sockets"]] for name, part in self.kit["parts"].items()}, {
-            "nozzle": [("mount", "flange")], "tank": [("port_a", "flange"), ("port_b", "flange"), ("saddle", "mount")],
-            "ribbed_cylinder": [("end_a", "flange"), ("end_b", "flange")], "strut": [("end_a", "pivot"), ("end_b", "pivot")],
-            "actuator": [("base", "pivot"), ("rod_end", "pivot")], "pipe_fitting": [("a", "flange"), ("b", "flange"), ("c", "flange")],
+            "nozzle": [("mount", "flange")],
+            "tank": [("port_a", "flange"), ("port_b", "flange"), ("saddle", "mount"), ("lug_a", "mount"), ("lug_b", "mount"), ("lug_a_back", "mount"), ("lug_b_back", "mount")],
+            "ribbed_cylinder": [("end_a", "flange"), ("end_b", "flange")],
+            "strut": [("end_a", "pivot"), ("end_a_back", "pivot"), ("end_b", "pivot"), ("end_b_back", "pivot")],
+            "actuator": [("base", "pivot"), ("base_back", "pivot"), ("rod_end", "pivot"), ("rod_end_back", "pivot")],
+            "pipe_fitting": [("a", "flange"), ("b", "flange"), ("c", "flange")],
             "radiator_stack": [("base", "mount")], "vent": [("back", "mount")], "plate": [("back", "mount"), ("front", "mount")],
-            "reducer": [("big", "flange"), ("small", "flange")]})
+            "reducer": [("big", "flange"), ("small", "flange")], "bracket": [("mount", "mount"), ("pivot", "pivot"), ("pivot_back", "pivot")]})
+        tank = core.build(self.kit["parts"]["tank"])
+        self.assertEqual(sorted(set(tank.shape.tolist())), [0, 1, 2, 3, 4, 5])  # the straps stay shape 1; the lugs are appended as 4 and 5
+        self.assertEqual((int((tank.shape == 1).sum()), int((tank.shape >= 4).sum())), (2 * 4 * 24, 4 * 6))
 
     def test_every_part_holds_everywhere(self):
         """kit-parts-hold-everywhere. Mutant M8 (flip one socket's z in the kit): no face at that origin faces it."""
@@ -452,11 +488,52 @@ class MechanicalKitTests(unittest.TestCase):
                     self.assertLess(socket_seat(b, socket), 1e-6, f"{name}.{socket['name']} {given}")
                     self.assertGreater(socket["size"], 0.0)
 
+    def test_no_lathe_profile_crosses_itself(self):
+        """profile-simple: closed, outward and positive volume do not see a profile that crosses itself, and core does not
+        check it. Mutant J11 (the nozzle's lip min(2.5*wall, 0.08*length) to 0.2*length): crosses at length 0.25, wall 0.015."""
+        def side(a, b, c):
+            return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+        def cross(a, b, c, d):  # the two segments share a point (touching counts): their boxes overlap and each straddles the other's line
+            if any(max(min(a[x], b[x]), min(c[x], d[x])) > min(max(a[x], b[x]), max(c[x], d[x])) for x in (0, 1)):
+                return False  # also what tells two stretches of one straight line apart (the bell between its hoops)
+            return side(a, b, c) * side(a, b, d) <= 0 and side(c, d, a) * side(c, d, b) <= 0
+
+        self.assertTrue(cross((0, 0), (2, 2), (0, 2), (2, 0)) and cross((0, 0), (2, 0), (1, 0), (1, 1)) and cross((0, 0), (2, 0), (1, 0), (3, 0)))
+        self.assertFalse(cross((0, 0), (2, 0), (0, 1), (2, 1)) or cross((0, 0), (1, 1), (2, 2), (3, 3)) or cross((0, 0), (2, 0), (3, -1), (3, 1)))
+        lathes = 0
+        for name, part in self.kit["parts"].items():
+            found = [s if s["shape"] == "lathe" else s["of"] for s in part["shapes"] if "lathe" in (s["shape"], s.get("of", {}).get("shape"))]
+            rng = random.Random(f"mechanical.{name}")
+            draws = [{p["name"]: p[key] for p in part["params"]} for key in ("default", "min", "max")]
+            for _ in range(16):
+                draws.append({p["name"]: rng.randint(p["min"], p["max"]) if p["type"] == "integer" else rng.uniform(p["min"], p["max"])
+                              for p in part["params"]})
+            draws += [dict(zip([p["name"] for p in part["params"]], corner)) for corner in itertools.product(*[(p["min"], p["max"]) for p in part["params"]])]
+            for lathe in found:
+                lathes += 1
+                for given in draws:
+                    env = core.resolve_params(part, given)
+                    points = [(r.value(env), z.value(env)) for r, z in lathe["profile"]]
+                    segments = list(zip(points, points[1:] + points[:1] if lathe["loop"] else points[1:]))
+                    count = len(segments)
+                    for i in range(count):
+                        for j in range(i + 2, count):
+                            if lathe["loop"] and i == 0 and j == count - 1:
+                                continue  # neighbours round the loop
+                            self.assertFalse(cross(*segments[i], *segments[j]), f"{name} profile segments {i} and {j} at {given}")
+        self.assertEqual(lathes, 6)
+
     def test_extension_moves_the_rod_end_and_nothing_else(self):
         part = self.kit["parts"]["actuator"]
-        short, long = core.build(part, {"extension": 0.0}), core.build(part, {"extension": 0.5})
-        self.assertEqual(short.sockets[0]["matrix"].tolist(), long.sockets[0]["matrix"].tolist())
-        self.assertAlmostEqual(long.sockets[1]["matrix"][2, 3] - short.sockets[1]["matrix"][2, 3], 0.5, places=12)
+        short, long = ({s["name"]: s["matrix"] for s in core.build(part, {"extension": e}).sockets} for e in (0.0, 0.5))
+        for name in ("base", "base_back"):
+            self.assertEqual(short[name].tolist(), long[name].tolist())
+        for name in ("rod_end", "rod_end_back"):
+            moved = long[name] - short[name]
+            self.assertAlmostEqual(moved[2, 3], 0.5, places=12)  # along the part's z
+            moved[2, 3] = 0.0
+            self.assertEqual(float(np.abs(moved).max()), 0.0)
 
     def test_builds_are_deterministic(self):
         """build-deterministic."""
@@ -524,6 +601,96 @@ class MateTests(unittest.TestCase):
         self.assertLess(worst["normal"], self.NORMAL)
         self.assertLess(worst["roll"], self.ROLL)
         self.assertLess(worst["residual"], self.RESIDUAL)
+
+    def test_a_pin_hinges_at_its_roll(self):
+        """pin-hinge. A pivot's z runs along its pin and its y along the part, so two pinned members share the pin's axis
+        and stand the roll apart about it; at roll 0 they line up. Mutant J2 (the strut's end_b with y -z): half a turn off.
+        Bounds are MateTests' own: the readings are the same arithmetic."""
+        parts = self.kit["parts"]
+        strut, ram = core.build(parts["strut"], {"width": 0.09}), core.build(parts["actuator"], {"body_r": 0.06})
+        worst = {"origin": 0.0, "normal": 0.0, "angle": 0.0}
+        for parent_name in ("end_a", "end_a_back", "end_b", "end_b_back"):
+            for child_name in ("base", "base_back", "rod_end", "rod_end_back"):
+                sp, sc = core.joint(parts["strut"], strut, parent_name, parts["actuator"], ram, child_name)
+                self.assertIsNone(core.mate_refusal(self.kit["socketTypes"], sp, sc))
+                self.assertEqual((abs(sp["matrix"][1, 2]), sp["matrix"][2, 1], abs(sc["matrix"][1, 2]), sc["matrix"][2, 1]), (1.0, 1.0, 1.0, 1.0))  # z the pin (the part's y), y the part's z
+                for roll in (0.0, 37.0, -90.0, 150.0):
+                    child = core.mate(sp, sc, roll)  # the strut stands at the identity
+                    pin, there = sp["matrix"][:3, 2], child @ sc["matrix"]
+                    read = math.degrees(math.atan2(np.cross([0.0, 0.0, 1.0], child[:3, 2]) @ pin, child[2, 2]))  # the ram's +z from the strut's, about the pin
+                    worst["origin"] = max(worst["origin"], float(np.abs(sp["matrix"][:3, 3] - there[:3, 3]).max()))
+                    worst["normal"] = max(worst["normal"], float(np.abs(pin + there[:3, 2]).max()))
+                    worst["angle"] = max(worst["angle"], abs((read - roll + 180.0) % 360.0 - 180.0))
+        self.assertLess(worst["origin"], self.ORIGIN)
+        self.assertLess(worst["normal"], self.NORMAL)
+        self.assertLess(worst["angle"], self.ROLL)
+
+    def test_a_bracket_turned_half_pins_on_its_own_plane(self):
+        """bracket-half-turn. A bracket seated on a lug at roll 0 and one seated there at roll 180 put their pivots at one
+        point with normals opposed, because the pivot face lies on the mount's centre plane; so brackets on two lugs, one
+        turned half, face each other across one plane and a brace between them closes. Mutant J1 (the pivot face at
+        x = -ear_t): the two origins stand 2*ear_t apart. Mutant J13 (a lug socket's z flipped) dies in kit-holds."""
+        parts = self.kit["parts"]
+        tank = core.build(parts["tank"], {"radius": 0.3})
+        for given in ({}, {"width": 0.03, "height": 0.3, "ear_t": 0.04, "pin_r": 0.054}):
+            bracket = core.build(parts["bracket"], given)
+            for lug in ("lug_a", "lug_b", "lug_a_back", "lug_b_back"):
+                sp, sc = core.joint(parts["tank"], tank, lug, parts["bracket"], bracket, "mount")
+                self.assertIsNone(core.mate_refusal(self.kit["socketTypes"], sp, sc))
+                pivot = next(s["matrix"] for s in bracket.sockets if s["name"] == "pivot")
+                straight, turned = core.mate(sp, sc, 0.0) @ pivot, core.mate(sp, sc, 180.0) @ pivot
+                self.assertLess(float(np.abs(straight[:3, 3] - turned[:3, 3]).max()), self.ORIGIN)
+                self.assertLess(float(np.abs(straight[:3, 2] + turned[:3, 2]).max()), self.NORMAL)
+                self.assertLess(max(abs(float(straight[:3, 2] @ sp["matrix"][:3, k])) for k in (1, 2)), self.NORMAL)  # the pin runs across the tank: a leg swings in a plane through its axis
+                self.assertAlmostEqual(float((straight[:3, 3] - sp["matrix"][:3, 3]) @ sp["matrix"][:3, 2]), bracket.params["height"], places=12)
+        with_default_tank = core.joint(parts["tank"], core.build(parts["tank"]), "lug_a", parts["bracket"], core.build(parts["bracket"]), "mount")
+        self.assertIn("it is larger", core.mate_refusal(self.kit["socketTypes"], *with_default_tank))  # a lug seats a plate up to 0.3 of the tank's radius
+
+    CLOSED = 2.5e-9    # shipped 2.2e-16; least mutant 0.028 (J1, the bracket's pivot face 2*ear_t off its centre plane); separation 1.1e7
+
+    def brace(self, length, turned=180.0, off=0.0):
+        """(leg world, its rod_end, brace world, its end_b) of a braced leg on a tank's +x lugs: a bracket on lug_b
+        carries an actuator by its base, a bracket on lug_a at roll `turned` carries a strut of this length by end_a,
+        and the two rolls are solved by the law of cosines so the strut's end_b meets the rod's pin."""
+        parts = self.kit["parts"]
+        built = {name: core.build(parts[part], given) for name, part, given in (
+            ("tank", "tank", {"radius": 0.3, "length": 1.2}), ("bracket", "bracket", {}), ("leg", "actuator", {}), ("brace", "strut", {"width": 0.09, "length": length}))}
+        socket = lambda name, key: next(s for s in built[name].sockets if s["name"] == key)  # noqa: E731
+        upper = core.mate(socket("tank", "lug_b"), socket("bracket", "mount"), 0.0)
+        lower = core.mate(socket("tank", "lug_a"), socket("bracket", "mount"), turned)
+        p1, p2 = upper @ socket("bracket", "pivot")["matrix"], lower @ socket("bracket", "pivot")["matrix"]
+        a = socket("leg", "rod_end")["matrix"][2, 3] - socket("leg", "base")["matrix"][2, 3]   # pin to pin along the leg
+        b = socket("brace", "end_b")["matrix"][2, 3] - socket("brace", "end_a")["matrix"][2, 3]
+        d = float(np.linalg.norm(p2[:3, 3] - p1[:3, 3]))
+        along, out = (p2[:3, 3] - p1[:3, 3]) / d, np.array([1.0, 0.0, 0.0])                      # down the tank, and away from it
+        angle = math.acos((a * a + d * d - b * b) / (2 * a * d))                                 # at the upper pin, between the tank and the leg
+        knee = p1[:3, 3] + a * (math.cos(angle) * along + math.sin(angle) * out)
+
+        def roll_to(pin, toward):  # the roll that points a pinned member's axis (its socket's y) from this pin toward a point
+            toward = (toward - pin[:3, 3]) / np.linalg.norm(toward - pin[:3, 3])
+            return math.degrees(math.atan2(np.cross(pin[:3, 1], toward) @ pin[:3, 2], pin[:3, 1] @ toward))
+
+        leg = upper @ core.mate(socket("bracket", "pivot"), socket("leg", "base"), roll_to(p1, knee))
+        strut = lower @ core.mate(socket("bracket", "pivot"), socket("brace", "end_a"), roll_to(p2, knee) + off)
+        return leg, socket("leg", "rod_end"), strut, socket("brace", "end_b")
+
+    def test_a_brace_closes_on_a_leg(self):
+        """closure. A tree states the leg and the brace; the brace's far pin meets the leg's only by the rolls. Mutants J1
+        (the bracket's pivot face at x = -ear_t: the turned bracket pins 2*ear_t off the plane), J3 (closure_residual
+        drops the normal term: a bracket not turned reads 0) and J2."""
+        worst = 0.0
+        for length in (0.9, 1.1, 1.3):
+            worst = max(worst, core.closure_residual(*self.brace(length)))
+            self.assertAlmostEqual(core.closure_residual(*self.brace(length, turned=0.0)), 2.0, places=9)  # not turned: the two pin faces look the same way
+            chord = 2 * (length - 0.081) * math.sin(math.radians(0.5))  # the brace swung 1 degree off: its far pin moves this far, and the residual is the move's largest entry
+            self.assertTrue(chord / math.sqrt(3) - 1e-12 <= core.closure_residual(*self.brace(length, off=1.0)) <= chord + 1e-12)
+        self.assertLess(worst, self.CLOSED)
+        leg, rod_end, strut, end_b = self.brace(1.1)
+        turned = strut @ core._roll(0.0)
+        turned[:3, :3] = strut[:3, :3] @ np.linalg.inv(end_b["matrix"][:3, :3]) @ core._rotation((0.0, 0.0, 77.0)) @ end_b["matrix"][:3, :3]
+        turned[:3, 3] += (strut @ end_b["matrix"])[:3, 3] - (turned @ end_b["matrix"])[:3, 3]
+        self.assertLess(core.closure_residual(leg, rod_end, turned, end_b), self.CLOSED)  # a closure is a pin: any turn about it still meets
+        self.assertGreater(core.residual(leg, rod_end, turned, end_b, 0.0), 0.5)
 
     def test_residual_is_how_far_the_child_stands_from_its_mate(self):
         sp, sc = self.sockets(*self.PAIRS[0])
@@ -598,14 +765,14 @@ class MateTests(unittest.TestCase):
         other = {**parts["pipe_fitting"], "kit": "hydraulic"}
         with self.assertRaisesRegex(core.KitError, "part 'pipe_fitting' is of kit 'hydraulic' and part 'tank' of kit 'mechanical'.*do not mate"):
             core.joint(parts["tank"], tank, "port_b", other, fitting, "a")
-        with self.assertRaisesRegex(core.KitError, "part 'tank' has no socket 'port_c'; its sockets: port_a, port_b, saddle"):
+        with self.assertRaisesRegex(core.KitError, "part 'tank' has no socket 'port_c'; its sockets: port_a, port_b, saddle, lug_a, lug_b, lug_a_back, lug_b_back"):
             core.joint(parts["tank"], tank, "port_c", parts["pipe_fitting"], fitting, "a")
         with self.assertRaisesRegex(core.KitError, "part 'pipe_fitting' has no socket 'd'; its sockets: a, b, c"):
             core.joint(parts["tank"], tank, "port_b", parts["pipe_fitting"], fitting, "d")
 
 
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
-        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.boolean", "brokkr_kitbash.apply"]
+        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.close", "brokkr_kitbash.boolean", "brokkr_kitbash.apply"]
 
 
 class HostFileTests(unittest.TestCase):
@@ -646,10 +813,14 @@ class HostFileTests(unittest.TestCase):
         self.assertEqual(at.validate(attach, host)["roll"], 0)
         self.assertEqual(at.validate({**attach, "roll": -360}, host)["roll"], -360)
         boolean = {**envelope, "action": "brokkr_kitbash.boolean", "object_name": "Tank", "cutter": "Box"}
+        close = {**envelope, "action": "brokkr_kitbash.close", "object_name": "Brace", "socket": "end_b", "other_name": "Leg", "other_socket": "rod_end"}
+        self.assertEqual(at.validate(close, host)["other_socket"], "rod_end")
         self.assertEqual(at.validate(boolean, host)["operation"], "DIFFERENCE")
         for bad in ({**attach, "roll": 360.5}, {**attach, "socket": "a b"}, {**attach, "parent_socket": ""}, {**attach, "matrix": [1, 0, 0]},
                     {**boolean, "operation": "SLICE"}, {**boolean, "solver": "EXACT"}, {**boolean, "cutter": ""},
-                    {**envelope, "action": "brokkr_kitbash.apply"}, {**envelope, "action": "brokkr_kitbash.detach", "object_name": "x" * 64}):
+                    {**envelope, "action": "brokkr_kitbash.apply"}, {**envelope, "action": "brokkr_kitbash.detach", "object_name": "x" * 64},
+                    {**close, "socket": "end b"}, {**close, "other_socket": "x" * 33}, {**close, "other_name": ""}, {**close, "roll": 10},
+                    {k: v for k, v in close.items() if k != "other_socket"}):
             with self.assertRaises(at.IntentInvalid, msg=str(bad)):
                 at.validate(bad, host)
         for row in self.document["actions"][4:]:
@@ -697,6 +868,24 @@ class OwnershipTests(unittest.TestCase):
         writes = re.findall(r'[^\n]*(?:\[ROLL\]|\["kit_roll"\])\s*=(?!=)[^\n]*', source)
         self.assertEqual(writes, ["        child[SOCKET], child[PARENT_SOCKET], child[ROLL] = stated"])
         self.assertIn(writes[0], source.split("class BROKKR_KITBASH_OT_attach")[1].split("class BROKKR_KITBASH_OT_")[0])
+
+    def test_only_close_writes_a_closure(self):
+        """A closure is the closing part's three properties: close assigns them, detach deletes them, nothing else does
+        either, and close assigns nothing that places a part (mutant J4: close seats the part)."""
+        source = self.sources()["__init__.py"]
+        bodies = {body.split("(")[0]: body for body in source.split("class BROKKR_KITBASH_OT_")[1:]}
+        keys = r"(?:CLOSE|CLOSE_TO|CLOSE_TO_SOCKET|\"kit_close_\w+\")"
+        assigned = re.findall(rf"[^\n]*\[{keys}\][^\n=]*=(?!=)[^\n]*", source)
+        self.assertEqual(assigned, ["        obj[CLOSE], obj[CLOSE_TO], obj[CLOSE_TO_SOCKET] = self.socket, other, self.other_socket"])
+        self.assertIn(assigned[0], bodies["close"])
+        deleted = re.findall(r"[^\n]*\(SOCKET, PARENT_SOCKET, ROLL, CLOSE, CLOSE_TO, CLOSE_TO_SOCKET\)[^\n]*\n[^\n]*\n\s*del obj\[key\]", source)
+        self.assertEqual((len(deleted), source.count("del obj["), "del obj[key]" in bodies["detach"]), (1, 1, True))
+        self.assertEqual(source.count("CLOSE_TO]"), 1)  # the one subscript write above; every read goes through .get
+        placing = r"matrix_basis|matrix_world\s*=(?!=)|matrix_parent_inverse|\.parent\s*=(?!=)|\bseat\(|\.location|\.rotation"
+        self.assertIsNone(re.search(placing, bodies["close"]))
+        for text in ("child.matrix_basis = basis", "obj.matrix_world = world", "obj.parent = other", "seat(obj, basis)"):
+            self.assertIsNotNone(re.search(placing, text))
+        self.assertIsNotNone(re.search(placing, bodies["attach"]))
 
     def test_the_patterns_bite(self):
         planted = ("value = eval(text)", "from brokkr_bridge import x", 'modifier.solver = "MANIFOLD"', "cutter.hide_render = True", 'obj["kit_parent"] = parent.name',

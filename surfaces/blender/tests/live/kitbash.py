@@ -1,5 +1,5 @@
 """Live proof, in a background Blender, that the brokkr_kitbash rows are admitted by Brokkr as host actions and that
-the mechanical kit goes through run_intent: describe, place_part for all ten parts, setObjectTransform,
+the mechanical kit goes through run_intent: describe, place_part for all eleven parts, setObjectTransform,
 assignMaterial, set_params, report, the refusals, and exportGltf. Not part of the unittest run: it needs Blender.
 
   blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/kitbash.py -- <out>
@@ -73,15 +73,15 @@ def extent(obj, axis=2):
     return float(co[:, axis].max() - co[:, axis].min())
 
 
-check("the eight kitbash rows load as host actions with no errors", not R["hostErrors"]
+check("the nine kitbash rows load as host actions with no errors", not R["hostErrors"]
       and [r for r in R["hostRows"] if r.startswith("brokkr_kitbash.")] == [f"brokkr_kitbash.{name}" for name in (
-          "place_part", "set_params", "describe", "report", "attach", "detach", "boolean", "apply")], [R["hostErrors"], R["hostRows"]])
+          "place_part", "set_params", "describe", "report", "attach", "detach", "close", "boolean", "apply")], [R["hostErrors"], R["hostRows"]])
 
 # --- describe ---------------------------------------------------------------------------------------------------------
 kit = core.load_kit("mechanical")
 receipt, described = send("brokkr_kitbash.describe")
 names = [p["name"] for p in described["parts"]] if described else []
-check("describe lists ten parts, whole, inside a receipt", receipt["status"] == "accepted" and names == list(kit["parts"]) and len(names) == 10
+check("describe lists eleven parts, whole, inside a receipt", receipt["status"] == "accepted" and names == list(kit["parts"]) and len(names) == 11
       and "[truncated]" not in receipt["hostResult"], [names, len(receipt.get("hostResult") or "")])
 receipt, one = send("brokkr_kitbash.describe", part="actuator")
 check("describe of one part gives its params and its sockets at default params", one and [p["name"] for p in one["parts"]] == ["actuator"]
@@ -100,6 +100,13 @@ for index, name in enumerate(names):
     flat = np.zeros(max(faces, 0), dtype=bool)
     if obj:
         obj.data.attributes["sharp_face"].data.foreach_get("value", flat)
+    crease = obj.data.attributes.get("sharp_edge") if obj else None
+    creased = np.zeros(len(obj.data.edges) if crease else 0, dtype=bool)
+    if crease:
+        crease.data.foreach_get("value", creased)
+    marked = sorted(tuple(sorted(edge.vertices)) for edge, on in zip(obj.data.edges, creased) if on) if crease else None
+    check(f"place_part {name}: sharp_edge is true on exactly core's sharp edges ({len(reference.sharp)})",
+          marked == sorted(tuple(sorted(pair)) for pair in reference.sharp.tolist()), [marked and len(marked), len(reference.sharp)])
     bevel = obj.modifiers.get("Kit Bevel") if obj else None
     evaluated = len(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.polygons) if obj else -1
     placed[name] = report
@@ -114,9 +121,17 @@ for index, name in enumerate(names):
     check(f"place_part {name}: kit, part and every resolved param stored on the object, sockets reported in the part frame", obj is not None
           and obj["kit_kit"] == "mechanical" and obj["kit_part"] == name and json.loads(obj["kit_params"]) == reference.params == report["params"]
           and report["sockets"] == core.socket_rows(reference.sockets), report)
-check("ten parts are ten mesh objects", len(bpy.data.objects) == 10 and all(o.type == "MESH" for o in bpy.data.objects), len(bpy.data.objects))
+check("eleven parts are eleven mesh objects", len(bpy.data.objects) == 11 and all(o.type == "MESH" for o in bpy.data.objects), len(bpy.data.objects))
 
 # --- set_params keeps what is not derived --------------------------------------------------------------------------------
+reducer = bpy.data.objects["P_reducer"]
+send("brokkr_kitbash.set_params", object_name="P_reducer", params="segments=12")
+creased = np.zeros(len(reducer.data.edges), dtype=bool)
+reducer.data.attributes["sharp_edge"].data.foreach_get("value", creased)
+rings = [np.array([reducer.data.vertices[v].co[:] for edge, on in zip(reducer.data.edges, creased) if on for v in edge.vertices])]
+check("the reducer's creases are its two cone rings, 24 edges each at 24 segments, and set_params writes them again: 12 each at 12",
+      len(core.build(kit["parts"]["reducer"]).sharp) == 48 and int(creased.sum()) == 24
+      and sorted(set(np.round(np.linalg.norm(rings[0][:, :2], axis=1), 5).tolist())) == [0.05, 0.12], int(creased.sum()))
 tank = bpy.data.objects["P_tank"]
 send("setObjectTransform", targetObjectName="P_tank", location=[1.0, 2.0, 3.0], rotationEuler=[0.3, -0.2, 0.5], scale=[1.0, 1.0, 1.0])
 send("assignMaterial", targetObjectName="P_tank", materialName="Tank Paint", color=[0.35, 0.35, 0.35])
@@ -225,7 +240,7 @@ receipt, alone = send("brokkr_kitbash.set_params", object_name="P_vent", params=
 check("with the duplicate gone the vent's mesh is its own again and set_params rebuilds it", receipt["status"] == "accepted" and alone
       and alone["params"]["slats"] == 9 and len(bpy.data.objects["P_vent"].data.polygons) == len(core.build(kit["parts"]["vent"], {"slats": 9}).counts), receipt["message"])
 receipt, whole = send("brokkr_kitbash.report")
-check("with scale back at 1 every part reports again", receipt["status"] == "accepted" and whole and len(whole["parts"]) == 10, receipt["message"])
+check("with scale back at 1 every part reports again", receipt["status"] == "accepted" and whole and len(whole["parts"]) == 11, receipt["message"])
 
 # --- export ---------------------------------------------------------------------------------------------------------------
 receipt, _ = send("exportGltf", filepath="kit.glb", extras=False, yUp=True, applyModifiers=True, selection=[f"P_{n}" for n in names])
@@ -234,7 +249,7 @@ meshes = -1
 if glb.is_file():
     blob = glb.read_bytes()
     meshes = len(json.loads(blob[20:20 + int.from_bytes(blob[12:16], "little")]).get("meshes", []))
-check("exportGltf of all ten parts succeeds", receipt["status"] == "accepted" and meshes == 10, [receipt["message"], meshes])
+check("exportGltf of all eleven parts succeeds", receipt["status"] == "accepted" and meshes == 11, [receipt["message"], meshes])
 
 R["placed"] = {name: {"faces": report["faces"], "shells": report["shells"], "bevel": report["bevel"], "sockets": [s["name"] for s in report["sockets"]]}
                for name, report in placed.items() if report}
