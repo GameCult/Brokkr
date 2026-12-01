@@ -8,8 +8,8 @@ rows are checked as in a live session, and each gets a receipt. No CultMesh node
 written to <receipts.json> (default: the recipe's name with .receipts.json) and nowhere else, so nothing here
 shows in a person's Agents panel. This script is the human of its own Blender: it enables the host add-ons the
 recipe names, reloads host actions once, and opens and saves the .blend. It refuses to start unless
-BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS are set, so it never reads or writes a
-person's own Blender folders (docs/install.md).
+BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS are set to folders outside a person's own
+Blender folders and Blender is really using them (tools/private_dirs.py), so it never reads or writes hers.
 
 The recipe:
 
@@ -41,9 +41,11 @@ def fail(message: str) -> None:
 
 
 def main() -> int:
-    for name in ("BLENDER_USER_CONFIG", "BLENDER_USER_EXTENSIONS", "BLENDER_USER_SCRIPTS"):
-        if not os.environ.get(name):
-            fail(f"{name} is not set: run in private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS directories")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import private_dirs
+    refused = private_dirs.refusal(os.environ, os.path.expanduser("~"), lambda kind: bpy.utils.user_resource(kind))
+    if refused:
+        fail(refused)
     arguments = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     if not arguments:
         fail("usage: blender --background --factory-startup --python run_intents.py -- <recipe.json> [<receipts.json>]")
