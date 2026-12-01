@@ -116,6 +116,11 @@ be compared when sockets are mated: `equal` (within 1 percent) or `fits` (the ch
 sits on a flat face of the part whose normal is its `z`; `test_kitbash` checks this for every part of a shipped
 kit at its default, smallest and largest params and at seeded draws between.
 
+A pin joint is a socket whose `z` runs along the pin, with its origin on the pin's end face and its `y` along the
+part. Two such sockets mate face to face on one pin axis, and the roll of the connection is then the hinge
+angle: at 0 the two parts line up, side by side. A pin carries a socket on each of its end faces (`end_a` and
+`end_a_back`), so a part can be pinned from either side, and by both at once.
+
 ## Assembling parts
 
 **A connection** seats one socket of a child part on one socket of a parent part: the two origins together, the
@@ -174,11 +179,12 @@ always Exact with self-intersection on: a kit part is several overlapping closed
 shells cancel where they overlap (the 1.8 m tank with a box cut through a cradle, the pad, a strap and the
 barrel keeps 0.251 m3 with self-intersection and 0.006 m3 without). The cost grows with the shells that
 overlap, so each turned body of the kit is one lathe. What carries from machine to machine is the ratio to the
-same part built as a stack of tubes: 0.31 for the tank (6 shells against 20), 0.33 for the nozzle (9 against
-24) and 0.81 for a pipe fitting (14 against 19). As absolute times, a box cut from a part at its defaults,
-placed through the add-on with its Bevel below the Boolean, evaluated in 0.55 s for the tank, 0.49 s for the
-nozzle and 0.31 s for a pipe fitting on Blender 5.3 on the workstation Starfire (medians of four processes of
-five evaluations); the part pays it each time it is evaluated. Keep live booleans few and
+same part built as a stack of tubes: 0.31 for the tank's turned body (6 shells against 20), 0.33 for the nozzle
+(9 against 24) and 0.81 for a pipe fitting (14 against 19). As absolute times, a box cut from a part at its
+defaults, placed through the add-on with its Bevel below the Boolean, evaluated in 0.50 to 0.55 s for the tank
+(two sessions), 0.49 s for the nozzle and 0.31 s for a pipe fitting on Blender 5.3 on the workstation Starfire
+(medians of four processes of five evaluations). The tank's four lugs, shells 7 to 10, add 1 percent to a cut
+that misses them and 4 percent to one through them. The part pays this each time it is evaluated. Keep live booleans few and
 `apply` them when the shape is settled. `boolean`
 evaluates the part once and reports `evaluated: {faces, volume, nonManifoldEdges}`; `report` never evaluates a
 modifier. The cutter is any other mesh object and is not changed: hide it with `setObjectVisibility`. A cutter
@@ -264,21 +270,22 @@ file holds each report in `hostResult`. `tools/turntable_recipe.py` renders the 
 
 ## The mechanical kit
 
-`kits/mechanical.v0.json`: ten parts, each along +z, with socket types `flange` (equal), `mount` (fits) and
+`kits/mechanical.v0.json`: eleven parts, each along +z, with socket types `flange` (equal), `mount` (fits) and
 `pivot` (equal).
 
 | part | params | sockets |
 | --- | --- | --- |
 | `nozzle` | `throat_r`, `exit_r`, `length`, `wall`, `segments` | `mount` (flange) |
-| `tank` | `radius`, `length`, `segments` | `port_a`, `port_b` (flange), `saddle` (mount) |
+| `tank` | `radius`, `length`, `segments` | `port_a`, `port_b` (flange), `saddle` (mount), `lug_a`, `lug_b`, `lug_a_back`, `lug_b_back` (mount): a lug on each side (+x, and -x for `_back`) of each strap |
 | `ribbed_cylinder` | `radius`, `length`, `ribs`, `rib_depth`, `rib_width`, `segments` | `end_a`, `end_b` (flange) |
-| `strut` | `length`, `width`, `thickness`, `segments` | `end_a`, `end_b` (pivot) |
-| `actuator` | `body_r`, `body_len`, `rod_r`, `extension`, `segments` | `base`, `rod_end` (pivot); `rod_end` moves with `extension` |
+| `strut` | `length`, `width`, `thickness`, `segments` | `end_a`, `end_a_back`, `end_b`, `end_b_back` (pivot): the two end faces of the pin at each end |
+| `actuator` | `body_r`, `body_len`, `rod_r`, `extension`, `segments` | `base`, `base_back`, `rod_end`, `rod_end_back` (pivot); the rod end's two move with `extension` |
 | `pipe_fitting` | `pipe_r`, `run`, `branch`, `flange_r`, `flange_t`, `segments` | `a`, `b`, `c` (flange) |
 | `radiator_stack` | `fins`, `fin_w`, `fin_h`, `fin_t`, `pitch`, `segments` | `base` (mount) |
 | `vent` | `width`, `height`, `depth`, `slats`, `slat_t`, `tilt` | `back` (mount) |
 | `plate` | `width`, `height`, `thickness` | `back`, `front` (mount) |
 | `reducer` | `big_r`, `small_r`, `length`, `flange_t`, `segments` | `big`, `small` (flange) |
+| `bracket` | `pin_r`, `height`, `width`, `ear_t`, `segments` | `mount` (mount), `pivot`, `pivot_back` (pivot) |
 
 `describe` gives the bounds and docs.
 
@@ -289,9 +296,17 @@ three faces `2*pipe_r` (0.06 to 0.14), a nozzle's mount `2*throat_r` (0.08 to 0.
 pipe. A reducer joins the two: its `big` face is `2*big_r` (0.16 to 0.6, a ribbed cylinder's whole range) and
 its `small` face `2*small_r` (0.048 to 0.14): a tank port over that whole range, and a fitting's face only from
 `small_r` 0.03, the smallest pipe. So a chamber hangs in a tank's
-tree as tank, tee, reducer, ribbed cylinder, nozzle. Struts and actuators pin together when `0.6*width` equals
-`0.9*body_r`; both ends of each lie on its own axis, so pinned parts chain in a line. Mounts (`fits`) take any
-part whose seat is no larger than theirs.
+tree as tank, tee, reducer, ribbed cylinder, nozzle. Mounts (`fits`) take any part whose seat is no larger than
+theirs.
+
+Pins: a strut's are `0.6*width` across (0.024 to 0.072), an actuator's `0.9*body_r` (0.045 to 0.108) and a
+bracket's `2*pin_r` (0.024 to 0.108), so a bracket can be sized to either, and a strut pins to an actuator when
+`0.6*width` equals `0.9*body_r`. Pinned parts hinge: the roll is the angle between them. A bracket is how a pin
+meets a flat seat: its `mount` sits on a plate, a saddle or a tank lug (a lug seats a plate up to `0.3*radius`
+wide), and its pin runs across the seat's up axis, so on a tank lug at roll 0 a leg swings in a plane through
+the tank's axis. The bracket's `pivot` face lies on its plate's centre plane, so a bracket on a second lug of
+the same side, turned half (roll 180), pins on the same plane facing the first. An actuator on one and a strut
+on the other then lie in one plane and can meet at a pin: a braced leg.
 
 ## Adding a part or a kit
 
@@ -305,7 +320,7 @@ python -m unittest discover -s surfaces/blender/tests -p "test_kitbash.py" -v
 16 seeded draws, and checks that every shell is closed and wound outward, every socket frame is right-handed and
 seated on a face that faces its `z`, and no build passes 20000 faces. Choose param ranges so every combination
 builds: a `min` or `max` in an expression keeps a derived length positive where two params could cross. A new
-part of `mechanical` also joins the part and socket list in `test_the_kit_is_the_ten_parts_and_three_socket_types`.
+part of `mechanical` also joins the part and socket list in `test_the_kit_is_the_eleven_parts_and_three_socket_types`.
 `MateTests` covers the mate arithmetic and what may mate. The operators are exercised in a real Blender by
 `tests/live/kitbash.py` (placing and re-parameterising) and `tests/live/kitbash_assembly.py` (attach, detach,
 `set_params` on assemblies, boolean and apply).

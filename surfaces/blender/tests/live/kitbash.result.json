@@ -7,7 +7,7 @@
    "detail": null
   },
   {
-   "name": "describe lists ten parts, whole, inside a receipt",
+   "name": "describe lists eleven parts, whole, inside a receipt",
    "ok": true,
    "detail": null
   },
@@ -222,7 +222,27 @@
    "detail": null
   },
   {
-   "name": "ten parts are ten mesh objects",
+   "name": "place_part bracket: sharp_edge is true on exactly core's sharp edges (0)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part bracket: core's faces, a valid mesh, core's flat faces, at the origin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part bracket: a Bevel of the part's width, 2 segments, angle 30, that evaluates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part bracket: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "eleven parts are eleven mesh objects",
    "ok": true,
    "detail": null
   },
@@ -372,7 +392,7 @@
    "detail": null
   },
   {
-   "name": "exportGltf of all ten parts succeeds",
+   "name": "exportGltf of all eleven parts succeeds",
    "ok": true,
    "detail": null
   }
@@ -405,13 +425,17 @@
    ]
   },
   "tank": {
-   "faces": 764,
-   "shells": 6,
+   "faces": 788,
+   "shells": 10,
    "bevel": 0.00176,
    "sockets": [
     "port_a",
     "port_b",
-    "saddle"
+    "saddle",
+    "lug_a",
+    "lug_b",
+    "lug_a_back",
+    "lug_b_back"
    ]
   },
   "ribbed_cylinder": {
@@ -429,7 +453,9 @@
    "bevel": 0.0015,
    "sockets": [
     "end_a",
-    "end_b"
+    "end_a_back",
+    "end_b",
+    "end_b_back"
    ]
   },
   "actuator": {
@@ -438,7 +464,9 @@
    "bevel": 0.0024,
    "sockets": [
     "base",
-    "rod_end"
+    "base_back",
+    "rod_end",
+    "rod_end_back"
    ]
   },
   "pipe_fitting": {
@@ -483,6 +511,16 @@
    "sockets": [
     "big",
     "small"
+   ]
+  },
+  "bracket": {
+   "faces": 64,
+   "shells": 4,
+   "bevel": 0.00168,
+   "sockets": [
+    "mount",
+    "pivot",
+    "pivot_back"
    ]
   }
  },

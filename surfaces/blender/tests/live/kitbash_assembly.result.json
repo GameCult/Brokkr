@@ -404,22 +404,22 @@
  ],
  "hostErrors": [],
  "readings": {
-  "carried": 2.7e-07,
+  "carried": 2.6e-07,
   "cut": 0.25,
   "kept": 1.5e-08,
   "nudged": 0.00032,
-  "roll": 6.3e-06,
-  "seated": 1.5e-07
+  "roll": 6.6e-06,
+  "seated": 2.1e-07
  },
  "tank": {
   "raw": {
-   "faces": 764,
-   "volume": 0.264485537,
+   "faces": 788,
+   "volume": 0.264932753,
    "nonManifoldEdges": 0
   },
   "cut": {
-   "faces": 2250,
-   "volume": 0.250847643,
+   "faces": 2566,
+   "volume": 0.251287573,
    "nonManifoldEdges": 0
   }
  },

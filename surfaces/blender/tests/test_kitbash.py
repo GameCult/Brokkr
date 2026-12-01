@@ -445,21 +445,27 @@ class ParamTests(unittest.TestCase):
 
 @unittest.skipIf(np is None, "numpy is not installed")
 class MechanicalKitTests(unittest.TestCase):
-    PARTS = ["nozzle", "tank", "ribbed_cylinder", "strut", "actuator", "pipe_fitting", "radiator_stack", "vent", "plate", "reducer"]
+    PARTS = ["nozzle", "tank", "ribbed_cylinder", "strut", "actuator", "pipe_fitting", "radiator_stack", "vent", "plate", "reducer", "bracket"]
 
     @classmethod
     def setUpClass(cls):
         cls.kit = core.load_kit("mechanical")
 
-    def test_the_kit_is_the_ten_parts_and_three_socket_types(self):
+    def test_the_kit_is_the_eleven_parts_and_three_socket_types(self):
         self.assertEqual(list(self.kit["parts"]), self.PARTS)
         self.assertEqual({k: v["match"] for k, v in self.kit["socketTypes"].items()}, {"flange": "equal", "mount": "fits", "pivot": "equal"})
         self.assertEqual({name: [(s["name"], s["type"]) for s in part["sockets"]] for name, part in self.kit["parts"].items()}, {
-            "nozzle": [("mount", "flange")], "tank": [("port_a", "flange"), ("port_b", "flange"), ("saddle", "mount")],
-            "ribbed_cylinder": [("end_a", "flange"), ("end_b", "flange")], "strut": [("end_a", "pivot"), ("end_b", "pivot")],
-            "actuator": [("base", "pivot"), ("rod_end", "pivot")], "pipe_fitting": [("a", "flange"), ("b", "flange"), ("c", "flange")],
+            "nozzle": [("mount", "flange")],
+            "tank": [("port_a", "flange"), ("port_b", "flange"), ("saddle", "mount"), ("lug_a", "mount"), ("lug_b", "mount"), ("lug_a_back", "mount"), ("lug_b_back", "mount")],
+            "ribbed_cylinder": [("end_a", "flange"), ("end_b", "flange")],
+            "strut": [("end_a", "pivot"), ("end_a_back", "pivot"), ("end_b", "pivot"), ("end_b_back", "pivot")],
+            "actuator": [("base", "pivot"), ("base_back", "pivot"), ("rod_end", "pivot"), ("rod_end_back", "pivot")],
+            "pipe_fitting": [("a", "flange"), ("b", "flange"), ("c", "flange")],
             "radiator_stack": [("base", "mount")], "vent": [("back", "mount")], "plate": [("back", "mount"), ("front", "mount")],
-            "reducer": [("big", "flange"), ("small", "flange")]})
+            "reducer": [("big", "flange"), ("small", "flange")], "bracket": [("mount", "mount"), ("pivot", "pivot"), ("pivot_back", "pivot")]})
+        tank = core.build(self.kit["parts"]["tank"])
+        self.assertEqual(sorted(set(tank.shape.tolist())), [0, 1, 2, 3, 4, 5])  # the straps stay shape 1; the lugs are appended as 4 and 5
+        self.assertEqual((int((tank.shape == 1).sum()), int((tank.shape >= 4).sum())), (2 * 4 * 24, 4 * 6))
 
     def test_every_part_holds_everywhere(self):
         """kit-parts-hold-everywhere. Mutant M8 (flip one socket's z in the kit): no face at that origin faces it."""
@@ -520,9 +526,14 @@ class MechanicalKitTests(unittest.TestCase):
 
     def test_extension_moves_the_rod_end_and_nothing_else(self):
         part = self.kit["parts"]["actuator"]
-        short, long = core.build(part, {"extension": 0.0}), core.build(part, {"extension": 0.5})
-        self.assertEqual(short.sockets[0]["matrix"].tolist(), long.sockets[0]["matrix"].tolist())
-        self.assertAlmostEqual(long.sockets[1]["matrix"][2, 3] - short.sockets[1]["matrix"][2, 3], 0.5, places=12)
+        short, long = ({s["name"]: s["matrix"] for s in core.build(part, {"extension": e}).sockets} for e in (0.0, 0.5))
+        for name in ("base", "base_back"):
+            self.assertEqual(short[name].tolist(), long[name].tolist())
+        for name in ("rod_end", "rod_end_back"):
+            moved = long[name] - short[name]
+            self.assertAlmostEqual(moved[2, 3], 0.5, places=12)  # along the part's z
+            moved[2, 3] = 0.0
+            self.assertEqual(float(np.abs(moved).max()), 0.0)
 
     def test_builds_are_deterministic(self):
         """build-deterministic."""
@@ -590,6 +601,50 @@ class MateTests(unittest.TestCase):
         self.assertLess(worst["normal"], self.NORMAL)
         self.assertLess(worst["roll"], self.ROLL)
         self.assertLess(worst["residual"], self.RESIDUAL)
+
+    def test_a_pin_hinges_at_its_roll(self):
+        """pin-hinge. A pivot's z runs along its pin and its y along the part, so two pinned members share the pin's axis
+        and stand the roll apart about it; at roll 0 they line up. Mutant J2 (the strut's end_b with y -z): half a turn off.
+        Bounds are MateTests' own: the readings are the same arithmetic."""
+        parts = self.kit["parts"]
+        strut, ram = core.build(parts["strut"], {"width": 0.09}), core.build(parts["actuator"], {"body_r": 0.06})
+        worst = {"origin": 0.0, "normal": 0.0, "angle": 0.0}
+        for parent_name in ("end_a", "end_a_back", "end_b", "end_b_back"):
+            for child_name in ("base", "base_back", "rod_end", "rod_end_back"):
+                sp, sc = core.joint(parts["strut"], strut, parent_name, parts["actuator"], ram, child_name)
+                self.assertIsNone(core.mate_refusal(self.kit["socketTypes"], sp, sc))
+                self.assertEqual((abs(sp["matrix"][1, 2]), sp["matrix"][2, 1], abs(sc["matrix"][1, 2]), sc["matrix"][2, 1]), (1.0, 1.0, 1.0, 1.0))  # z the pin (the part's y), y the part's z
+                for roll in (0.0, 37.0, -90.0, 150.0):
+                    child = core.mate(sp, sc, roll)  # the strut stands at the identity
+                    pin, there = sp["matrix"][:3, 2], child @ sc["matrix"]
+                    read = math.degrees(math.atan2(np.cross([0.0, 0.0, 1.0], child[:3, 2]) @ pin, child[2, 2]))  # the ram's +z from the strut's, about the pin
+                    worst["origin"] = max(worst["origin"], float(np.abs(sp["matrix"][:3, 3] - there[:3, 3]).max()))
+                    worst["normal"] = max(worst["normal"], float(np.abs(pin + there[:3, 2]).max()))
+                    worst["angle"] = max(worst["angle"], abs((read - roll + 180.0) % 360.0 - 180.0))
+        self.assertLess(worst["origin"], self.ORIGIN)
+        self.assertLess(worst["normal"], self.NORMAL)
+        self.assertLess(worst["angle"], self.ROLL)
+
+    def test_a_bracket_turned_half_pins_on_its_own_plane(self):
+        """bracket-half-turn. A bracket seated on a lug at roll 0 and one seated there at roll 180 put their pivots at one
+        point with normals opposed, because the pivot face lies on the mount's centre plane; so brackets on two lugs, one
+        turned half, face each other across one plane and a brace between them closes. Mutant J1 (the pivot face at
+        x = -ear_t): the two origins stand 2*ear_t apart. Mutant J13 (a lug socket's z flipped) dies in kit-holds."""
+        parts = self.kit["parts"]
+        tank = core.build(parts["tank"], {"radius": 0.3})
+        for given in ({}, {"width": 0.03, "height": 0.3, "ear_t": 0.04, "pin_r": 0.054}):
+            bracket = core.build(parts["bracket"], given)
+            for lug in ("lug_a", "lug_b", "lug_a_back", "lug_b_back"):
+                sp, sc = core.joint(parts["tank"], tank, lug, parts["bracket"], bracket, "mount")
+                self.assertIsNone(core.mate_refusal(self.kit["socketTypes"], sp, sc))
+                pivot = next(s["matrix"] for s in bracket.sockets if s["name"] == "pivot")
+                straight, turned = core.mate(sp, sc, 0.0) @ pivot, core.mate(sp, sc, 180.0) @ pivot
+                self.assertLess(float(np.abs(straight[:3, 3] - turned[:3, 3]).max()), self.ORIGIN)
+                self.assertLess(float(np.abs(straight[:3, 2] + turned[:3, 2]).max()), self.NORMAL)
+                self.assertLess(max(abs(float(straight[:3, 2] @ sp["matrix"][:3, k])) for k in (1, 2)), self.NORMAL)  # the pin runs across the tank: a leg swings in a plane through its axis
+                self.assertAlmostEqual(float((straight[:3, 3] - sp["matrix"][:3, 3]) @ sp["matrix"][:3, 2]), bracket.params["height"], places=12)
+        with_default_tank = core.joint(parts["tank"], core.build(parts["tank"]), "lug_a", parts["bracket"], core.build(parts["bracket"]), "mount")
+        self.assertIn("it is larger", core.mate_refusal(self.kit["socketTypes"], *with_default_tank))  # a lug seats a plate up to 0.3 of the tank's radius
 
     def test_residual_is_how_far_the_child_stands_from_its_mate(self):
         sp, sc = self.sockets(*self.PAIRS[0])
@@ -664,7 +719,7 @@ class MateTests(unittest.TestCase):
         other = {**parts["pipe_fitting"], "kit": "hydraulic"}
         with self.assertRaisesRegex(core.KitError, "part 'pipe_fitting' is of kit 'hydraulic' and part 'tank' of kit 'mechanical'.*do not mate"):
             core.joint(parts["tank"], tank, "port_b", other, fitting, "a")
-        with self.assertRaisesRegex(core.KitError, "part 'tank' has no socket 'port_c'; its sockets: port_a, port_b, saddle"):
+        with self.assertRaisesRegex(core.KitError, "part 'tank' has no socket 'port_c'; its sockets: port_a, port_b, saddle, lug_a, lug_b, lug_a_back, lug_b_back"):
             core.joint(parts["tank"], tank, "port_c", parts["pipe_fitting"], fitting, "a")
         with self.assertRaisesRegex(core.KitError, "part 'pipe_fitting' has no socket 'd'; its sockets: a, b, c"):
             core.joint(parts["tank"], tank, "port_b", parts["pipe_fitting"], fitting, "d")

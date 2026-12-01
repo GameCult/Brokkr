@@ -272,7 +272,7 @@ receipt, report = send("brokkr_kitbash.set_params", object_name="Ram", params="e
 back = frame(ram, "base")[:3, 3] - base[:3, 3]
 check("extending an actuator that hangs by its rod seats it again: the rod end stays, the body backs off by the travel",
       reading("seated", seated(ram, "rod_end", strut, "end_b", 0.0)) < SEATED and receipt["status"] == "accepted" and held(report)
-      and reading("carried", np.abs(back - base[:3, 2] * 0.35).max()) < CARRIED, [receipt["message"], connection("Ram"), back.tolist()])
+      and reading("carried", np.abs(back + base[:3, 1] * 0.35).max()) < CARRIED, [receipt["message"], connection("Ram"), back.tolist()])  # a pivot's y is the part's axis
 tip = frame(strut, "end_b")
 receipt, report = send("brokkr_kitbash.set_params", object_name="Lift", params="extension=0.6")
 check("extending the actuator above moves the strut on its rod and the ram below with it", receipt["status"] == "accepted"

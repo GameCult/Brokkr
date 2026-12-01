@@ -47,7 +47,7 @@
   },
   {
    "name": "tank",
-   "doc": "Pressure tank: elliptical domed ends with flanged ports, weld bands, two straps on saddle cradles and a mounting pad.",
+   "doc": "Pressure tank: elliptical domed ends with flanged ports, weld bands, two straps on saddle cradles, a mounting pad, and a mount lug on each side of each strap.",
    "params": [
     {"name": "radius", "type": "number", "min": 0.12, "max": 0.35, "default": 0.22, "doc": "shell radius"},
     {"name": "length", "type": "number", "min": 0.6, "max": 2.0, "default": 0.9, "doc": "port face to port face"},
@@ -67,12 +67,20 @@
       "profile": [["0.97*radius", 0], ["1.035*radius", 0], ["1.035*radius", "0.1*radius"], ["0.97*radius", "0.1*radius"]]}},
     {"shape": "repeat", "count": 2, "step": [0, 0, "0.56*(length-0.98*radius)"], "of":
      {"shape": "box", "size": ["1.3*radius", "0.55*radius", "0.1*radius"], "at": [0, "-0.85*radius", "0.49*radius+0.22*(length-0.98*radius)"]}},
-    {"shape": "box", "size": ["1.5*radius", "0.08*radius", "0.56*(length-0.98*radius)+0.3*radius"], "at": [0, "-1.14*radius", "length/2"]}
+    {"shape": "box", "size": ["1.5*radius", "0.08*radius", "0.56*(length-0.98*radius)+0.3*radius"], "at": [0, "-1.14*radius", "length/2"]},
+    {"shape": "repeat", "count": 2, "step": [0, 0, "0.56*(length-0.98*radius)"], "of":
+     {"shape": "box", "size": ["0.1*radius", "0.35*radius", "0.3*radius"], "at": ["1.07*radius", 0, "0.49*radius+0.22*(length-0.98*radius)"]}},
+    {"shape": "repeat", "count": 2, "step": [0, 0, "0.56*(length-0.98*radius)"], "of":
+     {"shape": "box", "size": ["0.1*radius", "0.35*radius", "0.3*radius"], "at": ["-1.07*radius", 0, "0.49*radius+0.22*(length-0.98*radius)"]}}
    ],
    "sockets": [
     {"name": "port_a", "type": "flange", "size": "0.4*radius", "at": [0, 0, 0], "z": "-z", "y": "+y"},
     {"name": "port_b", "type": "flange", "size": "0.4*radius", "at": [0, 0, "length"], "z": "+z", "y": "+y"},
-    {"name": "saddle", "type": "mount", "size": "1.5*radius", "at": [0, "-1.18*radius", "length/2"], "z": "-y", "y": "+z"}
+    {"name": "saddle", "type": "mount", "size": "1.5*radius", "at": [0, "-1.18*radius", "length/2"], "z": "-y", "y": "+z"},
+    {"name": "lug_a", "type": "mount", "size": "0.3*radius", "at": ["1.12*radius", 0, "0.49*radius+0.22*(length-0.98*radius)"], "z": "+x", "y": "+z"},
+    {"name": "lug_b", "type": "mount", "size": "0.3*radius", "at": ["1.12*radius", 0, "0.49*radius+0.78*(length-0.98*radius)"], "z": "+x", "y": "+z"},
+    {"name": "lug_a_back", "type": "mount", "size": "0.3*radius", "at": ["-1.12*radius", 0, "0.49*radius+0.22*(length-0.98*radius)"], "z": "-x", "y": "+z"},
+    {"name": "lug_b_back", "type": "mount", "size": "0.3*radius", "at": ["-1.12*radius", 0, "0.49*radius+0.78*(length-0.98*radius)"], "z": "-x", "y": "+z"}
    ]
   },
   {
@@ -107,7 +115,7 @@
   },
   {
    "name": "strut",
-   "doc": "Structural strut: an I-beam with web stiffeners between two pinned end blocks.",
+   "doc": "Structural strut: an I-beam with web stiffeners between two end blocks, each on a cross pin; a socket on each end face of each pin.",
    "params": [
     {"name": "length", "type": "number", "min": 0.3, "max": 2.0, "default": 0.8, "doc": "end face to end face"},
     {"name": "width", "type": "number", "min": 0.04, "max": 0.12, "default": 0.08, "doc": "flange width (x)"},
@@ -127,13 +135,15 @@
      {"shape": "box", "size": ["0.9*width", "0.7*thickness", "0.08*width"], "at": [0, 0, "0.9*width+(length-1.8*width)/4"]}}
    ],
    "sockets": [
-    {"name": "end_a", "type": "pivot", "size": "0.6*width", "at": [0, 0, 0], "z": "-z", "y": "+y"},
-    {"name": "end_b", "type": "pivot", "size": "0.6*width", "at": [0, 0, "length"], "z": "+z", "y": "+y"}
+    {"name": "end_a", "type": "pivot", "size": "0.6*width", "at": [0, "0.85*thickness", "0.45*width"], "z": "+y", "y": "+z"},
+    {"name": "end_a_back", "type": "pivot", "size": "0.6*width", "at": [0, "-0.85*thickness", "0.45*width"], "z": "-y", "y": "+z"},
+    {"name": "end_b", "type": "pivot", "size": "0.6*width", "at": [0, "0.85*thickness", "length-0.45*width"], "z": "+y", "y": "+z"},
+    {"name": "end_b_back", "type": "pivot", "size": "0.6*width", "at": [0, "-0.85*thickness", "length-0.45*width"], "z": "-y", "y": "+z"}
    ]
   },
   {
    "name": "actuator",
-   "doc": "Tie-rod hydraulic cylinder: pinned base eye, square caps, barrel, ports, and a rod with its eye; extension moves rod_end.",
+   "doc": "Tie-rod hydraulic cylinder: base eye and rod eye each on a cross pin with a socket on each end face, square caps, barrel, ports; extension moves the rod eye.",
    "params": [
     {"name": "body_r", "type": "number", "min": 0.05, "max": 0.12, "default": 0.06, "doc": "barrel radius"},
     {"name": "body_len", "type": "number", "min": 0.2, "max": 1.0, "default": 0.4, "doc": "barrel length between caps"},
@@ -160,8 +170,10 @@
     {"shape": "tube", "r0": "0.45*body_r", "r1": "0.45*body_r", "length": "1.3*body_r", "segments": "segments", "smooth": true, "rot": [-90, 0, 0], "at": [0, "-0.65*body_r", "3.8*body_r+body_len+extension"]}
    ],
    "sockets": [
-    {"name": "base", "type": "pivot", "size": "0.9*body_r", "at": [0, 0, 0], "z": "-z", "y": "+y"},
-    {"name": "rod_end", "type": "pivot", "size": "0.9*body_r", "at": [0, 0, "4.5*body_r+body_len+extension"], "z": "+z", "y": "+y"}
+    {"name": "base", "type": "pivot", "size": "0.9*body_r", "at": [0, "0.65*body_r", "0.8*body_r"], "z": "+y", "y": "+z"},
+    {"name": "base_back", "type": "pivot", "size": "0.9*body_r", "at": [0, "-0.65*body_r", "0.8*body_r"], "z": "-y", "y": "+z"},
+    {"name": "rod_end", "type": "pivot", "size": "0.9*body_r", "at": [0, "0.65*body_r", "3.8*body_r+body_len+extension"], "z": "+y", "y": "+z"},
+    {"name": "rod_end_back", "type": "pivot", "size": "0.9*body_r", "at": [0, "-0.65*body_r", "3.8*body_r+body_len+extension"], "z": "-y", "y": "+z"}
    ]
   },
   {
@@ -295,6 +307,29 @@
    "sockets": [
     {"name": "big", "type": "flange", "size": "2*big_r", "at": [0, 0, 0], "z": "-z", "y": "+y"},
     {"name": "small", "type": "flange", "size": "2*small_r", "at": [0, 0, "length"], "z": "+z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "bracket",
+   "doc": "Lug bracket: a square foot plate and one ear carrying a pin. The ear's pin face lies on the plate's centre plane, so a second bracket turned half about its mount pins on the same plane, facing the first.",
+   "params": [
+    {"name": "pin_r", "type": "number", "min": 0.012, "max": 0.054, "default": 0.027, "doc": "pin radius"},
+    {"name": "height", "type": "number", "min": 0.08, "max": 0.3, "default": 0.1, "doc": "mount face to pin axis"},
+    {"name": "width", "type": "number", "min": 0.03, "max": 0.3, "default": 0.09, "doc": "foot plate side"},
+    {"name": "ear_t", "type": "number", "min": 0.006, "max": 0.04, "default": 0.014, "doc": "ear thickness (x)"},
+    {"name": "segments", "type": "integer", "min": 8, "max": 48, "default": 24, "doc": "sides of the rounds"}
+   ],
+   "bevel": "0.12*min(ear_t,0.25*width)",
+   "shapes": [
+    {"shape": "box", "size": ["width", "width", "0.2*min(width,height)"], "at": [0, 0, "0.1*min(width,height)"]},
+    {"shape": "box", "size": ["ear_t", "2.6*pin_r", "height-0.2*min(width,height)"], "at": ["-0.5*ear_t", 0, "0.5*height+0.1*min(width,height)"]},
+    {"shape": "tube", "r0": "1.3*pin_r", "r1": "1.3*pin_r", "length": "ear_t", "segments": "segments", "smooth": true, "rot": [0, 90, 0], "at": ["-ear_t", 0, "height"]},
+    {"shape": "tube", "r0": "pin_r", "r1": "pin_r", "length": "0.6*pin_r", "segments": "segments", "smooth": true, "rot": [0, 90, 0], "at": ["-ear_t-0.6*pin_r", 0, "height"]}
+   ],
+   "sockets": [
+    {"name": "mount", "type": "mount", "size": "width", "at": [0, 0, 0], "z": "-z", "y": "+y"},
+    {"name": "pivot", "type": "pivot", "size": "2*pin_r", "at": [0, 0, "height"], "z": "+x", "y": "+z"},
+    {"name": "pivot_back", "type": "pivot", "size": "2*pin_r", "at": ["-ear_t-0.6*pin_r", 0, "height"], "z": "-x", "y": "+z"}
    ]
   }
  ]
