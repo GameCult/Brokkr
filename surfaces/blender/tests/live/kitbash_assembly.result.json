@@ -1,0 +1,372 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "the eight kitbash rows load as host actions with no errors",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a part nobody attached reports connection null and baked false",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "attach parents the nozzle to the tee under an identity parent inverse and stores the three properties",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "attach seats the nozzle's mount on the tee's c: origins together, normals opposed, rolled 37 degrees",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "attach reports the child: its connection holds, and its sockets are the seated world frames",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "report shows the same connection",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "attach of the tee to the tank's port carries the nozzle with it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: sockets of different types",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: flanges of different sizes",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a parent socket a child is on",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a parent socket the parent is attached by",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a loop through a grandchild",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a child that has a parent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a part to itself",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a socket the parent does not have",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a socket the child does not have",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a child that is not a kit part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a parent that is not a kit part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: detach of a part that is not attached",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a child socket one of its own children is on",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a second nozzle attaches to the tee's free socket, rolled -90",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params doubling the tank's length moves the tee and both nozzles by the port's displacement, and nothing turns",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "after it every connection holds",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params that breaks the part's own connection",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params that breaks a child's connection",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params on the tee keeps its own seat and moves each nozzle with its socket",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "extending an actuator that hangs by its rod seats it again: the rod end stays, the body backs off by the travel",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "extending the actuator above moves the strut on its rod and the ram below with it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectTransform on an attached child shows in its report: holds false, with the residual",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: attach of a drifted child, which still has its parent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params on its parent seats it again",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params on the drifted child itself seats it again",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a parent inverse that is not the identity does not hold, wherever the child stands",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and set_params on the parent writes the identity back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectParent clearing an attached child's parent shows as a connection with no parent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params on a part whose connection has no parent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params on a part parented to something that is not a kit part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "detach clears what is left of it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "detach leaves the tee where it stood, with no parent and no connection",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and the nozzle stays attached to the tee",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the freed tee attaches by another socket to the tank's other port",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "boolean adds a Boolean modifier above the Bevel: Exact, self-intersection on, difference, the cutter its object",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "boolean reports the evaluated mesh, with less volume than the uncut tank and no non-manifold edge",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the cut tank shows the tank's two material slots and no other",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "boolean leaves the cutter as it was",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a cutter that already cuts the part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: the part as its own cutter",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a cutter that does not exist",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a cutter that is not a mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: boolean on a mesh that is not a kit part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params on the cut tank rebuilds it under the live Boolean, and the tee stays on its port",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: apply on a mesh that is not a kit part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "apply makes the evaluated mesh the tank's mesh: the same faces and volume, no modifiers, one mesh datablock of the old name",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "apply keeps the material slots exactly, and faces of both materials",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "apply marks the part baked and keeps what it is",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params on a baked part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: apply on a baked part with no modifiers left",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a baked part still reports its sockets where its params put them, and what is attached to it still holds",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a new part attaches to a baked one",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "two cutters stack in the order they came, both above the Bevel",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: apply on a mesh a linked duplicate shares",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "apply on a part with no material slot leaves it with none (Blender's Boolean shows it with one empty slot)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a baked part is cut and baked again; a cutter that has a material brings it after the part's own slots, on the faces it made",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a vent that fits attaches to the baked plate's front",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a loop of two",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a part larger than the seat",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "readings": {
+  "carried": 2.7e-07,
+  "kept": 1.5e-08,
+  "roll": 6.3e-06,
+  "seated": 1.5e-07
+ },
+ "tank": {
+  "raw": {
+   "faces": 740,
+   "volume": 0.264901065,
+   "nonManifoldEdges": 0
+  },
+  "cut": {
+   "faces": 2337,
+   "volume": 0.25387923,
+   "nonManifoldEdges": 0
+  }
+ },
+ "plate": {
+  "raw": {
+   "faces": 44,
+   "volume": 0.002056141,
+   "nonManifoldEdges": 0
+  },
+  "slot": {
+   "faces": 504,
+   "volume": 0.001448832,
+   "nonManifoldEdges": 0
+  },
+  "slotAndHole": {
+   "faces": 558,
+   "volume": 0.001411154,
+   "nonManifoldEdges": 0
+  }
+ },
+ "ok": true
+}

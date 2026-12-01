@@ -1,0 +1,446 @@
+"""Live proof, in a background Blender, of brokkr_kitbash assembly through run_intent: attach and its refusals,
+set_params seating a part and the parts attached to it again, drift and how it is cleared, detach, boolean (Exact,
+self-intersection on, above the Bevel) on two targets, and apply. Not part of the unittest run: it needs Blender.
+
+  blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/kitbash_assembly.py -- <out>
+
+Run it with private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS directories (it refuses
+without them). <out> is an absolute path; writes <out>.result.json and exits 1 when a check failed.
+
+An Exact Boolean costs about a second a part and evaluation, so only two parts are ever cut here (the tank and
+one plate). Bounds follow lodur:ruling:deterministic-bound-margin: each sits at the geometric mean of the shipped
+worst reading and the least claimed mutant's, both written beside it; the result file carries the readings.
+"""
+import importlib.util
+import json
+import math
+import os
+import sys
+import tempfile
+import types
+from pathlib import Path
+
+import bmesh
+import bpy
+import numpy as np
+
+SURFACE = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(SURFACE / "tools"))
+import private_dirs  # noqa: E402
+
+_refused = private_dirs.refusal(os.environ, os.path.expanduser("~"), lambda kind: bpy.utils.user_resource(kind))
+if _refused:
+    raise SystemExit(_refused)
+OUT = sys.argv[sys.argv.index("--") + 1]
+if not Path(OUT).is_absolute():
+    raise SystemExit(f"{OUT!r} is not an absolute path")
+package = types.ModuleType("brokkr_bridge")
+package.__path__ = [str(SURFACE / "brokkr_bridge")]
+sys.modules["brokkr_bridge"] = package
+from brokkr_bridge import blender_target as bt  # noqa: E402
+
+import addon_utils  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("brokkr_kitbash_core_reference", SURFACE / "brokkr_kitbash" / "core.py")
+core = importlib.util.module_from_spec(spec)  # core as the unit tests load it: the frames every reading here is taken against
+spec.loader.exec_module(core)
+
+sys.path.append(str(SURFACE))
+bpy.ops.wm.read_factory_settings(use_empty=True)
+for module in ("brokkr_mesh_polish", "brokkr_kitbash"):
+    addon_utils.enable(module, default_set=True)
+target = bt.BrokkrBlenderTarget(bpy)
+WORK = Path(tempfile.mkdtemp(prefix="brokkr-kitbash-assembly-"))
+target.configure_action_dirs("", str(WORK))
+target.reload_host_actions()
+R = {"blender": bpy.app.version_string, "checks": [], "hostErrors": target.host_actions()[1], "readings": {}}
+COUNT = [0]
+kit = core.load_kit("mechanical")
+# Metres (or a difference of unit vectors) between where a seated socket is and where its mate puts it, read from
+# the two world matrices. Shipped worst 1.5e-07 (float32 matrices, parts a few metres from the origin); least
+# claimed mutant 0.22 (A8, a part not seated again after its own extension changed); separation 1.5e6.
+SEATED = 1.8e-4
+# Metres between how far a part moved and how far the socket that carries it moved. Shipped worst 2.7e-07; least
+# claimed mutant 0.84 (A7, attached children not seated again); separation 3.1e6.
+CARRIED = 4.8e-4
+# Degrees between the roll read from the two world frames and the roll asked for. Shipped worst 6.3e-06; least
+# claimed mutant 74 (A2, roll sign reversed, at roll 37); separation 1.2e7.
+ROLL = 2.2e-2
+# Largest entry of matrix_world after detach minus before. Shipped worst 1.5e-08; least claimed mutant 2.9
+# (A10, detach drops the world matrix); separation 1.9e8.
+KEPT = 2.1e-4
+# Cubic metres left of the 1.8 m tank (its 20 shells as one solid) with a 0.3 m box cut from its wall. Shipped
+# 0.2539; least claimed mutant 0.0079 (A11, self-intersection off: overlapping shells cancel); separation 32.
+CUT = 0.045
+
+
+def check(name, ok, detail=None):
+    R["checks"].append({"name": name, "ok": bool(ok), "detail": None if ok else detail})  # what was seen, when it was not what was promised
+
+
+def reading(name, value):
+    R["readings"][name] = max(R["readings"].get(name, 0.0), float(value))
+    return float(value)
+
+
+def send(action, **fields):
+    COUNT[0] += 1
+    receipt = target.run_intent(bpy.context, {"commandId": f"live-{COUNT[0]}", "requestedBy": "test/driver", "action": action, **fields})
+    result = None
+    if receipt.get("hostResult"):
+        try:
+            result = json.loads(receipt["hostResult"])
+        except ValueError:
+            result = None
+    print("SEND", action, receipt["status"], str(receipt["message"])[:300], flush=True)
+    return receipt, result
+
+
+def place(name, part, params="", location=None, rotation=None):
+    send("brokkr_kitbash.place_part", part=part, object_name=name, params=params)
+    if location is not None:
+        send("setObjectTransform", targetObjectName=name, location=location, rotationEuler=rotation or [0.0, 0.0, 0.0])
+    return bpy.data.objects[name]
+
+
+def frame(obj, socket):
+    """A socket's world frame, from the object's matrix_world and core's build of its stored params."""
+    built = core.build(core.part(kit, obj["kit_part"]), json.loads(obj["kit_params"]))
+    return np.array(obj.matrix_world, dtype=np.float64) @ next(s["matrix"] for s in built.sockets if s["name"] == socket)
+
+
+def seated(child, socket, parent, parent_socket, roll=None):
+    """How far a child's socket is from seated on its parent's: origins apart, or normals not opposed. With a roll,
+    also records the degrees between it and the roll read from the two frames."""
+    a, b = frame(parent, parent_socket), frame(child, socket)
+    if roll is not None:
+        read = math.degrees(math.atan2(np.cross(a[:3, 1], b[:3, 1]) @ a[:3, 2], a[:3, 1] @ b[:3, 1]))
+        reading("roll", abs((read - roll + 180.0) % 360.0 - 180.0))
+    return max(float(np.abs(a[:3, 3] - b[:3, 3]).max()), float(np.abs(a[:3, 2] + b[:3, 2]).max()))
+
+
+def connection(name):
+    receipt, report = send("brokkr_kitbash.report", object_name=name)
+    return report["parts"][0]["connection"] if report else {"error": receipt["message"]}
+
+
+def holds(name, parent, socket, parent_socket, roll=0.0):
+    found = connection(name) or {}
+    return found == {**found, "parent": parent, "socket": socket, "parentSocket": parent_socket, "roll": roll, "holds": True} \
+        and found.get("residual", 1.0) <= 1e-5, found
+
+
+def held(report):
+    """An attach or set_params report whose connection holds."""
+    return bool(report and report.get("connection") and report["connection"]["holds"] and report["connection"]["residual"] <= 1e-5)
+
+
+def scene_state():
+    return {o.name: (o.parent and o.parent.name, np.round(np.array(o.matrix_basis), 6).tolist(), np.round(np.array(o.matrix_parent_inverse), 6).tolist(),
+                     {k: o[k] for k in sorted(o.keys()) if k.startswith("kit_")}, [(m.name, m.type) for m in o.modifiers],
+                     o.data.name if o.type == "MESH" else None, len(o.data.polygons) if o.type == "MESH" else None,
+                     [s.material and s.material.name for s in o.material_slots], o.hide_render)
+            for o in bpy.data.objects}, sorted(m.name for m in bpy.data.meshes)
+
+
+def refused(label, action, fields, expected):
+    state = scene_state()
+    receipt, _ = send(action, **fields)
+    check(f"refused, scene unchanged: {label}", receipt["status"] != "accepted" and expected in str(receipt["message"]) and scene_state() == state,
+          [receipt["status"], receipt["message"]])
+
+
+def measure(mesh):
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    row = {"faces": len(bm.faces), "volume": round(bm.calc_volume(signed=True), 9), "nonManifoldEdges": sum(1 for e in bm.edges if not e.is_manifold)}
+    bm.free()
+    return row
+
+
+def evaluated(obj):
+    """(faces, volume, non-manifold edges, material slot names) of the object with its modifiers, read here and not through the add-on."""
+    shown = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    row = measure(shown.to_mesh())
+    shown.to_mesh_clear()
+    return row, [m.name if m else None for m in shown.data.materials]
+
+
+rows = [row["name"] for row in target.host_actions()[0] if row["name"].startswith("brokkr_kitbash.")]
+check("the eight kitbash rows load as host actions with no errors", not R["hostErrors"] and rows == [f"brokkr_kitbash.{n}" for n in (
+    "place_part", "set_params", "describe", "report", "attach", "detach", "boolean", "apply")], [R["hostErrors"], rows])
+
+# --- attach -------------------------------------------------------------------------------------------------------------
+tank = place("Tank", "tank", location=[1.0, 2.0, 3.0], rotation=[0.3, -0.2, 0.5])                 # port size 0.088
+tee = place("Tee", "pipe_fitting", "pipe_r=0.044", location=[-2.0, 0.5, 1.0], rotation=[1.1, 0.4, -0.7])
+nozzle = place("Nozzle", "nozzle", "throat_r=0.044", location=[0.0, 4.0, 0.0])
+spare = place("Spare", "nozzle", "throat_r=0.044", location=[0.0, 6.0, 0.0])
+wide = place("Wide", "nozzle", location=[0.0, 8.0, 0.0])                                          # throat 0.07: flange size 0.14
+radiator = place("Radiator", "radiator_stack", location=[0.0, 10.0, 0.0])
+send("createObject", objectType="MESH", name="Plain", location=[0.0, 12.0, 0.0], size=0.3)
+receipt, report = send("brokkr_kitbash.report", object_name="Tank")
+check("a part nobody attached reports connection null and baked false", report and report["parts"][0]["connection"] is None
+      and report["parts"][0]["baked"] is False, report)
+
+receipt, report = send("brokkr_kitbash.attach", object_name="Nozzle", socket="mount", parent_name="Tee", parent_socket="c", roll=37.0)
+check("attach parents the nozzle to the tee under an identity parent inverse and stores the three properties", receipt["status"] == "accepted"
+      and nozzle.parent == tee and np.array_equal(np.array(nozzle.matrix_parent_inverse), np.eye(4))
+      and (nozzle["kit_socket"], nozzle["kit_parent_socket"], nozzle["kit_roll"]) == ("mount", "c", 37.0)
+      and sorted(k for k in nozzle.keys() if k.startswith("kit_")) == ["kit_kit", "kit_params", "kit_parent_socket", "kit_part", "kit_roll", "kit_socket"],
+      [receipt["message"], dict(nozzle.items())])
+gap = reading("seated", seated(nozzle, "mount", tee, "c", 37.0))
+check("attach seats the nozzle's mount on the tee's c: origins together, normals opposed, rolled 37 degrees", gap < SEATED and R["readings"]["roll"] < ROLL, dict(R["readings"]))
+check("attach reports the child: its connection holds, and its sockets are the seated world frames", report
+      and report["connection"] == {**report["connection"], "parent": "Tee", "socket": "mount", "parentSocket": "c", "roll": 37.0, "holds": True}
+      and report["connection"]["residual"] <= 1e-5 and report["object"] == "Nozzle"
+      and np.abs(np.array(report["sockets"][0]["matrix"]) - frame(nozzle, "mount")).max() < 2e-6, report)
+check("report shows the same connection", holds("Nozzle", "Tee", "mount", "c", 37.0)[0], connection("Nozzle"))
+receipt, report = send("brokkr_kitbash.attach", object_name="Tee", socket="a", parent_name="Tank", parent_socket="port_b")
+check("attach of the tee to the tank's port carries the nozzle with it", receipt["status"] == "accepted" and held(report) and report["connection"]["roll"] == 0.0 and reading("seated", seated(tee, "a", tank, "port_b", 0.0)) < SEATED
+      and reading("seated", seated(nozzle, "mount", tee, "c", 37.0)) < SEATED and R["readings"]["roll"] < ROLL
+      and holds("Nozzle", "Tee", "mount", "c", 37.0)[0], [receipt["message"], R["readings"]])
+
+refused("sockets of different types", "brokkr_kitbash.attach", {"object_name": "Radiator", "socket": "base", "parent_name": "Tee", "parent_socket": "b"},
+        "'Radiator' on 'Tee': socket 'base' (mount, size 0.15) and parent socket 'b' (flange, size 0.088) are of different types")
+refused("flanges of different sizes", "brokkr_kitbash.attach", {"object_name": "Wide", "socket": "mount", "parent_name": "Tee", "parent_socket": "b"},
+        "mate at equal sizes")
+refused("a parent socket a child is on", "brokkr_kitbash.attach", {"object_name": "Spare", "socket": "mount", "parent_name": "Tee", "parent_socket": "c"},
+        "Socket 'c' of 'Tee' is occupied (by 'Nozzle')")
+refused("a parent socket the parent is attached by", "brokkr_kitbash.attach", {"object_name": "Spare", "socket": "mount", "parent_name": "Tee", "parent_socket": "a"},
+        "Socket 'a' of 'Tee' is occupied (by 'Tank')")
+refused("a loop through a grandchild", "brokkr_kitbash.attach", {"object_name": "Tank", "socket": "port_a", "parent_name": "Nozzle", "parent_socket": "mount"},
+        "'Nozzle' is below 'Tank'")
+refused("a child that has a parent", "brokkr_kitbash.attach", {"object_name": "Nozzle", "socket": "mount", "parent_name": "Tee", "parent_socket": "b"},
+        "'Nozzle' has a parent, 'Tee'")
+refused("a part to itself", "brokkr_kitbash.attach", {"object_name": "Tank", "socket": "port_a", "parent_name": "Tank", "parent_socket": "port_b"},
+        "cannot be attached to itself")
+refused("a socket the parent does not have", "brokkr_kitbash.attach", {"object_name": "Spare", "socket": "mount", "parent_name": "Tee", "parent_socket": "d"},
+        "'Spare' on 'Tee': kit 'mechanical' part 'pipe_fitting' has no socket 'd'; its sockets: a, b, c")
+refused("a socket the child does not have", "brokkr_kitbash.attach", {"object_name": "Spare", "socket": "throat", "parent_name": "Tee", "parent_socket": "b"},
+        "part 'nozzle' has no socket 'throat'")
+refused("a child that is not a kit part", "brokkr_kitbash.attach", {"object_name": "Plain", "socket": "a", "parent_name": "Tee", "parent_socket": "b"},
+        "'Plain' is not a kit part")
+refused("a parent that is not a kit part", "brokkr_kitbash.attach", {"object_name": "Spare", "socket": "mount", "parent_name": "Plain", "parent_socket": "b"},
+        "'Plain' is not a kit part")
+refused("detach of a part that is not attached", "brokkr_kitbash.detach", {"object_name": "Spare"}, "'Spare' is not attached")
+send("brokkr_kitbash.detach", object_name="Tee")
+send("setObjectTransform", targetObjectName="Tee", location=[-2.0, 0.5, 1.0], rotationEuler=[1.1, 0.4, -0.7])
+refused("a child socket one of its own children is on", "brokkr_kitbash.attach", {"object_name": "Tee", "socket": "c", "parent_name": "Tank", "parent_socket": "port_b"},
+        "Socket 'c' of 'Tee' is occupied (by 'Nozzle')")
+send("brokkr_kitbash.attach", object_name="Tee", socket="a", parent_name="Tank", parent_socket="port_b")
+receipt, report = send("brokkr_kitbash.attach", object_name="Spare", socket="mount", parent_name="Tee", parent_socket="b", roll=-90.0)
+check("a second nozzle attaches to the tee's free socket, rolled -90", receipt["status"] == "accepted" and held(report)
+      and reading("seated", seated(spare, "mount", tee, "b", -90.0)) < SEATED and R["readings"]["roll"] < ROLL, [receipt["message"], R["readings"]])
+
+# --- set_params seats what is attached again ----------------------------------------------------------------------------------
+was = {name: np.array(bpy.data.objects[name].matrix_world) for name in ("Tank", "Tee", "Nozzle", "Spare")}
+receipt, report = send("brokkr_kitbash.set_params", object_name="Tank", params="length=1.8")
+moved = {name: np.array(bpy.data.objects[name].matrix_world) - was[name] for name in was}
+port = np.array(tank.matrix_world)[:3, :3] @ [0.0, 0.0, 0.9]  # where port_b went: 0.9 along the tank's own z
+check("set_params doubling the tank's length moves the tee and both nozzles by the port's displacement, and nothing turns",
+      receipt["status"] == "accepted" and np.abs(moved["Tank"]).max() == 0.0
+      and all(reading("carried", np.abs(moved[n][:3, 3] - port).max()) < CARRIED and np.abs(moved[n][:3, :3]).max() < 1e-6 for n in ("Tee", "Nozzle", "Spare")),
+      [receipt["message"], {n: m[:3, 3].tolist() for n, m in moved.items()}, port.tolist()])
+check("after it every connection holds", holds("Tee", "Tank", "a", "port_b")[0] and holds("Nozzle", "Tee", "mount", "c", 37.0)[0]
+      and holds("Spare", "Tee", "mount", "b", -90.0)[0] and reading("seated", seated(tee, "a", tank, "port_b")) < SEATED
+      and reading("seated", seated(nozzle, "mount", tee, "c")) < SEATED, [connection("Tee"), connection("Nozzle"), connection("Spare")])
+refused("set_params that breaks the part's own connection", "brokkr_kitbash.set_params", {"object_name": "Tee", "params": "pipe_r=0.06"},
+        "'Tee' on 'Tank': socket 'a' (flange, size 0.12) and parent socket 'port_b' (flange, size 0.088)")
+refused("set_params that breaks a child's connection", "brokkr_kitbash.set_params", {"object_name": "Tank", "params": "radius=0.3"},
+        "'Tee' on 'Tank': socket 'a' (flange, size 0.088) and parent socket 'port_b' (flange, size 0.12)")
+receipt, report = send("brokkr_kitbash.set_params", object_name="Tee", params="branch=0.4; run=0.6")
+check("set_params on the tee keeps its own seat and moves each nozzle with its socket", receipt["status"] == "accepted" and held(report)
+      and reading("seated", seated(tee, "a", tank, "port_b")) < SEATED and reading("seated", seated(nozzle, "mount", tee, "c", 37.0)) < SEATED
+      and reading("seated", seated(spare, "mount", tee, "b", -90.0)) < SEATED and holds("Nozzle", "Tee", "mount", "c", 37.0)[0]
+      and holds("Spare", "Tee", "mount", "b", -90.0)[0] and R["readings"]["roll"] < ROLL, [receipt["message"], R["readings"]])
+
+# a strut hangs from one actuator's rod, and a second actuator hangs from the strut by its own rod
+lift = place("Lift", "actuator", location=[4.0, 0.0, 0.0], rotation=[0.2, 0.9, -0.4])              # pivot size 0.054
+strut = place("Strut", "strut", "width=0.09")
+ram = place("Ram", "actuator")
+send("brokkr_kitbash.attach", object_name="Strut", socket="end_a", parent_name="Lift", parent_socket="rod_end", roll=90.0)
+send("brokkr_kitbash.attach", object_name="Ram", socket="rod_end", parent_name="Strut", parent_socket="end_b")
+base = frame(ram, "base")
+receipt, report = send("brokkr_kitbash.set_params", object_name="Ram", params="extension=0.5")
+back = frame(ram, "base")[:3, 3] - base[:3, 3]
+check("extending an actuator that hangs by its rod seats it again: the rod end stays, the body backs off by the travel",
+      reading("seated", seated(ram, "rod_end", strut, "end_b", 0.0)) < SEATED and receipt["status"] == "accepted" and held(report)
+      and reading("carried", np.abs(back - base[:3, 2] * 0.35).max()) < CARRIED, [receipt["message"], connection("Ram"), back.tolist()])
+tip = frame(strut, "end_b")
+receipt, report = send("brokkr_kitbash.set_params", object_name="Lift", params="extension=0.6")
+check("extending the actuator above moves the strut on its rod and the ram below with it", receipt["status"] == "accepted"
+      and holds("Strut", "Lift", "end_a", "rod_end", 90.0)[0] and holds("Ram", "Strut", "rod_end", "end_b")[0]
+      and reading("seated", seated(strut, "end_a", lift, "rod_end", 90.0)) < SEATED
+      and reading("carried", np.abs(frame(strut, "end_b")[:3, 3] - tip[:3, 3] - np.array(lift.matrix_world)[:3, 2] * 0.45).max()) < CARRIED,
+      [receipt["message"], connection("Strut"), connection("Ram")])
+
+# --- drift and detach ---------------------------------------------------------------------------------------------------------
+send("setObjectTransform", targetObjectName="Nozzle", location=[0.25, 0.0, 0.0])
+found = connection("Nozzle") or {}
+check("setObjectTransform on an attached child shows in its report: holds false, with the residual", found.get("holds") is False and found["parent"] == "Tee"
+      and found["residual"] > 0.1, found)
+refused("attach of a drifted child, which still has its parent", "brokkr_kitbash.attach",
+        {"object_name": "Nozzle", "socket": "mount", "parent_name": "Tee", "parent_socket": "c"}, "'Nozzle' has a parent, 'Tee'")
+send("brokkr_kitbash.set_params", object_name="Tee", params="run=0.6")
+check("set_params on its parent seats it again", holds("Nozzle", "Tee", "mount", "c", 37.0)[0] and reading("seated", seated(nozzle, "mount", tee, "c", 37.0)) < SEATED,
+      connection("Nozzle"))
+send("setObjectTransform", targetObjectName="Nozzle", rotationEuler=[0.0, 0.5, 0.0])
+drifted = connection("Nozzle") or {}
+send("brokkr_kitbash.set_params", object_name="Nozzle", params="exit_r=0.3")
+check("set_params on the drifted child itself seats it again", drifted.get("holds") is False and holds("Nozzle", "Tee", "mount", "c", 37.0)[0]
+      and reading("seated", seated(nozzle, "mount", tee, "c", 37.0)) < SEATED, [drifted, connection("Nozzle")])
+nozzle.matrix_parent_inverse = nozzle.matrix_basis.inverted()  # as parenting by hand in the viewport leaves it; the basis below keeps the nozzle where it is
+nozzle.matrix_basis = nozzle.matrix_basis @ nozzle.matrix_basis
+bpy.context.view_layer.update()
+found = connection("Nozzle") or {}
+check("a parent inverse that is not the identity does not hold, wherever the child stands", found.get("holds") is False and found["residual"] <= 1e-5
+      and seated(nozzle, "mount", tee, "c") < SEATED, found)
+send("brokkr_kitbash.set_params", object_name="Tee", params="run=0.6")
+check("and set_params on the parent writes the identity back", holds("Nozzle", "Tee", "mount", "c", 37.0)[0]
+      and np.array_equal(np.array(nozzle.matrix_parent_inverse), np.eye(4)), connection("Nozzle"))
+send("setObjectParent", targetObjectName="Spare", parentObjectName="")
+found = connection("Spare")
+check("setObjectParent clearing an attached child's parent shows as a connection with no parent", found and found == {**found, "parent": None, "holds": False, "residual": None}, found)
+refused("set_params on a part whose connection has no parent", "brokkr_kitbash.set_params", {"object_name": "Spare", "params": "exit_r=0.3"},
+        "'Spare' states a connection and has no parent")
+send("setObjectParent", targetObjectName="Spare", parentObjectName="Plain")
+found = connection("Spare") or {}
+refused("set_params on a part parented to something that is not a kit part", "brokkr_kitbash.set_params", {"object_name": "Spare", "params": "exit_r=0.3"},
+        "'Plain' is not a kit part")
+receipt, report = send("brokkr_kitbash.detach", object_name="Spare")
+check("detach clears what is left of it", found.get("holds") is False and found.get("parent") == "Plain" and receipt["status"] == "accepted" and spare.parent is None
+      and report and report["connection"] is None and not [k for k in spare.keys() if k in ("kit_socket", "kit_parent_socket", "kit_roll")], [found, report])
+
+before = {name: np.array(bpy.data.objects[name].matrix_world) for name in ("Tee", "Nozzle")}
+receipt, report = send("brokkr_kitbash.detach", object_name="Tee")
+check("detach leaves the tee where it stood, with no parent and no connection", receipt["status"] == "accepted" and tee.parent is None
+      and report and report["connection"] is None and sorted(k for k in tee.keys() if k.startswith("kit_")) == ["kit_kit", "kit_params", "kit_part"]
+      and reading("kept", max(np.abs(np.array(bpy.data.objects[n].matrix_world) - before[n]).max() for n in before)) < KEPT, [receipt["message"], R["readings"]])
+check("and the nozzle stays attached to the tee", nozzle.parent == tee and holds("Nozzle", "Tee", "mount", "c", 37.0)[0], connection("Nozzle"))
+send("brokkr_kitbash.attach", object_name="Tee", socket="b", parent_name="Tank", parent_socket="port_a", roll=180.0)
+check("the freed tee attaches by another socket to the tank's other port", holds("Tee", "Tank", "b", "port_a", 180.0)[0]
+      and reading("seated", seated(tee, "b", tank, "port_a", 180.0)) < SEATED and R["readings"]["roll"] < ROLL, connection("Tee"))
+
+# --- boolean: the tank, with two material slots -----------------------------------------------------------------------------------
+send("assignMaterial", targetObjectName="Tank", materialName="Tank Paint", color=[0.35, 0.35, 0.35])
+send("assignMaterial", targetObjectName="Tank", materialName="Strap Steel", color=[0.2, 0.2, 0.2])
+tank_built = core.build(kit["parts"]["tank"], json.loads(tank["kit_params"]))
+STRAPS = sorted(set(tank_built.shape.tolist()))[-1]
+tank.data.polygons.foreach_set("material_index", np.where(tank_built.shape == STRAPS, 1, 0).astype(np.int32))
+side = np.array(tank.matrix_world) @ [0.24, 0.0, 0.9, 1.0]  # on the barrel's wall, halfway along
+send("createObject", objectType="MESH", name="Box", location=side[:3].tolist(), size=0.3)
+box = bpy.data.objects["Box"]
+box_was = (box.hide_render, box.hide_viewport, len(box.data.polygons), [m.name for m in box.modifiers], box.parent)
+raw = measure(tank.data)
+receipt, cut = send("brokkr_kitbash.boolean", object_name="Tank", cutter="Box")
+modifier = tank.modifiers.get("Kit Boolean Box")
+check("boolean adds a Boolean modifier above the Bevel: Exact, self-intersection on, difference, the cutter its object",
+      receipt["status"] == "accepted" and [m.name for m in tank.modifiers] == ["Kit Boolean Box", "Kit Bevel"] and modifier is not None and modifier.type == "BOOLEAN"
+      and (modifier.solver, modifier.use_self, modifier.operation, modifier.operand_type, modifier.object) == ("EXACT", True, "DIFFERENCE", "OBJECT", box),
+      [receipt["message"], [m.name for m in tank.modifiers]])
+shown, shown_slots = evaluated(tank)
+check("boolean reports the evaluated mesh, with less volume than the uncut tank and no non-manifold edge", cut and cut["evaluated"] == shown
+      and CUT < cut["evaluated"]["volume"] < raw["volume"] - 0.005 and cut["evaluated"]["nonManifoldEdges"] == 0
+      and cut["booleans"] == [{"cutter": "Box", "operation": "DIFFERENCE"}] and cut["faces"] == len(tank.data.polygons) == raw["faces"],
+      [cut and cut["evaluated"], shown, raw])
+R["tank"] = {"raw": raw, "cut": cut and cut["evaluated"]}
+check("the cut tank shows the tank's two material slots and no other", shown_slots == ["Tank Paint", "Strap Steel"] and modifier is not None and modifier.material_mode == "TRANSFER", shown_slots)
+check("boolean leaves the cutter as it was", (box.hide_render, box.hide_viewport, len(box.data.polygons), [m.name for m in box.modifiers], box.parent) == box_was
+      and "kit_part" not in box, box_was)
+refused("a cutter that already cuts the part", "brokkr_kitbash.boolean", {"object_name": "Tank", "cutter": "Box", "operation": "UNION"},
+        "'Box' is already the object of a Boolean on 'Tank'")
+refused("the part as its own cutter", "brokkr_kitbash.boolean", {"object_name": "Tank", "cutter": "Tank"}, "cannot cut itself")
+refused("a cutter that does not exist", "brokkr_kitbash.boolean", {"object_name": "Tank", "cutter": "Nothing"}, "No mesh object named 'Nothing'")
+send("createObject", objectType="EMPTY", name="Marker")
+refused("a cutter that is not a mesh", "brokkr_kitbash.boolean", {"object_name": "Tank", "cutter": "Marker"}, "No mesh object named 'Marker'")
+refused("boolean on a mesh that is not a kit part", "brokkr_kitbash.boolean", {"object_name": "Plain", "cutter": "Box"}, "'Plain' is not a kit part")
+receipt, report = send("brokkr_kitbash.set_params", object_name="Tank", params="segments=16")
+resized, _ = evaluated(tank)
+check("set_params on the cut tank rebuilds it under the live Boolean, and the tee stays on its port", receipt["status"] == "accepted"
+      and [m.name for m in tank.modifiers] == ["Kit Boolean Box", "Kit Bevel"] and tank.modifiers["Kit Boolean Box"].object == box
+      and len(tank.data.polygons) == len(core.build(kit["parts"]["tank"], report["params"]).counts) != raw["faces"]
+      and CUT < resized["volume"] < measure(tank.data)["volume"] - 0.005 and holds("Tee", "Tank", "b", "port_a", 180.0)[0], [receipt["message"], resized])
+
+# --- apply ------------------------------------------------------------------------------------------------------------------------
+refused("apply on a mesh that is not a kit part", "brokkr_kitbash.apply", {"object_name": "Plain"}, "'Plain' is not a kit part")
+slots = [s.material and s.material.name for s in tank.material_slots]
+shown, shown_slots = evaluated(tank)
+index = np.zeros(len(tank.data.polygons), dtype=np.int32)
+tank.data.polygons.foreach_get("material_index", index)
+mesh_name, meshes = tank.data.name, len(bpy.data.meshes)
+sockets_before = send("brokkr_kitbash.report", object_name="Tank")[1]["parts"][0]["sockets"]
+receipt, baked = send("brokkr_kitbash.apply", object_name="Tank")
+after = np.zeros(len(tank.data.polygons), dtype=np.int32)
+tank.data.polygons.foreach_get("material_index", after)
+check("apply makes the evaluated mesh the tank's mesh: the same faces and volume, no modifiers, one mesh datablock of the old name",
+      receipt["status"] == "accepted" and baked and {k: baked[k] for k in ("faces", "volume", "nonManifoldEdges")} == shown == measure(tank.data)
+      and len(tank.modifiers) == 0 and tank.data.name == mesh_name and len(bpy.data.meshes) == meshes and baked["cutters"] == ["Box"], [receipt["message"], baked, shown])
+check("apply keeps the material slots exactly, and faces of both materials", slots == shown_slots == ["Tank Paint", "Strap Steel"]
+      and [s.material and s.material.name for s in tank.material_slots] == slots and [m and m.name for m in tank.data.materials] == slots
+      and index.max() == 1 and sorted(set(after.tolist())) == [0, 1], [slots, [m and m.name for m in tank.data.materials], sorted(set(after.tolist()))])
+check("apply marks the part baked and keeps what it is", tank.get("kit_baked") is True and baked and baked["baked"] is True and tank["kit_part"] == "tank"
+      and json.loads(tank["kit_params"])["segments"] == 16, dict(tank.items()))
+refused("set_params on a baked part", "brokkr_kitbash.set_params", {"object_name": "Tank", "params": "length=1.0"}, "'Tank' is baked")
+refused("apply on a baked part with no modifiers left", "brokkr_kitbash.apply", {"object_name": "Tank"}, "'Tank' has no modifiers to apply")
+receipt, report = send("brokkr_kitbash.report", object_name="Tank")
+check("a baked part still reports its sockets where its params put them, and what is attached to it still holds", report and report["parts"][0]["baked"] is True
+      and report["parts"][0]["sockets"] == sockets_before and report["parts"][0]["faces"] == baked["faces"] and holds("Tee", "Tank", "b", "port_a", 180.0)[0]
+      and holds("Nozzle", "Tee", "mount", "c", 37.0)[0], report)
+receipt, report = send("brokkr_kitbash.attach", object_name="Radiator", socket="base", parent_name="Tank", parent_socket="saddle")
+check("a new part attaches to a baked one", receipt["status"] == "accepted" and held(report)
+      and reading("seated", seated(radiator, "base", tank, "saddle", 0.0)) < SEATED, receipt["message"])
+
+# --- the second target: a plate with no material slot, cut twice ----------------------------------------------------------------------
+plate = place("Plate", "plate", location=[0.0, -3.0, 0.0])
+send("createObject", objectType="MESH", name="Slot", location=[0.1, -3.0, 0.0], size=0.1)
+send("createObject", objectType="MESH", name="Hole", location=[-0.1, -3.0, 0.0], size=0.05)
+receipt, first = send("brokkr_kitbash.boolean", object_name="Plate", cutter="Slot")
+receipt, second = send("brokkr_kitbash.boolean", object_name="Plate", cutter="Hole")
+check("two cutters stack in the order they came, both above the Bevel", receipt["status"] == "accepted"
+      and [m.name for m in plate.modifiers] == ["Kit Boolean Slot", "Kit Boolean Hole", "Kit Bevel"]
+      and second["booleans"] == [{"cutter": "Slot", "operation": "DIFFERENCE"}, {"cutter": "Hole", "operation": "DIFFERENCE"}]
+      and second["evaluated"]["volume"] < first["evaluated"]["volume"] and first["evaluated"]["nonManifoldEdges"] == second["evaluated"]["nonManifoldEdges"] == 0
+      and all(m.use_self and m.solver == "EXACT" for m in plate.modifiers if m.type == "BOOLEAN"),
+      [[m.name for m in plate.modifiers], first and first["evaluated"], second and second["evaluated"]])
+R["plate"] = {"raw": measure(plate.data), "slot": first and first["evaluated"], "slotAndHole": second and second["evaluated"]}
+twin = plate.copy()
+twin.name = "Plate_twin"
+bpy.context.scene.collection.objects.link(twin)
+refused("apply on a mesh a linked duplicate shares", "brokkr_kitbash.apply", {"object_name": "Plate"}, "shares its mesh 'Plate' with 1 other user(s): baking it")
+bpy.data.objects.remove(twin)
+shown, shown_slots = evaluated(plate)
+receipt, baked = send("brokkr_kitbash.apply", object_name="Plate")
+check("apply on a part with no material slot leaves it with none (Blender's Boolean shows it with one empty slot)", receipt["status"] == "accepted"
+      and shown_slots == [None] and len(plate.data.materials) == 0 and len(plate.material_slots) == 0 and baked["cutters"] == ["Slot", "Hole"]
+      and {k: baked[k] for k in ("faces", "volume", "nonManifoldEdges")} == shown, [shown_slots, len(plate.data.materials), len(plate.material_slots), baked])
+send("assignMaterial", targetObjectName="Plate", materialName="Plate Paint", color=[0.35, 0.35, 0.35])
+send("createObject", objectType="MESH", name="Boss", location=[0.0, -3.0, 0.1], size=0.06)
+send("assignMaterial", targetObjectName="Boss", materialName="Boss Brass", color=[0.6, 0.5, 0.2])
+send("setObjectTransform", targetObjectName="Boss", location=[0.0, -3.0, 0.02])
+receipt, third = send("brokkr_kitbash.boolean", object_name="Plate", cutter="Boss", operation="UNION")
+shown, shown_slots = evaluated(plate)
+receipt, baked = send("brokkr_kitbash.apply", object_name="Plate")
+used = np.zeros(len(plate.data.polygons), dtype=np.int32)
+plate.data.polygons.foreach_get("material_index", used)
+check("a baked part is cut and baked again; a cutter that has a material brings it after the part's own slots, on the faces it made",
+      receipt["status"] == "accepted" and third["booleans"] == [{"cutter": "Boss", "operation": "UNION"}] and third["baked"] is True
+      and third["evaluated"]["volume"] > R["plate"]["slotAndHole"]["volume"] and shown_slots == ["Plate Paint", "Boss Brass"]
+      and [m and m.name for m in plate.data.materials] == ["Plate Paint", "Boss Brass"] and sorted(set(used.tolist())) == [0, 1]
+      and len(plate.modifiers) == 0, [third and third["evaluated"], shown_slots, [m and m.name for m in plate.data.materials], sorted(set(used.tolist()))])
+vent = place("Vent", "vent", "width=0.2; height=0.15")
+receipt, report = send("brokkr_kitbash.attach", object_name="Vent", socket="back", parent_name="Plate", parent_socket="front")
+check("a vent that fits attaches to the baked plate's front", receipt["status"] == "accepted" and held(report)
+      and reading("seated", seated(vent, "back", plate, "front", 0.0)) < SEATED, receipt["message"])
+refused("a loop of two", "brokkr_kitbash.attach", {"object_name": "Plate", "socket": "back", "parent_name": "Vent", "parent_socket": "back"},
+        "'Vent' is below 'Plate'")
+big = place("Big", "vent", "width=0.8; height=0.6")
+refused("a part larger than the seat", "brokkr_kitbash.attach", {"object_name": "Big", "socket": "back", "parent_name": "Plate", "parent_socket": "back"},
+        "are mount sockets, where the child fits the parent: it is larger")
+
+R["ok"] = all(c["ok"] for c in R["checks"])
+R["readings"] = {name: float(f"{value:.2g}") for name, value in sorted(R["readings"].items())}
+Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")
+for c in R["checks"]:
+    print("CHECK", "ok  " if c["ok"] else "FAIL", c["name"], "" if c["ok"] else c["detail"], flush=True)
+print("READINGS", R["readings"], flush=True)
+sys.exit(0 if R["ok"] else 1)

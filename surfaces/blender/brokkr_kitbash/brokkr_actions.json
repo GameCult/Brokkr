@@ -45,7 +45,7 @@
     },
     {
       "name": "brokkr_kitbash.set_params",
-      "doc": "Change params of a placed kit part and rebuild its mesh in place; transform, parent, modifiers and materials stay. Refuses a mesh another object shares and a scaled part. Reports as place_part.",
+      "doc": "Change params of a placed kit part and rebuild its mesh in place; modifiers and materials stay, and its connection and the parts attached to it are seated again. Refuses a change that breaks a connection, a baked part, a mesh another object shares and a scaled part. Reports as place_part.",
       "changesScene": true,
       "editModeSafe": false,
       "result": "brokkr_mesh_polish_result",
@@ -93,7 +93,7 @@
     },
     {
       "name": "brokkr_kitbash.report",
-      "doc": "Placed kit parts as the scene has them: kit, part, params, faces, shells and each socket's world 4x4. Refuses a part scaled in the world: resize with set_params.",
+      "doc": "Placed kit parts as the scene has them: kit, part, params, faces, shells, each socket's world 4x4, the connection (parent, sockets, roll, residual, holds) and baked. Evaluates no modifier. Refuses a part scaled in the world: resize with set_params.",
       "changesScene": false,
       "editModeSafe": true,
       "result": "brokkr_mesh_polish_result",
@@ -104,6 +104,124 @@
           "maxLength": 63,
           "default": "",
           "doc": "empty: every object that is a kit part"
+        }
+      ]
+    },
+    {
+      "name": "brokkr_kitbash.attach",
+      "doc": "Seat a socket of a kit part on a socket of another part of its kit and parent it there: origins together, normals opposed. Refuses sockets of different types or sizes that do not match, an occupied socket, a child that has a parent, and a loop. Reports the child with its connection.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "the child: the part that moves"
+        },
+        {
+          "name": "socket",
+          "type": "string",
+          "required": true,
+          "chars": "id",
+          "minLength": 1,
+          "maxLength": 32,
+          "doc": "the child's socket; brokkr_kitbash.report lists a part's sockets"
+        },
+        {
+          "name": "parent_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "the part it is attached to"
+        },
+        {
+          "name": "parent_socket",
+          "type": "string",
+          "required": true,
+          "chars": "id",
+          "minLength": 1,
+          "maxLength": 32,
+          "doc": "the parent's socket"
+        },
+        {
+          "name": "roll",
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360,
+          "default": 0,
+          "doc": "degrees about the parent socket's normal, right-handed; at 0 the two sockets' up axes line up"
+        }
+      ]
+    },
+    {
+      "name": "brokkr_kitbash.detach",
+      "doc": "Clear a kit part's connection: it keeps its place in the world and loses its parent; parts attached to it stay attached to it.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63
+        }
+      ]
+    },
+    {
+      "name": "brokkr_kitbash.boolean",
+      "doc": "Cut a kit part with another mesh object through a live Boolean modifier (Exact, self-intersection on) above its Bevel. Evaluates the part once, about a second: reports the result's faces, volume and non-manifold edges. The cutter is not changed; hide it with setObjectVisibility.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "the kit part that is cut"
+        },
+        {
+          "name": "cutter",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "any other mesh object"
+        },
+        {
+          "name": "operation",
+          "type": "string",
+          "enum": [
+            "DIFFERENCE",
+            "UNION",
+            "INTERSECT"
+          ],
+          "default": "DIFFERENCE"
+        }
+      ]
+    },
+    {
+      "name": "brokkr_kitbash.apply",
+      "doc": "Bake a kit part: its mesh becomes its evaluated mesh, every modifier goes, material slots stay, and it is marked baked (set_params then refuses it). Sockets and connections stay. Refuses a part with no modifiers and a mesh another object shares.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63
         }
       ]
     }

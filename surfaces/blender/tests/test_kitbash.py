@@ -2,7 +2,7 @@
 corner of its params, and the host action file against Brokkr's own checker.
 
 Run: python3 -m unittest discover -s surfaces/blender/tests -v     (needs numpy; skipped without it)
-The operators are exercised in a real Blender by tests/live/kitbash.py.
+The operators are exercised in a real Blender by tests/live/kitbash.py and tests/live/kitbash_assembly.py.
 
 Bounds follow lodur:ruling:deterministic-bound-margin: a deterministic reading is exact here, so each assertion is
 the built value, and each names the mutant it kills.
@@ -389,6 +389,111 @@ class MechanicalKitTests(unittest.TestCase):
         self.assertEqual(described["parts"][0]["params"][0], {"name": "radius", "type": "number", "min": 0.12, "max": 0.35, "default": 0.22, "doc": "shell radius"})
 
 
+@unittest.skipIf(np is None, "numpy is not installed")
+class MateTests(unittest.TestCase):
+    """core.mate, residual, mate_refusal and joint. The four bounds sit at the geometric mean of the shipped worst
+    reading and the least claimed mutant's (lodur:ruling:deterministic-bound-margin); a shipped reading of exactly
+    0 is taken as one float step (2.2e-16; 2.8e-14 degrees for the roll, which is read through a sum with 180)."""
+    PAIRS = [("pipe_fitting", {}, "c", "nozzle", {"throat_r": 0.05}, "mount"), ("pipe_fitting", {}, "b", "tank", {"radius": 0.25}, "port_b"),
+             ("strut", {"width": 0.09}, "end_b", "actuator", {"body_r": 0.06}, "rod_end"), ("tank", {}, "saddle", "radiator_stack", {}, "base"),
+             ("plate", {}, "front", "vent", {"width": 0.2, "height": 0.15}, "back")]
+    ORIGIN = 6.2e-8    # shipped 8.9e-16; least mutant 4.36 (the child socket's inverse replaced by its transpose); separation 4.9e15
+    NORMAL = 2.1e-8    # shipped 0; least mutant 1.974 (A1, FLIP dropped); separation above 8e15
+    ROLL = 2.2e-6      # degrees. shipped 0; least mutant 180 (A2, roll sign reversed, at roll -90); separation above 6e15
+    RESIDUAL = 4.2e-8  # shipped 8.9e-16; least mutant 1.999 (A1 and A2 both); separation 2.2e15
+
+    @classmethod
+    def setUpClass(cls):
+        cls.kit = core.load_kit("mechanical")
+
+    def sockets(self, parent, parent_params, parent_socket, child, child_params, child_socket):
+        parts = self.kit["parts"]
+        return core.joint(parts[parent], core.build(parts[parent], parent_params), parent_socket,
+                          parts[child], core.build(parts[child], child_params), child_socket)
+
+    def test_a_mated_child_sits_on_the_parent_socket_at_its_roll(self):
+        """mate-math, read from the two world frames and not through core.residual. Mutants A1 (FLIP dropped: the
+        normals agree instead of opposing) and A2 (roll sign reversed)."""
+        rng = random.Random("mate")
+        worst = {"origin": 0.0, "normal": 0.0, "roll": 0.0, "residual": 0.0}
+        for pair in self.PAIRS:
+            sp, sc = self.sockets(*pair)
+            self.assertIsNone(core.mate_refusal(self.kit["socketTypes"], sp, sc), pair)
+            for _ in range(4):
+                world = np.eye(4)
+                world[:3, :3] = core._rotation([rng.uniform(-180, 180) for _ in range(3)])
+                world[:3, 3] = [rng.uniform(-5, 5) for _ in range(3)]
+                for roll in (0.0, 37.0, -90.0, 180.0):
+                    child = world @ core.mate(sp, sc, roll)
+                    a, b = world @ sp["matrix"], child @ sc["matrix"]
+                    read = math.degrees(math.atan2(np.cross(a[:3, 1], b[:3, 1]) @ a[:3, 2], a[:3, 1] @ b[:3, 1]))  # the child's y from the parent's, about the parent's z
+                    worst["origin"] = max(worst["origin"], float(np.abs(a[:3, 3] - b[:3, 3]).max()))
+                    worst["normal"] = max(worst["normal"], float(np.abs(a[:3, 2] + b[:3, 2]).max()))
+                    worst["roll"] = max(worst["roll"], abs((read - roll + 180.0) % 360.0 - 180.0))
+                    worst["residual"] = max(worst["residual"], core.residual(world, sp, child, sc, roll))
+                    self.assertLess(np.abs(child[:3, :3].T @ child[:3, :3] - np.eye(3)).max(), 1e-12)
+                    if roll == 0.0:
+                        self.assertLess(np.abs(a[:3, 1] - b[:3, 1]).max(), self.NORMAL, "roll 0 lines the two ys up")
+        self.assertLess(worst["origin"], self.ORIGIN)
+        self.assertLess(worst["normal"], self.NORMAL)
+        self.assertLess(worst["roll"], self.ROLL)
+        self.assertLess(worst["residual"], self.RESIDUAL)
+
+    def test_residual_is_how_far_the_child_stands_from_its_mate(self):
+        sp, sc = self.sockets(*self.PAIRS[0])
+        world = np.eye(4)
+        world[:3, 3] = [1.0, 2.0, 3.0]
+        child = world @ core.mate(sp, sc, 37.0)
+        moved = child.copy()
+        moved[0, 3] += 0.25
+        self.assertAlmostEqual(core.residual(world, sp, moved, sc, 37.0), 0.25, places=12)
+        self.assertGreater(core.residual(world, sp, child, sc, 38.0), 0.01)  # the stated roll is part of the mate
+        self.assertEqual(core.FLIP.tolist(), [[-1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0], [0.0, 0.0, 0.0, 1.0]])
+
+    def test_what_may_mate(self):
+        """mate-refusal. Mutants A3 (fits reversed) and A4 (equal at 10 percent)."""
+        types = self.kit["socketTypes"]
+        socket = lambda name, kind, size: {"name": name, "type": kind, "size": size, "matrix": np.eye(4)}  # noqa: E731
+        self.assertRegex(core.mate_refusal(types, socket("p", "flange", 0.1), socket("c", "mount", 0.1)),
+                         r"socket 'c' \(mount, size 0\.1\) and parent socket 'p' \(flange, size 0\.1\) are of different types")
+        for kind in ("flange", "pivot"):  # equal: within 1 percent of the larger, the limit included
+            self.assertIsNone(core.mate_refusal(types, socket("p", kind, 100.0), socket("c", kind, 99.0)))
+            self.assertIsNone(core.mate_refusal(types, socket("p", kind, 99.0), socket("c", kind, 100.0)))
+            self.assertIsNone(core.mate_refusal(types, socket("p", kind, 0.2), socket("c", kind, 0.198)))
+            self.assertIn("mate at equal sizes", core.mate_refusal(types, socket("p", kind, 100.0), socket("c", kind, 98.99)))
+            self.assertIn("mate at equal sizes", core.mate_refusal(types, socket("p", kind, 98.99), socket("c", kind, 100.0)))
+        self.assertIsNone(core.mate_refusal(types, socket("p", "mount", 0.3), socket("c", "mount", 0.3)))  # fits: the child at most the parent
+        self.assertIsNone(core.mate_refusal(types, socket("p", "mount", 0.3), socket("c", "mount", 0.1)))
+        self.assertIn("it is larger", core.mate_refusal(types, socket("p", "mount", 0.3), socket("c", "mount", 0.3 + 1e-6)))
+        self.assertIn("it is larger", core.mate_refusal(types, socket("p", "mount", 0.1), socket("c", "mount", 0.3)))
+
+    def test_the_kit_s_own_flanges_do_not_meet_everywhere(self):
+        """A chamber flange (ribbed_cylinder, 0.16 and up) and the plumbing (pipe_fitting, 0.14 and down) never mate."""
+        parts = self.kit["parts"]
+        drum = core.build(parts["ribbed_cylinder"], {"radius": 0.08}).sockets[1]
+        pipe = core.build(parts["pipe_fitting"], {"pipe_r": 0.07}).sockets[0]
+        self.assertEqual((drum["size"], pipe["size"]), (0.16, 0.14))
+        self.assertIn("mate at equal sizes", core.mate_refusal(self.kit["socketTypes"], drum, pipe))
+
+    def test_a_joint_is_two_named_sockets_of_one_kit(self):
+        """The cross-kit refusal (one kit ships, so no scene can show it) and the unknown-socket refusals."""
+        parts = self.kit["parts"]
+        tank, fitting = core.build(parts["tank"]), core.build(parts["pipe_fitting"])
+        sp, sc = core.joint(parts["tank"], tank, "port_b", parts["pipe_fitting"], fitting, "a")
+        self.assertEqual((sp["name"], sc["name"]), ("port_b", "a"))
+        other = {**parts["pipe_fitting"], "kit": "hydraulic"}
+        with self.assertRaisesRegex(core.KitError, "part 'pipe_fitting' is of kit 'hydraulic' and part 'tank' of kit 'mechanical'.*do not mate"):
+            core.joint(parts["tank"], tank, "port_b", other, fitting, "a")
+        with self.assertRaisesRegex(core.KitError, "part 'tank' has no socket 'port_c'; its sockets: port_a, port_b, saddle"):
+            core.joint(parts["tank"], tank, "port_c", parts["pipe_fitting"], fitting, "a")
+        with self.assertRaisesRegex(core.KitError, "part 'pipe_fitting' has no socket 'd'; its sockets: a, b, c"):
+            core.joint(parts["tank"], tank, "port_b", parts["pipe_fitting"], fitting, "d")
+
+
+ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
+        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.boolean", "brokkr_kitbash.apply"]
+
+
 class HostFileTests(unittest.TestCase):
     def setUp(self):
         self.document = json.loads((SURFACE / "brokkr_kitbash" / "brokkr_actions.json").read_text(encoding="utf-8"))
@@ -396,8 +501,7 @@ class HostFileTests(unittest.TestCase):
     def test_brokkr_admits_the_file(self):
         """rows-check: Brokkr's own host-file checker."""
         at.check_host(self.document, at.table()["charsets"])
-        self.assertEqual([row["name"] for row in self.document["actions"]],
-                         ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report"])
+        self.assertEqual([row["name"] for row in self.document["actions"]], ROWS)
 
     def test_every_row_names_an_operator_and_property_the_add_on_defines(self):
         source = (SURFACE / "brokkr_kitbash" / "__init__.py").read_text(encoding="utf-8")
@@ -421,11 +525,30 @@ class HostFileTests(unittest.TestCase):
         with self.assertRaises(at.IntentInvalid):
             at.validate({**envelope, "action": "brokkr_kitbash.place_part", "part": "tank", "object_name": "Tank", "location": "0,0,0"}, host)
 
+    def test_the_assembly_rows_take_scalars_inside_their_bounds(self):
+        host = [{**row, "host": "brokkr_kitbash"} for row in self.document["actions"]]
+        envelope = {"schema": "brokkr.blender.command_intent.v0", "commandId": "t-1", "requestedBy": "test/driver"}
+        attach = {**envelope, "action": "brokkr_kitbash.attach", "object_name": "Nozzle", "socket": "mount", "parent_name": "Tee", "parent_socket": "c"}
+        self.assertEqual(at.validate(attach, host)["roll"], 0)
+        self.assertEqual(at.validate({**attach, "roll": -360}, host)["roll"], -360)
+        boolean = {**envelope, "action": "brokkr_kitbash.boolean", "object_name": "Tank", "cutter": "Box"}
+        self.assertEqual(at.validate(boolean, host)["operation"], "DIFFERENCE")
+        for bad in ({**attach, "roll": 360.5}, {**attach, "socket": "a b"}, {**attach, "parent_socket": ""}, {**attach, "matrix": [1, 0, 0]},
+                    {**boolean, "operation": "SLICE"}, {**boolean, "solver": "EXACT"}, {**boolean, "cutter": ""},
+                    {**envelope, "action": "brokkr_kitbash.apply"}, {**envelope, "action": "brokkr_kitbash.detach", "object_name": "x" * 64}):
+            with self.assertRaises(at.IntentInvalid, msg=str(bad)):
+                at.validate(bad, host)
+        for row in self.document["actions"][4:]:
+            self.assertTrue(all(field["type"] in ("string", "number") for field in row["fields"]), row["name"])
+
 
 class OwnershipTests(unittest.TestCase):
     """The negative patterns of the cut: expressions are walked and never run, the bridge stays out, core needs no
     Blender, and schemas/ holds no second statement of the kit format."""
-    PACKAGE = (r"\beval\(|\bexec\(|\bcompile\(", r"brokkr_bridge")
+    PACKAGE = (r"\beval\(|\bexec\(|\bcompile\(", r"brokkr_bridge",
+               r"\bsolver\s*=\s*[\"']MANIFOLD|\buse_self\s*=\s*False",  # a boolean is Exact with self-intersection, nothing else
+               r"hide_render|hide_viewport|display_type",                # a cutter's visibility is setObjectVisibility's
+               r"kit_parent_name|kit_parent\b|matrix_world_stored")      # obj.parent has no second owner
     CORE = r"^import bpy|^from bpy|^import bmesh"
     SCHEMAS = r"brokkr\.kit\.v0"
 
@@ -443,9 +566,24 @@ class OwnershipTests(unittest.TestCase):
         for path in schemas:
             self.assertIsNone(re.search(self.SCHEMAS, path.read_text(encoding="utf-8", errors="replace")), path.name)
 
+    def test_only_boolean_and_apply_evaluate_a_modifier_stack(self):
+        """An Exact Boolean costs about a second a part: report, attach, detach and set_params read stored state only."""
+        source = self.sources()["__init__.py"]
+        self.assertEqual(source.count("evaluated_get("), 1)
+        self.assertIn("evaluated_get(", source.split("def evaluated_of(")[1].split("\n\n\n")[0])
+        callers = [body.split("(")[0] for body in source.split("class BROKKR_KITBASH_OT_")[1:] if "evaluated_of(" in body]
+        self.assertEqual(callers, ["boolean", "apply"])
+        self.assertEqual(source.count("evaluated_of("), 3)
+        self.assertEqual(source.count("to_mesh("), 1)
+
     def test_the_patterns_bite(self):
-        for pattern, planted in zip(self.PACKAGE, ("value = eval(text)", "from brokkr_bridge import x")):
-            self.assertIsNotNone(re.search(pattern, planted))
+        planted = ("value = eval(text)", "from brokkr_bridge import x", 'modifier.solver = "MANIFOLD"', "cutter.hide_render = True", 'obj["kit_parent"] = parent.name')
+        self.assertEqual(len(planted), len(self.PACKAGE))
+        for pattern, text in zip(self.PACKAGE, planted):
+            self.assertIsNotNone(re.search(pattern, text))
+        for text in ("modifier.use_self = False", "cutter.display_type = 'WIRE'", "obj.hide_viewport = True", 'KEY = "kit_parent_name"'):
+            self.assertTrue(any(re.search(pattern, text) for pattern in self.PACKAGE[2:]), text)
+        self.assertIsNone(re.search(self.PACKAGE[4], 'PARENT_SOCKET = "kit_parent_socket"'))
         for planted in ("exec(text)", "code = compile(text, 'kit', 'eval')", "KIT = re.compile('x')"):
             self.assertIsNotNone(re.search(self.PACKAGE[0], planted))
         for planted in ("import bpy", "x = 1\nfrom bpy import props", "import bmesh"):

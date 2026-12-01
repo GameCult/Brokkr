@@ -8,6 +8,9 @@ expression is parsed with ast.parse and walked against a whitelist; nothing in a
     kit = load_kit("mechanical")
     built = build(part(kit, "tank"), {"length": 1.2})     # Built: V, faces, counts, smooth, shell_count, sockets
 
+Two sockets mate through mate (the child's matrix under its parent), mate_refusal (what may mate) and residual
+(how far a placed child stands from its mate).
+
 Every refusal is a KitError whose message names the kit, part and field.
 """
 from __future__ import annotations
@@ -491,6 +494,64 @@ def socket_rows(sockets: list, frame=None) -> list[dict]:
     """Sockets for a report, their frames carried into `frame` (a 4x4; the part's own frame when None)."""
     frame = np.eye(4) if frame is None else np.asarray(frame, dtype=np.float64)
     return [{"name": s["name"], "type": s["type"], "size": round(s["size"], 6), "matrix": rows(frame @ s["matrix"])} for s in sockets]
+
+
+# --- mating --------------------------------------------------------------------------------------------------
+
+FLIP = np.diag([-1.0, 1.0, -1.0, 1.0])  # half a turn about y: a mating socket's z faces the other's, y stays up
+
+
+def _roll(degrees: float) -> np.ndarray:
+    turn = np.eye(4)
+    turn[:3, :3] = _rotation((0.0, 0.0, degrees))
+    return turn
+
+
+def mate(parent_socket: dict, child_socket: dict, roll_degrees: float = 0.0) -> np.ndarray:
+    """The child's 4x4 in its parent's frame that seats child_socket on parent_socket: origins together, normals
+    opposed, the child turned roll_degrees about the parent socket's z (right-handed; at 0 the two ys line up)."""
+    return parent_socket["matrix"] @ _roll(roll_degrees) @ FLIP @ np.linalg.inv(child_socket["matrix"])
+
+
+def residual(parent_world, parent_socket: dict, child_world, child_socket: dict, roll_degrees: float) -> float:
+    """How far a child stands from where mate puts it: the largest absolute entry of the difference between the
+    frame its socket should have in the world and the frame it has."""
+    wanted = np.asarray(parent_world, dtype=np.float64) @ parent_socket["matrix"] @ _roll(roll_degrees) @ FLIP
+    return float(np.abs(wanted - np.asarray(child_world, dtype=np.float64) @ child_socket["matrix"]).max())
+
+
+EQUAL, SLACK = 0.01, 1e-9  # 'equal' sizes may differ by 1 percent of the larger; SLACK keeps a size at the limit inside it
+
+
+def mate_refusal(kit_types: dict, parent_socket: dict, child_socket: dict) -> str | None:
+    """None when the two sockets may mate, else a sentence naming both: they are of one type, and their sizes
+    agree as that type's match says ('equal': within 1 percent of the larger; 'fits': the child at most the parent)."""
+    p, c = parent_socket, child_socket
+    both = f"socket {c['name']!r} ({c['type']}, size {c['size']:.6g}) and parent socket {p['name']!r} ({p['type']}, size {p['size']:.6g})"
+    if p["type"] != c["type"]:
+        return f"{both} are of different types"
+    if kit_types[p["type"]]["match"] == "equal":
+        if abs(p["size"] - c["size"]) > EQUAL * max(p["size"], c["size"]) * (1 + SLACK):
+            return f"{both} are {p['type']} sockets, which mate at equal sizes (within 1 percent)"
+    elif c["size"] > p["size"] * (1 + SLACK):
+        return f"{both} are {p['type']} sockets, where the child fits the parent: it is larger"
+    return None
+
+
+def joint(parent_part: dict, parent_built: Built, parent_socket: str, child_part: dict, child_built: Built, child_socket: str):
+    """(parent socket, child socket) of a connection between two built parts, by socket name. Refuses parts of
+    different kits (socket types belong to a kit) and a name the part has no socket for."""
+    if parent_part["kit"] != child_part["kit"]:
+        raise KitError(f"part {child_part['name']!r} is of kit {child_part['kit']!r} and part {parent_part['name']!r} of kit "
+                       f"{parent_part['kit']!r}: socket types belong to a kit, so parts of different kits do not mate")
+    found = []
+    for part, built, name in ((parent_part, parent_built, parent_socket), (child_part, child_built, child_socket)):
+        match = [s for s in built.sockets if s["name"] == name]
+        if not match:
+            raise KitError(f"kit {part['kit']!r} part {part['name']!r} has no socket {name!r}; its sockets: "
+                           f"{', '.join(s['name'] for s in built.sockets) or 'none'}")
+        found.append(match[0])
+    return found[0], found[1]
 
 
 def describe(kit: dict, name: str = "") -> dict:
