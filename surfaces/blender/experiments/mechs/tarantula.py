@@ -130,4 +130,4 @@ for tag, L in legs.items():
     a, b = M.sockets(femur)["side_l"] @ Matrix.Translation((0, 0.3, 0)), M.sockets(tibia)["side_l"] @ Matrix.Translation((0, -0.5, 0))
     M.hose_bundle(f"Knee.{tag}", a, b, 3, 0.02)
 print("build s", round(time.time() - t0, 1))
-M.finale("tarantula", t0, hero=(32.0, 12.0), quick_views=((32, 12), (-150, 22)))
+M.finale("tarantula", t0, hero=(62.0, 14.0), quick_views=((32, 12), (-150, 22)), hero_size=(2400, 1600))

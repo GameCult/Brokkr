@@ -141,9 +141,5 @@ for side, L in legs.items():
     g = M.sockets(L["foot"])["heel" if L["rams"][-1] is None or "instep" in str(L["rams"][-1]) else "instep"]
     M.hose_bundle(f"Hose{side}F", f, g, 2, 0.014)
 
-for side, L in legs.items():     # toe caps
-    name = f"Toe{side}"
-    M.shell(name, [M.arc(0.37, 0.26, 0, 180, 5, z=z, y=y, power=5.0) for z, y in ((0.1, 0.3), (0.25, 0.4), (0.37, 0.42))], L["foot"], closed=False, thickness=0.04, levels=3, mat=W, inside=(0, 0.3, 0.3), ring_crease={1: 0.7})
-    M.finish(name)
 print("build s", round(time.time() - t0, 1))
 M.finale("heron", t0)
