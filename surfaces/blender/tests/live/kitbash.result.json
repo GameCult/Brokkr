@@ -7,7 +7,7 @@
    "detail": null
   },
   {
-   "name": "describe lists nine parts, whole, inside a receipt",
+   "name": "describe lists ten parts, whole, inside a receipt",
    "ok": true,
    "detail": null
   },
@@ -157,7 +157,22 @@
    "detail": null
   },
   {
-   "name": "nine parts are nine mesh objects",
+   "name": "place_part reducer: core's faces, a valid mesh, core's flat faces, at the origin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part reducer: a Bevel of the part's width, 2 segments, angle 30, that evaluates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part reducer: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "ten parts are ten mesh objects",
    "ok": true,
    "detail": null
   },
@@ -302,7 +317,7 @@
    "detail": null
   },
   {
-   "name": "exportGltf of all nine parts succeeds",
+   "name": "exportGltf of all ten parts succeeds",
    "ok": true,
    "detail": null
   }
@@ -327,16 +342,16 @@
  ],
  "placed": {
   "nozzle": {
-   "faces": 1312,
-   "shells": 24,
+   "faces": 994,
+   "shells": 9,
    "bevel": 0.0024,
    "sockets": [
     "mount"
    ]
   },
   "tank": {
-   "faces": 740,
-   "shells": 20,
+   "faces": 764,
+   "shells": 6,
    "bevel": 0.00176,
    "sockets": [
     "port_a",
@@ -372,8 +387,8 @@
    ]
   },
   "pipe_fitting": {
-   "faces": 278,
-   "shells": 19,
+   "faces": 436,
+   "shells": 14,
    "bevel": 0.0027,
    "sockets": [
     "a",
@@ -404,6 +419,15 @@
    "sockets": [
     "back",
     "front"
+   ]
+  },
+  "reducer": {
+   "faces": 266,
+   "shells": 13,
+   "bevel": 0.003,
+   "sockets": [
+    "big",
+    "small"
    ]
   }
  },

@@ -72,7 +72,23 @@ then y, then z, about the shape's own origin) place it, rotation first; both def
 | --- | --- | --- |
 | `tube` | `r0`, `r1`, `length`, `segments`, `inner0`?, `inner1`?, `smooth`? | A frustum on +z from radius `r0` at z=0 to `r1` at z=`length`, with n-gon caps. Inner radii above 0 make it hollow (an inner wall and two flat end rings); they are both above 0 or both 0, and below the outer radius. `segments` is 3 to 128. `smooth` shades the walls smooth; caps stay flat. |
 | `box` | `size` | A box centred on its origin; every size above 0. |
-| `repeat` | `count`, `step`, `of` | `count` copies (1 to 256) of one tube or box at `k * step`, k from 0. A repeat cannot hold a repeat. |
+| `lathe` | `profile`, `segments`, `loop`?, `smooth`? | A profile of `[r, z]` points revolved about +z into one shell, a ring of `segments` (3 to 128) vertices per point. An open profile's end on the axis (`r` exactly 0) is a pole; an end off the axis gets a flat n-gon cap. With `loop` true the last point joins the first and there are no caps (a ring: 3 points or more). `smooth` shades the walls smooth; a band between two points of one `z` (an annulus) and the caps stay flat. |
+| `repeat` | `count`, `of`, and `step` or `around` with `center`? | `count` copies (1 to 256) of one tube, box or lathe: at `k * step`, k from 0, or turned `k * 360 / count` degrees, right-handed, about the axis `around` (one of `+x -x +y -y +z -z`) through `center` (default the origin). Exactly one of `step` and `around`. A repeat cannot hold a repeat. |
+
+A lathe's profile is listed out along the bottom and up the outside, as this flanged stub is: a cap of radius 0.1
+at z=0, the flange's rim, its top face, the pipe, and a cap of radius 0.05 at z=0.3.
+
+```json
+{"shape": "lathe", "segments": 24, "smooth": true,
+ "profile": [[0.1, 0], [0.1, 0.02], [0.05, 0.02], [0.05, 0.3]]}
+```
+
+The rule behind "up the outside": the profile, closed down the axis from its last `z` to its first (a loop closes
+itself), has positive area in (r, z). A profile listed the other way is refused, and so are a negative `r`, an
+`r` of 0 anywhere but an open profile's two ends, and a point that repeats the one before it. A profile may turn
+back down inside itself (a bell's inner wall); one that crosses itself is not caught, and builds a shell that is
+not a solid. A turned part with many steps is one lathe, and so one shell, where a stack of tubes is one shell
+each: a Boolean on it costs less ("Assembling parts").
 
 Shells may overlap (a pad that runs into a tank), and a part is then not one solid: reports give the shell count.
 
@@ -129,25 +145,32 @@ child. Reports show it: a part's `connection` is `null`, or
 ```
 
 `residual` is the largest entry of the difference between the socket's world frame and the frame its mate asks
-for; `holds` is true when the parent is a kit part of the same kit, both sockets exist, the parent inverse is the
-identity and the residual is at most 1e-5. The next `set_params` on the child or on its parent (with any param,
-even at its current value) seats it again. A child whose parent was cleared or replaced by something that is not
-a kit part reads `holds` false with a `null` residual, and `set_params` refuses it: `detach` clears what is left.
-`detach` keeps the part where it stands in the world and leaves the parts attached to it attached.
+for; `holds` is true when the parent is a kit part of the same kit, both sockets exist, the roll is a number,
+the parent inverse is the identity and the residual is at most 1e-5. The next `set_params` on the child or on
+its parent (with any param, even at its current value) seats it again. A child whose parent was cleared or
+replaced by something that is not a kit part reads `holds` false with a `null` residual, and `set_params`
+refuses it: `detach` clears what is left.
+A `kit_roll` that is not a finite number (only a hand can write one) reads `roll` `null` and `holds` false, and
+`set_params` on the child or its parent refuses it and leaves it as written: `detach` the child and `attach` it
+again. `detach` keeps the part where it stands in the world and leaves the parts attached to it attached.
 
 **`boolean`** adds a Boolean modifier named `Kit Boolean <cutter>` to a kit part, above its `Kit Bevel`, so the
 cut's edges are bevelled with the rest. The modifier's object is the cutter; the name is a label. The solver is
-always Exact with self-intersection on: a kit part is many overlapping closed shells, and the faster solvers
-give wrong solids for those (the 1.8 m tank minus a box keeps 0.254 m3 with self-intersection and 0.008 m3
-without). That costs about a second per part each time the part is evaluated (0.3 s for a pipe fitting, 1.5 s
-for a tank, on Blender 5.3), so keep live booleans few and `apply` them when the shape is settled. `boolean`
+always Exact with self-intersection on: a kit part is several overlapping closed shells, and without it the
+shells cancel where they overlap (the 1.8 m tank with a box cut through a cradle, the pad, a strap and the
+barrel keeps 0.251 m3 with self-intersection and 0.006 m3 without). The cost grows with the shells that
+overlap, so each turned body of the kit is one lathe: on Blender 5.3 a box cut from a part at its defaults takes
+0.51 s for the tank (6 shells; 1.53 s when it was 20), 0.40 s for the nozzle (9 shells; 1.25 s at 24) and 0.24 s
+for a pipe fitting (14 shells; 0.31 s at 19), each time the part is evaluated. Keep live booleans few and
+`apply` them when the shape is settled. `boolean`
 evaluates the part once and reports `evaluated: {faces, volume, nonManifoldEdges}`; `report` never evaluates a
 modifier. The cutter is any other mesh object and is not changed: hide it with `setObjectVisibility`. A cutter
 with no material leaves the part's material slots as they are; a cutter that has materials brings them, after
 the part's own, on the faces it makes.
 
 **`apply`** bakes a part: its mesh becomes the evaluated mesh (booleans and bevel applied), every modifier goes,
-and `kit_baked` is set. The material slots are the part's own, followed by any a cutter brought. A baked part
+and `kit_baked` is set. The material slots are the part's own (an empty one it had included), followed by any
+a cutter brought; faces a cutter made from an empty slot of its own take the part's first slot. A baked part
 keeps `kit_kit`, `kit_part`, `kit_params` and its connections: its sockets are still derived from the params,
 so what is attached to it stays attached and new parts can attach to it, and it can be cut and baked again.
 `set_params` refuses it, since the params no longer make the mesh. `exportGltf` with `applyModifiers` already
@@ -224,7 +247,7 @@ file holds each report in `hostResult`. `tools/turntable_recipe.py` renders the 
 
 ## The mechanical kit
 
-`kits/mechanical.v0.json`: nine parts, each along +z, with socket types `flange` (equal), `mount` (fits) and
+`kits/mechanical.v0.json`: ten parts, each along +z, with socket types `flange` (equal), `mount` (fits) and
 `pivot` (equal).
 
 | part | params | sockets |
@@ -238,15 +261,19 @@ file holds each report in `hostResult`. `tools/turntable_recipe.py` renders the 
 | `radiator_stack` | `fins`, `fin_w`, `fin_h`, `fin_t`, `pitch`, `segments` | `base` (mount) |
 | `vent` | `width`, `height`, `depth`, `slats`, `slat_t`, `tilt` | `back` (mount) |
 | `plate` | `width`, `height`, `thickness` | `back`, `front` (mount) |
+| `reducer` | `big_r`, `small_r`, `length`, `flange_t`, `segments` | `big`, `small` (flange) |
 
 `describe` gives the bounds and docs.
 
 Which flanges can meet follows from the sizes: a tank port is `0.4*radius` (0.048 to 0.14), a pipe fitting's
 three faces `2*pipe_r` (0.06 to 0.14), a nozzle's mount `2*throat_r` (0.08 to 0.24), and a ribbed cylinder's ends
-`2*radius` (0.16 to 0.6). So tanks, fittings and nozzles plumb together, and a ribbed cylinder takes only a
-nozzle (throat 0.08 and up) or another ribbed cylinder: its smallest flange is larger than the largest pipe.
-Struts and actuators pin together when `0.6*width` equals `0.9*body_r`. Mounts (`fits`) take any part whose
-seat is no larger than theirs.
+`2*radius` (0.16 to 0.6). So tanks, fittings and nozzles plumb together, and a ribbed cylinder takes a nozzle
+(throat 0.08 and up) or another ribbed cylinder face to face: its smallest flange is larger than the largest
+pipe. A reducer joins the two: its `big` face is `2*big_r` (0.16 to 0.6, a ribbed cylinder's whole range) and
+its `small` face `2*small_r` (0.048 to 0.14, the tank ports' and the fittings'), so a chamber hangs in a tank's
+tree as tank, tee, reducer, ribbed cylinder, nozzle. Struts and actuators pin together when `0.6*width` equals
+`0.9*body_r`; both ends of each lie on its own axis, so pinned parts chain in a line. Mounts (`fits`) take any
+part whose seat is no larger than theirs.
 
 ## Adding a part or a kit
 
@@ -260,7 +287,7 @@ python -m unittest discover -s surfaces/blender/tests -p "test_kitbash.py" -v
 16 seeded draws, and checks that every shell is closed and wound outward, every socket frame is right-handed and
 seated on a face that faces its `z`, and no build passes 20000 faces. Choose param ranges so every combination
 builds: a `min` or `max` in an expression keeps a derived length positive where two params could cross. A new
-part of `mechanical` also joins the part and socket list in `test_the_kit_is_the_nine_parts_and_three_socket_types`.
+part of `mechanical` also joins the part and socket list in `test_the_kit_is_the_ten_parts_and_three_socket_types`.
 `MateTests` covers the mate arithmetic and what may mate. The operators are exercised in a real Blender by
 `tests/live/kitbash.py` (placing and re-parameterising) and `tests/live/kitbash_assembly.py` (attach, detach,
 `set_params` on assemblies, boolean and apply).

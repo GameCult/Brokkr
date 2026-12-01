@@ -172,6 +172,56 @@
    "detail": null
   },
   {
+   "name": "a child moved by NUDGE does not hold, and its residual is the move",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and set_params on its parent seats it again",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a kit_roll of nan reports roll null and does not hold",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params on a child whose kit_roll is nan",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params on the parent of a child whose kit_roll is nan",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a kit_roll of 'x' reports roll null and does not hold",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params on a child whose kit_roll is 'x'",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params on the parent of a child whose kit_roll is 'x'",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "detach clears a roll that is not a number",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and the nozzle attaches again",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "setObjectParent clearing an attached child's parent shows as a connection with no parent",
    "ok": true,
    "detail": null
@@ -330,24 +380,41 @@
    "name": "refused, scene unchanged: a part larger than the seat",
    "ok": true,
    "detail": null
+  },
+  {
+   "name": "a tee with a box cut from it has no non-manifold edge: its branch hub is narrower than its run hub",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "apply keeps a part's own empty last slot when the cutter has no material",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "apply leaves no face outside the material slots when a cutter's first slot is empty",
+   "ok": true,
+   "detail": null
   }
  ],
  "hostErrors": [],
  "readings": {
   "carried": 2.7e-07,
+  "cut": 0.25,
   "kept": 1.5e-08,
+  "nudged": 0.00032,
   "roll": 6.3e-06,
   "seated": 1.5e-07
  },
  "tank": {
   "raw": {
-   "faces": 740,
-   "volume": 0.264901065,
+   "faces": 764,
+   "volume": 0.264485537,
    "nonManifoldEdges": 0
   },
   "cut": {
-   "faces": 2337,
-   "volume": 0.25387923,
+   "faces": 2250,
+   "volume": 0.250847643,
    "nonManifoldEdges": 0
   }
  },
@@ -367,6 +434,11 @@
    "volume": 0.001411154,
    "nonManifoldEdges": 0
   }
+ },
+ "tee": {
+  "faces": 1661,
+  "volume": 0.006031088,
+  "nonManifoldEdges": 0
  },
  "ok": true
 }

@@ -110,11 +110,12 @@ def built_part(obj):
 
 def link(obj):
     """The connection a child states, (its socket, the parent's socket, roll in degrees), or None. The parent is
-    obj.parent and is stored nowhere else. attach, set_params, detach and every report read it here."""
+    obj.parent and is stored nowhere else. attach, set_params, detach and every report read it here. A kit_roll
+    that is not a finite number (written by hand) is roll None: the connection is stated and cannot hold."""
     if SOCKET not in obj:
         return None
     roll = obj.get(ROLL, 0.0)
-    return str(obj[SOCKET]), str(obj.get(PARENT_SOCKET, "")), float(roll) if core.finite(roll) else 0.0
+    return str(obj[SOCKET]), str(obj.get(PARENT_SOCKET, "")), float(roll) if core.finite(roll) else None
 
 
 def attached(obj) -> list:
@@ -124,7 +125,10 @@ def attached(obj) -> list:
 
 def mated(parent, parent_part, parent_built, child, child_part, child_built, stated):
     """(parent socket, child socket) of the connection `stated` between two built parts, or a refusal that names
-    it: parts of two kits, a socket name a part does not have, or sockets core.mate_refusal will not mate."""
+    it: a roll that is not a number, parts of two kits, a socket name a part does not have, or sockets
+    core.mate_refusal will not mate."""
+    if stated[2] is None:
+        raise Refused(f"{child.name!r} on {parent.name!r}: its {ROLL} is not a number: detach it and attach it again; nothing changed.")
     try:
         sockets = core.joint(parent_part, parent_built, stated[1], child_part, child_built, stated[0])
         refusal = core.mate_refusal(core.load_kit(parent_part["kit"])["socketTypes"], *sockets)
@@ -143,15 +147,16 @@ def seat(child, basis) -> None:
 
 def connection_report(obj, part, built):
     """None for a part that states no connection, else what it states and whether it holds: the parent is a part
-    of the same kit, both sockets exist, the parent inverse is the identity and the child stands within HELD of
-    core.mate. A child moved or re-parented by another action reads holds false until set_params seats it again."""
+    of the same kit, both sockets exist, the roll is a number, the parent inverse is the identity and the child
+    stands within HELD of core.mate. A child moved or re-parented by another action reads holds false until
+    set_params seats it again."""
     stated = link(obj)
     if stated is None:
         return None
     row = {"parent": obj.parent.name if obj.parent else None, "socket": stated[0], "parentSocket": stated[1],
-           "roll": round(stated[2], 6), "residual": None, "holds": False}
+           "roll": None if stated[2] is None else round(stated[2], 6), "residual": None, "holds": False}
     try:
-        if obj.parent is None:
+        if obj.parent is None or stated[2] is None:
             return row
         parent_part, parent_built = built_part(obj.parent)
         parent_socket, socket = core.joint(parent_part, parent_built, stated[1], part, built, stated[0])
@@ -412,6 +417,10 @@ class BROKKR_KITBASH_OT_apply(PolishOperator):
         baked = bpy.data.meshes.new_from_object(evaluated, preserve_all_data_layers=True, depsgraph=depsgraph)
         while len(baked.materials) > slots and baked.materials[len(baked.materials) - 1] is None:
             baked.materials.pop()  # a Boolean gives a part that had no material slot one empty slot
+        index = np.zeros(len(baked.polygons), dtype=np.int32)
+        baked.polygons.foreach_get("material_index", index)
+        if (index < 0).any():  # faces from a cutter's empty slot: slot 0, as faces from a cutter with no material
+            baked.polygons.foreach_set("material_index", np.maximum(index, 0))
         old, name = obj.data, obj.data.name
         obj.data = baked
         obj.modifiers.clear()
