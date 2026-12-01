@@ -192,6 +192,11 @@
    "detail": null
   },
   {
+   "name": "set_params with other segments keeps each shape's material: the pins stay Pin Steel, the rest Strut Paint",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "refused, scene unchanged: an unknown kit",
    "ok": true,
    "detail": null
@@ -252,7 +257,47 @@
    "detail": null
   },
   {
+   "name": "refused, scene unchanged: set_params on a mesh a linked duplicate shares",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params on the linked duplicate",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: report of a scaled part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params on a scaled part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: report of a mirrored part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: report of every part while one is scaled",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "refused, scene unchanged: describe of an unknown part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "with the duplicate gone the vent's mesh is its own again and set_params rebuilds it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "with scale back at 1 every part reports again",
    "ok": true,
    "detail": null
   },
@@ -278,16 +323,16 @@
  ],
  "placed": {
   "nozzle": {
-   "faces": 1024,
-   "shells": 21,
+   "faces": 1312,
+   "shells": 24,
    "bevel": 0.0024,
    "sockets": [
     "mount"
    ]
   },
   "tank": {
-   "faces": 636,
-   "shells": 16,
+   "faces": 740,
+   "shells": 20,
    "bevel": 0.00176,
    "sockets": [
     "port_a",

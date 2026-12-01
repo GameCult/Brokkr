@@ -142,8 +142,8 @@ check("set_params overlays the stored params, and the Bevel width follows the pa
 
 # --- report: sockets in the world -------------------------------------------------------------------------------------------
 send("setObjectTransform", targetObjectName="P_pipe_fitting", location=[-2.0, 0.5, 1.0], rotationEuler=[1.1, 0.4, -0.7])
+receipt, reported = send("brokkr_kitbash.report")  # straight after the move, before anything here updates the view layer: the frames are already the moved ones
 bpy.context.view_layer.update()
-receipt, reported = send("brokkr_kitbash.report")
 worst, listed = 0.0, []
 for entry in (reported or {}).get("parts", []):
     obj = bpy.data.objects[entry["object"]]
@@ -161,9 +161,29 @@ check("report of the parented, rotated tank carries its parent's and its own tra
       and np.abs(np.array(single["parts"][0]["sockets"][2]["matrix"]) - tank_world @ core.build(kit["parts"]["tank"], wide["params"]).sockets[2]["matrix"]).max() < 1e-6
       and np.abs(tank_world[:3, 3] - [1.0, 2.0, 3.0]).max() < 1e-6, single)
 
+# --- per-face materials ride on the part's shapes ----------------------------------------------------------------------------
+strut = bpy.data.objects["P_strut"]
+send("assignMaterial", targetObjectName="P_strut", materialName="Strut Paint", color=[0.35, 0.35, 0.35])
+strut.data.materials.append(bpy.data.materials.new("Pin Steel"))
+PINS = 2  # the strut's third shape: the repeat of two pins
+was = core.build(kit["parts"]["strut"])
+strut.data.polygons.foreach_set("material_index", np.where(was.shape == PINS, 1, 0).astype(np.int32))
+receipt, _ = send("brokkr_kitbash.set_params", object_name="P_strut", params="segments=12; length=1.2")
+now = core.build(kit["parts"]["strut"], {"segments": 12, "length": 1.2})
+index = np.zeros(len(strut.data.polygons), dtype=np.int32)
+strut.data.polygons.foreach_get("material_index", index)
+check("set_params with other segments keeps each shape's material: the pins stay Pin Steel, the rest Strut Paint", receipt["status"] == "accepted"
+      and len(now.counts) != len(was.counts) and index.tolist() == np.where(now.shape == PINS, 1, 0).tolist() and int(index.sum()) == 2 * (12 + 2)
+      and [s.material.name for s in strut.material_slots] == ["Strut Paint", "Pin Steel"], [receipt["message"], int(index.sum()), len(index)])
+
 # --- refusals leave the scene as it was --------------------------------------------------------------------------------------
 bpy.ops.mesh.primitive_cube_add()
 bpy.context.active_object.name = "Plain"
+twin = bpy.data.objects["P_vent"].copy()  # a linked duplicate: one mesh, two objects, each with its own kit_params
+twin.name = "P_vent_twin"
+bpy.context.scene.collection.objects.link(twin)
+send("setObjectTransform", targetObjectName="P_radiator_stack", scale=[2.0, 2.0, 2.0])
+send("setObjectTransform", targetObjectName="P_actuator", scale=[-1.0, 1.0, 1.0])
 
 
 def scene_state():
@@ -185,12 +205,27 @@ refusals = [
     ("set_params out of range", "brokkr_kitbash.set_params", {"object_name": "P_tank", "params": "length=0.1"}, "is outside [0.6, 2.0]"),
     ("set_params with a repeated key", "brokkr_kitbash.set_params", {"object_name": "P_tank", "params": "length=1; length=1.2"}, "'length' is given twice"),
     ("report of a plain mesh", "brokkr_kitbash.report", {"object_name": "Plain"}, "is not a kit part"),
+    ("set_params on a mesh a linked duplicate shares", "brokkr_kitbash.set_params", {"object_name": "P_vent", "params": "slats=9"}, "shares its mesh 'P_vent' with 1 other user"),
+    ("set_params on the linked duplicate", "brokkr_kitbash.set_params", {"object_name": "P_vent_twin", "params": "slats=9"}, "shares its mesh 'P_vent' with 1 other user"),
+    ("report of a scaled part", "brokkr_kitbash.report", {"object_name": "P_radiator_stack"}, "'P_radiator_stack' is scaled, mirrored or sheared in the world (scale 2, 2, 2)"),
+    ("set_params on a scaled part", "brokkr_kitbash.set_params", {"object_name": "P_radiator_stack", "params": "fins=5"}, "is scaled, mirrored or sheared"),
+    ("report of a mirrored part", "brokkr_kitbash.report", {"object_name": "P_actuator"}, "'P_actuator' is scaled, mirrored or sheared"),
+    ("report of every part while one is scaled", "brokkr_kitbash.report", {}, "is scaled, mirrored or sheared"),
     ("describe of an unknown part", "brokkr_kitbash.describe", {"part": "wing"}, "has no part 'wing'"),
 ]
 for label, action, fields, expected in refusals:
     receipt, _ = send(action, **fields)
     check(f"refused, scene unchanged: {label}", receipt["status"] != "accepted" and expected in str(receipt["message"]) and scene_state() == state,
           [receipt["status"], receipt["message"]])
+
+bpy.data.objects.remove(twin)
+send("setObjectTransform", targetObjectName="P_radiator_stack", scale=[1.0, 1.0, 1.0])
+send("setObjectTransform", targetObjectName="P_actuator", scale=[1.0, 1.0, 1.0])
+receipt, alone = send("brokkr_kitbash.set_params", object_name="P_vent", params="slats=9")
+check("with the duplicate gone the vent's mesh is its own again and set_params rebuilds it", receipt["status"] == "accepted" and alone
+      and alone["params"]["slats"] == 9 and len(bpy.data.objects["P_vent"].data.polygons) == len(core.build(kit["parts"]["vent"], {"slats": 9}).counts), receipt["message"])
+receipt, whole = send("brokkr_kitbash.report")
+check("with scale back at 1 every part reports again", receipt["status"] == "accepted" and whole and len(whole["parts"]) == 9, receipt["message"])
 
 # --- export ---------------------------------------------------------------------------------------------------------------
 receipt, _ = send("exportGltf", filepath="kit.glb", extras=False, yUp=True, applyModifiers=True, selection=[f"P_{n}" for n in names])

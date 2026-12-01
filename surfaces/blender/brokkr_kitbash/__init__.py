@@ -8,7 +8,9 @@ WindowManager.brokkr_mesh_polish_result, as the polish operators do.
 
 What a placed part is lives on its object as three ID properties: kit_kit, kit_part and kit_params. The mesh is
 derived from them (set_params rebuilds it), and socket frames are derived again at every report: nothing else in
-the scene stores them. Placement, materials and export are Brokkr's own rows (setObjectTransform, assignMaterial,
+the scene stores them. Two things would give a part a second owner and are refused: a mesh datablock shared with
+another object (set_params), and a world transform that scales, mirrors or shears (set_params and report: a
+part's size is its params). Placement, materials and export are Brokkr's own rows (setObjectTransform, assignMaterial,
 exportGltf).
 """
 bl_info = {"name": "Brokkr Kitbash", "author": "GameCult", "version": (0, 1, 0), "blender": (4, 2, 0),
@@ -66,10 +68,19 @@ def sync_bevel(obj, width: float) -> None:
         modifier.width = width
 
 
+RIGID = 1e-5  # how far a world matrix's 3x3 may stand from a rotation
+
+
 def kit_part_of(obj):
-    """(part, stored params) of a placed part, read from its ID properties."""
+    """(part, stored params) of a placed part, read from its ID properties. Refuses a part whose world transform is
+    not rigid: its socket frames would not be frames, and its size would have a second owner."""
     if PART not in obj:
         raise Refused(f"{obj.name!r} is not a kit part (it has no {PART} property); place_part makes one.")
+    turn = np.array(obj.matrix_world)[:3, :3]
+    if np.abs(turn.T @ turn - np.eye(3)).max() > RIGID or np.linalg.det(turn) < 0:
+        scale = ", ".join(f"{s:.4g}" for s in obj.matrix_world.to_scale())
+        raise Refused(f"{obj.name!r} is scaled, mirrored or sheared in the world (scale {scale}): a kit part's size is its params. "
+                      "Set its scale, and its parents', to 1 (setObjectTransform) and resize it with set_params.")
     try:
         stored = json.loads(obj.get(PARAMS, "{}"))
     except ValueError:
@@ -83,6 +94,22 @@ def part_report(obj, part, built) -> dict:
     return {"object": obj.name, "kit": part["kit"], "part": part["name"], "params": built.params,
             "faces": len(obj.data.polygons), "shells": built.shell_count, "bevel": round(built.bevel, 6),
             "sockets": core.socket_rows(built.sockets, np.array(obj.matrix_world))}
+
+
+def carried_materials(mesh, old, new):
+    """Per-face material indices for a rebuilt mesh, or None when there is nothing to carry: each shape of the part
+    keeps the index most of its faces had (the lowest on a tie), since faces do not survive a change of segments
+    or counts but shapes do. A mesh that is no longer the old build (edited by hand) carries nothing."""
+    if old is None or len(mesh.polygons) != len(old.counts):
+        return None
+    index = np.zeros(len(old.counts), dtype=np.int32)
+    mesh.polygons.foreach_get("material_index", index)
+    if not index.any():
+        return None
+    carried = np.zeros(len(new.counts), dtype=np.int32)
+    for shape in np.unique(old.shape):
+        carried[new.shape == shape] = np.bincount(index[old.shape == shape]).argmax()
+    return carried
 
 
 def bounded(report: dict, advice: str) -> dict:
@@ -119,7 +146,7 @@ class BROKKR_KITBASH_OT_place_part(PolishOperator):
 
 class BROKKR_KITBASH_OT_set_params(PolishOperator):
     """Change params of a placed kit part and rebuild its mesh in place: its transform, parent, modifiers and
-    material slots stay, and the Bevel width follows"""
+    material slots stay, each shape keeps its faces' material, and the Bevel width follows"""
     bl_idname = "brokkr_kitbash.set_params"
     bl_label = "Set Kit Part Params"
     object_name: bpy.props.StringProperty(name="Object")
@@ -129,9 +156,20 @@ class BROKKR_KITBASH_OT_set_params(PolishOperator):
     def work(self, context):
         obj = mesh_object(self.object_name)
         part, stored = kit_part_of(obj)
+        if obj.data.users > 1:
+            raise Refused(f"{obj.name!r} shares its mesh {obj.data.name!r} with {obj.data.users - 1} other user(s): rebuilding it would change "
+                          "them while their params stay. Give it its own mesh (place_part a new part) and set that; nothing changed.")
         built = core.build(part, core.resolve_params(part, core.parse_params(self.params), stored))
+        try:
+            old = core.build(part, stored)
+        except core.KitError:  # stored params an edited kit no longer admits: nothing to map faces by
+            old = None
+        materials = carried_materials(obj.data, old, built)
         obj.data.clear_geometry()
         write_mesh(obj.data, built)
+        if materials is not None:
+            obj.data.polygons.foreach_set("material_index", materials)
+            obj.data.update()
         sync_bevel(obj, built.bevel)
         obj[PARAMS] = json.dumps(built.params)
         return part_report(obj, part, built)

@@ -150,6 +150,34 @@ class ExpressionTests(unittest.TestCase):
             core.build(core.part(kit, "p"))
         self.assertEqual(float(np.ptp(core.build(core.part(kit, "p"), {"a": 3}).V[:, 0])), 0.5)
 
+    def test_a_value_no_float_holds_is_refused_by_name(self):
+        """Mutant N4 (finite check dropped in Expr.value): 1e308*a at a=10 is inf and is no longer refused there."""
+        part = core.part(core.check_kit(document([{"shape": "box", "size": ["1e308*a", 1, "a*" + "9" * 400]}], [param("a", 0, 10, 0)])), "p")
+        with self.assertRaisesRegex(core.KitError, r"part 'p' shape 0 \(box\) size\[0\]: '1e308\*a' is not a finite number"):
+            core.build(part, {"a": 10})
+        with self.assertRaisesRegex(core.KitError, r"size\[2\]: 'a\*9+' is not a finite number"):  # an integer literal no float holds
+            core.build(part, {"a": 1e-300})
+        for doc, message in ((document([{"shape": "box", "size": [10 ** 400, 1, 1]}]), r"size\[0\]: 1000\d+ is not a finite number"),
+                             (document(params=[param("a", 0, 10 ** 400, 1)]), r"param 'a' max must be a finite number")):
+            with self.assertRaisesRegex(core.KitError, message):
+                core.check_kit(doc)
+        with self.assertRaisesRegex(core.KitError, r"param 'a' must be a finite number"):
+            core.resolve_params(part, {"a": 10 ** 400})
+        far = core.part(core.check_kit(document([{"shape": "box", "size": [1, 1, 1]}, {"shape": "box", "size": [1e308, 1, 1], "at": [1.5e308, 0, 0]}])), "p")
+        with self.assertRaisesRegex(core.KitError, r"part 'p' shape 1 \(box\): its vertices are not finite"):  # each number finite, their sum not
+            core.build(far)
+
+    def test_a_socket_size_is_above_zero_and_a_bevel_is_not_negative(self):
+        """Mutants N8 (socket size <= 0 allowed) and N9 (negative bevel allowed)."""
+        socket = {"name": "s", "type": "mount", "size": "a-1", "at": [0, 0, 0], "z": "+z", "y": "+y"}
+        part = core.part(core.check_kit(document(params=[param("a")], sockets=[socket], bevel="2-a")), "p")
+        self.assertEqual((core.build(part, {"a": 2}).sockets[0]["size"], core.build(part, {"a": 2}).bevel), (1.0, 0.0))
+        for a in (1.0, 0.5):
+            with self.assertRaisesRegex(core.KitError, r"part 'p' socket 's' size is -?0\.\d: a socket's size must be above 0"):
+                core.build(part, {"a": a})
+        with self.assertRaisesRegex(core.KitError, r"part 'p' bevel is -1\.0: a bevel is 0 or more"):
+            core.build(part, {"a": 3})
+
 
 @unittest.skipIf(np is None, "numpy is not installed")
 class CheckKitTests(unittest.TestCase):
@@ -175,6 +203,10 @@ class CheckKitTests(unittest.TestCase):
             (document([{**box, "size": ["width", 1, 1]}], [param("a")]), r"part 'p' shape 0 \(box\) size\[0\]: 'width' names 'width'"),
             (document(params=[param("min")]), r"part 'p' param 0: 'min' is not a name"),
             (document(bevel="a.b"), r"part 'p' bevel: 'a\.b' uses Attribute"),
+            (document(sockets=[{**socket, "type": ["mount"]}]), r"part 'p' socket 's': type \['mount'\] is not one of"),  # unhashable where a name belongs
+            (document(sockets=[{**socket, "z": {}}]), r"part 'p' socket 's': z must be one of"),
+            (document([{"shape": ["box"], "size": [1, 1, 1]}]), r"part 'p' shape 0: unknown shape \['box'\]"),
+            (document(sockets=[{**socket, "at": [0, 0, 10 ** 400]}]), r"part 'p' socket 's' at\[2\]: 1000\d+ is not a finite number"),
         ]
         for doc, message in cases:
             with self.assertRaisesRegex(core.KitError, message):
@@ -199,7 +231,8 @@ class CheckKitTests(unittest.TestCase):
 class ShapeTests(unittest.TestCase):
     def test_tubes_are_closed_oriented_and_hold_their_volume(self):
         """tube-closed-oriented. Mutants M3 (inner wall not reversed) and M4 (solid tube without its top cap) break
-        the edge census; M5 (r0 and r1 swapped) puts the z=0 ring at r1."""
+        the edge census; M5 (r0 and r1 swapped) puts the z=0 ring at r1; N10 (inner0 and inner1 swapped) puts the
+        z=0 inner ring at inner1, which volume and the census cannot see."""
         for n in (3, 32):
             solid = built([{"shape": "tube", "r0": 0.5, "r1": 0.3, "length": 2.0, "segments": n}])
             hollow = built([{"shape": "tube", "r0": 0.5, "r1": 0.3, "inner0": 0.2, "inner1": 0.1, "length": 2.0, "segments": n, "smooth": True}])
@@ -211,6 +244,9 @@ class ShapeTests(unittest.TestCase):
                 low = b.V[np.abs(b.V[:, 2]) < 1e-12]
                 self.assertTrue(np.allclose(np.linalg.norm(low[:n, :2], axis=1), 0.5, atol=1e-12))
                 self.assertEqual(float(b.V[:, 2].max()), 2.0)
+            for rows_, radius, z in ((slice(2 * n, 3 * n), 0.2, 0.0), (slice(3 * n, 4 * n), 0.1, 2.0)):
+                self.assertTrue(np.allclose(np.linalg.norm(hollow.V[rows_, :2], axis=1), radius, atol=1e-12))
+                self.assertTrue((hollow.V[rows_, 2] == z).all())
             self.assertEqual(solid.smooth.tolist(), [False] * (n + 2))
             self.assertEqual(hollow.smooth.tolist(), [True] * (2 * n) + [False] * (2 * n))  # both walls smooth, both end rings flat
         tube = {"shape": "tube", "r0": 1, "r1": 1, "length": 1, "segments": 8}
@@ -245,6 +281,14 @@ class ShapeTests(unittest.TestCase):
         for count in (0, 257, 2.5):
             with self.assertRaisesRegex(core.KitError, "count is .*whole number from 1 to 256"):
                 built([shape], [param("n", 0, 300, 4), param("a")], {"n": count})
+
+    def test_every_face_names_its_shape(self):
+        """What set_params carries per-face materials by: a repeat's copies share their shape's index."""
+        b = built([{"shape": "box", "size": [1, 1, 1]},
+                   {"shape": "repeat", "count": 3, "step": [2, 0, 0], "of": {"shape": "box", "size": [1, 1, 1]}},
+                   {"shape": "tube", "r0": 1, "r1": 1, "length": 1, "segments": 8}])
+        self.assertEqual(b.shape.tolist(), [0] * 6 + [1] * 18 + [2] * 10)
+        self.assertEqual((b.shape.dtype, b.shell_count), (np.int32, 5))
 
     def test_sockets_are_right_handed_frames(self):
         socket = {"name": "s", "type": "mount", "size": "2*a", "at": ["a", 2, 3], "z": "+x", "y": "+z"}

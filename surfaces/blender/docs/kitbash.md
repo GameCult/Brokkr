@@ -19,6 +19,11 @@ Who owns what:
 - In the scene, an object's `kit_kit`, `kit_part` and `kit_params` ID properties own what that part is. Its mesh is
   derived from them: `set_params` rebuilds it, and an edit made to the mesh by hand is lost at the next
   `set_params`. Socket frames are derived at every report and stored nowhere.
+- Two things would give a part a second owner, and are refused. `set_params` refuses an object whose mesh
+  datablock another object uses (a linked duplicate): rebuilding it would change the other while its params stay.
+  `set_params` and `report` refuse a part whose world transform scales, mirrors or shears, its parents'
+  included: a part's size is its params, and a socket's frame is a rotation and an origin. Set scale to 1 and
+  resize with `set_params`.
 
 This add-on places and re-parameterises parts. Mating sockets, booleans and baking are not here.
 
@@ -88,8 +93,9 @@ Every numeric field of a shape or socket, and `bevel`, is a number or a string o
 
 An expression is parsed once and walked against that list when the kit is checked; an attribute, subscript,
 power, comparison, any other call, a keyword argument, a lambda or a string is refused there, naming the part and
-field. Nothing in a kit is run as Python. Division by zero and a `count` or `segments` that is not whole are
-refused when the part is built, naming the expression.
+field. Nothing in a kit is run as Python. Division by zero, a result that is not a finite number, and a `count`
+or `segments` that is not whole are refused when the part is built, naming the expression; so is a shape whose
+vertices overflow.
 
 ## The actions
 
@@ -97,7 +103,7 @@ refused when the part is built, naming the expression.
 | --- | --- | --- |
 | `brokkr_kitbash.describe` | `kit` (default `mechanical`), `part` (default: all) | Parts with their params (type, min, max, default, doc) and sockets in the part frame at default params. Changes nothing. |
 | `brokkr_kitbash.place_part` | `kit`, `part`, `object_name`, `params` | A new mesh object at the origin: the part's mesh, a `Kit Bevel` modifier when the part has a bevel, and the three ID properties. Refuses a name an object already has. |
-| `brokkr_kitbash.set_params` | `object_name`, `params` | Overlays `params` on the stored ones and rebuilds the mesh in the same datablock: transform, parent, modifiers and material slots stay, and the Bevel width follows. |
+| `brokkr_kitbash.set_params` | `object_name`, `params` | Overlays `params` on the stored ones and rebuilds the mesh in the same datablock: transform, parent, modifiers and material slots stay, and the Bevel width follows. Per-face materials are carried by shape: each shape of the part keeps the material most of its faces had, whatever the new face count. |
 | `brokkr_kitbash.report` | `object_name` (default: every kit part) | Each part as the scene has it: kit, part, params, faces, shells, and each socket's world frame. Changes nothing. |
 
 `params` is `name=value; name=value`; a param left out takes the part's default (`place_part`) or keeps its stored

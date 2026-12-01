@@ -40,6 +40,16 @@ class KitError(ValueError):
     """The kit document, a param or a build breaks a rule of the format; the message names where."""
 
 
+def finite(value: Any) -> bool:
+    """A number (not a bool) a float can hold: an integer too large for one is not finite."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
+
+
 # --- expressions ---------------------------------------------------------------------------------------------
 
 class Expr:
@@ -50,8 +60,11 @@ class Expr:
         self.source, self.tree, self.where = source, tree, where
 
     def value(self, env: dict[str, float]) -> float:
-        result = self.source if self.tree is None else _walk(self.tree, env, self)
-        if not math.isfinite(result):
+        try:
+            result = self.source if self.tree is None else _walk(self.tree, env, self)
+        except OverflowError:  # an integer literal no float holds
+            result = math.inf
+        if not finite(result):
             raise KitError(f"{self.where}: {self.source!r} is not a finite number")
         return float(result)
 
@@ -60,8 +73,8 @@ def parse(value: Any, names, where: str) -> Expr:
     """The Expr for a numeric field: a finite number, or a string of + - * /, unary minus, parentheses, min(a,b),
     max(a,b), numbers and the names given. Anything else is refused here, before any build."""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        if not math.isfinite(value):
-            raise KitError(f"{where}: {value!r} is not a finite number")
+        if not finite(value):
+            raise KitError(f"{where}: {str(value)[:40]} is not a finite number")
         return Expr(value, None, where)
     if not isinstance(value, str):
         raise KitError(f"{where} must be a number or an expression string, not {type(value).__name__}")
@@ -150,7 +163,7 @@ def _name(value: Any, where: str, seen: set) -> str:
 
 
 def _number(value: Any, where: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if not finite(value):
         raise KitError(f"{where} must be a finite number")
     return value
 
@@ -166,7 +179,7 @@ ZERO = [Expr(0.0, None, "zero")] * 3
 
 def _shape(shape: Any, names, where: str, inside_repeat: bool = False) -> dict:
     kind = shape.get("shape") if isinstance(shape, dict) else None
-    if kind not in SHAPES:
+    if not isinstance(kind, str) or kind not in SHAPES:
         raise KitError(f"{where}: unknown shape {kind!r}; shapes are {', '.join(SHAPES)}")
     where = f"{where} ({kind})"
     required, optional = SHAPES[kind]
@@ -248,10 +261,10 @@ def check_kit(document: Any) -> dict:
             s_name = _name(socket.get("name") if isinstance(socket, dict) else None, f"{where} socket {s_index}", socket_names)
             s_where = f"{where} socket {s_name!r}"
             _keys(socket, s_where, ("name", "type", "size", "at", "z", "y"))
-            if socket["type"] not in types:
+            if not isinstance(socket["type"], str) or socket["type"] not in types:
                 raise KitError(f"{s_where}: type {socket['type']!r} is not one of the kit's socketTypes ({', '.join(types) or 'none'})")
             for key in ("z", "y"):
-                if socket[key] not in AXES:
+                if not isinstance(socket[key], str) or socket[key] not in AXES:
                     raise KitError(f"{s_where}: {key} must be one of {', '.join(AXES)}")
             if socket["z"][1] == socket["y"][1]:
                 raise KitError(f"{s_where}: z ({socket['z']}) and y ({socket['y']}) lie on the same axis")
@@ -328,7 +341,7 @@ def resolve_params(part: dict, given: dict, base: dict | None = None) -> dict:
     for param in part["params"]:
         name = param["name"]
         value = merged.get(name, param["default"])
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        if not finite(value):
             raise KitError(f"{here} param {name!r} must be a finite number")
         if not param["min"] <= value <= param["max"]:
             raise KitError(f"{here} param {name!r} = {value} is outside [{param['min']}, {param['max']}] (bounds included)")
@@ -344,13 +357,15 @@ def resolve_params(part: dict, given: dict, base: dict | None = None) -> dict:
 
 class Built(NamedTuple):
     """A part at given params, in the part's frame, metres. Face i has counts[i] corners, listed in order in
-    faces (quads and n-gon caps, wound outward); smooth[i] marks tube sides to shade smooth. Each socket is
+    faces (quads and n-gon caps, wound outward); smooth[i] marks tube sides to shade smooth; shape[i] is the index,
+    in the part's shapes list, of the shape the face belongs to (every copy of a repeat shares one). Each socket is
     {'name', 'type', 'size', 'matrix'} with matrix the 4x4 frame: column 2 the outward normal, column 1 up,
     column 0 = y cross z, column 3 the origin."""
     V: np.ndarray
     faces: np.ndarray
     counts: np.ndarray
     smooth: np.ndarray
+    shape: np.ndarray
     shell_count: int
     sockets: list
     bevel: float
@@ -427,15 +442,22 @@ def build(part: dict, params: dict | None = None) -> Built:
     """The part at these params (resolve_params fills and checks them). The same part and params give
     byte-identical arrays."""
     env = resolve_params(part, params or {})
-    shells = []
-    for shape in part["shapes"]:
-        if shape["shape"] == "repeat":
-            count = _whole(shape["count"], env, COPIES)
-            step = np.array([e.value(env) for e in shape["step"]])
-            V, faces, counts, smooth = _placed(shape["of"], env)
-            shells += [(V + k * step, faces, counts, smooth) for k in range(count)]
-        else:
-            shells.append(_placed(shape, env))
+    here = f"kit {part['kit']!r} part {part['name']!r}"
+    shells, owner = [], []
+    with np.errstate(over="ignore", invalid="ignore"):  # a huge value is refused below, not warned about
+        for index, shape in enumerate(part["shapes"]):
+            if shape["shape"] == "repeat":
+                count = _whole(shape["count"], env, COPIES)
+                step = np.array([e.value(env) for e in shape["step"]])
+                V, faces, counts, smooth = _placed(shape["of"], env)
+                made = [(V + k * step, faces, counts, smooth) for k in range(count)]
+            else:
+                made = [_placed(shape, env)]
+            for shell in made:
+                if not np.isfinite(shell[0]).all():
+                    raise KitError(f"{here} shape {index} ({shape['shape']}): its vertices are not finite at these params")
+            shells += made
+            owner += [index] * len(made)
     offsets = np.cumsum([0] + [len(s[0]) for s in shells[:-1]])
     sockets = []
     for socket in part["sockets"]:
@@ -454,6 +476,7 @@ def build(part: dict, params: dict | None = None) -> Built:
                  faces=np.concatenate([s[1] + o for s, o in zip(shells, offsets)]).astype(np.int32),
                  counts=np.concatenate([s[2] for s in shells]).astype(np.int32),
                  smooth=np.concatenate([s[3] for s in shells]).astype(bool),
+                 shape=np.concatenate([np.full(len(s[2]), o) for s, o in zip(shells, owner)]).astype(np.int32),
                  shell_count=len(shells), sockets=sockets, bevel=bevel, params=env)
 
 

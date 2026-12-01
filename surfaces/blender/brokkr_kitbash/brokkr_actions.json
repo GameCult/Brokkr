@@ -45,7 +45,7 @@
     },
     {
       "name": "brokkr_kitbash.set_params",
-      "doc": "Change params of a placed kit part and rebuild its mesh in place; transform, parent, modifiers and materials stay. Reports as place_part.",
+      "doc": "Change params of a placed kit part and rebuild its mesh in place; transform, parent, modifiers and materials stay. Refuses a mesh another object shares and a scaled part. Reports as place_part.",
       "changesScene": true,
       "editModeSafe": false,
       "result": "brokkr_mesh_polish_result",
@@ -93,7 +93,7 @@
     },
     {
       "name": "brokkr_kitbash.report",
-      "doc": "Placed kit parts as the scene has them: kit, part, params, faces, shells and each socket's world 4x4.",
+      "doc": "Placed kit parts as the scene has them: kit, part, params, faces, shells and each socket's world 4x4. Refuses a part scaled in the world: resize with set_params.",
       "changesScene": false,
       "editModeSafe": true,
       "result": "brokkr_mesh_polish_result",
