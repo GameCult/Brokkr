@@ -1,0 +1,305 @@
+{
+ "schema": "brokkr.kit.v0",
+ "kit": "mechanical",
+ "doc": "Ship machinery: engines, tanks, structure, plumbing and cooling. Parts run along +z; metres.",
+ "socketTypes": {
+  "flange": {"match": "equal", "doc": "bolted pipe or duct face; size is the bore diameter"},
+  "mount": {"match": "fits", "doc": "flat seat; size is the free diameter around the socket"},
+  "pivot": {"match": "equal", "doc": "pin joint; size is the pin diameter"}
+ },
+ "parts": [
+  {
+   "name": "nozzle",
+   "doc": "Rocket engine: mount flange, chamber with gimbal lugs, throat collar and a hollow hooped bell opening along +z.",
+   "params": [
+    {"name": "throat_r", "type": "number", "min": 0.04, "max": 0.12, "default": 0.07, "doc": "throat radius"},
+    {"name": "exit_r", "type": "number", "min": 0.16, "max": 0.45, "default": 0.26, "doc": "bell exit radius"},
+    {"name": "length", "type": "number", "min": 0.25, "max": 1.0, "default": 0.5, "doc": "bell length, throat to exit"},
+    {"name": "wall", "type": "number", "min": 0.004, "max": 0.015, "default": 0.008, "doc": "bell wall thickness"},
+    {"name": "segments", "type": "integer", "min": 8, "max": 48, "default": 24, "doc": "sides of every round"}
+   ],
+   "bevel": "0.3*wall",
+   "shapes": [
+    {"shape": "tube", "r0": "2.1*throat_r", "r1": "2.1*throat_r", "length": "0.3*throat_r", "segments": "segments", "smooth": true},
+    {"shape": "repeat", "count": 2, "step": ["2.62*throat_r", 0, 0], "of":
+     {"shape": "tube", "r0": "0.14*throat_r", "r1": "0.14*throat_r", "length": "0.35*throat_r", "segments": 6, "at": ["-1.31*throat_r", "-1.31*throat_r", "0.1*throat_r"]}},
+    {"shape": "repeat", "count": 2, "step": ["2.62*throat_r", 0, 0], "of":
+     {"shape": "tube", "r0": "0.14*throat_r", "r1": "0.14*throat_r", "length": "0.35*throat_r", "segments": 6, "at": ["-1.31*throat_r", "1.31*throat_r", "0.1*throat_r"]}},
+    {"shape": "tube", "r0": "1.6*throat_r", "r1": "1.6*throat_r", "length": "1.75*throat_r", "segments": "segments", "smooth": true, "at": [0, 0, "0.15*throat_r"]},
+    {"shape": "tube", "r0": "1.6*throat_r", "r1": "throat_r+wall", "length": "throat_r", "segments": "segments", "smooth": true, "at": [0, 0, "1.9*throat_r"]},
+    {"shape": "tube", "r0": "1.78*throat_r", "r1": "1.78*throat_r", "length": "0.5*throat_r", "segments": "segments", "smooth": true, "at": [0, 0, "1.6*throat_r"]},
+    {"shape": "tube", "r0": "throat_r+wall", "r1": "throat_r+wall+0.1164*(exit_r-throat_r-wall)", "inner0": "throat_r", "inner1": "throat_r+0.1164*(exit_r-throat_r-wall)",
+     "length": "0.06*length", "segments": "segments", "smooth": true, "at": [0, 0, "2.9*throat_r"]},
+    {"shape": "tube", "r0": "throat_r+wall+0.1164*(exit_r-throat_r-wall)", "r1": "throat_r+wall+0.2604*(exit_r-throat_r-wall)", "inner0": "throat_r+0.1164*(exit_r-throat_r-wall)", "inner1": "throat_r+0.2604*(exit_r-throat_r-wall)",
+     "length": "0.08*length", "segments": "segments", "smooth": true, "at": [0, 0, "2.9*throat_r+0.06*length"]},
+    {"shape": "tube", "r0": "throat_r+wall+0.2604*(exit_r-throat_r-wall)", "r1": "throat_r+wall+0.4224*(exit_r-throat_r-wall)", "inner0": "throat_r+0.2604*(exit_r-throat_r-wall)", "inner1": "throat_r+0.4224*(exit_r-throat_r-wall)",
+     "length": "0.1*length", "segments": "segments", "smooth": true, "at": [0, 0, "2.9*throat_r+0.14*length"]},
+    {"shape": "tube", "r0": "throat_r+wall+0.4224*(exit_r-throat_r-wall)", "r1": "throat_r+wall+0.5904*(exit_r-throat_r-wall)", "inner0": "throat_r+0.4224*(exit_r-throat_r-wall)", "inner1": "throat_r+0.5904*(exit_r-throat_r-wall)",
+     "length": "0.12*length", "segments": "segments", "smooth": true, "at": [0, 0, "2.9*throat_r+0.24*length"]},
+    {"shape": "tube", "r0": "throat_r+wall+0.5904*(exit_r-throat_r-wall)", "r1": "throat_r+wall+0.75*(exit_r-throat_r-wall)", "inner0": "throat_r+0.5904*(exit_r-throat_r-wall)", "inner1": "throat_r+0.75*(exit_r-throat_r-wall)",
+     "length": "0.14*length", "segments": "segments", "smooth": true, "at": [0, 0, "2.9*throat_r+0.36*length"]},
+    {"shape": "tube", "r0": "throat_r+wall+0.75*(exit_r-throat_r-wall)", "r1": "throat_r+wall+0.8844*(exit_r-throat_r-wall)", "inner0": "throat_r+0.75*(exit_r-throat_r-wall)", "inner1": "throat_r+0.8844*(exit_r-throat_r-wall)",
+     "length": "0.16*length", "segments": "segments", "smooth": true, "at": [0, 0, "2.9*throat_r+0.5*length"]},
+    {"shape": "tube", "r0": "throat_r+wall+0.8844*(exit_r-throat_r-wall)", "r1": "throat_r+wall+0.9676*(exit_r-throat_r-wall)", "inner0": "throat_r+0.8844*(exit_r-throat_r-wall)", "inner1": "throat_r+0.9676*(exit_r-throat_r-wall)",
+     "length": "0.16*length", "segments": "segments", "smooth": true, "at": [0, 0, "2.9*throat_r+0.66*length"]},
+    {"shape": "tube", "r0": "throat_r+wall+0.9676*(exit_r-throat_r-wall)", "r1": "exit_r", "inner0": "throat_r+0.9676*(exit_r-throat_r-wall)", "inner1": "exit_r-wall",
+     "length": "0.18*length", "segments": "segments", "smooth": true, "at": [0, 0, "2.9*throat_r+0.82*length"]},
+    {"shape": "tube", "r0": "throat_r+2.4*wall+0.6132*(exit_r-throat_r-wall)", "r1": "throat_r+2.4*wall+0.6474*(exit_r-throat_r-wall)", "inner0": "throat_r+0.5*wall+0.6132*(exit_r-throat_r-wall)", "inner1": "throat_r+0.5*wall+0.6474*(exit_r-throat_r-wall)",
+     "length": "0.03*length", "segments": "segments", "smooth": true, "at": [0, 0, "2.9*throat_r+0.38*length"]},
+    {"shape": "tube", "r0": "throat_r+2.4*wall+0.834*(exit_r-throat_r-wall)", "r1": "throat_r+2.4*wall+0.8592*(exit_r-throat_r-wall)", "inner0": "throat_r+0.5*wall+0.834*(exit_r-throat_r-wall)", "inner1": "throat_r+0.5*wall+0.8592*(exit_r-throat_r-wall)",
+     "length": "0.03*length", "segments": "segments", "smooth": true, "at": [0, 0, "2.9*throat_r+0.6*length"]},
+    {"shape": "tube", "r0": "throat_r+2.4*wall+0.9748*(exit_r-throat_r-wall)", "r1": "throat_r+2.4*wall+0.9802*(exit_r-throat_r-wall)", "inner0": "throat_r+0.5*wall+0.9748*(exit_r-throat_r-wall)", "inner1": "throat_r+0.5*wall+0.9802*(exit_r-throat_r-wall)",
+     "length": "0.03*length", "segments": "segments", "smooth": true, "at": [0, 0, "2.9*throat_r+0.86*length"]},
+    {"shape": "repeat", "count": 2, "step": ["3.4*throat_r", 0, 0], "of":
+     {"shape": "box", "size": ["0.5*throat_r", "0.35*throat_r", "0.6*throat_r"], "at": ["-1.7*throat_r", 0, "throat_r"]}},
+    {"shape": "repeat", "count": 2, "step": [0, "3.4*throat_r", 0], "of":
+     {"shape": "box", "size": ["0.35*throat_r", "0.5*throat_r", "0.6*throat_r"], "at": [0, "-1.7*throat_r", "throat_r"]}},
+    {"shape": "tube", "r0": "exit_r+1.6*wall", "r1": "exit_r+1.6*wall", "inner0": "exit_r-0.5*wall", "inner1": "exit_r-0.5*wall",
+     "length": "3*wall", "segments": "segments", "smooth": true, "at": [0, 0, "2.9*throat_r+length-2.5*wall"]}
+   ],
+   "sockets": [
+    {"name": "mount", "type": "flange", "size": "2*throat_r", "at": [0, 0, 0], "z": "-z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "tank",
+   "doc": "Pressure tank: elliptical domed ends with flanged ports, weld bands, two straps on saddle cradles and a mounting pad.",
+   "params": [
+    {"name": "radius", "type": "number", "min": 0.12, "max": 0.35, "default": 0.22, "doc": "shell radius"},
+    {"name": "length", "type": "number", "min": 0.6, "max": 2.0, "default": 0.9, "doc": "port face to port face"},
+    {"name": "segments", "type": "integer", "min": 8, "max": 48, "default": 24, "doc": "sides of every round"}
+   ],
+   "bevel": "0.008*radius",
+   "shapes": [
+    {"shape": "tube", "r0": "0.3*radius", "r1": "0.3*radius", "length": "0.05*radius", "segments": "segments", "smooth": true},
+    {"shape": "tube", "r0": "0.2*radius", "r1": "0.2*radius", "length": "0.18*radius", "segments": "segments", "smooth": true, "at": [0, 0, "0.02*radius"]},
+    {"shape": "tube", "r0": "0.47*radius", "r1": "0.6984*radius", "length": "0.07*radius", "segments": "segments", "smooth": true, "at": [0, 0, "0.12*radius"]},
+    {"shape": "tube", "r0": "0.6984*radius", "r1": "0.8512*radius", "length": "0.08*radius", "segments": "segments", "smooth": true, "at": [0, 0, "0.19*radius"]},
+    {"shape": "tube", "r0": "0.8512*radius", "r1": "0.9581*radius", "length": "0.1*radius", "segments": "segments", "smooth": true, "at": [0, 0, "0.27*radius"]},
+    {"shape": "tube", "r0": "0.9581*radius", "r1": "radius", "length": "0.12*radius", "segments": "segments", "smooth": true, "at": [0, 0, "0.37*radius"]},
+    {"shape": "tube", "r0": "radius", "r1": "radius", "length": "length-0.98*radius", "segments": "segments", "smooth": true, "at": [0, 0, "0.49*radius"]},
+    {"shape": "tube", "r0": "radius", "r1": "0.9581*radius", "length": "0.12*radius", "segments": "segments", "smooth": true, "at": [0, 0, "length-0.49*radius"]},
+    {"shape": "tube", "r0": "0.9581*radius", "r1": "0.8512*radius", "length": "0.1*radius", "segments": "segments", "smooth": true, "at": [0, 0, "length-0.37*radius"]},
+    {"shape": "tube", "r0": "0.8512*radius", "r1": "0.6984*radius", "length": "0.08*radius", "segments": "segments", "smooth": true, "at": [0, 0, "length-0.27*radius"]},
+    {"shape": "tube", "r0": "0.6984*radius", "r1": "0.47*radius", "length": "0.07*radius", "segments": "segments", "smooth": true, "at": [0, 0, "length-0.19*radius"]},
+    {"shape": "tube", "r0": "0.2*radius", "r1": "0.2*radius", "length": "0.18*radius", "segments": "segments", "smooth": true, "at": [0, 0, "length-0.2*radius"]},
+    {"shape": "tube", "r0": "0.3*radius", "r1": "0.3*radius", "length": "0.05*radius", "segments": "segments", "smooth": true, "at": [0, 0, "length-0.05*radius"]},
+    {"shape": "repeat", "count": 2, "step": [0, 0, "length-0.98*radius"], "of":
+     {"shape": "tube", "r0": "1.012*radius", "r1": "1.012*radius", "inner0": "0.97*radius", "inner1": "0.97*radius", "length": "0.04*radius", "segments": "segments", "smooth": true, "at": [0, 0, "0.47*radius"]}},
+    {"shape": "repeat", "count": 2, "step": [0, 0, "0.56*(length-0.98*radius)"], "of":
+     {"shape": "tube", "r0": "1.035*radius", "r1": "1.035*radius", "inner0": "0.97*radius", "inner1": "0.97*radius", "length": "0.1*radius", "segments": "segments", "smooth": true, "at": [0, 0, "0.44*radius+0.22*(length-0.98*radius)"]}},
+    {"shape": "repeat", "count": 2, "step": [0, 0, "0.56*(length-0.98*radius)"], "of":
+     {"shape": "box", "size": ["1.3*radius", "0.55*radius", "0.1*radius"], "at": [0, "-0.85*radius", "0.49*radius+0.22*(length-0.98*radius)"]}},
+    {"shape": "box", "size": ["1.5*radius", "0.08*radius", "0.56*(length-0.98*radius)+0.3*radius"], "at": [0, "-1.14*radius", "length/2"]}
+   ],
+   "sockets": [
+    {"name": "port_a", "type": "flange", "size": "0.4*radius", "at": [0, 0, 0], "z": "-z", "y": "+y"},
+    {"name": "port_b", "type": "flange", "size": "0.4*radius", "at": [0, 0, "length"], "z": "+z", "y": "+y"},
+    {"name": "saddle", "type": "mount", "size": "1.5*radius", "at": [0, "-1.18*radius", "length/2"], "z": "-y", "y": "+z"}
+   ]
+  },
+  {
+   "name": "ribbed_cylinder",
+   "doc": "Finned housing (motor, exchanger, capacitor): a drum with cooling ribs, end flanges, four tie bolts and a cable raceway.",
+   "params": [
+    {"name": "radius", "type": "number", "min": 0.08, "max": 0.3, "default": 0.15, "doc": "drum radius"},
+    {"name": "length", "type": "number", "min": 0.3, "max": 1.5, "default": 0.6, "doc": "end face to end face"},
+    {"name": "ribs", "type": "integer", "min": 2, "max": 24, "default": 10, "doc": "rib rings"},
+    {"name": "rib_depth", "type": "number", "min": 0.01, "max": 0.05, "default": 0.03, "doc": "how far ribs stand off the drum"},
+    {"name": "rib_width", "type": "number", "min": 0.008, "max": 0.03, "default": 0.015, "doc": "rib thickness along the axis (narrowed when ribs crowd)"},
+    {"name": "segments", "type": "integer", "min": 8, "max": 48, "default": 24, "doc": "sides of every round"}
+   ],
+   "bevel": "0.15*min(min(rib_width,rib_depth),0.6*(length-3*rib_width)/ribs)",
+   "shapes": [
+    {"shape": "tube", "r0": "radius+1.6*rib_depth", "r1": "radius+1.6*rib_depth", "length": "1.5*rib_width", "segments": "segments", "smooth": true},
+    {"shape": "tube", "r0": "radius", "r1": "radius", "length": "length-1.5*rib_width", "segments": "segments", "smooth": true, "at": [0, 0, "0.75*rib_width"]},
+    {"shape": "tube", "r0": "radius+1.6*rib_depth", "r1": "radius+1.6*rib_depth", "length": "1.5*rib_width", "segments": "segments", "smooth": true, "at": [0, 0, "length-1.5*rib_width"]},
+    {"shape": "repeat", "count": "ribs", "step": [0, 0, "(length-3*rib_width)/ribs"], "of":
+     {"shape": "tube", "r0": "radius+rib_depth", "r1": "radius+rib_depth", "length": "min(rib_width,0.6*(length-3*rib_width)/ribs)", "segments": "segments", "smooth": true,
+      "at": [0, 0, "1.5*rib_width+0.5*(length-3*rib_width)/ribs-0.5*min(rib_width,0.6*(length-3*rib_width)/ribs)"]}},
+    {"shape": "repeat", "count": 2, "step": ["1.4142*(radius+0.5*rib_depth)", 0, 0], "of":
+     {"shape": "tube", "r0": "0.28*rib_depth", "r1": "0.28*rib_depth", "length": "length-1.5*rib_width", "segments": 6, "at": ["-0.7071*(radius+0.5*rib_depth)", "-0.7071*(radius+0.5*rib_depth)", "0.75*rib_width"]}},
+    {"shape": "repeat", "count": 2, "step": ["1.4142*(radius+0.5*rib_depth)", 0, 0], "of":
+     {"shape": "tube", "r0": "0.28*rib_depth", "r1": "0.28*rib_depth", "length": "length-1.5*rib_width", "segments": 6, "at": ["-0.7071*(radius+0.5*rib_depth)", "0.7071*(radius+0.5*rib_depth)", "0.75*rib_width"]}},
+    {"shape": "box", "size": ["0.45*radius", "0.15*radius+1.3*rib_depth", "length-3*rib_width"], "at": [0, "0.925*radius+0.65*rib_depth", "length/2"]}
+   ],
+   "sockets": [
+    {"name": "end_a", "type": "flange", "size": "2*radius", "at": [0, 0, 0], "z": "-z", "y": "+y"},
+    {"name": "end_b", "type": "flange", "size": "2*radius", "at": [0, 0, "length"], "z": "+z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "strut",
+   "doc": "Structural strut: an I-beam with web stiffeners between two pinned end blocks.",
+   "params": [
+    {"name": "length", "type": "number", "min": 0.3, "max": 2.0, "default": 0.8, "doc": "end face to end face"},
+    {"name": "width", "type": "number", "min": 0.04, "max": 0.12, "default": 0.08, "doc": "flange width (x)"},
+    {"name": "thickness", "type": "number", "min": 0.02, "max": 0.08, "default": 0.05, "doc": "beam depth (y)"},
+    {"name": "segments", "type": "integer", "min": 8, "max": 48, "default": 24, "doc": "sides of the pins"}
+   ],
+   "bevel": "0.03*min(width,thickness)",
+   "shapes": [
+    {"shape": "box", "size": ["1.3*width", "1.3*thickness", "0.9*width"], "at": [0, 0, "0.45*width"]},
+    {"shape": "box", "size": ["1.3*width", "1.3*thickness", "0.9*width"], "at": [0, 0, "length-0.45*width"]},
+    {"shape": "repeat", "count": 2, "step": [0, 0, "length-0.9*width"], "of":
+     {"shape": "tube", "r0": "0.3*width", "r1": "0.3*width", "length": "1.7*thickness", "segments": "segments", "smooth": true, "rot": [-90, 0, 0], "at": [0, "-0.85*thickness", "0.45*width"]}},
+    {"shape": "repeat", "count": 2, "step": [0, "0.78*thickness", 0], "of":
+     {"shape": "box", "size": ["width", "0.22*thickness", "length-0.9*width"], "at": [0, "-0.39*thickness", "length/2"]}},
+    {"shape": "box", "size": ["0.18*width", "0.6*thickness", "length-0.9*width"], "at": [0, 0, "length/2"]},
+    {"shape": "repeat", "count": 3, "step": [0, 0, "(length-1.8*width)/4"], "of":
+     {"shape": "box", "size": ["0.9*width", "0.7*thickness", "0.08*width"], "at": [0, 0, "0.9*width+(length-1.8*width)/4"]}}
+   ],
+   "sockets": [
+    {"name": "end_a", "type": "pivot", "size": "0.6*width", "at": [0, 0, 0], "z": "-z", "y": "+y"},
+    {"name": "end_b", "type": "pivot", "size": "0.6*width", "at": [0, 0, "length"], "z": "+z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "actuator",
+   "doc": "Tie-rod hydraulic cylinder: pinned base eye, square caps, barrel, ports, and a rod with its eye; extension moves rod_end.",
+   "params": [
+    {"name": "body_r", "type": "number", "min": 0.05, "max": 0.12, "default": 0.06, "doc": "barrel radius"},
+    {"name": "body_len", "type": "number", "min": 0.2, "max": 1.0, "default": 0.4, "doc": "barrel length between caps"},
+    {"name": "rod_r", "type": "number", "min": 0.01, "max": 0.02, "default": 0.018, "doc": "rod radius"},
+    {"name": "extension", "type": "number", "min": 0.0, "max": 0.8, "default": 0.15, "doc": "rod travel out of the gland"},
+    {"name": "segments", "type": "integer", "min": 8, "max": 48, "default": 24, "doc": "sides of every round"}
+   ],
+   "bevel": "0.04*body_r",
+   "shapes": [
+    {"shape": "box", "size": ["1.2*body_r", "0.9*body_r", "1.6*body_r"], "at": [0, 0, "0.8*body_r"]},
+    {"shape": "tube", "r0": "0.45*body_r", "r1": "0.45*body_r", "length": "1.3*body_r", "segments": "segments", "smooth": true, "rot": [-90, 0, 0], "at": [0, "-0.65*body_r", "0.8*body_r"]},
+    {"shape": "box", "size": ["2.4*body_r", "2.4*body_r", "0.5*body_r"], "at": [0, 0, "1.75*body_r"]},
+    {"shape": "tube", "r0": "body_r", "r1": "body_r", "length": "body_len+0.2*body_r", "segments": "segments", "smooth": true, "at": [0, 0, "1.9*body_r"]},
+    {"shape": "box", "size": ["2.4*body_r", "2.4*body_r", "0.5*body_r"], "at": [0, 0, "2.25*body_r+body_len"]},
+    {"shape": "repeat", "count": 2, "step": ["1.9*body_r", 0, 0], "of":
+     {"shape": "tube", "r0": "0.12*body_r", "r1": "0.12*body_r", "length": "body_len+1.3*body_r", "segments": 6, "at": ["-0.95*body_r", "-0.95*body_r", "1.35*body_r"]}},
+    {"shape": "repeat", "count": 2, "step": ["1.9*body_r", 0, 0], "of":
+     {"shape": "tube", "r0": "0.12*body_r", "r1": "0.12*body_r", "length": "body_len+1.3*body_r", "segments": 6, "at": ["-0.95*body_r", "0.95*body_r", "1.35*body_r"]}},
+    {"shape": "repeat", "count": 2, "step": [0, 0, "body_len+0.5*body_r"], "of":
+     {"shape": "tube", "r0": "0.2*body_r", "r1": "0.2*body_r", "length": "0.45*body_r", "segments": "segments", "smooth": true, "rot": [0, 90, 0], "at": ["body_r", 0, "1.75*body_r"]}},
+    {"shape": "tube", "r0": "rod_r+0.25*body_r", "r1": "rod_r+0.25*body_r", "length": "0.4*body_r", "segments": "segments", "smooth": true, "at": [0, 0, "2.4*body_r+body_len"]},
+    {"shape": "tube", "r0": "rod_r", "r1": "rod_r", "length": "extension+0.9*body_r", "segments": "segments", "smooth": true, "at": [0, 0, "2.4*body_r+body_len"]},
+    {"shape": "box", "size": ["1.2*body_r", "0.9*body_r", "1.4*body_r"], "at": [0, 0, "3.8*body_r+body_len+extension"]},
+    {"shape": "tube", "r0": "0.45*body_r", "r1": "0.45*body_r", "length": "1.3*body_r", "segments": "segments", "smooth": true, "rot": [-90, 0, 0], "at": [0, "-0.65*body_r", "3.8*body_r+body_len+extension"]}
+   ],
+   "sockets": [
+    {"name": "base", "type": "pivot", "size": "0.9*body_r", "at": [0, 0, 0], "z": "-z", "y": "+y"},
+    {"name": "rod_end", "type": "pivot", "size": "0.9*body_r", "at": [0, 0, "4.5*body_r+body_len+extension"], "z": "+z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "pipe_fitting",
+   "doc": "Flanged tee: a run along +z with a branch along +x at its middle, a reinforced hub and bolted flanges.",
+   "params": [
+    {"name": "pipe_r", "type": "number", "min": 0.03, "max": 0.07, "default": 0.05, "doc": "pipe radius"},
+    {"name": "run", "type": "number", "min": 0.4, "max": 1.0, "default": 0.5, "doc": "run length, face a to face b"},
+    {"name": "branch", "type": "number", "min": 0.15, "max": 0.5, "default": 0.25, "doc": "branch length, run axis to face c"},
+    {"name": "flange_r", "type": "number", "min": 0.09, "max": 0.14, "default": 0.095, "doc": "flange radius"},
+    {"name": "flange_t", "type": "number", "min": 0.012, "max": 0.04, "default": 0.02, "doc": "flange thickness"},
+    {"name": "segments", "type": "integer", "min": 8, "max": 48, "default": 24, "doc": "sides of every round"}
+   ],
+   "bevel": "min(0.15*flange_t,0.06*(flange_r-pipe_r))",
+   "shapes": [
+    {"shape": "tube", "r0": "pipe_r", "r1": "pipe_r", "length": "run-flange_t", "segments": "segments", "smooth": true, "at": [0, 0, "0.5*flange_t"]},
+    {"shape": "tube", "r0": "flange_r", "r1": "flange_r", "length": "flange_t", "segments": "segments", "smooth": true},
+    {"shape": "tube", "r0": "flange_r", "r1": "flange_r", "length": "flange_t", "segments": "segments", "smooth": true, "at": [0, 0, "run-flange_t"]},
+    {"shape": "tube", "r0": "1.3*pipe_r", "r1": "1.3*pipe_r", "length": "min(3*pipe_r,run-4*flange_t)", "segments": "segments", "smooth": true, "at": [0, 0, "run/2-min(3*pipe_r,run-4*flange_t)/2"]},
+    {"shape": "tube", "r0": "pipe_r", "r1": "pipe_r", "length": "branch-0.5*flange_t", "segments": "segments", "smooth": true, "rot": [0, 90, 0], "at": [0, 0, "run/2"]},
+    {"shape": "tube", "r0": "1.3*pipe_r", "r1": "1.3*pipe_r", "length": "min(2.2*pipe_r,branch-2*flange_t)", "segments": "segments", "smooth": true, "rot": [0, 90, 0], "at": [0, 0, "run/2"]},
+    {"shape": "tube", "r0": "flange_r", "r1": "flange_r", "length": "flange_t", "segments": "segments", "smooth": true, "rot": [0, 90, 0], "at": ["branch-flange_t", 0, "run/2"]},
+    {"shape": "repeat", "count": 2, "step": ["0.7072*(flange_r+pipe_r)", 0, 0], "of":
+     {"shape": "tube", "r0": "0.22*(flange_r-pipe_r)", "r1": "0.22*(flange_r-pipe_r)", "length": "1.35*flange_t", "segments": 6, "at": ["-0.3536*(flange_r+pipe_r)", "-0.3536*(flange_r+pipe_r)", "0.15*flange_t"]}},
+    {"shape": "repeat", "count": 2, "step": ["0.7072*(flange_r+pipe_r)", 0, 0], "of":
+     {"shape": "tube", "r0": "0.22*(flange_r-pipe_r)", "r1": "0.22*(flange_r-pipe_r)", "length": "1.35*flange_t", "segments": 6, "at": ["-0.3536*(flange_r+pipe_r)", "0.3536*(flange_r+pipe_r)", "0.15*flange_t"]}},
+    {"shape": "repeat", "count": 2, "step": ["0.7072*(flange_r+pipe_r)", 0, 0], "of":
+     {"shape": "tube", "r0": "0.22*(flange_r-pipe_r)", "r1": "0.22*(flange_r-pipe_r)", "length": "1.35*flange_t", "segments": 6, "at": ["-0.3536*(flange_r+pipe_r)", "-0.3536*(flange_r+pipe_r)", "run-1.5*flange_t"]}},
+    {"shape": "repeat", "count": 2, "step": ["0.7072*(flange_r+pipe_r)", 0, 0], "of":
+     {"shape": "tube", "r0": "0.22*(flange_r-pipe_r)", "r1": "0.22*(flange_r-pipe_r)", "length": "1.35*flange_t", "segments": 6, "at": ["-0.3536*(flange_r+pipe_r)", "0.3536*(flange_r+pipe_r)", "run-1.5*flange_t"]}},
+    {"shape": "repeat", "count": 2, "step": [0, 0, "0.7072*(flange_r+pipe_r)"], "of":
+     {"shape": "tube", "r0": "0.22*(flange_r-pipe_r)", "r1": "0.22*(flange_r-pipe_r)", "length": "1.35*flange_t", "segments": 6, "rot": [0, 90, 0], "at": ["branch-1.5*flange_t", "-0.3536*(flange_r+pipe_r)", "run/2-0.3536*(flange_r+pipe_r)"]}},
+    {"shape": "repeat", "count": 2, "step": [0, 0, "0.7072*(flange_r+pipe_r)"], "of":
+     {"shape": "tube", "r0": "0.22*(flange_r-pipe_r)", "r1": "0.22*(flange_r-pipe_r)", "length": "1.35*flange_t", "segments": 6, "rot": [0, 90, 0], "at": ["branch-1.5*flange_t", "0.3536*(flange_r+pipe_r)", "run/2-0.3536*(flange_r+pipe_r)"]}}
+   ],
+   "sockets": [
+    {"name": "a", "type": "flange", "size": "2*pipe_r", "at": [0, 0, 0], "z": "-z", "y": "+y"},
+    {"name": "b", "type": "flange", "size": "2*pipe_r", "at": [0, 0, "run"], "z": "+z", "y": "+y"},
+    {"name": "c", "type": "flange", "size": "2*pipe_r", "at": ["branch", 0, "run/2"], "z": "+x", "y": "+z"}
+   ]
+  },
+  {
+   "name": "radiator_stack",
+   "doc": "Fin stack: plate fins on a spine and two heat pipes, between a base block and a header.",
+   "params": [
+    {"name": "fins", "type": "integer", "min": 3, "max": 40, "default": 12, "doc": "fin plates"},
+    {"name": "fin_w", "type": "number", "min": 0.15, "max": 0.6, "default": 0.3, "doc": "fin width (x)"},
+    {"name": "fin_h", "type": "number", "min": 0.08, "max": 0.4, "default": 0.18, "doc": "fin height (y)"},
+    {"name": "fin_t", "type": "number", "min": 0.003, "max": 0.012, "default": 0.005, "doc": "fin thickness"},
+    {"name": "pitch", "type": "number", "min": 0.015, "max": 0.05, "default": 0.025, "doc": "fin spacing along +z"},
+    {"name": "segments", "type": "integer", "min": 8, "max": 48, "default": 24, "doc": "sides of the heat pipes"}
+   ],
+   "bevel": "0.2*fin_t",
+   "shapes": [
+    {"shape": "box", "size": ["0.5*fin_w", "0.85*fin_h", "0.12*fin_h"], "at": [0, 0, "0.06*fin_h"]},
+    {"shape": "box", "size": ["0.1*fin_w", "0.55*fin_h", "fins*pitch+0.06*fin_h"], "at": [0, 0, "0.09*fin_h+0.5*fins*pitch"]},
+    {"shape": "repeat", "count": "fins", "step": [0, 0, "pitch"], "of":
+     {"shape": "box", "size": ["fin_w", "fin_h", "fin_t"], "at": [0, 0, "0.12*fin_h+0.5*pitch"]}},
+    {"shape": "repeat", "count": 2, "step": ["0.64*fin_w", 0, 0], "of":
+     {"shape": "tube", "r0": "0.07*fin_h", "r1": "0.07*fin_h", "length": "fins*pitch+0.1*fin_h", "segments": "segments", "smooth": true, "at": ["-0.32*fin_w", 0, "0.06*fin_h"]}},
+    {"shape": "box", "size": ["0.8*fin_w", "0.3*fin_h", "0.1*fin_h"], "at": [0, 0, "0.17*fin_h+fins*pitch"]}
+   ],
+   "sockets": [
+    {"name": "base", "type": "mount", "size": "min(0.5*fin_w,0.85*fin_h)", "at": [0, 0, 0], "z": "-z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "vent",
+   "doc": "Louvred vent: a framed box on a back plate with tilted slats; it breathes along +z.",
+   "params": [
+    {"name": "width", "type": "number", "min": 0.2, "max": 0.8, "default": 0.4, "doc": "frame width (x)"},
+    {"name": "height", "type": "number", "min": 0.15, "max": 0.6, "default": 0.3, "doc": "frame height (y)"},
+    {"name": "depth", "type": "number", "min": 0.04, "max": 0.15, "default": 0.08, "doc": "frame depth (z)"},
+    {"name": "slats", "type": "integer", "min": 2, "max": 16, "default": 6, "doc": "louvre slats"},
+    {"name": "slat_t", "type": "number", "min": 0.003, "max": 0.01, "default": 0.005, "doc": "slat thickness"},
+    {"name": "tilt", "type": "number", "min": 0.0, "max": 60.0, "default": 35.0, "doc": "slat tilt in degrees; 0 is edge-on, fully open"}
+   ],
+   "bevel": "0.25*slat_t",
+   "shapes": [
+    {"shape": "box", "size": ["width-0.048*min(width,height)", "height-0.048*min(width,height)", "0.12*depth"], "at": [0, 0, "0.06*depth"]},
+    {"shape": "repeat", "count": 2, "step": ["width-0.08*min(width,height)", 0, 0], "of":
+     {"shape": "box", "size": ["0.08*min(width,height)", "height", "0.95*depth"], "at": ["-(width-0.08*min(width,height))/2", 0, "0.525*depth"]}},
+    {"shape": "repeat", "count": 2, "step": [0, "height-0.08*min(width,height)", 0], "of":
+     {"shape": "box", "size": ["width-0.16*min(width,height)", "0.08*min(width,height)", "0.95*depth"], "at": [0, "-(height-0.08*min(width,height))/2", "0.525*depth"]}},
+    {"shape": "repeat", "count": "slats", "step": [0, "(height-0.16*min(width,height))/slats", 0], "of":
+     {"shape": "box", "size": ["width-0.12*min(width,height)", "slat_t", "min(0.62*depth,1.1*(height-0.16*min(width,height))/slats)"], "rot": ["tilt", 0, 0],
+      "at": [0, "-(height-0.16*min(width,height))/2+0.5*(height-0.16*min(width,height))/slats", "0.56*depth"]}}
+   ],
+   "sockets": [
+    {"name": "back", "type": "mount", "size": "0.9*min(width,height)", "at": [0, 0, 0], "z": "-z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "plate",
+   "doc": "Cover plate: a bolted rim around a raised panel; mounts on its back and carries a part on its front.",
+   "params": [
+    {"name": "width", "type": "number", "min": 0.1, "max": 1.0, "default": 0.4, "doc": "x size"},
+    {"name": "height", "type": "number", "min": 0.1, "max": 1.0, "default": 0.3, "doc": "y size"},
+    {"name": "thickness", "type": "number", "min": 0.005, "max": 0.05, "default": 0.015, "doc": "back face to panel face (z)"}
+   ],
+   "bevel": "0.1*thickness",
+   "shapes": [
+    {"shape": "box", "size": ["width", "height", "0.7*thickness"], "at": [0, 0, "0.35*thickness"]},
+    {"shape": "box", "size": ["width-0.24*min(width,height)", "height-0.24*min(width,height)", "0.7*thickness"], "at": [0, 0, "0.65*thickness"]},
+    {"shape": "repeat", "count": 2, "step": ["width-0.12*min(width,height)", 0, 0], "of":
+     {"shape": "tube", "r0": "0.036*min(width,height)", "r1": "0.036*min(width,height)", "length": "0.6*thickness", "segments": 6,
+      "at": ["-(width-0.12*min(width,height))/2", "-(height-0.12*min(width,height))/2", "0.35*thickness"]}},
+    {"shape": "repeat", "count": 2, "step": ["width-0.12*min(width,height)", 0, 0], "of":
+     {"shape": "tube", "r0": "0.036*min(width,height)", "r1": "0.036*min(width,height)", "length": "0.6*thickness", "segments": 6,
+      "at": ["-(width-0.12*min(width,height))/2", "(height-0.12*min(width,height))/2", "0.35*thickness"]}}
+   ],
+   "sockets": [
+    {"name": "back", "type": "mount", "size": "min(width,height)", "at": [0, 0, 0], "z": "-z", "y": "+y"},
+    {"name": "front", "type": "mount", "size": "0.76*min(width,height)", "at": [0, 0, "thickness"], "z": "+z", "y": "+y"}
+   ]
+  }
+ ]
+}

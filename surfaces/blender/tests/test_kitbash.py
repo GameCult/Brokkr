@@ -1,0 +1,457 @@
+"""Kitbash tests. No Blender: the kit format and geometry in brokkr_kitbash/core.py, the mechanical kit at every
+corner of its params, and the host action file against Brokkr's own checker.
+
+Run: python3 -m unittest discover -s surfaces/blender/tests -v     (needs numpy; skipped without it)
+The operators are exercised in a real Blender by tests/live/kitbash.py.
+
+Bounds follow lodur:ruling:deterministic-bound-margin: a deterministic reading is exact here, so each assertion is
+the built value, and each names the mutant it kills.
+"""
+from __future__ import annotations
+
+import copy
+import importlib.util
+import json
+import math
+import random
+import re
+import sys
+import types
+import unittest
+from collections import Counter
+from pathlib import Path
+
+SURFACE = Path(__file__).resolve().parents[1]
+package = types.ModuleType("brokkr_bridge")
+package.__path__ = [str(SURFACE / "brokkr_bridge")]
+sys.modules.setdefault("brokkr_bridge", package)
+from brokkr_bridge import action_table as at  # noqa: E402
+
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover
+    np = None
+
+if np is not None:
+    spec = importlib.util.spec_from_file_location("brokkr_kitbash_core", SURFACE / "brokkr_kitbash" / "core.py")
+    core = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(core)
+
+
+def param(name, low=0.0, high=10.0, default=1.0, kind="number"):
+    return {"name": name, "type": kind, "min": low, "max": high, "default": default, "doc": ""}
+
+
+def document(shapes=None, params=(), sockets=(), **extra):
+    """A kit of one part 'p'."""
+    part = {"name": "p", "doc": "", "params": list(params), "shapes": shapes or [{"shape": "box", "size": [1, 1, 1]}],
+            "sockets": list(sockets), **extra}
+    return {"schema": "brokkr.kit.v0", "kit": "t", "doc": "", "socketTypes": {"mount": {"match": "fits", "doc": ""}}, "parts": [part]}
+
+
+def built(shapes, params=(), given=None):
+    return core.build(core.part(core.check_kit(document(shapes, params)), "p"), given or {})
+
+
+def faces_of(b):
+    start = 0
+    for count in b.counts:
+        yield b.faces[start:start + count]
+        start += count
+
+
+def closed_and_oriented(b) -> bool:
+    """Every directed edge exactly once, with its reverse exactly once."""
+    edges = Counter()
+    for face in faces_of(b):
+        for i in range(len(face)):
+            edges[(int(face[i]), int(face[(i + 1) % len(face)]))] += 1
+    return all(n == 1 and edges.get((v, u)) == 1 for (u, v), n in edges.items())
+
+
+def signed_volume(b) -> float:
+    total = 0.0
+    for face in faces_of(b):
+        p = b.V[face]
+        for i in range(1, len(face) - 1):
+            total += float(np.dot(p[0], np.cross(p[i], p[i + 1]))) / 6.0
+    return total
+
+
+def frustum(r0, r1, h, n) -> float:
+    a0, a1 = (0.5 * n * r * r * math.sin(2 * math.pi / n) for r in (r0, r1))
+    return h / 3.0 * (a0 + a1 + math.sqrt(a0 * a1))
+
+
+def point_triangle(p, a, b, c) -> float:
+    """Distance from p to triangle abc (Ericson, Real-Time Collision Detection 5.1.5)."""
+    ab, ac, ap = b - a, c - a, p - a
+    d1, d2 = ab @ ap, ac @ ap
+    if d1 <= 0 and d2 <= 0:
+        return float(np.linalg.norm(ap))
+    bp = p - b
+    d3, d4 = ab @ bp, ac @ bp
+    if d3 >= 0 and d4 <= d3:
+        return float(np.linalg.norm(bp))
+    vc = d1 * d4 - d3 * d2
+    if vc <= 0 and d1 >= 0 and d3 <= 0:
+        return float(np.linalg.norm(ap - ab * (d1 / (d1 - d3))))
+    cp = p - c
+    d5, d6 = ab @ cp, ac @ cp
+    if d6 >= 0 and d5 <= d6:
+        return float(np.linalg.norm(cp))
+    vb = d5 * d2 - d1 * d6
+    if vb <= 0 and d2 >= 0 and d6 <= 0:
+        return float(np.linalg.norm(ap - ac * (d2 / (d2 - d6))))
+    va = d3 * d6 - d5 * d4
+    if va <= 0 and d4 - d3 >= 0 and d5 - d6 >= 0:
+        return float(np.linalg.norm(bp - (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)))))
+    normal = np.cross(ab, ac)
+    return float(abs(ap @ normal) / np.linalg.norm(normal))
+
+
+def socket_seat(b, socket) -> float:
+    """Distance from the socket's origin to the nearest face whose normal is the socket's z (inf when none faces it)."""
+    origin, z = socket["matrix"][:3, 3], socket["matrix"][:3, 2]
+    best = math.inf
+    for face in faces_of(b):
+        p = b.V[face]
+        normal = np.cross(p[1] - p[0], p[2] - p[0])
+        normal /= np.linalg.norm(normal)
+        if np.abs(normal - z).max() > 1e-6:
+            continue
+        best = min([best] + [point_triangle(origin, p[0], p[i], p[i + 1]) for i in range(1, len(face) - 1)])
+    return best
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class ExpressionTests(unittest.TestCase):
+    def test_the_whitelist_evaluates_exactly_and_refuses_the_rest(self):
+        """expr-whitelist. Mutant M1 (drop the call-name check): pow(a,b) is admitted (abs(a) still dies on its one
+        argument, so the two-argument call is the witness)."""
+        env = {"a": 1.5, "b": 0.25}
+        self.assertEqual(core.parse("2*(a+b)-min(a,3)/4", env, "t").value(env), 2 * (1.5 + 0.25) - 1.5 / 4)
+        self.assertEqual(core.parse("-a+max(b,-2)", env, "t").value(env), -1.25)
+        self.assertEqual(core.parse("+a", env, "t").value(env), 1.5)
+        self.assertEqual(core.parse(3, env, "t").value(env), 3.0)
+        for text in ("a.real", "a[0]", "a**2", "a<b", "abs(a)", "pow(a,b)", "getattr(a,b)", "min(a)", "min(a,b,c)", "min(a=1,b=2)", "lambda: a",
+                     "__import__('os')", "c", "'a'", "True", "a if b else a", "a +", "min", "(a).__class__", "min(*[a,b])"):
+            with self.assertRaises(core.KitError, msg=text) as caught:
+                core.check_kit(document([{"shape": "box", "size": [text, 1, 1]}], [param("a"), param("b")]))
+            self.assertIn("'p'", str(caught.exception))
+            self.assertIn("size[0]", str(caught.exception))
+        for value in (True, None, [1], float("inf")):
+            with self.assertRaises(core.KitError):
+                core.parse(value, env, "t")
+
+    def test_division_by_zero_is_a_build_refusal_naming_the_expression(self):
+        kit = core.check_kit(document([{"shape": "box", "size": ["1/(a-1)", 1, 1]}], [param("a")]))
+        with self.assertRaisesRegex(core.KitError, r"division by zero in '1/\(a-1\)'"):
+            core.build(core.part(kit, "p"))
+        self.assertEqual(float(np.ptp(core.build(core.part(kit, "p"), {"a": 3}).V[:, 0])), 0.5)
+
+    def test_a_value_no_float_holds_is_refused_by_name(self):
+        """Mutant N4 (finite check dropped in Expr.value): 1e308*a at a=10 is inf and is no longer refused there."""
+        part = core.part(core.check_kit(document([{"shape": "box", "size": ["1e308*a", 1, "a*" + "9" * 400]}], [param("a", 0, 10, 0)])), "p")
+        with self.assertRaisesRegex(core.KitError, r"part 'p' shape 0 \(box\) size\[0\]: '1e308\*a' is not a finite number"):
+            core.build(part, {"a": 10})
+        with self.assertRaisesRegex(core.KitError, r"size\[2\]: 'a\*9+' is not a finite number"):  # an integer literal no float holds
+            core.build(part, {"a": 1e-300})
+        for doc, message in ((document([{"shape": "box", "size": [10 ** 400, 1, 1]}]), r"size\[0\]: 1000\d+ is not a finite number"),
+                             (document(params=[param("a", 0, 10 ** 400, 1)]), r"param 'a' max must be a finite number")):
+            with self.assertRaisesRegex(core.KitError, message):
+                core.check_kit(doc)
+        with self.assertRaisesRegex(core.KitError, r"param 'a' must be a finite number"):
+            core.resolve_params(part, {"a": 10 ** 400})
+        far = core.part(core.check_kit(document([{"shape": "box", "size": [1, 1, 1]}, {"shape": "box", "size": [1e308, 1, 1], "at": [1.5e308, 0, 0]}])), "p")
+        with self.assertRaisesRegex(core.KitError, r"part 'p' shape 1 \(box\): its vertices are not finite"):  # each number finite, their sum not
+            core.build(far)
+
+    def test_a_socket_size_is_above_zero_and_a_bevel_is_not_negative(self):
+        """Mutants N8 (socket size <= 0 allowed) and N9 (negative bevel allowed)."""
+        socket = {"name": "s", "type": "mount", "size": "a-1", "at": [0, 0, 0], "z": "+z", "y": "+y"}
+        part = core.part(core.check_kit(document(params=[param("a")], sockets=[socket], bevel="2-a")), "p")
+        self.assertEqual((core.build(part, {"a": 2}).sockets[0]["size"], core.build(part, {"a": 2}).bevel), (1.0, 0.0))
+        for a in (1.0, 0.5):
+            with self.assertRaisesRegex(core.KitError, r"part 'p' socket 's' size is -?0\.\d: a socket's size must be above 0"):
+                core.build(part, {"a": a})
+        with self.assertRaisesRegex(core.KitError, r"part 'p' bevel is -1\.0: a bevel is 0 or more"):
+            core.build(part, {"a": 3})
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class CheckKitTests(unittest.TestCase):
+    def test_each_refusal_names_the_part_and_field(self):
+        """check-kit-refusals. Mutant M2 (skip the unknown-key check): the 'colour' and 'radius' documents are admitted."""
+        socket = {"name": "s", "type": "mount", "size": 1, "at": [0, 0, 0], "z": "+z", "y": "+y"}
+        box = {"shape": "box", "size": [1, 1, 1]}
+        cases = [
+            ({**document(), "schema": "brokkr.kit.v1"}, r"schema must be brokkr\.kit\.v0"),
+            ({**document(), "colour": 1}, r"kit has no key 'colour'"),
+            (document([{**box, "radius": 1}]), r"part 'p' shape 0 \(box\) has no key 'radius'"),
+            (document(sockets=[socket, socket]), r"part 'p' socket 1: 's' is listed twice"),
+            (document(params=[param("a"), param("a")]), r"part 'p' param 1: 'a' is listed twice"),
+            (document(params=[param("a", 0, 1, 2)]), r"part 'p' param 'a': default 2 is outside \[0, 1\]"),
+            (document(params=[param("a", 0.5, 3, 1, "integer")]), r"part 'p' param 'a': an integer param's min must be whole, not 0\.5"),
+            (document(params=[param("a", 0, 3, 1.5, "integer")]), r"part 'p' param 'a': an integer param's default must be whole"),
+            (document(sockets=[{**socket, "type": "flange"}]), r"part 'p' socket 's': type 'flange' is not one of the kit's socketTypes"),
+            (document([{"shape": "sphere", "r": 1}]), r"part 'p' shape 0: unknown shape 'sphere'"),
+            (document([{"shape": "repeat", "count": 2, "step": [1, 0, 0], "of": {"shape": "repeat", "count": 2, "step": [0, 1, 0], "of": box}}]),
+             r"part 'p' shape 0 \(repeat\) of \(repeat\): a repeat cannot hold a repeat"),
+            (document(sockets=[{**socket, "y": "-z"}]), r"part 'p' socket 's': z \(\+z\) and y \(-z\) lie on the same axis"),
+            (document([{**box, "size": ["a+", 1, 1]}]), r"part 'p' shape 0 \(box\) size\[0\]: 'a\+' does not parse"),
+            (document([{**box, "size": ["width", 1, 1]}], [param("a")]), r"part 'p' shape 0 \(box\) size\[0\]: 'width' names 'width'"),
+            (document(params=[param("min")]), r"part 'p' param 0: 'min' is not a name"),
+            (document(bevel="a.b"), r"part 'p' bevel: 'a\.b' uses Attribute"),
+            (document(sockets=[{**socket, "type": ["mount"]}]), r"part 'p' socket 's': type \['mount'\] is not one of"),  # unhashable where a name belongs
+            (document(sockets=[{**socket, "z": {}}]), r"part 'p' socket 's': z must be one of"),
+            (document([{"shape": ["box"], "size": [1, 1, 1]}]), r"part 'p' shape 0: unknown shape \['box'\]"),
+            (document(sockets=[{**socket, "at": [0, 0, 10 ** 400]}]), r"part 'p' socket 's' at\[2\]: 1000\d+ is not a finite number"),
+        ]
+        for doc, message in cases:
+            with self.assertRaisesRegex(core.KitError, message):
+                core.check_kit(doc)
+        two = document()
+        two["parts"].append(copy.deepcopy(two["parts"][0]))
+        with self.assertRaisesRegex(core.KitError, r"kit 't' part 1: 'p' is listed twice"):
+            core.check_kit(two)
+        self.assertEqual(list(core.check_kit(document())["parts"]), ["p"])
+
+    def test_a_kit_name_cannot_spell_a_path(self):
+        for name in ("../x", "mechanical.v0", "Mechanical", "", "a/b", "x" * 33, 3):
+            with self.assertRaisesRegex(core.KitError, "must be 1 to 32 of"):
+                core.load_kit(name)
+        with self.assertRaisesRegex(core.KitError, "no kit named 'absent'; kits: mechanical"):
+            core.load_kit("absent")
+        with self.assertRaisesRegex(core.KitError, "has no part 'wing'; its parts: nozzle, tank"):
+            core.part(core.load_kit("mechanical"), "wing")
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class ShapeTests(unittest.TestCase):
+    def test_tubes_are_closed_oriented_and_hold_their_volume(self):
+        """tube-closed-oriented. Mutants M3 (inner wall not reversed) and M4 (solid tube without its top cap) break
+        the edge census; M5 (r0 and r1 swapped) puts the z=0 ring at r1; N10 (inner0 and inner1 swapped) puts the
+        z=0 inner ring at inner1, which volume and the census cannot see."""
+        for n in (3, 32):
+            solid = built([{"shape": "tube", "r0": 0.5, "r1": 0.3, "length": 2.0, "segments": n}])
+            hollow = built([{"shape": "tube", "r0": 0.5, "r1": 0.3, "inner0": 0.2, "inner1": 0.1, "length": 2.0, "segments": n, "smooth": True}])
+            for b, expected, faces in ((solid, frustum(0.5, 0.3, 2.0, n), n + 2),
+                                       (hollow, frustum(0.5, 0.3, 2.0, n) - frustum(0.2, 0.1, 2.0, n), 4 * n)):
+                self.assertTrue(closed_and_oriented(b))
+                self.assertLess(abs(signed_volume(b) - expected), 1e-9 * expected)
+                self.assertEqual((len(b.counts), b.shell_count), (faces, 1))
+                low = b.V[np.abs(b.V[:, 2]) < 1e-12]
+                self.assertTrue(np.allclose(np.linalg.norm(low[:n, :2], axis=1), 0.5, atol=1e-12))
+                self.assertEqual(float(b.V[:, 2].max()), 2.0)
+            for rows_, radius, z in ((slice(2 * n, 3 * n), 0.2, 0.0), (slice(3 * n, 4 * n), 0.1, 2.0)):
+                self.assertTrue(np.allclose(np.linalg.norm(hollow.V[rows_, :2], axis=1), radius, atol=1e-12))
+                self.assertTrue((hollow.V[rows_, 2] == z).all())
+            self.assertEqual(solid.smooth.tolist(), [False] * (n + 2))
+            self.assertEqual(hollow.smooth.tolist(), [True] * (2 * n) + [False] * (2 * n))  # both walls smooth, both end rings flat
+        tube = {"shape": "tube", "r0": 1, "r1": 1, "length": 1, "segments": 8}
+        for change, message in (({"inner0": 1}, "0 <= inner < outer"), ({"inner1": -0.1}, "0 <= inner < outer"), ({"length": 0}, "length 0.0 must be above 0"),
+                                ({"segments": 2}, "whole number from 3 to 128"), ({"segments": 129}, "whole number from 3 to 128"),
+                                ({"segments": 8.5}, "whole number from 3 to 128"), ({"inner0": 0.5}, "both be above 0")):
+            with self.assertRaisesRegex(core.KitError, message):
+                built([{**tube, **change}])
+        with self.assertRaisesRegex(core.KitError, "every size must be above 0"):
+            built([{"shape": "box", "size": [1, 0, 1]}])
+
+    def test_a_shape_is_rotated_about_its_own_origin_and_then_placed(self):
+        """transform-order. Mutant M6 (translate before rotating): the box lands around (0, 1, 0)."""
+        b = built([{"shape": "box", "size": [2, 1, 1], "rot": [0, 0, 90], "at": [1, 0, 0]}])
+        self.assertTrue(np.allclose(b.V.min(axis=0), [0.5, -1.0, -0.5], atol=1e-12))
+        self.assertTrue(np.allclose(b.V.max(axis=0), [1.5, 1.0, 0.5], atol=1e-12))
+        self.assertTrue(closed_and_oriented(b))
+        self.assertLess(abs(signed_volume(b) - 2.0), 1e-12)
+        up = built([{"shape": "tube", "r0": 1, "r1": 1, "length": 3, "segments": 8, "rot": [-90, 0, 0]}])  # XYZ Euler: +z turns to +y
+        self.assertTrue(np.allclose([up.V[:, 1].min(), up.V[:, 1].max()], [0.0, 3.0], atol=1e-12))
+        both = built([{"shape": "tube", "r0": 1, "r1": 1, "length": 3, "segments": 8, "rot": [-90, 0, 90]}])  # x first, then z: +y turns on to -x
+        self.assertTrue(np.allclose([both.V[:, 0].min(), both.V[:, 0].max()], [-3.0, 0.0], atol=1e-12))
+
+    def test_repeat_places_count_copies_a_step_apart(self):
+        """repeat-places-copies. Mutant M7 (ignore step): every copy's centroid is the first's."""
+        shape = {"shape": "repeat", "count": "n", "step": [0.5, 0, "2*a"], "of": {"shape": "box", "size": [1, 1, 1], "at": [1, 2, 3]}}
+        b = built([shape], [param("n", 1, 300, 4), param("a")])
+        self.assertEqual(b.shell_count, 4)
+        centroids = b.V.reshape(4, 8, 3).mean(axis=1)
+        self.assertTrue(np.allclose(centroids, [[1 + 0.5 * k, 2, 3 + 2.0 * k] for k in range(4)], atol=1e-12))
+        self.assertTrue(closed_and_oriented(b))
+        for count in (0, 257, 2.5):
+            with self.assertRaisesRegex(core.KitError, "count is .*whole number from 1 to 256"):
+                built([shape], [param("n", 0, 300, 4), param("a")], {"n": count})
+
+    def test_every_face_names_its_shape(self):
+        """What set_params carries per-face materials by: a repeat's copies share their shape's index."""
+        b = built([{"shape": "box", "size": [1, 1, 1]},
+                   {"shape": "repeat", "count": 3, "step": [2, 0, 0], "of": {"shape": "box", "size": [1, 1, 1]}},
+                   {"shape": "tube", "r0": 1, "r1": 1, "length": 1, "segments": 8}])
+        self.assertEqual(b.shape.tolist(), [0] * 6 + [1] * 18 + [2] * 10)
+        self.assertEqual((b.shape.dtype, b.shell_count), (np.int32, 5))
+
+    def test_sockets_are_right_handed_frames(self):
+        socket = {"name": "s", "type": "mount", "size": "2*a", "at": ["a", 2, 3], "z": "+x", "y": "+z"}
+        kit = core.check_kit(document(params=[param("a")], sockets=[socket]))
+        (made,) = core.build(core.part(kit, "p"), {"a": 0.5}).sockets
+        self.assertEqual(made["matrix"].tolist(), [[0, 0, 1, 0.5], [1, 0, 0, 2], [0, 1, 0, 3], [0, 0, 0, 1]])  # x = y cross z = +y
+        self.assertEqual((made["size"], made["type"]), (1.0, "mount"))
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class ParamTests(unittest.TestCase):
+    def setUp(self):
+        self.part = core.part(core.check_kit(document(params=[param("a", 0.5, 2.0, 1.0), param("n", 1, 8, 3, "integer")])), "p")
+
+    def test_bounds_are_inclusive_and_refusals_name_them(self):
+        """params-resolve. Mutant M9 (exclusive bounds): exactly min and exactly max are refused."""
+        self.assertEqual(core.resolve_params(self.part, {"a": 0.5, "n": 8}), {"a": 0.5, "n": 8})
+        self.assertEqual(core.resolve_params(self.part, {"a": 2.0, "n": 1.0}), {"a": 2.0, "n": 1})
+        with self.assertRaisesRegex(core.KitError, r"param 'a' = 0\.499999999 is outside \[0\.5, 2\.0\]"):
+            core.resolve_params(self.part, {"a": 0.5 - 1e-9})
+        with self.assertRaisesRegex(core.KitError, r"param 'a' = 2\.000000001 is outside \[0\.5, 2\.0\]"):
+            core.resolve_params(self.part, {"a": 2.0 + 1e-9})
+        with self.assertRaisesRegex(core.KitError, r"param 'n' is an integer; 2\.5 is not whole"):
+            core.resolve_params(self.part, {"n": 2.5})
+        with self.assertRaisesRegex(core.KitError, r"has no param 'b'; its params: a, n"):
+            core.resolve_params(self.part, {"b": 1})
+        self.assertEqual(core.resolve_params(self.part, {"n": 5}, {"a": 1.5, "n": 2}), {"a": 1.5, "n": 5})
+        self.assertEqual(core.resolve_params(self.part, {}), {"a": 1.0, "n": 3})
+        self.assertIs(type(core.resolve_params(self.part, {"n": 4.0})["n"]), int)
+
+    def test_parse_params(self):
+        self.assertEqual(core.parse_params(" a = 1.5 ;n=4; "), {"a": 1.5, "n": 4.0})
+        self.assertEqual(core.parse_params(""), {})
+        for text, message in (("a=1; a=2", "'a' is given twice"), ("a=x", "a = 'x' is not a number"), ("a", "'a' is not name=value"),
+                              ("a=nan", "not a number"), ("a=inf", "not a number"), ("=1", "not name=value")):
+            with self.assertRaisesRegex(core.KitError, message):
+                core.parse_params(text)
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class MechanicalKitTests(unittest.TestCase):
+    PARTS = ["nozzle", "tank", "ribbed_cylinder", "strut", "actuator", "pipe_fitting", "radiator_stack", "vent", "plate"]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.kit = core.load_kit("mechanical")
+
+    def test_the_kit_is_the_nine_parts_and_three_socket_types(self):
+        self.assertEqual(list(self.kit["parts"]), self.PARTS)
+        self.assertEqual({k: v["match"] for k, v in self.kit["socketTypes"].items()}, {"flange": "equal", "mount": "fits", "pivot": "equal"})
+        self.assertEqual({name: [(s["name"], s["type"]) for s in part["sockets"]] for name, part in self.kit["parts"].items()}, {
+            "nozzle": [("mount", "flange")], "tank": [("port_a", "flange"), ("port_b", "flange"), ("saddle", "mount")],
+            "ribbed_cylinder": [("end_a", "flange"), ("end_b", "flange")], "strut": [("end_a", "pivot"), ("end_b", "pivot")],
+            "actuator": [("base", "pivot"), ("rod_end", "pivot")], "pipe_fitting": [("a", "flange"), ("b", "flange"), ("c", "flange")],
+            "radiator_stack": [("base", "mount")], "vent": [("back", "mount")], "plate": [("back", "mount"), ("front", "mount")]})
+
+    def test_every_part_holds_everywhere(self):
+        """kit-parts-hold-everywhere. Mutant M8 (flip one socket's z in the kit): no face at that origin faces it."""
+        for name, part in self.kit["parts"].items():
+            rng = random.Random(f"mechanical.{name}")
+            draws = [{p["name"]: p[key] for p in part["params"]} for key in ("default", "min", "max")]
+            for _ in range(16):
+                draws.append({p["name"]: rng.randint(p["min"], p["max"]) if p["type"] == "integer" else rng.uniform(p["min"], p["max"])
+                              for p in part["params"]})
+            for given in draws:
+                b = core.build(part, given)
+                self.assertTrue(closed_and_oriented(b), f"{name} {given}")
+                self.assertLessEqual(len(b.counts), 20000)
+                self.assertGreater(signed_volume(b), 0.0)
+                self.assertEqual(len(b.sockets), len(part["sockets"]))
+                for socket in b.sockets:
+                    frame = socket["matrix"][:3, :3]
+                    self.assertLess(np.abs(frame.T @ frame - np.eye(3)).max(), 1e-9)
+                    self.assertLess(abs(np.linalg.det(frame) - 1.0), 1e-9)
+                    self.assertLess(socket_seat(b, socket), 1e-6, f"{name}.{socket['name']} {given}")
+                    self.assertGreater(socket["size"], 0.0)
+
+    def test_extension_moves_the_rod_end_and_nothing_else(self):
+        part = self.kit["parts"]["actuator"]
+        short, long = core.build(part, {"extension": 0.0}), core.build(part, {"extension": 0.5})
+        self.assertEqual(short.sockets[0]["matrix"].tolist(), long.sockets[0]["matrix"].tolist())
+        self.assertAlmostEqual(long.sockets[1]["matrix"][2, 3] - short.sockets[1]["matrix"][2, 3], 0.5, places=12)
+
+    def test_builds_are_deterministic(self):
+        """build-deterministic."""
+        for part in self.kit["parts"].values():
+            a, b = core.build(part), core.build(part)
+            self.assertEqual((a.V.tobytes(), a.faces.tobytes(), a.counts.tobytes(), a.smooth.tobytes()),
+                             (b.V.tobytes(), b.faces.tobytes(), b.counts.tobytes(), b.smooth.tobytes()))
+            self.assertEqual((a.V.dtype, a.faces.dtype, a.counts.dtype), (np.float64, np.int32, np.int32))
+
+    def test_describe_fits_a_receipt(self):
+        text = json.dumps(core.describe(self.kit), separators=(",", ":"))
+        self.assertLess(len(text), 16000)
+        described = core.describe(self.kit, "tank")
+        self.assertEqual([p["name"] for p in described["parts"]], ["tank"])
+        self.assertEqual(described["parts"][0]["sockets"][1]["matrix"][2], [0.0, 0.0, 1.0, 0.9])
+        self.assertEqual(described["parts"][0]["params"][0], {"name": "radius", "type": "number", "min": 0.12, "max": 0.35, "default": 0.22, "doc": "shell radius"})
+
+
+class HostFileTests(unittest.TestCase):
+    def setUp(self):
+        self.document = json.loads((SURFACE / "brokkr_kitbash" / "brokkr_actions.json").read_text(encoding="utf-8"))
+
+    def test_brokkr_admits_the_file(self):
+        """rows-check: Brokkr's own host-file checker."""
+        at.check_host(self.document, at.table()["charsets"])
+        self.assertEqual([row["name"] for row in self.document["actions"]],
+                         ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report"])
+
+    def test_every_row_names_an_operator_and_property_the_add_on_defines(self):
+        source = (SURFACE / "brokkr_kitbash" / "__init__.py").read_text(encoding="utf-8")
+        for row in self.document["actions"]:
+            self.assertIn(f'bl_idname = "{row["name"]}"', source)
+            self.assertEqual(row.get("result"), "brokkr_mesh_polish_result")
+            body = source.split(f'bl_idname = "{row["name"]}"')[1].split("def work")[0]
+            for field in row["fields"]:
+                self.assertIn(f"    {field['name']}: bpy.props.", body, f"{row['name']}.{field['name']}")
+
+    def test_a_valid_intent_is_admitted_and_long_params_are_refused(self):
+        host = [{**row, "host": "brokkr_kitbash"} for row in self.document["actions"]]
+        envelope = {"schema": "brokkr.blender.command_intent.v0", "commandId": "t-1", "requestedBy": "test/driver"}
+        admitted = at.validate({**envelope, "action": "brokkr_kitbash.place_part", "part": "tank", "object_name": "Tank"}, host)
+        self.assertEqual((admitted["kit"], admitted["params"]), ("mechanical", ""))
+        at.validate({**envelope, "action": "brokkr_kitbash.place_part", "part": "tank", "object_name": "Tank", "params": "a=1;" * 1000}, host)
+        with self.assertRaisesRegex(at.IntentInvalid, "params must have at most 4000 characters"):
+            at.validate({**envelope, "action": "brokkr_kitbash.place_part", "part": "tank", "object_name": "Tank", "params": "a=1;" * 1000 + "b"}, host)
+        with self.assertRaises(at.IntentInvalid):
+            at.validate({**envelope, "action": "brokkr_kitbash.place_part", "part": "../x", "object_name": "Tank"}, host)
+        with self.assertRaises(at.IntentInvalid):
+            at.validate({**envelope, "action": "brokkr_kitbash.place_part", "part": "tank", "object_name": "Tank", "location": "0,0,0"}, host)
+
+
+class OwnershipTests(unittest.TestCase):
+    """The negative patterns of the cut: expressions are walked and never run, the bridge stays out, core needs no
+    Blender, and schemas/ holds no second statement of the kit format."""
+    PACKAGE = (r"\beval\(|\bexec\(|\bcompile\(", r"brokkr_bridge")
+    CORE = r"^import bpy|^from bpy|^import bmesh"
+    SCHEMAS = r"brokkr\.kit\.v0"
+
+    def sources(self):
+        return {p.name: p.read_text(encoding="utf-8") for p in sorted((SURFACE / "brokkr_kitbash").rglob("*")) if p.suffix in (".py", ".json")}
+
+    def test_no_pattern_matches(self):
+        self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "mechanical.v0.json"])
+        for pattern in self.PACKAGE:
+            for name, text in self.sources().items():
+                self.assertIsNone(re.search(pattern, text), f"{pattern} in {name}")
+        self.assertIsNone(re.search(self.CORE, self.sources()["core.py"], re.M))
+        schemas = [p for p in (SURFACE.parents[1] / "schemas").rglob("*") if p.is_file()]
+        self.assertTrue(schemas)
+        for path in schemas:
+            self.assertIsNone(re.search(self.SCHEMAS, path.read_text(encoding="utf-8", errors="replace")), path.name)
+
+    def test_the_patterns_bite(self):
+        for pattern, planted in zip(self.PACKAGE, ("value = eval(text)", "from brokkr_bridge import x")):
+            self.assertIsNotNone(re.search(pattern, planted))
+        for planted in ("exec(text)", "code = compile(text, 'kit', 'eval')", "KIT = re.compile('x')"):
+            self.assertIsNotNone(re.search(self.PACKAGE[0], planted))
+        for planted in ("import bpy", "x = 1\nfrom bpy import props", "import bmesh"):
+            self.assertIsNotNone(re.search(self.CORE, planted, re.M))
+        self.assertIsNotNone(re.search(self.SCHEMAS, '{"const": "brokkr.kit.v0"}'))
+
+
+if __name__ == "__main__":
+    unittest.main()

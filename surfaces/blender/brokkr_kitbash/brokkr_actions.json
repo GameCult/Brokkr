@@ -1,0 +1,111 @@
+{
+  "schema": "brokkr.blender.host_actions.v0",
+  "actions": [
+    {
+      "name": "brokkr_kitbash.place_part",
+      "doc": "Place a kit part at the origin as a new mesh object (move it with setObjectTransform). Reports its params, faces, shells and each socket's world 4x4 (rows; column 2 is the outward normal, column 3 the origin).",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "kit",
+          "type": "string",
+          "chars": "id",
+          "minLength": 1,
+          "maxLength": 32,
+          "default": "mechanical",
+          "doc": "a kit shipped with the add-on (a-z, 0-9, _)"
+        },
+        {
+          "name": "part",
+          "type": "string",
+          "required": true,
+          "chars": "id",
+          "minLength": 1,
+          "maxLength": 32,
+          "doc": "a part of the kit; brokkr_kitbash.describe lists them"
+        },
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "the new object's name; refused when an object has it"
+        },
+        {
+          "name": "params",
+          "type": "string",
+          "maxLength": 4000,
+          "default": "",
+          "doc": "name=value; name=value ... inside each param's bounds; the rest take the part's defaults"
+        }
+      ]
+    },
+    {
+      "name": "brokkr_kitbash.set_params",
+      "doc": "Change params of a placed kit part and rebuild its mesh in place; transform, parent, modifiers and materials stay. Refuses a mesh another object shares and a scaled part. Reports as place_part.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63
+        },
+        {
+          "name": "params",
+          "type": "string",
+          "required": true,
+          "maxLength": 4000,
+          "doc": "name=value; name=value ... the rest keep their stored values"
+        }
+      ]
+    },
+    {
+      "name": "brokkr_kitbash.describe",
+      "doc": "A kit's parts, or one part: params (type, min, max, default, doc) and sockets in the part's frame at default params.",
+      "changesScene": false,
+      "editModeSafe": true,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "kit",
+          "type": "string",
+          "chars": "id",
+          "minLength": 1,
+          "maxLength": 32,
+          "default": "mechanical"
+        },
+        {
+          "name": "part",
+          "type": "string",
+          "chars": "id",
+          "maxLength": 32,
+          "default": "",
+          "doc": "empty: every part of the kit"
+        }
+      ]
+    },
+    {
+      "name": "brokkr_kitbash.report",
+      "doc": "Placed kit parts as the scene has them: kit, part, params, faces, shells and each socket's world 4x4. Refuses a part scaled in the world: resize with set_params.",
+      "changesScene": false,
+      "editModeSafe": true,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "maxLength": 63,
+          "default": "",
+          "doc": "empty: every object that is a kit part"
+        }
+      ]
+    }
+  ]
+}
