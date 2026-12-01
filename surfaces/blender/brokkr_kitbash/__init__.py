@@ -1,4 +1,4 @@
-"""Kitbash parts: place a parametric machine part from a kit, re-parameterise it, and report where its sockets are.
+"""Kitbash parts: place parametric machine parts from a kit, mate them socket to socket, cut them, and bake them.
 
 A host add-on for Brokkr beside brokkr_mesh_polish and brokkr_rig (it imports the polish package's operator base,
 Refused and mesh_object, and nothing from Brokkr): brokkr_actions.json beside this file lists the operators agents
@@ -9,9 +9,16 @@ WindowManager.brokkr_mesh_polish_result, as the polish operators do.
 What a placed part is lives on its object as three ID properties: kit_kit, kit_part and kit_params. The mesh is
 derived from them (set_params rebuilds it), and socket frames are derived again at every report: nothing else in
 the scene stores them. Two things would give a part a second owner and are refused: a mesh datablock shared with
-another object (set_params), and a world transform that scales, mirrors or shears (set_params and report: a
-part's size is its params). Placement, materials and export are Brokkr's own rows (setObjectTransform, assignMaterial,
-exportGltf).
+another object (set_params, apply), and a world transform that scales, mirrors or shears (a part's size is its
+params).
+
+A connection belongs to the child: its parent pointer (under an identity parent inverse) and three more ID
+properties, kit_socket, kit_parent_socket and kit_roll. Its matrix_basis is derived from them and both parts'
+params by core.mate; attach and set_params write it, and a report says how far the child stands from it. A boolean
+belongs to its Boolean modifier on the target (the modifier's object is the cutter; its name is a label). kit_baked
+says apply replaced the mesh with the evaluated one: the params then only place the part's sockets. Placing a
+loose part, hiding a cutter, materials and export are Brokkr's own rows (setObjectTransform, setObjectVisibility,
+assignMaterial, exportGltf).
 """
 bl_info = {"name": "Brokkr Kitbash", "author": "GameCult", "version": (0, 1, 0), "blender": (4, 2, 0),
            "category": "Object", "description": "Parametric machine parts from kits, with socket frames; agent-callable through Brokkr."}
@@ -19,8 +26,10 @@ bl_info = {"name": "Brokkr Kitbash", "author": "GameCult", "version": (0, 1, 0),
 import json
 import math
 
+import bmesh
 import bpy
 import numpy as np
+from mathutils import Matrix
 
 try:
     from brokkr_mesh_polish import RESULT, PolishOperator, Refused, mesh_object
@@ -31,7 +40,10 @@ except ImportError as error:  # register() says so; the classes below only need 
 from . import core
 
 KIT, PART, PARAMS = "kit_kit", "kit_part", "kit_params"
+SOCKET, PARENT_SOCKET, ROLL, BAKED = "kit_socket", "kit_parent_socket", "kit_roll", "kit_baked"
+HELD = 1e-5  # a connection holds when its residual is at most this (as RIGID)
 BEVEL = "Kit Bevel"
+BOOLEAN = "Kit Boolean "  # a Boolean modifier's name is this and its cutter's name: a label, the cutter is modifier.object
 BEVEL_SEGMENTS, BEVEL_ANGLE = 2, math.radians(30.0)
 REPORT_LIMIT = 16000  # characters of a result Brokkr copies into a receipt before it truncates
 
@@ -90,10 +102,98 @@ def kit_part_of(obj):
     return core.part(core.load_kit(str(obj.get(KIT, ""))), str(obj[PART])), stored
 
 
+def built_part(obj):
+    """(part, the part built at the object's stored params): where its sockets are, baked or not."""
+    part, stored = kit_part_of(obj)
+    return part, core.build(part, stored)
+
+
+def link(obj):
+    """The connection a child states, (its socket, the parent's socket, roll in degrees), or None. The parent is
+    obj.parent and is stored nowhere else. attach, set_params, detach and every report read it here."""
+    if SOCKET not in obj:
+        return None
+    roll = obj.get(ROLL, 0.0)
+    return str(obj[SOCKET]), str(obj.get(PARENT_SOCKET, "")), float(roll) if core.finite(roll) else 0.0
+
+
+def attached(obj) -> list:
+    """The children that state a connection to obj."""
+    return [child for child in obj.children if SOCKET in child]
+
+
+def mated(parent, parent_part, parent_built, child, child_part, child_built, stated):
+    """(parent socket, child socket) of the connection `stated` between two built parts, or a refusal that names
+    it: parts of two kits, a socket name a part does not have, or sockets core.mate_refusal will not mate."""
+    try:
+        sockets = core.joint(parent_part, parent_built, stated[1], child_part, child_built, stated[0])
+        refusal = core.mate_refusal(core.load_kit(parent_part["kit"])["socketTypes"], *sockets)
+    except core.KitError as error:
+        refusal = str(error)
+    if refusal:
+        raise Refused(f"{child.name!r} on {parent.name!r}: {refusal}; nothing changed.")
+    return sockets
+
+
+def seat(child, basis) -> None:
+    """Write an attached child's derived matrix_basis, under an identity parent inverse."""
+    child.matrix_parent_inverse = Matrix.Identity(4)
+    child.matrix_basis = Matrix(np.asarray(basis).tolist())
+
+
+def connection_report(obj, part, built):
+    """None for a part that states no connection, else what it states and whether it holds: the parent is a part
+    of the same kit, both sockets exist, the parent inverse is the identity and the child stands within HELD of
+    core.mate. A child moved or re-parented by another action reads holds false until set_params seats it again."""
+    stated = link(obj)
+    if stated is None:
+        return None
+    row = {"parent": obj.parent.name if obj.parent else None, "socket": stated[0], "parentSocket": stated[1],
+           "roll": round(stated[2], 6), "residual": None, "holds": False}
+    try:
+        if obj.parent is None:
+            return row
+        parent_part, parent_built = built_part(obj.parent)
+        parent_socket, socket = core.joint(parent_part, parent_built, stated[1], part, built, stated[0])
+    except (Refused, core.KitError):
+        return row
+    row["residual"] = round(core.residual(obj.parent.matrix_world, parent_socket, obj.matrix_world, socket, stated[2]), 9)
+    row["holds"] = bool(np.abs(np.array(obj.matrix_parent_inverse) - np.eye(4)).max() <= HELD and row["residual"] <= HELD)
+    return row
+
+
 def part_report(obj, part, built) -> dict:
+    """A part as the scene has it. Reads stored properties and matrices only: no modifier is evaluated."""
     return {"object": obj.name, "kit": part["kit"], "part": part["name"], "params": built.params,
             "faces": len(obj.data.polygons), "shells": built.shell_count, "bevel": round(built.bevel, 6),
-            "sockets": core.socket_rows(built.sockets, np.array(obj.matrix_world))}
+            "sockets": core.socket_rows(built.sockets, np.array(obj.matrix_world)),
+            "connection": connection_report(obj, part, built), "baked": bool(obj.get(BAKED, False))}
+
+
+def own_mesh(obj, doing: str) -> None:
+    if obj.data.users > 1:
+        raise Refused(f"{obj.name!r} shares its mesh {obj.data.name!r} with {obj.data.users - 1} other user(s): {doing} it would change "
+                      "them while their params stay. Give it its own mesh (place_part a new part) and set that; nothing changed.")
+
+
+def booleans(obj) -> list:
+    return [{"cutter": m.object.name if m.object else None, "operation": m.operation} for m in obj.modifiers if m.type == "BOOLEAN"]
+
+
+def evaluated_of(context, obj):
+    """(depsgraph, obj with its modifier stack evaluated). An Exact Boolean costs about a second a part, so only
+    boolean and apply call this; no report does."""
+    depsgraph = context.evaluated_depsgraph_get()
+    return depsgraph, obj.evaluated_get(depsgraph)
+
+
+def measured(mesh) -> dict:
+    """Faces, signed volume (overlapping shells count twice) and edges that do not join exactly two faces."""
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    row = {"faces": len(bm.faces), "volume": round(bm.calc_volume(signed=True), 9), "nonManifoldEdges": sum(1 for e in bm.edges if not e.is_manifold)}
+    bm.free()
+    return row
 
 
 def carried_materials(mesh, old, new):
@@ -145,8 +245,9 @@ class BROKKR_KITBASH_OT_place_part(PolishOperator):
 
 
 class BROKKR_KITBASH_OT_set_params(PolishOperator):
-    """Change params of a placed kit part and rebuild its mesh in place: its transform, parent, modifiers and
-    material slots stay, each shape keeps its faces' material, and the Bevel width follows"""
+    """Change params of a placed kit part and rebuild its mesh in place: its modifiers and material slots stay,
+    each shape keeps its faces' material, the Bevel width follows, and its connection and those of the parts
+    attached to it are seated again on the moved sockets"""
     bl_idname = "brokkr_kitbash.set_params"
     bl_label = "Set Kit Part Params"
     object_name: bpy.props.StringProperty(name="Object")
@@ -156,10 +257,20 @@ class BROKKR_KITBASH_OT_set_params(PolishOperator):
     def work(self, context):
         obj = mesh_object(self.object_name)
         part, stored = kit_part_of(obj)
-        if obj.data.users > 1:
-            raise Refused(f"{obj.name!r} shares its mesh {obj.data.name!r} with {obj.data.users - 1} other user(s): rebuilding it would change "
-                          "them while their params stay. Give it its own mesh (place_part a new part) and set that; nothing changed.")
+        if obj.get(BAKED):
+            raise Refused(f"{obj.name!r} is baked: apply replaced its mesh, and its params now only place its sockets. "
+                          "place_part a new part to change them; nothing changed.")
+        own_mesh(obj, "rebuilding")
         built = core.build(part, core.resolve_params(part, core.parse_params(self.params), stored))
+        seats, stated = [], link(obj)  # every connection this part is an end of, checked against its new sockets before anything is written
+        if stated is not None:
+            if obj.parent is None:
+                raise Refused(f"{obj.name!r} states a connection and has no parent: detach it to clear the connection; nothing changed.")
+            parent_part, parent_built = built_part(obj.parent)
+            seats.append((obj, core.mate(*mated(obj.parent, parent_part, parent_built, obj, part, built, stated), stated[2])))
+        for child in attached(obj):
+            child_part, child_built = built_part(child)
+            seats.append((child, core.mate(*mated(obj, part, built, child, child_part, child_built, link(child)), link(child)[2])))
         try:
             old = core.build(part, stored)
         except core.KitError:  # stored params an edited kit no longer admits: nothing to map faces by
@@ -172,7 +283,143 @@ class BROKKR_KITBASH_OT_set_params(PolishOperator):
             obj.data.update()
         sync_bevel(obj, built.bevel)
         obj[PARAMS] = json.dumps(built.params)
+        for seated, basis in seats:  # deeper descendants follow through parenting: their sockets did not move
+            seat(seated, basis)
+        if seats:
+            context.view_layer.update()
         return part_report(obj, part, built)
+
+
+class BROKKR_KITBASH_OT_attach(PolishOperator):
+    """Seat a socket of a kit part on a socket of another part of its kit and parent it there: origins together,
+    normals opposed, turned by roll about the parent socket's normal"""
+    bl_idname = "brokkr_kitbash.attach"
+    bl_label = "Attach Kit Part"
+    object_name: bpy.props.StringProperty(name="Object", description="The child: the part that moves")
+    socket: bpy.props.StringProperty(name="Socket", description="The child's socket")
+    parent_name: bpy.props.StringProperty(name="Parent")
+    parent_socket: bpy.props.StringProperty(name="Parent Socket")
+    roll: bpy.props.FloatProperty(name="Roll", default=0.0, min=-360.0, max=360.0,
+                                  description="Degrees about the parent socket's normal, right-handed; at 0 the two sockets' ys line up")
+
+    @kit_work
+    def work(self, context):
+        child, parent = mesh_object(self.object_name), mesh_object(self.parent_name)
+        part, built = built_part(child)
+        parent_part, parent_built = built_part(parent)
+        if child == parent:
+            raise Refused(f"{child.name!r} cannot be attached to itself; nothing changed.")
+        if child.parent is not None:
+            raise Refused(f"{child.name!r} has a parent, {child.parent.name!r}: detach it first (setObjectParent with an empty parent "
+                          "for a parent it was not attached to); nothing changed.")
+        ancestor = parent.parent
+        while ancestor is not None:
+            if ancestor == child:
+                raise Refused(f"{parent.name!r} is below {child.name!r}: attaching {child.name!r} to it would close a loop; nothing changed.")
+            ancestor = ancestor.parent
+        stated = (self.socket, self.parent_socket, float(self.roll))
+        sockets = mated(parent, parent_part, parent_built, child, part, built, stated)
+        users = [c.name for c in attached(parent) if c.get(PARENT_SOCKET) == self.parent_socket]
+        if parent.get(SOCKET) == self.parent_socket:
+            users.append(parent.parent.name if parent.parent else parent.name)
+        if users:
+            raise Refused(f"Socket {self.parent_socket!r} of {parent.name!r} is occupied (by {users[0]!r}); nothing changed.")
+        users = [c.name for c in attached(child) if c.get(PARENT_SOCKET) == self.socket]
+        if users:
+            raise Refused(f"Socket {self.socket!r} of {child.name!r} is occupied (by {users[0]!r}); nothing changed.")
+        child.parent = parent
+        seat(child, core.mate(*sockets, stated[2]))
+        child[SOCKET], child[PARENT_SOCKET], child[ROLL] = stated
+        context.view_layer.update()
+        return part_report(child, part, built)
+
+
+class BROKKR_KITBASH_OT_detach(PolishOperator):
+    """Clear a kit part's connection: it stays where it stands in the world, loses its parent, and the parts
+    attached to it stay attached to it"""
+    bl_idname = "brokkr_kitbash.detach"
+    bl_label = "Detach Kit Part"
+    object_name: bpy.props.StringProperty(name="Object")
+
+    @kit_work
+    def work(self, context):
+        obj = mesh_object(self.object_name)
+        if SOCKET not in obj:
+            raise Refused(f"{obj.name!r} is not attached (it has no {SOCKET} property); nothing changed.")
+        part, built = built_part(obj)
+        world = obj.matrix_world.copy()
+        obj.parent = None
+        obj.matrix_world = world
+        for key in (SOCKET, PARENT_SOCKET, ROLL):
+            if key in obj:
+                del obj[key]
+        return part_report(obj, part, built)
+
+
+class BROKKR_KITBASH_OT_boolean(PolishOperator):
+    """Cut a kit part with another mesh object through a live Boolean modifier (Exact, with self-intersection: kit
+    parts are overlapping shells) placed above the Bevel; evaluates the part once and reports the result"""
+    bl_idname = "brokkr_kitbash.boolean"
+    bl_label = "Boolean Kit Part"
+    object_name: bpy.props.StringProperty(name="Object", description="The kit part that is cut")
+    cutter: bpy.props.StringProperty(name="Cutter", description="Any other mesh object; it is not changed")
+    operation: bpy.props.EnumProperty(name="Operation", default="DIFFERENCE", items=[
+        ("DIFFERENCE", "Difference", ""), ("UNION", "Union", ""), ("INTERSECT", "Intersect", "")])
+
+    @kit_work
+    def work(self, context):
+        obj = mesh_object(self.object_name)
+        part, built = built_part(obj)
+        cutter = bpy.data.objects.get(self.cutter)
+        if cutter is None or cutter.type != "MESH":
+            raise Refused(f"No mesh object named {self.cutter!r} to cut with; nothing changed.")
+        if cutter == obj:
+            raise Refused(f"{obj.name!r} cannot cut itself; nothing changed.")
+        if any(m.type == "BOOLEAN" and m.object == cutter for m in obj.modifiers):
+            raise Refused(f"{cutter.name!r} is already the object of a Boolean on {obj.name!r}; nothing changed.")
+        modifier = obj.modifiers.new(BOOLEAN + cutter.name, "BOOLEAN")
+        modifier.operation, modifier.object = self.operation, cutter
+        # TRANSFER: with the default (INDEX) the result gains an empty material slot for a cutter that has no materials
+        modifier.solver = "EXACT"
+        modifier.use_self = True
+        modifier.material_mode = "TRANSFER"
+        names = [m.name for m in obj.modifiers]
+        if BEVEL in names:  # cut first, then bevel the cut's edges with the rest
+            obj.modifiers.move(len(names) - 1, names.index(BEVEL))
+        report = part_report(obj, part, built)
+        _, evaluated = evaluated_of(context, obj)
+        report["booleans"], report["evaluated"] = booleans(obj), measured(evaluated.to_mesh())
+        evaluated.to_mesh_clear()
+        return report
+
+
+class BROKKR_KITBASH_OT_apply(PolishOperator):
+    """Bake a kit part: its mesh becomes its evaluated mesh (Booleans and Bevel applied), every modifier goes, its
+    material slots stay, and it is marked baked; its sockets and connections stay as they are"""
+    bl_idname = "brokkr_kitbash.apply"
+    bl_label = "Apply Kit Part"
+    object_name: bpy.props.StringProperty(name="Object")
+
+    @kit_work
+    def work(self, context):
+        obj = mesh_object(self.object_name)
+        part, built = built_part(obj)
+        own_mesh(obj, "baking")
+        if not obj.modifiers:
+            raise Refused(f"{obj.name!r} has no modifiers to apply; nothing changed.")
+        cutters, slots = [row["cutter"] for row in booleans(obj)], len(obj.data.materials)
+        depsgraph, evaluated = evaluated_of(context, obj)
+        baked = bpy.data.meshes.new_from_object(evaluated, preserve_all_data_layers=True, depsgraph=depsgraph)
+        while len(baked.materials) > slots and baked.materials[len(baked.materials) - 1] is None:
+            baked.materials.pop()  # a Boolean gives a part that had no material slot one empty slot
+        old, name = obj.data, obj.data.name
+        obj.data = baked
+        obj.modifiers.clear()
+        if old.users == 0:
+            bpy.data.meshes.remove(old)
+        baked.name = name
+        obj[BAKED] = True
+        return {**part_report(obj, part, built), **measured(baked), "cutters": cutters}
 
 
 class BROKKR_KITBASH_OT_describe(PolishOperator):
@@ -190,7 +437,8 @@ class BROKKR_KITBASH_OT_describe(PolishOperator):
 
 
 class BROKKR_KITBASH_OT_report(PolishOperator):
-    """Report placed kit parts as the scene has them: kit, part, params, faces, shells and each socket's world frame"""
+    """Report placed kit parts as the scene has them: kit, part, params, faces, shells, each socket's world frame,
+    the connection and whether it holds, and whether the part is baked"""
     bl_idname = "brokkr_kitbash.report"
     bl_label = "Report Kit Parts"
     bl_options = {"REGISTER"}
@@ -200,14 +448,11 @@ class BROKKR_KITBASH_OT_report(PolishOperator):
     def work(self, context):
         chosen = [mesh_object(self.object_name)] if self.object_name else sorted(
             (o for o in context.scene.objects if o.type == "MESH" and PART in o), key=lambda o: o.name)
-        parts = []
-        for obj in chosen:
-            part, stored = kit_part_of(obj)
-            parts.append(part_report(obj, part, core.build(part, stored)))
-        return bounded({"parts": parts}, "name an object to report it alone")
+        return bounded({"parts": [part_report(obj, *built_part(obj)) for obj in chosen]}, "name an object to report it alone")
 
 
-classes = (BROKKR_KITBASH_OT_place_part, BROKKR_KITBASH_OT_set_params, BROKKR_KITBASH_OT_describe, BROKKR_KITBASH_OT_report)
+classes = (BROKKR_KITBASH_OT_place_part, BROKKR_KITBASH_OT_set_params, BROKKR_KITBASH_OT_describe, BROKKR_KITBASH_OT_report,
+           BROKKR_KITBASH_OT_attach, BROKKR_KITBASH_OT_detach, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_apply)
 
 
 def register():

@@ -73,9 +73,9 @@ def extent(obj, axis=2):
     return float(co[:, axis].max() - co[:, axis].min())
 
 
-check("the four kitbash rows load as host actions with no errors", not R["hostErrors"]
-      and [r for r in R["hostRows"] if r.startswith("brokkr_kitbash.")] == ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params",
-                                                                           "brokkr_kitbash.describe", "brokkr_kitbash.report"], [R["hostErrors"], R["hostRows"]])
+check("the eight kitbash rows load as host actions with no errors", not R["hostErrors"]
+      and [r for r in R["hostRows"] if r.startswith("brokkr_kitbash.")] == [f"brokkr_kitbash.{name}" for name in (
+          "place_part", "set_params", "describe", "report", "attach", "detach", "boolean", "apply")], [R["hostErrors"], R["hostRows"]])
 
 # --- describe ---------------------------------------------------------------------------------------------------------
 kit = core.load_kit("mechanical")
