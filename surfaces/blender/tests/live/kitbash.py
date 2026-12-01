@@ -1,0 +1,210 @@
+"""Live proof, in a background Blender, that the brokkr_kitbash rows are admitted by Brokkr as host actions and that
+the mechanical kit goes through run_intent: describe, place_part for all nine parts, setObjectTransform,
+assignMaterial, set_params, report, the refusals, and exportGltf. Not part of the unittest run: it needs Blender.
+
+  blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/kitbash.py -- <out>
+
+Run it with private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS directories (it refuses
+without them). Writes <out>.result.json and exits 1 when a check failed.
+"""
+import importlib.util
+import json
+import math
+import os
+import sys
+import tempfile
+import types
+from pathlib import Path
+
+import bpy
+import numpy as np
+
+SURFACE = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(SURFACE / "tools"))
+import private_dirs  # noqa: E402
+
+_refused = private_dirs.refusal(os.environ, os.path.expanduser("~"), lambda kind: bpy.utils.user_resource(kind))
+if _refused:
+    raise SystemExit(_refused)
+OUT = sys.argv[sys.argv.index("--") + 1]
+package = types.ModuleType("brokkr_bridge")
+package.__path__ = [str(SURFACE / "brokkr_bridge")]
+sys.modules["brokkr_bridge"] = package
+from brokkr_bridge import blender_target as bt  # noqa: E402
+
+import addon_utils  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("brokkr_kitbash_core_reference", SURFACE / "brokkr_kitbash" / "core.py")
+core = importlib.util.module_from_spec(spec)  # core as the tests load it: what each placed mesh is compared against
+spec.loader.exec_module(core)
+
+sys.path.append(str(SURFACE))
+bpy.ops.wm.read_factory_settings(use_empty=True)
+for module in ("brokkr_mesh_polish", "brokkr_kitbash"):
+    addon_utils.enable(module, default_set=True)
+target = bt.BrokkrBlenderTarget(bpy)
+WORK = Path(tempfile.mkdtemp(prefix="brokkr-kitbash-live-"))
+target.configure_action_dirs("", str(WORK))
+target.reload_host_actions()
+R = {"blender": bpy.app.version_string, "checks": [], "hostErrors": target.host_actions()[1],
+     "hostRows": [row["name"] for row in target.host_actions()[0]]}
+COUNT = [0]
+
+
+def check(name, ok, detail=None):
+    R["checks"].append({"name": name, "ok": bool(ok), "detail": None if ok else detail})  # what was seen, when it was not what was promised
+
+
+def send(action, **fields):
+    COUNT[0] += 1
+    receipt = target.run_intent(bpy.context, {"commandId": f"live-{COUNT[0]}", "requestedBy": "test/driver", "action": action, **fields})
+    result = None
+    if receipt.get("hostResult"):
+        try:
+            result = json.loads(receipt["hostResult"])
+        except ValueError:
+            result = None
+    print("SEND", action, receipt["status"], str(receipt["message"])[:300], flush=True)
+    return receipt, result
+
+
+def extent(obj, axis=2):
+    co = np.array([v.co[:] for v in obj.data.vertices])
+    return float(co[:, axis].max() - co[:, axis].min())
+
+
+check("the four kitbash rows load as host actions with no errors", not R["hostErrors"]
+      and [r for r in R["hostRows"] if r.startswith("brokkr_kitbash.")] == ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params",
+                                                                           "brokkr_kitbash.describe", "brokkr_kitbash.report"], [R["hostErrors"], R["hostRows"]])
+
+# --- describe ---------------------------------------------------------------------------------------------------------
+kit = core.load_kit("mechanical")
+receipt, described = send("brokkr_kitbash.describe")
+names = [p["name"] for p in described["parts"]] if described else []
+check("describe lists nine parts, whole, inside a receipt", receipt["status"] == "accepted" and names == list(kit["parts"]) and len(names) == 9
+      and "[truncated]" not in receipt["hostResult"], [names, len(receipt.get("hostResult") or "")])
+receipt, one = send("brokkr_kitbash.describe", part="actuator")
+check("describe of one part gives its params and its sockets at default params", one and [p["name"] for p in one["parts"]] == ["actuator"]
+      and [p["name"] for p in one["parts"][0]["params"]] == ["body_r", "body_len", "rod_r", "extension", "segments"]
+      and one["parts"][0]["sockets"] == core.socket_rows(core.build(kit["parts"]["actuator"]).sockets), one)
+check("describe changes nothing", len(bpy.data.objects) == 0 and len(bpy.data.meshes) == 0, [len(bpy.data.objects), len(bpy.data.meshes)])
+
+# --- place every part at default -----------------------------------------------------------------------------------------
+placed = {}
+for index, name in enumerate(names):
+    receipt, report = send("brokkr_kitbash.place_part", part=name, object_name=f"P_{name}")
+    obj = bpy.data.objects.get(f"P_{name}")
+    reference = core.build(kit["parts"][name])
+    faces = len(obj.data.polygons) if obj else -1
+    clean = obj is not None and not obj.data.validate(verbose=False)
+    flat = np.zeros(max(faces, 0), dtype=bool)
+    if obj:
+        obj.data.attributes["sharp_face"].data.foreach_get("value", flat)
+    bevel = obj.modifiers.get("Kit Bevel") if obj else None
+    evaluated = len(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.polygons) if obj else -1
+    placed[name] = report
+    check(f"place_part {name}: core's faces, a valid mesh, core's flat faces, at the origin", receipt["status"] == "accepted" and report
+          and faces == len(reference.counts) == report["faces"] and clean and report["shells"] == reference.shell_count
+          and flat.tolist() == (~reference.smooth).tolist() and list(obj.location) == [0.0, 0.0, 0.0]
+          and np.allclose(np.array([v.co[:] for v in obj.data.vertices]), reference.V, atol=1e-6),
+          [receipt["message"], faces, len(reference.counts), clean])
+    check(f"place_part {name}: a Bevel of the part's width, 2 segments, angle 30, that evaluates", bevel is not None
+          and abs(bevel.width - reference.bevel) < 1e-7 and bevel.segments == 2 and bevel.limit_method == "ANGLE"
+          and abs(bevel.angle_limit - math.radians(30)) < 1e-6 and evaluated > faces, [bevel and bevel.width, reference.bevel, evaluated, faces])
+    check(f"place_part {name}: kit, part and every resolved param stored on the object, sockets reported in the part frame", obj is not None
+          and obj["kit_kit"] == "mechanical" and obj["kit_part"] == name and json.loads(obj["kit_params"]) == reference.params == report["params"]
+          and report["sockets"] == core.socket_rows(reference.sockets), report)
+check("nine parts are nine mesh objects", len(bpy.data.objects) == 9 and all(o.type == "MESH" for o in bpy.data.objects), len(bpy.data.objects))
+
+# --- set_params keeps what is not derived --------------------------------------------------------------------------------
+tank = bpy.data.objects["P_tank"]
+send("setObjectTransform", targetObjectName="P_tank", location=[1.0, 2.0, 3.0], rotationEuler=[0.3, -0.2, 0.5], scale=[1.0, 1.0, 1.0])
+send("assignMaterial", targetObjectName="P_tank", materialName="Tank Paint", color=[0.35, 0.35, 0.35])
+send("setObjectParent", targetObjectName="P_tank", parentObjectName="P_plate")
+before = {"z": extent(tank), "mesh": tank.data.name, "basis": [list(r) for r in tank.matrix_basis], "parent": tank.parent and tank.parent.name,
+          "materials": [s.material and s.material.name for s in tank.material_slots], "modifiers": [m.name for m in tank.modifiers],
+          "faces": len(tank.data.polygons)}
+receipt, grown = send("brokkr_kitbash.set_params", object_name="P_tank", params="length=1.8")
+after = {"z": extent(tank), "mesh": tank.data.name, "basis": [list(r) for r in tank.matrix_basis], "parent": tank.parent and tank.parent.name,
+         "materials": [s.material and s.material.name for s in tank.material_slots], "modifiers": [m.name for m in tank.modifiers],
+         "faces": len(tank.data.polygons)}
+check("set_params doubling the tank's length doubles its z extent", receipt["status"] == "accepted" and abs(before["z"] - 0.9) < 1e-6
+      and abs(after["z"] - 1.8) < 1e-6, [before["z"], after["z"]])
+check("set_params keeps the mesh datablock, transform, parent, Bevel and the assigned material", before["parent"] == "P_plate"
+      and before["materials"] == ["Tank Paint"] and before["modifiers"] == ["Kit Bevel"]
+      and {k: v for k, v in after.items() if k != "z"} == {k: v for k, v in before.items() if k != "z"} and not tank.data.validate(verbose=False), [before, after])
+check("set_params stores the merged params and reports them", grown and json.loads(tank["kit_params"]) == grown["params"]
+      == {"radius": 0.22, "length": 1.8, "segments": 24}, grown)
+receipt, wide = send("brokkr_kitbash.set_params", object_name="P_tank", params="radius=0.3; segments=12")
+check("set_params overlays the stored params, and the Bevel width follows the part's bevel", wide and wide["params"] == {"radius": 0.3, "length": 1.8, "segments": 12}
+      and abs(tank.modifiers["Kit Bevel"].width - 0.008 * 0.3) < 1e-7 and len(tank.data.polygons) == len(core.build(kit["parts"]["tank"], wide["params"]).counts),
+      [wide and wide["params"], tank.modifiers["Kit Bevel"].width])
+
+# --- report: sockets in the world -------------------------------------------------------------------------------------------
+send("setObjectTransform", targetObjectName="P_pipe_fitting", location=[-2.0, 0.5, 1.0], rotationEuler=[1.1, 0.4, -0.7])
+bpy.context.view_layer.update()
+receipt, reported = send("brokkr_kitbash.report")
+worst, listed = 0.0, []
+for entry in (reported or {}).get("parts", []):
+    obj = bpy.data.objects[entry["object"]]
+    listed.append(entry["object"])
+    local = core.build(core.part(kit, entry["part"]), entry["params"]).sockets
+    world = np.array(obj.matrix_world)
+    for socket, mine in zip(entry["sockets"], local):
+        worst = max(worst, float(np.abs(np.array(socket["matrix"]) - world @ mine["matrix"]).max()))
+check("report lists every kit part with socket frames equal to matrix_world times the local frame", receipt["status"] == "accepted"
+      and listed == sorted(f"P_{n}" for n in names) and worst < 1e-6, [listed, worst])
+receipt, single = send("brokkr_kitbash.report", object_name="P_tank")
+tank_world = np.array(tank.matrix_world)
+check("report of the parented, rotated tank carries its parent's and its own transform", single and len(single["parts"]) == 1
+      and single["parts"][0]["params"] == wide["params"] and single["parts"][0]["faces"] == len(tank.data.polygons)
+      and np.abs(np.array(single["parts"][0]["sockets"][2]["matrix"]) - tank_world @ core.build(kit["parts"]["tank"], wide["params"]).sockets[2]["matrix"]).max() < 1e-6
+      and np.abs(tank_world[:3, 3] - [1.0, 2.0, 3.0]).max() < 1e-6, single)
+
+# --- refusals leave the scene as it was --------------------------------------------------------------------------------------
+bpy.ops.mesh.primitive_cube_add()
+bpy.context.active_object.name = "Plain"
+
+
+def scene_state():
+    return (sorted(o.name for o in bpy.data.objects), sorted(m.name for m in bpy.data.meshes),
+            {o.name: (len(o.data.polygons), o.get("kit_params")) for o in bpy.data.objects})
+
+
+state = scene_state()
+refusals = [
+    ("an unknown kit", "brokkr_kitbash.place_part", {"kit": "hydraulic", "part": "tank", "object_name": "X"}, "no kit named 'hydraulic'"),
+    ("a kit name that spells a path", "brokkr_kitbash.place_part", {"kit": "../x", "part": "tank", "object_name": "X"}, "kit"),
+    ("a kit name with a dot", "brokkr_kitbash.place_part", {"kit": "mechanical.v0", "part": "tank", "object_name": "X"}, "must be 1 to 32 of"),
+    ("an unknown part", "brokkr_kitbash.place_part", {"part": "wing", "object_name": "X"}, "has no part 'wing'"),
+    ("an out-of-range param", "brokkr_kitbash.place_part", {"part": "tank", "object_name": "X", "params": "radius=5"}, "param 'radius' = 5.0 is outside [0.12, 0.35]"),
+    ("a fraction for an integer param", "brokkr_kitbash.place_part", {"part": "tank", "object_name": "X", "params": "segments=12.5"}, "is an integer"),
+    ("an existing name", "brokkr_kitbash.place_part", {"part": "tank", "object_name": "P_plate"}, "An object named 'P_plate' exists"),
+    ("set_params on a plain mesh", "brokkr_kitbash.set_params", {"object_name": "Plain", "params": "length=1"}, "is not a kit part"),
+    ("set_params with an unknown param", "brokkr_kitbash.set_params", {"object_name": "P_tank", "params": "girth=1"}, "has no param 'girth'"),
+    ("set_params out of range", "brokkr_kitbash.set_params", {"object_name": "P_tank", "params": "length=0.1"}, "is outside [0.6, 2.0]"),
+    ("set_params with a repeated key", "brokkr_kitbash.set_params", {"object_name": "P_tank", "params": "length=1; length=1.2"}, "'length' is given twice"),
+    ("report of a plain mesh", "brokkr_kitbash.report", {"object_name": "Plain"}, "is not a kit part"),
+    ("describe of an unknown part", "brokkr_kitbash.describe", {"part": "wing"}, "has no part 'wing'"),
+]
+for label, action, fields, expected in refusals:
+    receipt, _ = send(action, **fields)
+    check(f"refused, scene unchanged: {label}", receipt["status"] != "accepted" and expected in str(receipt["message"]) and scene_state() == state,
+          [receipt["status"], receipt["message"]])
+
+# --- export ---------------------------------------------------------------------------------------------------------------
+receipt, _ = send("exportGltf", filepath="kit.glb", extras=False, yUp=True, applyModifiers=True, selection=[f"P_{n}" for n in names])
+glb = WORK / "kit.glb"
+meshes = -1
+if glb.is_file():
+    blob = glb.read_bytes()
+    meshes = len(json.loads(blob[20:20 + int.from_bytes(blob[12:16], "little")]).get("meshes", []))
+check("exportGltf of all nine parts succeeds", receipt["status"] == "accepted" and meshes == 9, [receipt["message"], meshes])
+
+R["placed"] = {name: {"faces": report["faces"], "shells": report["shells"], "bevel": report["bevel"], "sockets": [s["name"] for s in report["sockets"]]}
+               for name, report in placed.items() if report}
+R["ok"] = all(c["ok"] for c in R["checks"])
+Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")
+for c in R["checks"]:
+    print("CHECK", "ok  " if c["ok"] else "FAIL", c["name"], "" if c["ok"] else c["detail"], flush=True)
+sys.exit(0 if R["ok"] else 1)

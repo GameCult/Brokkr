@@ -1,0 +1,362 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "the four kitbash rows load as host actions with no errors",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "describe lists nine parts, whole, inside a receipt",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "describe of one part gives its params and its sockets at default params",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "describe changes nothing",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part nozzle: core's faces, a valid mesh, core's flat faces, at the origin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part nozzle: a Bevel of the part's width, 2 segments, angle 30, that evaluates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part nozzle: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part tank: core's faces, a valid mesh, core's flat faces, at the origin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part tank: a Bevel of the part's width, 2 segments, angle 30, that evaluates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part tank: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part ribbed_cylinder: core's faces, a valid mesh, core's flat faces, at the origin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part ribbed_cylinder: a Bevel of the part's width, 2 segments, angle 30, that evaluates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part ribbed_cylinder: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part strut: core's faces, a valid mesh, core's flat faces, at the origin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part strut: a Bevel of the part's width, 2 segments, angle 30, that evaluates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part strut: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part actuator: core's faces, a valid mesh, core's flat faces, at the origin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part actuator: a Bevel of the part's width, 2 segments, angle 30, that evaluates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part actuator: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part pipe_fitting: core's faces, a valid mesh, core's flat faces, at the origin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part pipe_fitting: a Bevel of the part's width, 2 segments, angle 30, that evaluates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part pipe_fitting: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part radiator_stack: core's faces, a valid mesh, core's flat faces, at the origin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part radiator_stack: a Bevel of the part's width, 2 segments, angle 30, that evaluates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part radiator_stack: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part vent: core's faces, a valid mesh, core's flat faces, at the origin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part vent: a Bevel of the part's width, 2 segments, angle 30, that evaluates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part vent: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part plate: core's faces, a valid mesh, core's flat faces, at the origin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part plate: a Bevel of the part's width, 2 segments, angle 30, that evaluates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part plate: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "nine parts are nine mesh objects",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params doubling the tank's length doubles its z extent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params keeps the mesh datablock, transform, parent, Bevel and the assigned material",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params stores the merged params and reports them",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params overlays the stored params, and the Bevel width follows the part's bevel",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "report lists every kit part with socket frames equal to matrix_world times the local frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "report of the parented, rotated tank carries its parent's and its own transform",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: an unknown kit",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a kit name that spells a path",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a kit name with a dot",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: an unknown part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: an out-of-range param",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a fraction for an integer param",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: an existing name",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params on a plain mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params with an unknown param",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params out of range",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params with a repeated key",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: report of a plain mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: describe of an unknown part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "exportGltf of all nine parts succeeds",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "hostRows": [
+  "brokkr_mesh_polish.audit",
+  "brokkr_mesh_polish.repair",
+  "brokkr_mesh_polish.orient",
+  "brokkr_mesh_polish.delight",
+  "brokkr_mesh_polish.scrub_markings",
+  "brokkr_mesh_polish.cut_parts",
+  "brokkr_mesh_polish.pick",
+  "brokkr_kitbash.place_part",
+  "brokkr_kitbash.set_params",
+  "brokkr_kitbash.describe",
+  "brokkr_kitbash.report"
+ ],
+ "placed": {
+  "nozzle": {
+   "faces": 1024,
+   "shells": 21,
+   "bevel": 0.0024,
+   "sockets": [
+    "mount"
+   ]
+  },
+  "tank": {
+   "faces": 636,
+   "shells": 16,
+   "bevel": 0.00176,
+   "sockets": [
+    "port_a",
+    "port_b",
+    "saddle"
+   ]
+  },
+  "ribbed_cylinder": {
+   "faces": 376,
+   "shells": 18,
+   "bevel": 0.00225,
+   "sockets": [
+    "end_a",
+    "end_b"
+   ]
+  },
+  "strut": {
+   "faces": 100,
+   "shells": 10,
+   "bevel": 0.0015,
+   "sockets": [
+    "end_a",
+    "end_b"
+   ]
+  },
+  "actuator": {
+   "faces": 238,
+   "shells": 15,
+   "bevel": 0.0024,
+   "sockets": [
+    "base",
+    "rod_end"
+   ]
+  },
+  "pipe_fitting": {
+   "faces": 278,
+   "shells": 19,
+   "bevel": 0.0027,
+   "sockets": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  "radiator_stack": {
+   "faces": 142,
+   "shells": 17,
+   "bevel": 0.001,
+   "sockets": [
+    "base"
+   ]
+  },
+  "vent": {
+   "faces": 66,
+   "shells": 11,
+   "bevel": 0.00125,
+   "sockets": [
+    "back"
+   ]
+  },
+  "plate": {
+   "faces": 44,
+   "shells": 6,
+   "bevel": 0.0015,
+   "sockets": [
+    "back",
+    "front"
+   ]
+  }
+ },
+ "ok": true
+}
