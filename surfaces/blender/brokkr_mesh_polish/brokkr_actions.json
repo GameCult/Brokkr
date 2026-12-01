@@ -1,0 +1,102 @@
+{
+  "schema": "brokkr.blender.host_actions.v0",
+  "actions": [
+    {
+      "name": "brokkr_mesh_polish.audit",
+      "doc": "Measure meshes: triangles, welded topology, shells, UV overlap and islands, texel density. Changes nothing.",
+      "changesScene": false,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {"name": "object_name", "type": "string", "maxLength": 63, "doc": "a mesh object; every mesh in the scene when absent"},
+        {"name": "raster", "type": "integer", "minimum": 64, "maximum": 4096, "default": 1024, "doc": "grid the UV overlap is counted on"}
+      ]
+    },
+    {
+      "name": "brokkr_mesh_polish.repair",
+      "doc": "Weld coincident vertices, drop degenerate and loose geometry and small shells, close small holes, fix normals.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {"name": "object_name", "type": "string", "required": true, "minLength": 1, "maxLength": 63},
+        {"name": "weld_fraction", "type": "number", "minimum": 0, "maximum": 0.01, "default": 0.0001, "doc": "weld distance as a share of the bounding diagonal"},
+        {"name": "min_shell_area", "type": "number", "minimum": 0, "maximum": 0.5, "default": 0, "doc": "delete shells below this share of the surface; 0 keeps all"},
+        {"name": "fill_holes_sides", "type": "integer", "minimum": 0, "maximum": 1000, "default": 0, "doc": "close holes of up to this many edges"},
+        {"name": "sharp_angle", "type": "number", "minimum": 0, "maximum": 180, "default": 0, "doc": "degrees; above 0 drops generated custom normals and shades edges sharper than this hard"}
+      ]
+    },
+    {
+      "name": "brokkr_mesh_polish.orient",
+      "doc": "Turn all meshes as one body onto their principal axes (long on Y, short on Z), centre, scale, and bake it in.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {"name": "length", "type": "number", "minimum": 0, "maximum": 1000000, "default": 0, "doc": "longest side after scaling; 0 keeps the size"},
+        {"name": "flip_forward", "type": "boolean", "default": false, "doc": "half a turn about Z"},
+        {"name": "roll_quarter_turns", "type": "integer", "minimum": 0, "maximum": 3, "default": 0, "doc": "quarter turns about the long axis"},
+        {"name": "principal", "type": "boolean", "default": true, "doc": "false keeps the current axes and only turns, centres and scales"}
+      ]
+    },
+    {
+      "name": "brokkr_mesh_polish.delight",
+      "doc": "Undo lighting baked into the base colour texture, as far as normals and ambient occlusion explain it.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {"name": "object_name", "type": "string", "required": true, "minLength": 1, "maxLength": 63, "doc": "any object using the texture"},
+        {"name": "strength", "type": "number", "minimum": 0, "maximum": 1, "default": 1},
+        {"name": "max_gain", "type": "number", "minimum": 1, "maximum": 8, "default": 3, "doc": "largest brightening or darkening factor"},
+        {"name": "clusters", "type": "integer", "minimum": 1, "maximum": 8, "default": 3, "doc": "distinct paints assumed"},
+        {"name": "fit_size", "type": "integer", "minimum": 128, "maximum": 2048, "default": 1024},
+        {"name": "occlusion_rays", "type": "integer", "minimum": 8, "maximum": 256, "default": 48}
+      ]
+    },
+    {
+      "name": "brokkr_mesh_polish.scrub_markings",
+      "doc": "Paint out markings (garbled text, decals) on the base colour texture inside a world-space sphere.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {"name": "object_name", "type": "string", "required": true, "minLength": 1, "maxLength": 63},
+        {"name": "x", "type": "number", "minimum": -1000000, "maximum": 1000000, "required": true},
+        {"name": "y", "type": "number", "minimum": -1000000, "maximum": 1000000, "required": true},
+        {"name": "z", "type": "number", "minimum": -1000000, "maximum": 1000000, "required": true},
+        {"name": "radius", "type": "number", "minimum": 0.0001, "maximum": 1000000, "required": true},
+        {"name": "tolerance", "type": "number", "minimum": 0, "maximum": 2, "default": 0.12, "doc": "colour distance from the region's median that counts as a marking"},
+        {"name": "grow", "type": "integer", "minimum": 0, "maximum": 32, "default": 2, "doc": "texels to widen the mask by"}
+      ]
+    },
+    {
+      "name": "brokkr_mesh_polish.cut_parts",
+      "doc": "Cut one fused skin into named parts grown from seeds along concave creases; cap the cuts; root each part at its cut.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {"name": "object_name", "type": "string", "required": true, "minLength": 1, "maxLength": 63},
+        {"name": "seeds", "type": "string", "required": true, "minLength": 3, "maxLength": 4000, "doc": "name=x,y,z; name=x,y,z ... world-space; the first name is the body"},
+        {"name": "crease_cost", "type": "number", "minimum": 0, "maximum": 1000, "default": 40, "doc": "how strongly parts stop at sharp concave creases; 0 splits by distance alone"},
+        {"name": "through", "type": "number", "minimum": 0, "maximum": 1, "default": 0, "doc": "above 0, each seed off the body also seeds the far face of its part, by a ray inward no longer than this share of the bounding diagonal (thin shells)"},
+        {"name": "joint_scale", "type": "number", "minimum": 0, "maximum": 10, "default": 0, "doc": "above 0 adds a ball joint at each cut, radius = this x the cut's mean radius"}
+      ]
+    },
+    {
+      "name": "brokkr_mesh_polish.pick",
+      "doc": "The surface point seen at (u, v) of a camera's frame, so a place found in a render can be named to another action. Changes nothing.",
+      "changesScene": false,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {"name": "camera_name", "type": "string", "required": true, "minLength": 1, "maxLength": 63},
+        {"name": "u", "type": "number", "minimum": 0, "maximum": 1, "required": true, "doc": "across the frame, 0 left to 1 right"},
+        {"name": "v", "type": "number", "minimum": 0, "maximum": 1, "required": true, "doc": "up the frame, 0 bottom to 1 top"},
+        {"name": "resolution_x", "type": "integer", "minimum": 0, "maximum": 16384, "default": 0, "doc": "width of the picture (u, v) was read from; 0 is the scene's render width"},
+        {"name": "resolution_y", "type": "integer", "minimum": 0, "maximum": 16384, "default": 0, "doc": "height of the picture; 0 is the scene's render height"}
+      ]
+    }
+  ]
+}

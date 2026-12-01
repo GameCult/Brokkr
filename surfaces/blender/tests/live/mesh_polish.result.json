@@ -1,0 +1,471 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "host file admitted",
+   "ok": true,
+   "detail": [
+    "brokkr_mesh_polish.audit",
+    "brokkr_mesh_polish.repair",
+    "brokkr_mesh_polish.orient",
+    "brokkr_mesh_polish.delight",
+    "brokkr_mesh_polish.scrub_markings",
+    "brokkr_mesh_polish.cut_parts",
+    "brokkr_mesh_polish.pick"
+   ]
+  },
+  {
+   "name": "audit: accepted, no undo step",
+   "ok": true,
+   "detail": "Operator brokkr_mesh_polish.audit finished."
+  },
+  {
+   "name": "audit: welded topology sees one closed shell in the torn sphere",
+   "ok": true,
+   "detail": {
+    "triangles": 2208,
+    "vertices": 4512,
+    "weldedVertices": 1106,
+    "extent": [
+     2.000001,
+     2.000002,
+     2.0
+    ],
+    "surfaceArea": 12.521572614010894,
+    "degenerateTriangles": 0,
+    "edges": 3312,
+    "boundaryEdges": 0,
+    "nonManifoldEdges": 0,
+    "collapsedTriangles": 0,
+    "shells": 1,
+    "shellTriangles": [
+     2208
+    ],
+    "uvIslands": 1,
+    "uvFlippedTriangles": 0,
+    "uvZeroAreaTriangles": 0,
+    "uvOutsideUnitTriangles": 0,
+    "uvCoverage": 0.95831298828125,
+    "uvOverlap": 0.0,
+    "texelDensityMedian": 61.97425923665604,
+    "texelDensityP5": 57.66165269744736,
+    "texelDensityP95": 113.44982327717632,
+    "texelDensitySpread": 1.9675090457856172,
+    "baseColorImage": "ball_bake",
+    "baseColorSize": [
+     256,
+     256
+    ],
+    "customNormals": false
+   }
+  },
+  {
+   "name": "audit: texture and UV facts",
+   "ok": true,
+   "detail": {
+    "triangles": 2208,
+    "vertices": 4512,
+    "weldedVertices": 1106,
+    "extent": [
+     2.000001,
+     2.000002,
+     2.0
+    ],
+    "surfaceArea": 12.521572614010894,
+    "degenerateTriangles": 0,
+    "edges": 3312,
+    "boundaryEdges": 0,
+    "nonManifoldEdges": 0,
+    "collapsedTriangles": 0,
+    "shells": 1,
+    "shellTriangles": [
+     2208
+    ],
+    "uvIslands": 1,
+    "uvFlippedTriangles": 0,
+    "uvZeroAreaTriangles": 0,
+    "uvOutsideUnitTriangles": 0,
+    "uvCoverage": 0.95831298828125,
+    "uvOverlap": 0.0,
+    "texelDensityMedian": 61.97425923665604,
+    "texelDensityP5": 57.66165269744736,
+    "texelDensityP95": 113.44982327717632,
+    "texelDensitySpread": 1.9675090457856172,
+    "baseColorImage": "ball_bake",
+    "baseColorSize": [
+     256,
+     256
+    ],
+    "customNormals": false
+   }
+  },
+  {
+   "name": "repair: accepted as one undo step",
+   "ok": true,
+   "detail": {
+    "schema": "brokkr.blender.command_receipt.v0",
+    "commandId": "live-2",
+    "action": "brokkr_mesh_polish.repair",
+    "status": "accepted",
+    "message": "Operator brokkr_mesh_polish.repair finished.",
+    "objectName": "",
+    "requestedBy": "test/driver",
+    "note": "",
+    "undoLabel": "Brokkr test/driver: brokkr_mesh_polish.repair live-2",
+    "lookPath": "",
+    "hostResult": "{\"object\":\"Ball\",\"changes\":{\"welded\":3406,\"degenerateFacesRemoved\":0,\"looseEdgesRemoved\":0,\"looseVertsRemoved\":0,\"shellsRemoved\":0,\"holesFilled\":0},\"before\":{\"triangles\":2208,\"vertices\":4512,\"boundaryEdges\":0,\"nonManifoldEdges\":0,\"shells\":1},\"after\":{\"triangles\":2208,\"vertices\":1106,\"boundaryEdges\":0,\"nonManifoldEdges\":0,\"shells\":1}}",
+    "observedAt": "2026-12-01T00:06:45.524772+00:00"
+   }
+  },
+  {
+   "name": "repair: welds the torn vertices",
+   "ok": true,
+   "detail": {
+    "object": "Ball",
+    "changes": {
+     "welded": 3406,
+     "degenerateFacesRemoved": 0,
+     "looseEdgesRemoved": 0,
+     "looseVertsRemoved": 0,
+     "shellsRemoved": 0,
+     "holesFilled": 0
+    },
+    "before": {
+     "triangles": 2208,
+     "vertices": 4512,
+     "boundaryEdges": 0,
+     "nonManifoldEdges": 0,
+     "shells": 1
+    },
+    "after": {
+     "triangles": 2208,
+     "vertices": 1106,
+     "boundaryEdges": 0,
+     "nonManifoldEdges": 0,
+     "shells": 1
+    }
+   }
+  },
+  {
+   "name": "repair: every edge has two faces again",
+   "ok": true,
+   "detail": 2256
+  },
+  {
+   "name": "delight: accepted, new packed image on the material",
+   "ok": true,
+   "detail": "Operator brokkr_mesh_polish.delight finished."
+  },
+  {
+   "name": "delight: finds the baked light",
+   "ok": true,
+   "detail": {
+    "image": "ball_bake",
+    "newImage": "ball_bake.delit",
+    "objects": [
+     "Ball"
+    ],
+    "explainedByLight": {
+     "before": 0.9722586649734903,
+     "after": 0.005096664890544278
+    },
+    "before": {
+     "upDownLuminanceRatio": 2.5686425388668988,
+     "occlusionCorrelation": 0.0
+    },
+    "after": {
+     "upDownLuminanceRatio": 1.0190418174045521,
+     "occlusionCorrelation": 0.0
+    },
+    "gain": {
+     "min": 0.9849698054726783,
+     "median": 1.454503966956526,
+     "max": 3.0,
+     "clamped": 0.05147808358817533
+    }
+   }
+  },
+  {
+   "name": "delight: levels top against bottom",
+   "ok": true,
+   "detail": [
+    3.2905027932960893,
+    1.119760513305664
+   ]
+  },
+  {
+   "name": "orient: long on Y, thin on Z, scaled to the length, centred",
+   "ok": true,
+   "detail": [
+    [
+     4.0,
+     12.0,
+     2.000000476837158
+    ],
+    {
+     "objects": [
+      "Slab"
+     ],
+     "scale": 4.000000308302869,
+     "extent": [
+      4.0,
+      12.0,
+      2.0
+     ],
+     "mirrorError": {
+      "X": 7.4458642458520986e-09,
+      "Y": 7.225481440456122e-09,
+      "Z": 1.962464589014781e-09
+     }
+    }
+   ]
+  },
+  {
+   "name": "orient: reports the mirror error of a symmetric body as small",
+   "ok": true,
+   "detail": {
+    "X": 7.4458642458520986e-09,
+    "Y": 7.225481440456122e-09,
+    "Z": 1.962464589014781e-09
+   }
+  },
+  {
+   "name": "cut fixture is one closed skin",
+   "ok": true,
+   "detail": {
+    "triangles": 28,
+    "vertices": 16,
+    "weldedVertices": 16,
+    "extent": [
+     2.0,
+     2.0,
+     3.0
+    ],
+    "surfaceArea": 28.605887413024902,
+    "degenerateTriangles": 0,
+    "edges": 42,
+    "boundaryEdges": 0,
+    "nonManifoldEdges": 0,
+    "collapsedTriangles": 0,
+    "shells": 1,
+    "shellTriangles": [
+     28
+    ],
+    "uvIslands": 1,
+    "uvFlippedTriangles": 0,
+    "uvZeroAreaTriangles": 28,
+    "uvOutsideUnitTriangles": 0,
+    "uvCoverage": 0.0,
+    "uvOverlap": 0.0,
+    "baseColorImage": "",
+    "baseColorSize": [
+     0,
+     0
+    ],
+    "customNormals": false
+   }
+  },
+  {
+   "name": "cut_parts: accepted, one undo step, the fused object is replaced",
+   "ok": true,
+   "detail": "Operator brokkr_mesh_polish.cut_parts finished."
+  },
+  {
+   "name": "cut_parts: the knob is cut at the crease and rooted at the centre of the cut",
+   "ok": true,
+   "detail": {
+    "name": "Block.knob",
+    "triangles": 12,
+    "capTriangles": 2,
+    "cutEdges": 4,
+    "root": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "cutNormal": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "cutRadius": 0.5757359266281128,
+    "joint": "Block.knob.joint"
+   }
+  },
+  {
+   "name": "cut_parts: the knob hangs from the body and has not moved",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cut_parts: both sides of the cut are capped (closed shells)",
+   "ok": true,
+   "detail": {
+    "Block.body": [
+     0,
+     1
+    ],
+    "Block.knob": [
+     0,
+     1
+    ]
+   }
+  },
+  {
+   "name": "cut_parts: caps carry the cap material and a joint sits at the root",
+   "ok": true,
+   "detail": "Block.knob.joint"
+  },
+  {
+   "name": "cut_parts: one part is refused with nothing changed",
+   "ok": true,
+   "detail": "Error: Cutting needs seeds for at least two parts."
+  },
+  {
+   "name": "pick: names the surface point under (u, v) of a picture of that shape",
+   "ok": true,
+   "detail": {
+    "hit": true,
+    "object": "Sign",
+    "point": [
+     -1.0,
+     0.0,
+     5.0
+    ],
+    "normal": [
+     0.0,
+     0.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "pick: off the surface is a miss, not an error",
+   "ok": true,
+   "detail": {
+    "hit": false
+   }
+  },
+  {
+   "name": "scrub_markings: accepted, the lettering inside the sphere is gone",
+   "ok": true,
+   "detail": {
+    "report": {
+     "object": "Sign",
+     "image": "sign_paint",
+     "newImage": "sign_paint.scrubbed",
+     "regionTexels": 1612,
+     "scrubbedTexels": 1130
+    },
+    "inkInsideBefore": 192,
+    "inkInsideAfter": 0
+   }
+  },
+  {
+   "name": "scrub_markings: nothing outside the sphere is touched (to the 8 bits the image stores)",
+   "ok": true,
+   "detail": "sign_paint.scrubbed"
+  },
+  {
+   "name": "scrub_markings: a sphere off the surface is refused",
+   "ok": true,
+   "detail": "Error: No surface lies inside the sphere."
+  },
+  {
+   "name": "a bound miss is denied by Brokkr's table before the operator runs",
+   "ok": true,
+   "detail": "max_gain must be between 1 and 8."
+  }
+ ],
+ "hostErrors": [],
+ "hostRows": [
+  "brokkr_mesh_polish.audit",
+  "brokkr_mesh_polish.repair",
+  "brokkr_mesh_polish.orient",
+  "brokkr_mesh_polish.delight",
+  "brokkr_mesh_polish.scrub_markings",
+  "brokkr_mesh_polish.cut_parts",
+  "brokkr_mesh_polish.pick"
+ ],
+ "delight": {
+  "report": {
+   "image": "ball_bake",
+   "newImage": "ball_bake.delit",
+   "objects": [
+    "Ball"
+   ],
+   "explainedByLight": {
+    "before": 0.9722586649734903,
+    "after": 0.005096664890544278
+   },
+   "before": {
+    "upDownLuminanceRatio": 2.5686425388668988,
+    "occlusionCorrelation": 0.0
+   },
+   "after": {
+    "upDownLuminanceRatio": 1.0190418174045521,
+    "occlusionCorrelation": 0.0
+   },
+   "gain": {
+    "min": 0.9849698054726783,
+    "median": 1.454503966956526,
+    "max": 3.0,
+    "clamped": 0.05147808358817533
+   }
+  },
+  "ratioBefore": 3.2905027932960893,
+  "ratioAfter": 1.119760513305664
+ },
+ "cut": {
+  "body": "Block.body",
+  "parts": [
+   {
+    "name": "Block.body",
+    "triangles": 20,
+    "capTriangles": 2,
+    "cutEdges": 4,
+    "root": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "cutNormal": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "cutRadius": 0.5757359266281128
+   },
+   {
+    "name": "Block.knob",
+    "triangles": 12,
+    "capTriangles": 2,
+    "cutEdges": 4,
+    "root": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "cutNormal": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "cutRadius": 0.5757359266281128,
+    "joint": "Block.knob.joint"
+   }
+  ]
+ },
+ "scrub": {
+  "report": {
+   "object": "Sign",
+   "image": "sign_paint",
+   "newImage": "sign_paint.scrubbed",
+   "regionTexels": 1612,
+   "scrubbedTexels": 1130
+  },
+  "inkInsideBefore": 192,
+  "inkInsideAfter": 0
+ },
+ "ok": true
+}
