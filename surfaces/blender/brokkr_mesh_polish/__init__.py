@@ -667,7 +667,7 @@ class BROKKR_MESH_POLISH_OT_cut_parts(PolishOperator):
                 raise Refused(f"Part {name!r} came out empty: move its seed onto the surface.")
             lengths = np.array([e.calc_length() for e in cut])
             mids = np.array([((e.verts[0].co + e.verts[1].co) / 2)[:] for e in cut]).reshape(-1, 3)
-            root_local = (mids * lengths[:, None]).sum(axis=0) / lengths.sum() if len(cut) else np.zeros(3)
+            root_local = core.boundary_root(mids, lengths)
             spread = mids - root_local
             normal_local = np.linalg.eigh((spread * lengths[:, None]).T @ spread)[1][:, 0] if len(cut) >= 3 else np.array([0.0, 0.0, 1.0])
             mean_radius = float((np.linalg.norm(spread, axis=1) * lengths).sum() / lengths.sum()) if len(cut) else 0.0

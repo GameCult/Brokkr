@@ -259,6 +259,12 @@ def grow_parts(count: int, pairs: np.ndarray, costs: np.ndarray, seeds: list[tup
     return np.asarray(part, dtype=np.int64), np.asarray(best)
 
 
+def boundary_root(mids: np.ndarray, lengths: np.ndarray) -> np.ndarray:
+    """Where a part is rooted: the length-weighted mean of the midpoints of the edges along its cut (zeros when
+    it has no cut)."""
+    return (mids * lengths[:, None]).sum(axis=0) / lengths.sum() if len(lengths) else np.zeros(3)
+
+
 def parse_seeds(text: str) -> list[tuple[str, tuple[float, float, float]]]:
     """'hull=0,0,0; pod1=1,0,0.5; pod1=1.2,0,0.4' as [(name, (x, y, z))]; ValueError names the bad entry."""
     seeds = []

@@ -1,0 +1,649 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "host file admitted",
+   "ok": true,
+   "detail": [
+    "brokkr_mesh_polish.audit",
+    "brokkr_mesh_polish.repair",
+    "brokkr_mesh_polish.orient",
+    "brokkr_mesh_polish.delight",
+    "brokkr_mesh_polish.scrub_markings",
+    "brokkr_mesh_polish.cut_parts",
+    "brokkr_mesh_polish.pick",
+    "brokkr_rig.body",
+    "brokkr_rig.tendrils",
+    "brokkr_rig.colliders"
+   ]
+  },
+  {
+   "name": "fixture: one fused shell and a detached bead",
+   "ok": true,
+   "detail": {
+    "Whale": {
+     "triangles": 3094,
+     "vertices": 1551,
+     "weldedVertices": 1549,
+     "extent": [
+      1.0,
+      0.451844,
+      0.615025
+     ],
+     "surfaceArea": 0.6858676781563833,
+     "degenerateTriangles": 0,
+     "edges": 4635,
+     "boundaryEdges": 0,
+     "nonManifoldEdges": 0,
+     "collapsedTriangles": 4,
+     "windingAgainstNormals": 1,
+     "shells": 2,
+     "shellTriangles": [
+      3014,
+      80
+     ],
+     "uvIslands": 721,
+     "uvMirroredTriangles": 1,
+     "uvZeroAreaTriangles": 1508,
+     "uvOutsideUnitTriangles": 0,
+     "uvCoverage": 1.0,
+     "uvOverlap": 1.0,
+     "baseColorImage": "",
+     "baseColorSize": [
+      0,
+      0
+     ],
+     "customNormals": false
+    }
+   }
+  },
+  {
+   "name": "repair accepted",
+   "ok": true,
+   "detail": "Operator brokkr_mesh_polish.repair finished."
+  },
+  {
+   "name": "orient accepted",
+   "ok": true,
+   "detail": "Operator brokkr_mesh_polish.orient finished."
+  },
+  {
+   "name": "body accepted",
+   "ok": true,
+   "detail": "Operator brokkr_rig.body finished."
+  },
+  {
+   "name": "body: a spine of six, a jaw bone parented to a spine bone",
+   "ok": true,
+   "detail": [
+    {
+     "name": "jaw",
+     "root": [
+      -0.157115,
+      0.175099,
+      0.032488
+     ],
+     "tail": [
+      -0.15589,
+      0.217733,
+      0.04605
+     ],
+     "triangles": 91
+    }
+   ]
+  },
+  {
+   "name": "body: the root bone is at the +y end and the object's transform is baked",
+   "ok": true,
+   "detail": [
+    "[-0.183123  0.5      -0.039007]",
+    "[-0.16983  -0.5      -0.027336]"
+   ]
+  },
+  {
+   "name": "tendrils accepted",
+   "ok": true,
+   "detail": "Operator brokkr_rig.tendrils finished."
+  },
+  {
+   "name": "tendrils: five chains (the vein folded), the fork made one chain with a rigid branch, the bead attached",
+   "ok": true,
+   "detail": {
+    "object": "Whale",
+    "armature": "Whale.rig",
+    "bodyVertices": 913,
+    "chains": 5,
+    "chainVertexShare": 0.36351875808538164,
+    "largestChainShare": 0.13389391979301424,
+    "fusedContacts": 0,
+    "warnings": [
+     "one chain holds 13% of the mesh: a plate of a hull may have become a chain; raise tau or fold_bands, or rig a mesh whose tendrils are tubes"
+    ],
+    "springBones": 50,
+    "branchesRigid": 1,
+    "veinsFolded": 10,
+    "shellsAttached": 1,
+    "unreachedVertices": 42,
+    "rings": 59,
+    "shapeDiameterMedian": 0.15566504001617432,
+    "tau": 0.05000000074505806,
+    "band": 0.03999999910593033
+   }
+  },
+  {
+   "name": "colliders accepted",
+   "ok": true,
+   "detail": "Operator brokkr_rig.colliders finished."
+  },
+  {
+   "name": "tendrils with other knobs changes the skin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "tendrils, other knobs, then the first knobs again restores the weights and bone properties exactly",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the tendrils report says what it sees",
+   "ok": true,
+   "detail": {
+    "object": "Whale",
+    "armature": "Whale.rig",
+    "bodyVertices": 913,
+    "chains": 5,
+    "chainVertexShare": 0.36351875808538164,
+    "largestChainShare": 0.13389391979301424,
+    "fusedContacts": 0,
+    "warnings": [
+     "one chain holds 13% of the mesh: a plate of a hull may have become a chain; raise tau or fold_bands, or rig a mesh whose tendrils are tubes"
+    ],
+    "springBones": 50,
+    "branchesRigid": 1,
+    "veinsFolded": 10,
+    "shellsAttached": 1,
+    "unreachedVertices": 42,
+    "rings": 59,
+    "shapeDiameterMedian": 0.15566504001617432,
+    "tau": 0.05000000074505806,
+    "band": 0.03999999910593033
+   }
+  },
+  {
+   "name": "the colliders report lists each shrink and the largest share taken",
+   "ok": true,
+   "detail": {
+    "capsules": 6,
+    "spheres": 1,
+    "shrunk": 4,
+    "dropped": 0,
+    "skipped": 0,
+    "shrinks": [
+     {
+      "bone": "spine_01",
+      "before": 0.155853,
+      "after": 0.070036
+     },
+     {
+      "bone": "spine_02",
+      "before": 0.148599,
+      "after": 0.053107
+     },
+     {
+      "bone": "spine_03",
+      "before": 0.166193,
+      "after": 0.056984
+     },
+     {
+      "bone": "spine_04",
+      "before": 0.106817,
+      "after": 0.074496
+     }
+    ],
+    "shrunkMax": 0.6571,
+    "object": "Whale",
+    "armature": "Whale.rig",
+    "springJoints": 45
+   }
+  },
+  {
+   "name": "exportGltf accepted",
+   "ok": true,
+   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-rig-live-l9ustbpi\\whale.glb (301188 bytes)."
+  },
+  {
+   "name": "VRMC_springBone is in extensions and extensionsUsed",
+   "ok": true,
+   "detail": [
+    "VRMC_springBone"
+   ]
+  },
+  {
+   "name": "the springs, joints and colliders are the built ones",
+   "ok": true,
+   "detail": [
+    5,
+    7
+   ]
+  },
+  {
+   "name": "the extension is not required",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "stiffness tapers from the root's 3 to the tip's 1.5 and hit radii are half a tube's diameter or less",
+   "ok": true,
+   "detail": [
+    [
+     3,
+     2.7857142857142856,
+     2.5714285714285716,
+     2.357142857142857,
+     2.142857142857143,
+     1.9285714285714284,
+     1.7142857142857142,
+     1.5
+    ],
+    [
+     0.0059821512550115585,
+     0.005849682260304689,
+     0.005868155509233475,
+     0.005716879619285464,
+     0.00568680465221405,
+     0.005836397642269731,
+     0.005983717972412705,
+     0.005983717972412705
+    ]
+   ]
+  },
+  {
+   "name": "mesh primitives carry exactly the five attributes",
+   "ok": true,
+   "detail": [
+    [
+     "JOINTS_0",
+     "NORMAL",
+     "POSITION",
+     "TEXCOORD_0",
+     "WEIGHTS_0"
+    ]
+   ]
+  },
+  {
+   "name": "weights sum to 1 with at most four influences",
+   "ok": true,
+   "detail": [
+    1.1920928955078125e-07,
+    4
+   ]
+  },
+  {
+   "name": "no node carries a matrix and every scale is 1",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "one skin over every bone",
+   "ok": true,
+   "detail": [
+    57,
+    57
+   ]
+  },
+  {
+   "name": "each spring is a linear chain, its first joint hung from a body bone, no bone in two springs",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "every segment has length",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "colliders sit on body bones",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "every joint's node stands where its bone's head is in the scene",
+   "ok": true,
+   "detail": 7.357579227540434e-07
+  },
+  {
+   "name": "two exports have identical JSON chunks",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "yUp false: a collider's node-local offset composes to the same scene point (up to the axis swing)",
+   "ok": true,
+   "detail": [
+    [
+     "[-0.183123 -0.039007 -0.5     ]",
+     "[-0.183123  0.5      -0.039007]"
+    ]
+   ]
+  },
+  {
+   "name": "a scene with no rig springs exports no VRMC_springBone",
+   "ok": true,
+   "detail": []
+  },
+  {
+   "name": "body again clears the chain bones it would orphan",
+   "ok": true,
+   "detail": {
+    "object": "Whale",
+    "armature": "Whale.rig",
+    "created": false,
+    "chainBonesCleared": 50,
+    "spine": [
+     "spine_00",
+     "spine_01",
+     "spine_02",
+     "spine_03",
+     "spine_04",
+     "spine_05"
+    ],
+    "parts": [
+     {
+      "name": "jaw",
+      "root": [
+       -0.160415,
+       0.128395,
+       0.030328
+      ],
+      "tail": [
+       -0.170113,
+       0.140889,
+       0.055153
+      ],
+      "triangles": 140
+     }
+    ],
+    "head": [
+     -0.183123,
+     0.5,
+     -0.039007
+    ],
+    "tail": [
+     -0.16983,
+     -0.5,
+     -0.027336
+    ],
+    "axis": [
+     0.0,
+     1.0,
+     -0.0
+    ],
+    "vertices": 1546,
+    "weldedVertices": 1546
+   }
+  },
+  {
+   "name": "body again leaves no collider from the old body",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "an armature with no chains exports no springs",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "colliders without chains export no VRMC_springBone",
+   "ok": true,
+   "detail": {
+    "capsules": 6,
+    "spheres": 1,
+    "shrunk": 0,
+    "dropped": 0,
+    "skipped": 0,
+    "shrinks": [],
+    "shrunkMax": 0.0,
+    "object": "Whale",
+    "armature": "Whale.rig",
+    "springJoints": 0
+   }
+  },
+  {
+   "name": "tendrils after the second body rebuilds the same chains",
+   "ok": true,
+   "detail": [
+    {
+     "object": "Whale",
+     "armature": "Whale.rig",
+     "bodyVertices": 913,
+     "chains": 5,
+     "chainVertexShare": 0.36351875808538164,
+     "largestChainShare": 0.13389391979301424,
+     "fusedContacts": 0,
+     "warnings": [
+      "one chain holds 13% of the mesh: a plate of a hull may have become a chain; raise tau or fold_bands, or rig a mesh whose tendrils are tubes"
+     ],
+     "springBones": 50,
+     "branchesRigid": 1,
+     "veinsFolded": 10,
+     "shellsAttached": 1,
+     "unreachedVertices": 42,
+     "rings": 59,
+     "shapeDiameterMedian": 0.15566504001617432,
+     "tau": 0.05000000074505806,
+     "band": 0.03999999910593033
+    },
+    {
+     "object": "Whale",
+     "armature": "Whale.rig",
+     "bodyVertices": 913,
+     "chains": 5,
+     "chainVertexShare": 0.36351875808538164,
+     "largestChainShare": 0.13389391979301424,
+     "fusedContacts": 0,
+     "warnings": [
+      "one chain holds 13% of the mesh: a plate of a hull may have become a chain; raise tau or fold_bands, or rig a mesh whose tendrils are tubes"
+     ],
+     "springBones": 50,
+     "branchesRigid": 1,
+     "veinsFolded": 10,
+     "shellsAttached": 1,
+     "unreachedVertices": 42,
+     "rings": 59,
+     "shapeDiameterMedian": 0.15566504001617432,
+     "tau": 0.05000000074505806,
+     "band": 0.03999999910593033
+    }
+   ]
+  },
+  {
+   "name": "tendrils on a mesh with no thin part is accepted and reports no chains",
+   "ok": true,
+   "detail": [
+    "Operator brokkr_rig.tendrils finished.",
+    {
+     "object": "Ball",
+     "armature": "Ball.rig",
+     "bodyVertices": 266,
+     "chains": 0,
+     "chainVertexShare": 0.0,
+     "largestChainShare": 0.0,
+     "fusedContacts": 0,
+     "warnings": [],
+     "springBones": 0,
+     "branchesRigid": 0,
+     "veinsFolded": 0,
+     "shellsAttached": 0,
+     "unreachedVertices": 0,
+     "rings": 0,
+     "shapeDiameterMedian": 0.5665553510189056,
+     "tau": 0.03000000163912775,
+     "band": 0.024000000417232492
+    }
+   ]
+  },
+  {
+   "name": "and leaves the skin as body made it, with no chain bones",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "hostRows": [
+  "brokkr_mesh_polish.audit",
+  "brokkr_mesh_polish.repair",
+  "brokkr_mesh_polish.orient",
+  "brokkr_mesh_polish.delight",
+  "brokkr_mesh_polish.scrub_markings",
+  "brokkr_mesh_polish.cut_parts",
+  "brokkr_mesh_polish.pick",
+  "brokkr_rig.body",
+  "brokkr_rig.tendrils",
+  "brokkr_rig.colliders"
+ ],
+ "audit": {
+  "Whale": {
+   "triangles": 3094,
+   "vertices": 1551,
+   "weldedVertices": 1549,
+   "extent": [
+    1.0,
+    0.451844,
+    0.615025
+   ],
+   "surfaceArea": 0.6858676781563833,
+   "degenerateTriangles": 0,
+   "edges": 4635,
+   "boundaryEdges": 0,
+   "nonManifoldEdges": 0,
+   "collapsedTriangles": 4,
+   "windingAgainstNormals": 1,
+   "shells": 2,
+   "shellTriangles": [
+    3014,
+    80
+   ],
+   "uvIslands": 721,
+   "uvMirroredTriangles": 1,
+   "uvZeroAreaTriangles": 1508,
+   "uvOutsideUnitTriangles": 0,
+   "uvCoverage": 1.0,
+   "uvOverlap": 1.0,
+   "baseColorImage": "",
+   "baseColorSize": [
+    0,
+    0
+   ],
+   "customNormals": false
+  }
+ },
+ "body": {
+  "object": "Whale",
+  "armature": "Whale.rig",
+  "created": true,
+  "chainBonesCleared": 0,
+  "spine": [
+   "spine_00",
+   "spine_01",
+   "spine_02",
+   "spine_03",
+   "spine_04",
+   "spine_05"
+  ],
+  "parts": [
+   {
+    "name": "jaw",
+    "root": [
+     -0.157115,
+     0.175099,
+     0.032488
+    ],
+    "tail": [
+     -0.15589,
+     0.217733,
+     0.04605
+    ],
+    "triangles": 91
+   }
+  ],
+  "head": [
+   -0.183123,
+   0.5,
+   -0.039007
+  ],
+  "tail": [
+   -0.16983,
+   -0.5,
+   -0.027336
+  ],
+  "axis": [
+   0.0,
+   1.0,
+   0.0
+  ],
+  "vertices": 1546,
+  "weldedVertices": 1546
+ },
+ "tendrils": {
+  "object": "Whale",
+  "armature": "Whale.rig",
+  "bodyVertices": 913,
+  "chains": 5,
+  "chainVertexShare": 0.36351875808538164,
+  "largestChainShare": 0.13389391979301424,
+  "fusedContacts": 0,
+  "warnings": [
+   "one chain holds 13% of the mesh: a plate of a hull may have become a chain; raise tau or fold_bands, or rig a mesh whose tendrils are tubes"
+  ],
+  "springBones": 50,
+  "branchesRigid": 1,
+  "veinsFolded": 10,
+  "shellsAttached": 1,
+  "unreachedVertices": 42,
+  "rings": 59,
+  "shapeDiameterMedian": 0.15566504001617432,
+  "tau": 0.05000000074505806,
+  "band": 0.03999999910593033
+ },
+ "colliders": {
+  "capsules": 6,
+  "spheres": 1,
+  "shrunk": 4,
+  "dropped": 0,
+  "skipped": 0,
+  "shrinks": [
+   {
+    "bone": "spine_01",
+    "before": 0.155853,
+    "after": 0.070036
+   },
+   {
+    "bone": "spine_02",
+    "before": 0.148599,
+    "after": 0.053107
+   },
+   {
+    "bone": "spine_03",
+    "before": 0.166193,
+    "after": 0.056984
+   },
+   {
+    "bone": "spine_04",
+    "before": 0.106817,
+    "after": 0.074496
+   }
+  ],
+  "shrunkMax": 0.6571,
+  "object": "Whale",
+  "armature": "Whale.rig",
+  "springJoints": 45
+ },
+ "glb": {
+  "nodes": 59,
+  "joints": 57,
+  "springs": 5,
+  "colliders": 7
+ },
+ "ok": true
+}

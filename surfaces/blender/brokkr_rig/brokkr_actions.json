@@ -1,0 +1,207 @@
+{
+  "schema": "brokkr.blender.host_actions.v0",
+  "actions": [
+    {
+      "name": "brokkr_rig.body",
+      "doc": "Skin a mesh to its body: a new spine along the long axis (root at the head end) with a bone per seed part, or an authored armature, weighted. Bakes the object's transform.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63
+        },
+        {
+          "name": "armature_name",
+          "type": "string",
+          "maxLength": 63,
+          "doc": "an authored armature to weight against, kept as it is; empty makes <object>.rig"
+        },
+        {
+          "name": "spine_bones",
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 32,
+          "default": 8,
+          "doc": "bones along the long axis of a new armature"
+        },
+        {
+          "name": "head",
+          "type": "string",
+          "enum": [
+            "+y",
+            "-y"
+          ],
+          "default": "+y",
+          "doc": "which end of the long axis is the head, the spine's root"
+        },
+        {
+          "name": "seeds",
+          "type": "string",
+          "maxLength": 4000,
+          "doc": "name=x,y,z; name=x,y,z ... world-space surface points; each name is a part with its own bone, the spine takes the rest"
+        },
+        {
+          "name": "crease_cost",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "default": 40,
+          "doc": "how strongly parts stop at concave creases"
+        },
+        {
+          "name": "smooth_rounds",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64,
+          "default": 3,
+          "doc": "Laplacian rounds over the weights"
+        }
+      ]
+    },
+    {
+      "name": "brokkr_rig.tendrils",
+      "doc": "Grow spring chains from the thin parts of a skinned mesh: one bone chain per tendril hung from a body bone, weights, and spring parameters for the exporter.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63
+        },
+        {
+          "name": "armature_name",
+          "type": "string",
+          "maxLength": 63,
+          "doc": "an armature object; the object's Armature modifier when absent"
+        },
+        {
+          "name": "tau",
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 0.5,
+          "default": 0.04,
+          "doc": "shape diameter below which the surface is thin, as a share of the longest side"
+        },
+        {
+          "name": "band",
+          "type": "number",
+          "minimum": 0.002,
+          "maximum": 0.5,
+          "default": 0.04,
+          "doc": "distance from the body one joint ring spans, as a share of the longest side"
+        },
+        {
+          "name": "dilate",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5,
+          "default": 0.04,
+          "doc": "how far the thick body is grown over its roots, as a share of the longest side"
+        },
+        {
+          "name": "fold_bands",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 1.5,
+          "doc": "a chain whose every vertex lies within this many bands of the body is a vein and folds into it"
+        },
+        {
+          "name": "min_joints",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "default": 2,
+          "doc": "a chain with fewer rings than this folds into the body"
+        },
+        {
+          "name": "blend",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4,
+          "default": 0.5,
+          "doc": "bands over which weights blend between neighbouring bones and into the body"
+        },
+        {
+          "name": "stiffness",
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 1000,
+          "default": 3,
+          "doc": "rate (1 per second) a joint closes on its rest pose, at the root"
+        },
+        {
+          "name": "stiffness_tip_ratio",
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 10,
+          "default": 0.5,
+          "doc": "stiffness at the tip as a multiple of the root's"
+        },
+        {
+          "name": "drag",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.3,
+          "doc": "share of velocity a joint loses per substep"
+        },
+        {
+          "name": "gravity_power",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0,
+          "doc": "displacement per second along the world's down, in scene units"
+        },
+        {
+          "name": "hit_scale",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 1,
+          "doc": "joint hit radius as a multiple of half the ring's median shape diameter"
+        }
+      ]
+    },
+    {
+      "name": "brokkr_rig.colliders",
+      "doc": "Size body colliders for the spring chains: a capsule per spine bone, a sphere per other body bone, shrunk to clear every spring joint past the first.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63
+        },
+        {
+          "name": "armature_name",
+          "type": "string",
+          "maxLength": 63,
+          "doc": "an armature object; the object's Armature modifier when absent"
+        },
+        {
+          "name": "scale",
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 2,
+          "default": 0.8,
+          "doc": "collider radius as a multiple of the median radius of the body around it"
+        }
+      ]
+    }
+  ]
+}
