@@ -186,10 +186,28 @@ if tendrils:
 receipt, colliders = send("brokkr_rig.colliders", object_name="Whale")
 check("colliders accepted", receipt["status"] == "accepted", receipt["message"])
 R["colliders"] = colliders
+
+
+def skin_state():
+    """Every vertex's (group name, weight) pairs and every chain bone's properties, exactly as stored."""
+    groups = [g.name for g in whale.vertex_groups]
+    weights = [sorted((groups[e.group], e.weight) for e in v.groups) for v in whale.data.vertices]
+    props = {b.name: [b[k] for k in ("rig_chain", "rig_index", "rig_stiffness", "rig_drag", "rig_gravity", "rig_hit_radius")]
+             for b in arm.data.bones if "rig_chain" in b}
+    return weights, props
+
+
+first = skin_state()
+send("brokkr_rig.tendrils", object_name="Whale", tau=0.05, band=0.06, dilate=0.02)
+other = skin_state()
 receipt, again = send("brokkr_rig.tendrils", object_name="Whale", tau=0.05, band=0.04, dilate=0.01)
-check("tendrils run again on the same rig gives the same chains", again and tendrils and again["chains"] == tendrils["chains"]
-      and again["springBones"] == tendrils["springBones"], [again, tendrils])
+check("tendrils with other knobs changes the skin", other != first, None)
+check("tendrils, other knobs, then the first knobs again restores the weights and bone properties exactly", skin_state() == first, None)
+check("the tendrils report says what it sees", tendrils and {"warnings", "largestChainShare", "chainVertexShare", "fusedContacts"} <= set(tendrils)
+      and len(tendrils["warnings"]) == 1 and "one chain holds" in tendrils["warnings"][0], tendrils)  # five chains hold 13% each at most: hull-like by the gauge
 receipt, colliders = send("brokkr_rig.colliders", object_name="Whale")
+check("the colliders report lists each shrink", colliders and len(colliders["shrinks"]) == colliders["shrunk"]
+      and all(x["after"] < x["before"] for x in colliders["shrinks"]), colliders)
 R["colliders"] = colliders
 
 # --- export: the five attributes, weights, extension, structure ----------------------------------------------------
@@ -204,6 +222,12 @@ if ext and tendrils and colliders:
           and len(ext["colliders"]) == colliders["capsules"] + colliders["spheres"]
           and all(s["colliderGroups"] == [0] for s in ext["springs"]) and [g["name"] for g in ext["colliderGroups"]] == ["body"],
           [len(ext["springs"]), len(ext["colliders"])])
+check("the extension is not required", "VRMC_springBone" not in gltf.get("extensionsRequired", []), gltf.get("extensionsRequired"))
+if ext:
+    check("stiffness tapers from the root's 3 to the tip's 1.5 and hit radii are half a tube's diameter or less",
+          all(abs(s["joints"][0]["stiffness"] - 3.0) < 1e-6 and abs(s["joints"][-1]["stiffness"] - 1.5) < 1e-6
+              and all(0 <= j["hitRadius"] <= 0.016 for j in s["joints"]) for s in ext["springs"]),
+          [[j["stiffness"] for j in ext["springs"][0]["joints"]], [j["hitRadius"] for j in ext["springs"][0]["joints"]]])
 prims = [p for m in gltf["meshes"] for p in m["primitives"]]
 check("mesh primitives carry exactly the five attributes", all(set(p["attributes"]) == {"POSITION", "NORMAL", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0"} for p in prims),
       [sorted(p["attributes"]) for p in prims])
@@ -264,6 +288,23 @@ send("exportGltf", filepath="cube.glb", extras=False, yUp=True, applyModifiers=T
 cube_json, _, _ = glb_json(WORK / "cube.glb")
 check("a scene with no rig springs exports no VRMC_springBone", "VRMC_springBone" not in cube_json.get("extensions", {})
       and "VRMC_springBone" not in cube_json.get("extensionsUsed", []), list(cube_json.get("extensions", {})))
+
+# --- body again on its own armature: the chains go, nothing is left weighing nothing; colliders alone export no springs
+chain_bones = sum(1 for b in arm.data.bones if "rig_chain" in b)
+receipt, rebody = send("brokkr_rig.body", object_name="Whale", armature_name=arm.name, seeds="jaw=0,0.45,0.05")
+check("body again clears the chain bones it would orphan",
+      rebody and rebody["chainBonesCleared"] == chain_bones > 0 and not any("rig_chain" in b for b in arm.data.bones), rebody)
+send("exportGltf", filepath="cleared.glb", extras=False, yUp=True, applyModifiers=True)
+cleared_json, _, _ = glb_json(WORK / "cleared.glb")
+check("an armature with no chains exports no springs", "VRMC_springBone" not in cleared_json.get("extensions", {}), None)
+receipt, lone = send("brokkr_rig.colliders", object_name="Whale")
+send("exportGltf", filepath="colliders_only.glb", extras=False, yUp=True, applyModifiers=True)
+only_json, _, _ = glb_json(WORK / "colliders_only.glb")
+check("colliders without chains export no VRMC_springBone", lone and lone["capsules"] > 0 and "VRMC_springBone" not in only_json.get("extensions", {})
+      and "VRMC_springBone" not in only_json.get("extensionsUsed", []), lone)
+receipt, rerun = send("brokkr_rig.tendrils", object_name="Whale", tau=0.05, band=0.04, dilate=0.01)
+check("tendrils after the second body rebuilds the same chains", rerun and tendrils and rerun["chains"] == tendrils["chains"]
+      and rerun["springBones"] == tendrils["springBones"], [rerun, tendrils])
 
 R["ok"] = all(c["ok"] for c in R["checks"])
 Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")

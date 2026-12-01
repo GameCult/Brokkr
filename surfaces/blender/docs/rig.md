@@ -48,22 +48,29 @@ node carries a scale.
 With no `armature_name` it makes `<object>.rig`: a spine of equal bones along the principal axis, the root at the
 head end (`head` names which end of world Y; the swim wave runs head to tail), and one bone per seed name. `seeds`
 reads as in `cut_parts` (`name=x,y,z; ...`, several points may name one part). The spine is an implicit part named
-`spine` seeded at the surface nearest each spine joint; a seed named `spine` adds to it. Each named part is grown
+`spine` seeded at the surface nearest each spine joint and the tail point, among triangles whose three vertices have
+a shape diameter of at least 0.04 of the longest side (a tendril or a sheet never takes a spine seed); a seed named
+`spine` adds to it. Each named part is grown
 from its seeds along concave creases (`grow_parts`); its bone runs from the root of the part's cut
 (`boundary_root`) to its centroid and hangs from the nearest spine bone.
 
 With an existing `armature_name` the armature is kept as it is: its spine is the first root's heaviest-child chain
 (as the runtime derives it), every other body bone is seeded at the surface nearest its tail (`seeds` may add
 points for a bone by name). The spine's bones must run from the head end to the tail end along the long axis.
+Chain bones an earlier `tendrils` left on that armature are removed (the report says how many: `chainBonesCleared`),
+because they hang on the old weights; run `tendrils` again.
 
 Weights: spine bones by axial projection, linear between neighbouring joints; a part's region 1 on its bone; then
-`smooth_rounds` Laplacian rounds over the welded vertex graph, the top 4 kept and normalised.
+`smooth_rounds` Laplacian rounds over the welded vertex graph, the top 4 kept and normalised. They are also kept on
+the mesh (point attributes `rig_src_*` and the object property `rig_src_bones`), because `tendrils` rewrites the
+vertex groups.
 
 ### tendrils
 
 `brokkr_rig.tendrils` (`object_name`, `armature_name`, `tau`, `band`, `dilate` as shares of the longest side,
 `fold_bands`, `min_joints`, `blend`, `stiffness`, `stiffness_tip_ratio`, `drag`, `gravity_power`, `hit_scale`).
-Needs `body` first. The mesh is welded; each vertex gets a shape diameter (median of five inward rays, fixed
+Needs `body` first, and starts from the body's weights kept on the mesh, so a run depends only on the mesh and its
+knobs, never on earlier runs. The mesh is welded; each vertex gets a shape diameter (median of five inward rays, fixed
 seed; an open sheet with no back face reads 0). The body is the largest component thicker than `tau`, dilated by
 `dilate`. Edge distance from the body is cut into bands of `band`; each band splits into connected rings, one
 joint per ring at its centroid, its parent the ring it touches one band nearer.
@@ -82,22 +89,30 @@ joint per ring at its centroid, its parent the ring it touches one band nearer.
   `stiffness_tip_ratio`), `rig_drag`, `rig_gravity`, `rig_hit_radius` (half the ring's median shape diameter times
   `hit_scale`). Running it again replaces every earlier chain.
 
-The report counts chains, spring bones, rigid branches, veins folded, shells attached and unreached vertices.
+The report counts chains, spring bones, rigid branches, veins folded, shells attached and unreached vertices, and
+gauges the rig: `chainVertexShare`, `largestChainShare` (the biggest chain's share of the mesh) and `fusedContacts`
+(mesh edges joining two different chains). `warnings` says when one chain holds 4.2% of the mesh or more, which
+is what a hull plate that became a chain looks like (the lace leviathan reads 2.3%, the skeletal and mantle hulls
+7.7% and 11.2%; the bound is the geometric mean of the first two). An open sheet reads shape diameter 0, so on a
+hull the builder succeeds; read the warning.
 
 ### colliders
 
 `brokkr_rig.colliders` (`object_name`, `armature_name`, `scale`). A capsule per spine bone from head to tail,
 radius the median radial distance of the body vertices projecting onto it times `scale`; a sphere per other body
 bone at the centroid of its heaviest vertices, radius the median distance times `scale`. Each radius is then
-shrunk until every spring joint past the first stands at least its hit radius outside it at rest (`shrunk` counts
-them). Stored as the bone's `rig_colliders` property list.
+shrunk until every spring joint past the first stands at least its hit radius outside it at rest. The report lists
+each shrink (`shrinks`: bone, before, after) and the largest fraction (`shrunkMax`): where tendrils lie on the
+body at rest the rule fits colliders to the gaps between them (the leviathan's spine_07 shrinks by 91%). Stored as the bone's `rig_colliders` property list.
 
 ## What it cannot do
 
 It does not judge a rig: acceptance is the runtime's parse. It does not simulate the springs (the report's
 chain, joint and collider counts are what was built, not how it moves). It reads thickness from rays against the
 mesh, so a mesh whose windings face inward needs `repair` and `recalc_normals` first. A vein the dilation reaches
-is absorbed before the fold rule sees it. Seeds on a smooth surface split by distance alone.
+is absorbed before the fold rule sees it. Seeds on a smooth surface split by distance alone. A fused generated
+mesh joins tendrils that touch: the edges between two chains stretch when the chains move apart (the leviathan has
+132 such edges; `fusedContacts` counts them).
 
 ## A recipe
 

@@ -33,6 +33,8 @@ from . import core
 
 CHAIN, INDEX, STIFFNESS, DRAG, GRAVITY, HIT, COLLIDERS = ("rig_chain", "rig_index", "rig_stiffness", "rig_drag", "rig_gravity",
                                                           "rig_hit_radius", "rig_colliders")
+OPEN_SHEET_WARN = 0.042  # the share of the mesh one chain may hold before tendrils warns: the geometric mean of the lace leviathan (0.0227) and the skeletal hull (0.0774), docs/rig.md
+SPINE_THICK = 0.04  # shape diameter, as a share of the longest side, a triangle needs to take a spine seed
 GRAVITY_DOWN = (0.0, 0.0, -1.0)  # Blender world; the exporter hook turns it into glTF world
 
 
@@ -113,6 +115,44 @@ def write_weights(obj, names: list, ids: np.ndarray, idx: np.ndarray, w: np.ndar
         for b, weight in zip(wi[vertex], ww[vertex]):
             if weight > 0:
                 groups[b].add([vertex], weight, "REPLACE")
+
+
+SOURCE = ("rig_src_i0", "rig_src_i1", "rig_src_i2", "rig_src_i3", "rig_src_w0", "rig_src_w1", "rig_src_w2", "rig_src_w3")
+
+
+def write_source(obj, names: list, ids: np.ndarray, idx: np.ndarray, w: np.ndarray):
+    """Keep the body's own weights on the mesh (eight point attributes and the bone names they index), so tendrils,
+    which rewrite the vertex groups, always start again from them: a rerun is a function of its inputs."""
+    for name in SOURCE:
+        if name in obj.data.attributes:
+            obj.data.attributes.remove(obj.data.attributes[name])
+    for slot in range(4):
+        for prefix, column in (("rig_src_i", idx[ids, slot]), ("rig_src_w", w[ids, slot])):
+            attribute = obj.data.attributes.new(f"{prefix}{slot}", "FLOAT", "POINT")
+            attribute.data.foreach_set("value", column.astype(np.float32))
+    obj["rig_src_bones"] = json.dumps(names)
+
+
+def read_source(obj, names: list, ids: np.ndarray, count: int) -> np.ndarray:
+    """Dense body weights (welded vertices, names) from write_source; Refused when body has not run or a bone it
+    named is gone."""
+    if "rig_src_bones" not in obj or SOURCE[0] not in obj.data.attributes:
+        raise Refused(f"Object {obj.name!r} has no body weights: run brokkr_rig.body first.")
+    kept = json.loads(obj["rig_src_bones"])
+    missing = [n for n in kept if n not in names]
+    if missing:
+        raise Refused(f"Body bone {missing[0]!r} is gone from the armature: run brokkr_rig.body again.")
+    column = [names.index(n) for n in kept]
+    n = len(obj.data.vertices)
+    own = np.zeros((n, len(names)))
+    for slot in range(4):
+        i, v = np.empty(n, dtype=np.float32), np.empty(n, dtype=np.float32)
+        obj.data.attributes[f"rig_src_i{slot}"].data.foreach_get("value", i)
+        obj.data.attributes[f"rig_src_w{slot}"].data.foreach_get("value", v)
+        np.add.at(own, (np.arange(n), np.array(column)[i.astype(np.int64)]), v.astype(np.float64))
+    out = np.zeros((count, len(names)))
+    out[ids] = own
+    return out
 
 
 def read_weights(obj, names: list, ids: np.ndarray, count: int) -> np.ndarray:
@@ -222,7 +262,11 @@ class BROKKR_RIG_OT_body(PolishOperator):
         pairs = polish.face_adjacency(w.TW)
         centroid = w.Vw[w.TW].mean(axis=1)
         nearest = lambda point: int(np.argmin(((centroid - np.asarray(point)) ** 2).sum(axis=1)))  # noqa: E731
-        placed = [(nearest(point), 0) for point in ([a for a, _ in spine] + [spine[-1][1]])]
+        sd = shape_diameter(w)  # the spine's seeds take body surface: a triangle with a thin vertex is a tendril or a sheet
+        solid = (sd[w.TW] >= SPINE_THICK * w.length).all(axis=1)
+        pool = np.flatnonzero(solid) if solid.any() else np.arange(len(w.TW))
+        nearest_solid = lambda point: int(pool[np.argmin(((centroid[pool] - np.asarray(point)) ** 2).sum(axis=1))])  # noqa: E731
+        placed = [(nearest_solid(point), 0) for point in ([a for a, _ in spine] + [spine[-1][1]])]
         placed += [(nearest(point), parts.index(name) if name in parts else 0) for name, point in seeds]
         part, _ = polish.grow_parts(len(w.TW), pairs, polish.crease_costs(w.Vw, w.TW, pairs, self.crease_cost), placed)
         part[part < 0] = 0
@@ -269,13 +313,23 @@ class BROKKR_RIG_OT_body(PolishOperator):
                     bone.parent = edits[names[int(np.argmin([core.segment_distance(head[None], a, b)[0] for a, b in spine]))]]
         else:
             arm = existing
+        cleared = 0
+        if existing is not None:  # chains hang on the old weights: they go, and tendrils runs again
+            with edit_mode(context, arm) as edits:
+                for old in [e for e in edits if CHAIN in e]:
+                    edits.remove(old)
+                    cleared += 1
+            for bone in arm.data.bones:
+                if COLLIDERS in bone:
+                    del bone[COLLIDERS]
         write_weights(obj, bones, w.ids, idx, weight)
+        write_source(obj, bones, w.ids, idx, weight)
         for modifier in [m for m in obj.modifiers if m.type == "ARMATURE"]:
             obj.modifiers.remove(modifier)
         obj.modifiers.new("Armature", "ARMATURE").object = arm
         obj.parent = arm
         obj.matrix_parent_inverse = arm.matrix_world.inverted()
-        return {"object": obj.name, "armature": arm.name, "created": existing is None, "spine": names,
+        return {"object": obj.name, "armature": arm.name, "created": existing is None, "chainBonesCleared": cleared, "spine": names,
                 "parts": [{"name": n, "root": rounded(h), "tail": rounded(t), "triangles": int((part == i + 1).sum())}
                           for i, (n, h, t) in enumerate(region)],
                 "head": rounded(spine[0][0]), "tail": rounded(spine[-1][1]), "axis": rounded(axis),
@@ -309,13 +363,7 @@ class BROKKR_RIG_OT_tendrils(PolishOperator):
         if not body_bones:
             raise Refused(f"Armature {arm.name!r} has no body bones.")
         body_names = [b.name for b in body_bones]
-        Wb = read_weights(obj, body_names, w.ids, w.count)
-        known = Wb.sum(axis=1) > 0  # a vertex a past run skinned to a chain has none: it takes the nearest one's
-        if not known.any():
-            raise Refused("No vertex has weight on a body bone: run brokkr_rig.body first.")
-        if not known.all():
-            near = core.dijkstra(core.graph(w.Vw, w.E), np.flatnonzero(known))[2]
-            Wb = Wb[np.where(known, np.arange(w.count), np.where(near >= 0, near, 0))]
+        Wb = read_source(obj, body_names, w.ids, w.count)
         bidx, bw = core.top4(Wb)
         scale, band = w.length, self.band * w.length
         sd = shape_diameter(w)
@@ -345,13 +393,13 @@ class BROKKR_RIG_OT_tendrils(PolishOperator):
                     bone.head, bone.tail = Vector(to_arm(head)), Vector(to_arm(tail))
                     bone.parent = edits[spring.names[k - 1]] if k else edits[spring.bone]
         for c, spring in enumerate(springs):
-            last = len(spring.names) - 1
+            stiffness, hit = core.joint_params(spring.sd, self.stiffness, self.stiffness_tip_ratio, self.hit_scale)
             for k, name in enumerate(spring.names):
                 bone = arm.data.bones[name]
                 bone[CHAIN], bone[INDEX] = f"tendril_{c:03d}", k
-                bone[STIFFNESS] = self.stiffness * (1.0 + (self.stiffness_tip_ratio - 1.0) * k / last)
+                bone[STIFFNESS] = float(stiffness[k])
                 bone[DRAG], bone[GRAVITY] = self.drag, self.gravity_power
-                bone[HIT] = float(0.5 * spring.sd[k] * self.hit_scale)
+                bone[HIT] = float(hit[k])
         arm.data["rig_gravity_dir"] = list(GRAVITY_DOWN)
         write_weights(obj, names, w.ids, idx, weight)
         kept = [c for c in found.chains if not c.folded]
@@ -359,7 +407,19 @@ class BROKKR_RIG_OT_tendrils(PolishOperator):
         shells = len(np.unique(polish.components(w.count, w.E[lost[w.E[:, 0]] & lost[w.E[:, 1]]])[lost])) if lost.any() else 0
         branches = int(sum(1 for r in range(len(found.parent)) if not found.on_main[r] and found.parent[r] >= 0
                            and found.on_main[found.parent[r]] and found.tree[r] in {c.tree for c in kept}))
+        on_chain = (found.ring >= 0) & np.isin(found.tree[np.maximum(found.ring, 0)], [c.tree for c in kept])
+        kept_trees = [c.tree for c in kept]
+        trees = found.tree[found.ring[on_chain]]
+        open_share = float(np.bincount(trees).max() / w.count) if on_chain.any() else 0.0  # the biggest chain's share of the mesh
+        ring_of = np.where(found.ring >= 0, found.tree[np.maximum(found.ring, 0)], -1)
+        a, b = ring_of[w.E[:, 0]], ring_of[w.E[:, 1]]
+        fused = int(((a >= 0) & (b >= 0) & (a != b) & np.isin(a, [c.tree for c in kept]) & np.isin(b, [c.tree for c in kept])).sum())
+        warnings = []
+        if open_share >= OPEN_SHEET_WARN:
+            warnings.append(f"one chain holds {open_share:.0%} of the mesh: a plate of a hull may have become a chain; "
+                            "raise tau or fold_bands, or rig a mesh whose tendrils are tubes")
         return {"object": obj.name, "armature": arm.name, "bodyVertices": int(found.body.sum()), "chains": len(springs),
+                "chainVertexShare": float(on_chain.mean()), "largestChainShare": open_share, "fusedContacts": fused, "warnings": warnings,
                 "springBones": int(sum(len(s.pos) for s in springs)), "branchesRigid": branches,
                 "veinsFolded": len(found.chains) - len(kept), "shellsAttached": shells,
                 "unreachedVertices": int(lost.sum()), "rings": int(len(found.parent)),
@@ -389,7 +449,7 @@ class BROKKR_RIG_OT_colliders(PolishOperator):
         chain = [b for b in arm.data.bones if CHAIN in b and b[INDEX] >= 1]
         joints = np.array([world(b.head_local) for b in chain]).reshape(-1, 3)
         hit = np.array([b[HIT] for b in chain])
-        made = {"capsules": 0, "spheres": 0, "shrunk": 0, "dropped": 0, "skipped": 0}
+        made = {"capsules": 0, "spheres": 0, "shrunk": 0, "dropped": 0, "skipped": 0, "shrinks": [], "shrunkMax": 0.0}
         for bone in body:
             if COLLIDERS in bone:
                 del bone[COLLIDERS]
@@ -408,6 +468,8 @@ class BROKKR_RIG_OT_colliders(PolishOperator):
             cleared = core.clear_radius(radius, joints, hit, offset, end)
             if cleared < radius:
                 made["shrunk"] += 1
+                made["shrinks"].append({"bone": bone.name, "before": round(float(radius), 6), "after": round(float(max(cleared, 0.0)), 6)})
+                made["shrunkMax"] = round(max(made["shrunkMax"], float(1.0 - max(cleared, 0.0) / radius)), 4)
             if cleared <= 0:
                 made["dropped"] += 1
                 continue

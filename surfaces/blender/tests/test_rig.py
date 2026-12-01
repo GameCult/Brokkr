@@ -40,9 +40,10 @@ if np is not None:
 BAND, TAU = 0.25, 0.1
 
 
-def tube_graph(vein: bool = True):
+def tube_graph(vein: bool = True, perm=None):
     """A body of three stations (thick), a trunk of nine stations along x that forks at station 5 into a branch of
-    three along y, and a short vein of two stations off the body. Every station is two vertices 0.01 apart, so a
+    three along y, a short vein of two stations off the body (vein=True also adds a lone far
+    ring joined by one long edge and a detached shell). Every station is two vertices 0.01 apart, so a
     ring is a handful of vertices. Distances from the body run .11 per trunk station: bands 0,0,1,1,2,2,3,3,3."""
     V, E, sd = [], [], []
 
@@ -74,11 +75,28 @@ def tube_graph(vein: bool = True):
         veins.append(station(-0.2, 0.11 * k))
         join(last, veins[-1])
         last = veins[-1]
-    return np.array(V), np.array(E), np.array(sd), {"body": body, "trunk": trunk, "branch": branch, "vein": veins}
+    lone, shell = [], []
+    if vein:
+        a = len(V)
+        V.extend([(-0.1, 0.9, 0.0), (-0.1, 0.9, 0.01)])
+        sd.extend([0.01, 0.01])
+        E.extend([(a, a + 1), (body[1], a), (body[1] + 1, a + 1)])
+        lone = [a]
+        b = len(V)
+        V.extend([(0.3, 0.0, 0.6), (0.3, 0.0, 0.61)])
+        sd.extend([0.01, 0.01])
+        E.append((b, b + 1))
+        shell = [b]
+    V, E, sd = np.array(V), np.array(E), np.array(sd)
+    if perm is not None:  # the same graph with its vertices numbered another way
+        V2, sd2 = np.empty_like(V), np.empty_like(sd)
+        V2[perm], sd2[perm] = V, sd
+        V, E, sd = V2, perm[E], sd2
+    return V, E, sd, {"body": body, "trunk": trunk, "branch": branch, "vein": veins, "lone": lone, "shell": shell}
 
 
-def extract(fold_bands=1.5, min_joints=1, vein=True):
-    V, E, sd, at_ = tube_graph(vein)
+def extract(fold_bands=1.5, min_joints=1, vein=True, perm=None):
+    V, E, sd, at_ = tube_graph(vein, perm)
     return V, E, sd, at_, core.extract(V, E, sd, TAU, BAND, 0.0, fold_bands, min_joints)
 
 
@@ -130,14 +148,51 @@ class RingTests(unittest.TestCase):
     @unittest.skipIf(np is None, "numpy")
     def test_vein_folds(self):
         """Dies with fold off or fold always on."""
-        for bands, folded in ((0.0, [False, False]), (1.5, [True, False]), (4.0, [True, True])):
+        for bands, folded in ((0.0, [False] * 3), (1.5, [False, False, True]), (4.0, [True] * 3)):  # trunk, a far lone ring, a vein
             *_, f = extract(fold_bands=bands)
             self.assertEqual(sorted(c.folded for c in f.chains), sorted(folded), bands)
         *_, f = extract(min_joints=3)
-        self.assertEqual(sorted(c.folded for c in f.chains), [False, True])  # the vein has two rings
+        self.assertEqual(sorted(c.folded for c in f.chains), [False, True, True])  # the vein has two rings, the lone ring one
+
+
+    @unittest.skipIf(np is None, "numpy")
+    def test_the_main_path_is_the_tallest_subtree_however_the_vertices_are_numbered(self):
+        """Dies if the main path is the shortest subtree, or the lowest ring id."""
+        for seed in range(8):
+            perm = np.random.default_rng(seed).permutation(len(tube_graph(False)[0]))
+            V, E, sd, s, f = extract(vein=False, perm=perm)
+            leaf = f.chains[0].rings[-1]
+            self.assertIn(int(perm[s["trunk"][8]]), np.flatnonzero(f.ring == leaf).tolist(), seed)
 
 
 class WeightTests(unittest.TestCase):
+    @unittest.skipIf(np is None, "numpy")
+    def test_a_detached_shell_rides_the_nearest_spring_bone(self):
+        """Dies if the shell takes the farthest bone, or any other than the nearest."""
+        V, E, sd, s, f = extract()
+        springs = core.plan(V, sd, f, BAND)
+        trunk = [sp for sp in springs if np.linalg.norm(sp.pos[0] - V[s["trunk"][0]]) < 0.2][0]
+        body_idx, body_w = np.zeros((len(V), 4), dtype=np.int64), np.zeros((len(V), 4))
+        body_w[:, 0] = 1.0
+        idx, w, start = core.tendril_weights(V, E, f, springs, body_idx, body_w, 1, BAND, 0.5)
+        every = np.concatenate([sp.pos for sp in springs])
+        owner = np.concatenate([start[c] + np.arange(len(sp.pos)) for c, sp in enumerate(springs)])
+        centre = V[s["shell"][0]:s["shell"][0] + 2].mean(axis=0)
+        near = int(owner[np.argmin(np.linalg.norm(every - centre, axis=1))])
+        far = int(owner[np.argmax(np.linalg.norm(every - centre, axis=1))])
+        self.assertNotEqual(near, far)
+        for v in (s["shell"][0], s["shell"][0] + 1):
+            self.assertEqual((int(idx[v, 0]), float(w[v, 0])), (near, 1.0))
+        self.assertIn(near, range(start[springs.index(trunk)], start[springs.index(trunk)] + len(trunk.pos)))
+
+    @unittest.skipIf(np is None, "numpy")
+    def test_stiffness_tapers_to_the_tip_ratio_and_the_hit_radius_is_half_the_diameter(self):
+        """Dies if the taper runs tip to root, or the hit radius is a diameter."""
+        stiffness, hit = core.joint_params(np.array([0.02, 0.04, 0.06, 0.0]), 3.0, 0.5, 1.0)
+        self.assertTrue(np.allclose(stiffness, [3.0, 2.5, 2.0, 1.5]))
+        self.assertTrue(np.allclose(hit, [0.01, 0.02, 0.03, 0.0]))
+        self.assertTrue(np.allclose(core.joint_params(np.array([0.02, 0.04]), 3.0, 0.5, 2.0)[1], [0.02, 0.04]))
+
     @unittest.skipIf(np is None, "numpy")
     def test_weights_partition(self):
         """Dies if weights go to bone k + 1 (the joint the segment ends at)."""

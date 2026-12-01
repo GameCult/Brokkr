@@ -347,3 +347,12 @@ def clear_radius(radius: float, joints: np.ndarray, hit: np.ndarray, a: np.ndarr
     if not len(joints):
         return radius
     return min(radius, float((segment_distance(joints, a, b) - hit).min()))
+
+
+# --- spring parameters -----------------------------------------------------------------------------------
+
+def joint_params(sd: np.ndarray, stiffness: float, tip_ratio: float, hit_scale: float) -> tuple[np.ndarray, np.ndarray]:
+    """(stiffness, hit radius) per joint of a spring whose joints' median shape diameters are sd: stiffness tapers
+    linearly from the root's value to tip_ratio times it at the tip; the hit radius is half the diameter times hit_scale."""
+    last = len(sd) - 1
+    return stiffness * (1.0 + (tip_ratio - 1.0) * np.arange(last + 1) / last), 0.5 * np.asarray(sd) * hit_scale
