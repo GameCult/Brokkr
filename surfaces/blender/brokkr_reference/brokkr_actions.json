@@ -1,0 +1,85 @@
+{
+  "schema": "brokkr.blender.host_actions.v0",
+  "actions": [
+    {
+      "name": "brokkr_reference.solve_camera",
+      "doc": "Solve the camera a reference view was drawn through from six or more points known in the world and marked on the image; with camera_name, stand a camera there and set the render size to the view's box. The result is the camera record (docs/reference.md).",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "world",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 4000,
+          "doc": "name=x,y,z; name=x,y,z ... points in the world: x right, y forward, z up, metres"
+        },
+        {
+          "name": "pixels",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 4000,
+          "doc": "name=u,v; name=u,v ... where the image draws each, v down; six or more names shared with world"
+        },
+        {
+          "name": "box",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 120,
+          "doc": "u0,v0,u1,v1: the view's box on the image, in the pixels the points were marked in"
+        },
+        {
+          "name": "model",
+          "type": "string",
+          "enum": [
+            "auto",
+            "upright",
+            "rolled",
+            "free",
+            "square"
+          ],
+          "default": "auto",
+          "doc": "auto takes upright, rolled or free by leave-one-out error; square looks straight along a world axis (an elevation)"
+        },
+        {
+          "name": "lens",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4000,
+          "default": 0,
+          "doc": "mm on a 36 mm sensor across the box; 0 solves it, 4 to 4000 holds it (a view that must agree with another)"
+        },
+        {
+          "name": "turned",
+          "type": "string",
+          "maxLength": 2000,
+          "doc": "names, spaces between, of points that turn as one about the vertical through pivot; the angle is solved as twist"
+        },
+        {
+          "name": "pivot",
+          "type": "string",
+          "maxLength": 80,
+          "doc": "x,y of that vertical; absent is 0,0"
+        },
+        {
+          "name": "camera_name",
+          "type": "string",
+          "maxLength": 63,
+          "doc": "a camera object to create or update at the solved camera; absent only computes"
+        },
+        {
+          "name": "width",
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 16384,
+          "default": 1000,
+          "doc": "pixels across the frame the box becomes when camera_name is given"
+        }
+      ]
+    }
+  ]
+}

@@ -20,6 +20,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+import re
 import sys
 import types
 import unittest
@@ -177,11 +178,12 @@ class SolveTests(unittest.TestCase):
 
     def test_square_solves_elevations_along_both_axes(self):
         """square-quarter-turns, M7: a rear elevation (the camera behind, looking along +y) and a side elevation
-        (looking along x) at 300 mm. rms 1.17 and 1.19 px shipped; a yaw held to y only cannot draw the side view."""
+        (looking along x) at 300 mm. The side view's rms is 1.19 px shipped and 193.9 with the yaw held to y only:
+        bound 15.2."""
         for azimuth in (180, 90):
             cam = camera(self.points, azimuth, 0, 300)
             s = core.solve(*marks(cam, self.points), BOX, model="square")
-            self.assertLess(s["rms"], 2.0, azimuth)
+            self.assertLess(s["rms"], 15.2, azimuth)
             self.assertAlmostEqual(abs(s["azimuth"]), azimuth, delta=0.05)
             look = -np.array(s["R"][2])
             self.assertLess(min(abs(look[0]), abs(look[1])), 1e-9)  # straight along a world axis
@@ -248,3 +250,54 @@ class CameraTests(unittest.TestCase):
             with self.assertRaises(core.ReferenceError) as caught:
                 core.points(text, size, "world")
             self.assertIn(said, str(caught.exception))
+
+
+class HostFileTests(unittest.TestCase):
+    def setUp(self):
+        self.document = json.loads((SURFACE / "brokkr_reference" / "brokkr_actions.json").read_text(encoding="utf-8"))
+        self.host = [{**row, "host": "brokkr_reference"} for row in self.document["actions"]]
+        self.envelope = {"schema": "brokkr.blender.command_intent.v0", "commandId": "t-1", "requestedBy": "test/driver", "action": "brokkr_reference.solve_camera"}
+
+    def test_brokkr_admits_the_file(self):
+        """rows-check: Brokkr's own host-file checker."""
+        at.check_host(self.document, at.table()["charsets"])
+
+    def test_the_row_names_the_operator_and_properties_the_add_on_defines(self):
+        source = (SURFACE / "brokkr_reference" / "__init__.py").read_text(encoding="utf-8")
+        (row,) = self.document["actions"]
+        self.assertIn(f'bl_idname = "{row["name"]}"', source)
+        self.assertEqual(row.get("result"), "brokkr_mesh_polish_result")
+        body = source.split(f'bl_idname = "{row["name"]}"')[1].split("def work")[0]
+        for field in row["fields"]:
+            self.assertIn(f"    {field['name']}: bpy.props.", body, field["name"])
+        self.assertEqual(body.count(": bpy.props."), len(row["fields"]))
+
+    def test_a_valid_intent_is_admitted_and_a_bound_miss_is_refused(self):
+        fields = {"world": "a=0,0,0", "pixels": "a=1,2", "box": "0,0,10,10"}
+        admitted = at.validate({**self.envelope, **fields}, self.host)
+        self.assertEqual((admitted["model"], admitted["lens"], admitted["width"]), ("auto", 0, 1000))
+        for bad in ({"lens": 4001}, {"model": "fisheye"}, {"width": 8}, {"world": ""}):
+            with self.assertRaises(at.IntentInvalid):
+                at.validate({**self.envelope, **fields, **bad}, self.host)
+
+
+class OwnershipTests(unittest.TestCase):
+    """The negative patterns of the cut: the arithmetic needs no Blender, the images and sheets stay with whoever
+    marked them, and no other package reaches into this one."""
+
+    def test_core_does_not_import_blender(self):
+        self.assertIsNone(re.search(r"import bpy|mathutils", (SURFACE / "brokkr_reference" / "core.py").read_text(encoding="utf-8")))
+
+    def test_the_package_reads_no_image_or_sheet(self):
+        for path in (SURFACE / "brokkr_reference").glob("*"):
+            if path.is_file():
+                self.assertIsNone(re.search(r"concepts\.json|PIL|Image\.open", path.read_text(encoding="utf-8")), path.name)
+
+    def test_no_other_package_names_this_one(self):
+        for package in ("brokkr_kitbash", "brokkr_rig", "brokkr_bridge", "brokkr_mesh_polish"):
+            for path in (SURFACE / package).rglob("*.py"):
+                self.assertNotIn("brokkr_reference", path.read_text(encoding="utf-8"), str(path))
+
+
+if __name__ == "__main__":
+    unittest.main()
