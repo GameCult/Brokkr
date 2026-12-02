@@ -97,7 +97,7 @@ def yoke_ankle(rig, angle, r=0.22, span=0.5, arm=0.06, bore=0.04):
 
 
 @mech("yoke and clevis", "seraph_elbow", 0.0, 62.0, rom=(90, 4), concept=(8.0, 20.0, 4.0), spacing=2.2, sheet="SERAPH")
-def fork_elbow(rig, angle, r=0.2, twin=0.34, bore=0.05, collar=(0.86, 0.74, 0.95)):
+def fork_elbow(rig, angle, r=0.2, twin=0.34, bore=0.05, collar=(0.86, 0.74, 0.95), collar_mat="khaki"):
     """SERAPH, the left elbow of the hero view: the forearm's armor is a deep collar; the upper arm's ribbed spine
     runs down into it to the elbow pin, flanked by twin rams whose rod eyes are seated inside the collar. The
     collar's recess is cut from the rams' sweep, so they clear it through the whole range."""
@@ -108,7 +108,7 @@ def fork_elbow(rig, angle, r=0.2, twin=0.34, bore=0.05, collar=(0.86, 0.74, 0.95
     arm.box("khaki", (0, -0.03, 1.02), (0.74, 0.62, 0.5), 0.08)
     arm.cyl("machine", (0, 0, 0), r, 0.26)
     w, d, h = collar
-    fore.box("khaki", (0, 0.0, -0.08 - h / 2), (w, d, h), 0.09)
+    fore.box(collar_mat, (0, 0.0, -0.08 - h / 2), (w, d, h), 0.09)       # collar_mat: a dark core where the mech plates the forearm itself (SERAPH: seraph_body.forearm)
     for s in (-1, 1):
         fore.box("gunmetal", (s * 0.19, 0, -0.06), (0.1, 0.3, 0.34), tag="trim")
         fore.cap("machine", (s * 0.24, 0, 0), 0.14, X * s, bolts=6, tag="trim")

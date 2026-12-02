@@ -185,8 +185,10 @@ def _vert_chains(edges):
 
 
 class Skin:
-    """The outer face of a shell made by brokkr_kitbash.shell, in the shell's own frame: its cage under the
-    Subdivision alone. Collects the cutters and the geometry features queue on it; commit() writes them."""
+    """The outer face of a plate, in the plate's own frame: a brokkr_kitbash.shell's cage under its Kit Subsurf
+    alone, or a massing.plate's own mesh (no Kit Subsurf: the mesh is the face, a Kit Solidify walls it inward).
+    Any mesh with a Kit Solidify whose base mesh is its outer face will do. Collects the cutters and the geometry
+    features queue on it; commit() writes them."""
 
     def __init__(self, shell):
         obj = bpy.data.objects[shell] if isinstance(shell, str) else shell
@@ -194,18 +196,21 @@ class Skin:
         self.thickness = obj.modifiers["Kit Solidify"].thickness
         self.stretch = M.STRETCH.get(obj.name, Matrix.Identity(3))
         self.mat = next((key for key, mat in M.MATS.items() if obj.data.materials and mat == obj.data.materials[0]), "khaki")
-        probe = bpy.data.objects.new(obj.name + ".skin", obj.data)
-        bpy.context.scene.collection.objects.link(probe)
-        source, mod = obj.modifiers["Kit Subsurf"], probe.modifiers.new("Subsurf", "SUBSURF")
-        for prop in source.bl_rna.properties:
-            if not prop.is_readonly and prop.identifier not in ("name", "show_viewport", "show_render"):
-                setattr(mod, prop.identifier, getattr(source, prop.identifier))
-        M.update()
-        mesh = bpy.data.meshes.new_from_object(probe.evaluated_get(bpy.context.evaluated_depsgraph_get()))
-        bpy.data.objects.remove(probe, do_unlink=True)
         self.bm = bmesh.new()
-        self.bm.from_mesh(mesh)
-        bpy.data.meshes.remove(mesh)
+        if "Kit Subsurf" in obj.modifiers:
+            probe = bpy.data.objects.new(obj.name + ".skin", obj.data)
+            bpy.context.scene.collection.objects.link(probe)
+            source, mod = obj.modifiers["Kit Subsurf"], probe.modifiers.new("Subsurf", "SUBSURF")
+            for prop in source.bl_rna.properties:
+                if not prop.is_readonly and prop.identifier not in ("name", "show_viewport", "show_render"):
+                    setattr(mod, prop.identifier, getattr(source, prop.identifier))
+            M.update()
+            mesh = bpy.data.meshes.new_from_object(probe.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+            bpy.data.objects.remove(probe, do_unlink=True)
+            self.bm.from_mesh(mesh)
+            bpy.data.meshes.remove(mesh)
+        else:       # a massing.plate: its mesh IS the outer face, walled inward by its Kit Solidify
+            self.bm.from_mesh(obj.data)
         self.bm.normal_update()
         self.bm.faces.ensure_lookup_table()
         self.bvh = BVHTree.FromBMesh(self.bm)
@@ -332,6 +337,17 @@ class Skin:
         self.cuts.append({"name": name, "part": part, "origin": list(frame.translation + z * 0.12), "direction": list(-z), "up": list(frame.col[1].xyz), "axis": list(z),
                           "params": "; ".join(f"{k}={v:.6g}" for k, v in params.items())})
         return name
+
+    def prune(self):
+        """Drop the queued cutters whose ray misses the plate as it stands evaluated (brokkr_kitbash.cut refuses the
+        whole call for one miss): a feature queued off the uncut face where a well or a bore has since taken the
+        plate away. Returns how many were dropped."""
+        M.update()
+        tree = BVHTree.FromObject(self.obj, bpy.context.evaluated_depsgraph_get())
+        kept = [c for c in self.cuts if tree.ray_cast(Vector(c["origin"]), Vector(c["direction"]).normalized())[0] is not None]
+        lost = len(self.cuts) - len(kept)
+        self.cuts = kept
+        return lost
 
     def geo(self, mat=None):
         """The Geo of one material; None is the plate's own paint (its _fit twin where there is one)."""

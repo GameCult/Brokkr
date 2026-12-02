@@ -14,6 +14,15 @@ camera sees from 30 degrees below. It comes to a torso turned 0.3 degrees and pi
 2.25 m before the waist's axis and no higher than the waist ring: a deep, hanging prow. Rounds 8 to 10 built a
 torso turned 12 degrees the other way with a shallow chest, which put the chest lines right and the shoulders wrong.
 
+Second round on that foundation (seraph_form.py holds the numbers): the breast re-split as the concept splits it,
+its centre plate and the pauldrons' outer plates cut along the operator's own lines by the hero camera's sight lines
+(massing.Curtain), so those edges are drawn on her lines exactly; a faceted helmet with a brow over a visor the hero
+camera sees, in a well opened to the break; plated forearm housings, the joints library's fist, a battery of class M
+without its cowl; an underside of blocks, lames and conduits; a detail pass by surface.py on the plates; the feet
+0.4 m further forward (STANCE), which brings the toes to within 0.07 m of the chest's lip. Elbow rams fit: the elbow
+had been given a range that bent it 62 degrees backward. A ram that does not fit is no longer drawn (jointlib).
+The right pauldron is posed with the raised arm (seraph_form.PAULDRON_R).
+
 SERAPH_STAGE stops the upper body early: volume (the solid masses alone), recess (the well and the helmet), plates,
 full (default). MECH_QUICK renders by Workbench. Writes under MECH_OUT/seraph/: <stage>_hero.png, <stage>_rear.png,
 <stage>_sil_hero.png, <stage>_sil_rear.png (the kept cameras, the sheet's own pixels), <stage>_chest.png and
@@ -27,6 +36,7 @@ import skeleton
 import seraph_parts as SP
 import seraph_form as SF
 import seraph_body as SB
+import massing as MS
 import hardpoint as H
 import weapons_ballistic, weapons_energy, weapons_missile, weapons_sensor
 from mathutils import Matrix, Vector
@@ -53,7 +63,9 @@ CFG = dict(pelvis=dict(span=1.4, ring_r=0.5, top_r=0.55, depth=1.1, height=1.5),
            chassis=dict(width=3.0, depth=1.1, height=3.0, top_r=0.24, side_r=0.45, shoulder=0.66),   # lay() sizes a kit chassis and arms from the skeleton; this build makes neither
            arm=dict(pin_r=0.11, yoke=(0.6, 0.6), twist_r=0.3, upper=1.5, elbow=(0.5, 0.5), fore=1.0),
            aims={"L": ((0, 1, 0.05), None, (-0.05, 0.4, -1)), "R": ((0, 1, 0.25), None, (0.0, 0.75, -1.0))}, guns={})
-M.lay(SK, CFG, hull_top=8.35, depth={"L": (0.55, -0.1), "R": (0.15, -0.25)}, elbow_y={"L": 0.1, "R": 0.75}, cant=True)
+# the stance in depth, {side: (knee, ankle)} before the hip axis. SERAPH_STANCE=old stands it as rounds 8 to 10 did.
+STANCE = {"L": (0.55, -0.1), "R": (0.15, -0.25)} if os.environ.get("SERAPH_STANCE") == "old" else {"L": (0.75, 0.3), "R": (0.35, 0.15)}
+M.lay(SK, CFG, hull_top=8.35, depth=STANCE, elbow_y={"L": 0.1, "R": 0.75}, cant=True)
 CFG["pelvis"]["height"] += 0.23   # the saddle stands its waist ring 0.115 m under half its height
 CFG["foot"] = (CFG["foot"][0], CFG["foot"][1], CFG["foot"][2] - CROSS)
 FOOT, LINKS = CFG["foot"], CFG["links"]
@@ -116,7 +128,6 @@ mass = SB.upper_mass(FR, solid_mat)
 helm = SB.helmet_mass(FR, solid_mat)
 pauldrons = {side: SB.pauldron_mass(FR, side, P) for side in (-1, 1)}
 if AT >= 1:
-    import massing as MS
     recess = SB.head_recess(FR)
     visor_cut, face = SB.visor(FR)
     skin = mass.copy()                      # the uncarved surface, which the plates are taken from
@@ -128,35 +139,58 @@ if AT >= 2:
     SB.torso_plates(skin, [recess, bores[-1], bores[1]])
     helm_skin = SB.helmet_mass(FR, SB.CORE)
     helm_skin.name = "Helmet.skin"
-    SB.helmet_plates(helm_skin)
-    for o in (helm_skin,):
-        bpy.data.objects.remove(o, do_unlink=True)
+    SB.helmet_plates(helm_skin, [visor_cut])
+    bpy.data.objects.remove(helm_skin, do_unlink=True)
+    n, dd = SF.PAULDRON["mouth"]
     for side, pm in pauldrons.items():
         SB.pauldron_plates(pm, side, [bores[side]])
-        bpy.data.objects.remove(pm, do_unlink=True)
+        # what is left of the mass is the shell's dark core, 0.15 m under the plates; the right one's is cut back
+        # behind the battery's face
+        for v in pm.data.vertices:
+            v.co -= v.normal * 0.15
+        M.assign(pm, SB.CORE)
+        cuts = [bores[side]]
+        if side > 0:
+            nl = Vector((-n[0], n[1], n[2])).normalized()
+            cuts.append(MS.slab("Mouth.cut", (0, 0, 0), (4.0, 4.0, 2.0), pm.matrix_world @ M.frame_at(nl * (dd / Vector(n).length - 0.5 + 1.0), nl)))
+        MS.carve(pm, cuts)
+        pm.name = pm.name.replace(".mass", ".core")
 if AT >= 3:
     SB.abdomen(FR)
-    SB.cooling(FR, top=SK["height"] - SF.WAIST[2] - 0.17)   # pitched with the torso, the caps' rear edge is the figure's top
+    SB.underside(FR)
+    SB.cooling(FR, top=SK["height"] - SF.WAIST[2] - 0.17, **SF.COOLING)   # pitched with the torso, the caps' rear edge is the figure's top
     for side in (-1, 1):
         SB.shoulder_bearing(FR, side)
-        objs, fore = SB.arm(FR, side)
-        if side > 0:
-            mounted("Cannon", weapons_ballistic.seraph_cannon, fore @ T((0, 0.75, 0.0)), size="M")
-        else:
-            mounted("Emitter", weapons_energy.seraph_emitter, fore @ T((0, 0.75, 0.0)), size="M", length=1.9)
+        objs, fore, K = SB.arm(FR, side)
+        _, wrist, ob = SB.forearm(fore, side, K)
+        if side > 0:    # the cannon slung under the housing, the fist on the housing's end over its breech
+            mounted("Cannon", weapons_ballistic.seraph_cannon, fore @ T((0, 0.75, -(0.37 * K + 0.42))), size="M", vambrace=False)
+            SB.fist(fore, side, (0, wrist, 0.05))
+        else:           # the emitter under the housing, the fist inboard of it
+            mounted("Emitter", weapons_energy.seraph_emitter, fore @ T((ob * 0.1, 0.75, -0.3 * K)), size="M", length=1.9)
+            SB.fist(fore, side, (-ob * (0.43 * K + 0.3), wrist - 0.3, 0.1))
         mounted(f"Periscope{'L' if side < 0 else 'R'}", weapons_sensor.seraph_periscope, FR @ T((side * 1.37, -0.45, 2.12)), size="S", height=0.9)
-    # the battery in the right pauldron's open mouth, its face on the arch's plane (the mirror of the left's)
+    # the battery fills the right pauldron's open mouth: class M without its own cowl (the pauldron is its hood),
+    # its face just behind the arch's plane
     pf = FR @ SB.mat4(SF.pauldron_frame(1))
-    n, dd = SF.PAULDRON["arch"]
     n = Vector(n).normalized()
     y = (pf.to_3x3() @ n).normalized()
     z = (Vector((0, 0, 1)) - y * y.z).normalized()
     at = Matrix((y.cross(z), y, z)).transposed().to_4x4()
-    at.translation = pf @ (n * (dd + 0.2) + Vector((0, 0, -0.3)))
-    mounted("Battery", weapons_missile.seraph_battery, at @ Matrix.Scale(1.3, 4), size="S", cols=2, rows=3)   # class S at 1.3: the mouth is 1.5 m across, between the classes
+    at.translation = pf @ (n * dd + Vector((0, 0, -0.3)))
+    mounted("Battery", weapons_missile.seraph_battery, at, size="M", cols=2, rows=3, cowl=False, depth=1.0, door=78.0)
+    if not os.environ.get("SERAPH_NO_DETAIL"):
+        DETAIL = SB.detail()
 if AT >= 1:
     bpy.data.objects.remove(skin, do_unlink=True)
 M.update()
+if os.environ.get("SERAPH_WHERE"):      # where objects stand, evaluated: SERAPH_WHERE=Helmet,Face
+    dgw = bpy.context.evaluated_depsgraph_get()
+    for o in bpy.context.scene.objects:
+        if o.type == "MESH" and o.name.startswith(tuple(os.environ["SERAPH_WHERE"].split(","))):
+            me = o.evaluated_get(dgw).to_mesh()
+            pts = [o.matrix_world @ v.co for v in me.vertices]
+            print("WHERE", o.name, len(me.polygons), "faces", " ".join(f"{min(q[k] for q in pts):.2f}..{max(q[k] for q in pts):.2f}" for k in range(3)) if pts else "EMPTY", "hidden" if o.hide_render else "", flush=True)
 lo, hi = M.bounds()
 print("HEIGHT", round(hi.z - lo.z, 2), "LOW", round(lo.z, 2), "WIDTH", round(hi.x - lo.x, 2), "stage", STAGE, "build s", round(time.time() - t0, 1), flush=True)
 M.tops()
@@ -180,8 +214,28 @@ for tag, cam in cams.items():
 rig, cam, centre, radius = M.stage_field(8 if QUICK else int(os.environ.get("MECH_SAMPLES", 48)))
 scene = bpy.context.scene
 W = 1050 if QUICK else 1600
-CHEST = [200, 0, 520, 300]
+CHEST, PAULDRON, PAULDRON_REAR = [200, 0, 520, 300], [440, 20, 700, 330], [700, 15, 810, 150]
 upper = lambda name: name.startswith(("Torso.", "Helmet.", "Face."))
+# the balance in the side view: every mesh taken solid and of one density, its centre of volume against the feet
+import bmesh
+dg, tot, mom = bpy.context.evaluated_depsgraph_get(), 0.0, Vector()
+feet = [c for o in scene.objects if o.type == "MESH" and o.name.startswith("Foot") for c in (o.matrix_world @ Vector(q) for q in o.bound_box)]
+for o in scene.objects:
+    if o.type == "MESH" and not o.get("stage") and not o.hide_render:
+        bm = bmesh.new()
+        bm.from_object(o, dg)
+        bm.transform(o.matrix_world)
+        v = abs(bm.calc_volume(signed=True))
+        if v > 1e-6 and bm.faces:
+            c = sum((f.calc_center_median() * f.calc_area() for f in bm.faces), Vector()) / sum(f.calc_area() for f in bm.faces)
+            tot, mom = tot + v, mom + c * v
+        bm.free()
+com = mom / tot
+lo_b, hi_b = M.bounds()
+BALANCE = {"com": [round(c, 2) for c in com], "feet_y": [round(min(c.y for c in feet), 2), round(max(c.y for c in feet), 2)], "ankles_y": round(sum(leg["links"][1].matrix_world.translation.y for leg in legs.values()) / 2, 2) if False else None,
+           "foremost_y": round(hi_b.y, 2), "rearmost_y": round(lo_b.y, 2), "chest_lip_y": round((FR @ Vector((0, 2.25, 0.05))).y, 2)}
+print("BALANCE", json.dumps(BALANCE), flush=True)
+(OUT / "seraph_balance.json").write_text(json.dumps(BALANCE), encoding="utf-8")
 for tag in ("hero", "rear"):
     M.silhouette(rig, cam, radius, 0, 0, OUT / f"{STAGE}_sil_{tag}.png", (700 if tag == "hero" else 648, 0), solved=cams[tag])
     if QUICK:
@@ -189,10 +243,17 @@ for tag in ("hero", "rear"):
     else:
         M.shot(rig, cam, radius, 0, 0, OUT / f"{STAGE}_{tag}.png", (W, W), solved=cams[tag])
 if AT >= 2 and not os.environ.get("SERAPH_NO_EDGES"):
-    (OUT / f"{STAGE}_edges_hero.json").write_text(json.dumps(M.built_edges(cams["hero"])), encoding="utf-8")
+    armour = lambda name: ".fit." not in name and ".mark." not in name and not name.endswith((".machine", ".steel", ".rubber", ".seat", ".eye", ".ram", ".soft")) and not name.startswith(("Conduit", "ChestHose", "KneeHose", "CoolingPipe"))  # noqa: E731
+    (OUT / f"{STAGE}_edges_hero.json").write_text(json.dumps(M.built_edges(cams["hero"], keep=armour)), encoding="utf-8")
     print("edges s", round(time.time() - t0, 1), flush=True)
-if not QUICK:
-    M.shot(rig, cam, radius, 0, 0, OUT / f"{STAGE}_chest.png", (1280, 1200), solved=cams["hero"], box=CHEST)
+crops = (("chest", "hero", CHEST, 1280), ("pauldron", "hero", PAULDRON, 1040), ("pauldron_rear", "rear", PAULDRON_REAR, 880), ("battery", "hero", [110, 40, 270, 220], 800))
+if QUICK:
+    for name, tag, box, w in crops:
+        M.preview(rig, cam, cams[tag], OUT / f"{STAGE}_{name}.png", w, box)
+    M.shot(rig, cam, radius, 90, 6.0, OUT / f"{STAGE}_turn_090.png", (700, 700), margin=0.8, lens=85.0)
+else:
+    for name, tag, box, w in crops:
+        M.shot(rig, cam, radius, 0, 0, OUT / f"{STAGE}_{name}.png", (w, w), solved=cams[tag], box=box)
     meshes = [o for o in scene.objects if o.type in ("MESH", "CURVE", "FONT") and not o.get("stage") and not o.hide_render]
     for o in meshes:
         o.hide_render = not upper(o.name)

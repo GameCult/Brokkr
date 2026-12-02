@@ -2065,7 +2065,7 @@ def built_edges(solved, keep=None, angle=18.0):
     return out
 
 
-def preview(rig, cam, solved, path, width=1050):
+def preview(rig, cam, solved, path, width=1050, box=None):
     """A solved view (camsolve) by Workbench on a transparent film, the stage hidden: seconds, not minutes. The
     picture's alpha is the build's silhouette in that view; its pixels are the sheet's (solved_view). For fitting
     rounds between full renders (field_views under MECH_PREVIEW)."""
@@ -2080,7 +2080,7 @@ def preview(rig, cam, solved, path, width=1050):
     shading.cavity_type, shading.show_object_outline = "BOTH", False
     look = scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure
     scene.view_settings.look, scene.view_settings.view_transform, scene.view_settings.exposure = "None", "Standard", 1.2
-    solved_view(rig, cam, solved, width)
+    solved_view(rig, cam, solved, width, box)
     scene.render.filepath = str(path)
     scene.render.image_settings.file_format = "PNG"
     bpy.ops.render.render(write_still=True)

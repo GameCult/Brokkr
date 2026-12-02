@@ -106,24 +106,29 @@ def spectre_recessed_rack(b, size="M", cols=None, rows=None):
 
 @weapon("Launcher", "SERAPH, RIGHT SHOULDER MISSILE BATTERY", "30.webp", (863, 452, 1017, 598), view=(-24, 2, 0.84),
         sweeps=GRIDS + [("door=80", {"door": 80}), ("door=0", {"door": 0})])
-def seraph_battery(b, size="M", cols=None, rows=None, door=24.0):
+def seraph_battery(b, size="M", cols=None, rows=None, door=24.0, cowl=True, depth=1.4):
     """SERAPH, RIGHT SHOULDER MISSILE BATTERY inset. A thick-walled cowl, an arch of five slabs from the upper
     left over the top and down the right, a floor slab, a cap slab lapped over the top; in its dark mouth `cols`
     columns of `rows` launch pipes, each column a little lower than the one before, each a pipe with a bright lip
     and a missile nose; on the left a flat door plate hinged on its outer edge, swung `door` degrees open.
-    (seraph_parts.battery with a grid and a size class.) Mount: behind."""
+    (seraph_parts.battery with a grid and a size class.) Mount: behind. `cowl=False` leaves out the cowl's slabs for
+    a battery that stands in a mouth of the mech's own (SERAPH's right pauldron is its hood): the pipes, their dark
+    block and the door alone, so the pipes fill the mouth at the class's size. `depth` is the body's, mouth to mount neck (1.0 at least: a shallow
+    hood)."""
+    depth = max(depth, 1.0)
     H.begin(b, size)
     cols, rows = cols or pick(size, 2, 2, 3), rows or pick(size, 2, 3, 3)
     k, d = b["khaki"], b["gunmetal"]
     p = 0.44
-    Rx, Rz, depth, t = 0.5 * cols * p + 0.48, 0.5 * rows * p + 0.28, 1.4, 0.2
-    angles = [150, 110, 70, 30, -10, -50]
-    for a0, a1 in zip(angles, angles[1:]):
-        p0, p1 = (Vector((math.cos(math.radians(a)) * Rx * 1.05, 0, math.sin(math.radians(a)) * Rz)) for a in (a0, a1))
-        mid, chord = (p0 + p1) / 2, (p1 - p0)
-        k.prism(T(mid + Vector((0, -depth, 0))) @ RY(-math.degrees(math.atan2(chord.z, chord.x))) @ RX(-90), M.rect(chord.length + 0.1, t, 0.03), depth, 0.03)
-    k.prism(T((0.0, -depth, -Rz + 0.1)) @ RX(-90), M.rect(2 * Rx - 0.2, t, 0.03), depth, 0.03)
-    k.prism(T((-0.2, -depth - 0.1, Rz + 0.08)) @ RY(5) @ RX(-90), M.rect(2 * Rx + 0.2, 0.14, 0.03), depth * 0.86, 0.03)
+    Rx, Rz, t = 0.5 * cols * p + 0.48, 0.5 * rows * p + 0.28, 0.2
+    if cowl:
+        angles = [150, 110, 70, 30, -10, -50]
+        for a0, a1 in zip(angles, angles[1:]):
+            p0, p1 = (Vector((math.cos(math.radians(a)) * Rx * 1.05, 0, math.sin(math.radians(a)) * Rz)) for a in (a0, a1))
+            mid, chord = (p0 + p1) / 2, (p1 - p0)
+            k.prism(T(mid + Vector((0, -depth, 0))) @ RY(-math.degrees(math.atan2(chord.z, chord.x))) @ RX(-90), M.rect(chord.length + 0.1, t, 0.03), depth, 0.03)
+        k.prism(T((0.0, -depth, -Rz + 0.1)) @ RX(-90), M.rect(2 * Rx - 0.2, t, 0.03), depth, 0.03)
+        k.prism(T((-0.2, -depth - 0.1, Rz + 0.08)) @ RY(5) @ RX(-90), M.rect(2 * Rx + 0.2, 0.14, 0.03), depth * 0.86, 0.03)
     d.box(T((0.05, -0.95, 0.0)), (2 * Rx - 0.3, 0.8, 2 * Rz - 0.3))
     for col in range(cols):
         x = (col - 0.5 * (cols - 1)) * p + 0.07
@@ -136,7 +141,8 @@ def seraph_battery(b, size="M", cols=None, rows=None, door=24.0):
     hinge = T((-Rx - 0.1, -0.1, -0.02)) @ RZ(-door)
     k.prism(hinge @ T((0.36, 0, 0)) @ RX(-90), M.rect(0.72, 2 * Rz - 0.6, 0.06), 0.1, 0.03)
     d.rod(hinge @ Vector((0, 0.02, -Rz + 0.4)), hinge @ Vector((0, 0.02, Rz - 0.4)), 0.04, 10)
-    k.box(T((-Rx + 0.02, -0.5 * depth - 0.15, -0.1)), (0.15, depth - 0.3, 2 * Rz - 0.5))
+    if cowl:
+        k.box(T((-Rx + 0.02, -0.5 * depth - 0.15, -0.1)), (0.15, depth - 0.3, 2 * Rz - 0.5))
     return H.mount(b, size, F((0, -depth - 0.3, 0), (0, -1, 0), (0, 0, 1)), 0.3, muzzle=Y(0.0))
 
 

@@ -7,6 +7,8 @@ Reads MECH_OUT/seraph/ (seraph.py's renders per stage); writes under MECH_OUT/co
   seraph_vs_concept.png    (full) concept hero | ours | the two laid over each other; concept rear | ours | laid over
   seraph_chest_head.png    (full) the concept's chest and head | ours in the same pixels, the operator's two lines (red)
                            and our built edges of the torso and helmet (cyan) on both; under them ours alone
+  seraph_pauldron.png      (full) the concept's left pauldron | ours in the same pixels with her pauldron line (red) and the
+                           pauldron's built edges (cyan) | ours; under them the rear view's pauldron, concept and ours
   seraph_flowlines.png     (full) her markup | our hero render with her strokes (red) over our built edges (cyan) |
                            fitshell.along per line
   seraph_camera.png        (full) the kept cameras: the marked joints (yellow) against the build's (cyan)
@@ -165,6 +167,12 @@ def full_sheets():
         o = o.resize(c.size)
         rows.append(row([label(c, f"sheet 30, {tag} view"), label(o, f"ours, at the kept {tag} camera"), label(Image.blend(c, o, 0.5), "the two laid over each other")]))
         scores[f"silhouette_{tag}"] = overlap(tag, "full")
+    bal = json.loads((src / "seraph_balance.json").read_text(encoding="utf-8"))
+    scores["balance"] = bal
+    side = [label(fit(Image.open(src / f"full_turn_{az:03d}.png").convert("RGB"), H), t) for az, t in ((90, "ours from the left side (the sheet draws no side view)"), (35, "three-quarter"))]
+    body = ["the balance, side view (y forward, metres):", "", f"centre of volume    y {bal['com'][1]:+.2f}  z {bal['com'][2]:.2f}", "  (every mesh solid, one density)", f"feet                y {bal['feet_y'][0]:+.2f} .. {bal['feet_y'][1]:+.2f}",
+            f"chest's lip         y {bal['chest_lip_y']:+.2f}", f"foremost (muzzle)   y {bal['foremost_y']:+.2f}", f"rearmost            y {bal['rearmost_y']:+.2f}", "", f"the lip stands {bal['chest_lip_y'] - bal['feet_y'][1]:+.2f} m past the toes"]
+    rows.append(row(side + [text_panel(body, 560, H + 34)]))
     stack(rows).save(dst / "seraph_vs_concept.png")
     # chest and head
     box = [200, 0, 520, 300]
@@ -179,6 +187,19 @@ def full_sheets():
     stack([row([label(in_box(crop, box, lines=lines, segs=torso, width=5), "sheet 30: her two lines (red); our torso's and helmet's built edges (cyan), same camera"), label(in_box(chest, box, lines=lines, segs=torso, width=5), "ours at the kept hero camera. " + note)]),
            row([label(crop, "sheet 30"), label(chest, "ours, in the build")]),
            row([label(in_box(crop, box, lines=lines, width=5), "her lines alone"), label(alone, "ours: torso and head alone")])]).save(dst / "seraph_chest_head.png")
+    # pauldron: her line against the left pauldron's built edges, hero and rear
+    pbox, rbox = [440, 20, 700, 330], [700, 15, 810, 150]
+    ours = Image.open(src / "full_pauldron.png").convert("RGB")
+    pc = sheet.crop(tuple(pbox)).resize(ours.size, Image.LANCZOS)
+    pseg = [e["seg"] for e in edges if e["object"].startswith("PauldronL.")]
+    part = [tuple(p) for p in SF.traced("pauldron_l")]
+    whole = {"pauldron_part_on_pauldron_edges": fitshell.along(part, pseg, FIG), "pauldron_part_on_all_edges": fitshell.along(part, segs, FIG), "whole_line_on_all_edges": fitshell.along(flow["pauldron_l"], segs, FIG)}
+    scores["pauldron_line"] = whole
+    v = whole["pauldron_part_on_pauldron_edges"]
+    rear_o = Image.open(src / "full_pauldron_rear.png").convert("RGB")
+    rear_c = sheet.crop(tuple(rbox)).resize(rear_o.size, Image.LANCZOS)
+    stack([row([label(in_box(pc, pbox, lines=[flow["pauldron_l"]], width=5), "sheet 30, left pauldron: her line (red)"), label(in_box(ours, pbox, lines=[flow["pauldron_l"]], segs=pseg, width=5), f"ours, same camera: her line (red), the pauldron's built edges (cyan). Its part of the line: on {v['on']:.2f}, run {v['run']:.2f}, off {v['off']:.2f}% H"), label(ours, "ours, in the build")]),
+           row([label(rear_c, "sheet 30, rear view, left pauldron"), label(rear_o, "ours, at the kept rear camera")])]).save(dst / "seraph_pauldron.png")
     # flow lines
     fl = {k: fitshell.along(pts, segs, FIG) for k, pts in flow.items()}
     fl["mean"] = {k: round(float(np.mean([v[k] for v in fl.values()])), 3) for k in ("on", "run", "off")}

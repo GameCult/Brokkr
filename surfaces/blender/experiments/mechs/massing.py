@@ -10,8 +10,11 @@ Tools here (seraph_body uses each more than once):
   solid(name, points, faces, frame, ...)   a closed cage, subdivided: the mass. Its mesh is in its own frame.
   ellipsoid / slab                          cutters (hidden objects) in a mass's frame
   carve(obj, cutters)                       wells: an exact Boolean difference, applied
-  plate(name, mass, keep, ...)              the mass's surface inside the half-spaces `keep` [(normal, d): kept where
-                                            n.p <= d], lifted `proud`, walled `wall` inward, cut by `cutters`, bevelled
+  plate(name, mass, keep, ...)              the mass's surface lifted `proud`, kept inside the half-spaces `keep`
+                                            [(normal, d): kept where n.p <= d] and on the named side of each traced
+                                            line (`curtains`), walled `wall` inward, cut by `cutters`, chamfered
+  Curtain(cam, line, frame)                 a line traced on the concept as a cut: the solved camera's sight lines
+                                            along it, so the plate's edge is drawn exactly on the line
   half(axis, sign, at)                      a half-space by axis: half("x", -1, 0.3) keeps x >= 0.3
 """
 import math
@@ -98,30 +101,114 @@ def carve(obj, cutters, flat=True):
     return obj
 
 
-def plate(name, mass, keep, proud=0.06, wall=0.08, mat="khaki", cutters=(), bevel=0.018, flat=True):
-    """The mass's surface inside `keep`, as a plate of its own. `mass` is a solid() as built (before any carve:
-    pass the uncarved mesh's object, or a copy). Returns the object, or None where nothing of the surface is kept."""
+class Curtain:
+    """A traced line (the sheet's pixels) as a cut through a mass: the surface a solved camera's sight lines sweep
+    along the line. A plate cut by it has an edge that the camera draws exactly on the line, whatever the mass's
+    shape there. `planes` are the sight planes of the line's segments in the mass's frame (bisected, nothing
+    cleared); side(points) is each point's signed distance from the line in pixels as the camera draws it (positive
+    on the left of the line's travel on the sheet, y down). `shift` moves the line sideways first, in pixels: a
+    neighbour's gap. The line is run on straight past its ends (`extend`, a share of its length), so it parts the
+    whole mass."""
+
+    def __init__(self, cam, line, frame, shift=0.0, n=14, extend=1.5):
+        import camsolve
+        import numpy as np
+        self.cam, self.frame = cam, Matrix(frame)
+        p = np.asarray(line, float)
+        d = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+        t = np.linspace(0, d[-1], n)
+        p = np.stack([np.interp(t, d, p[:, k]) for k in range(2)], 1)
+        if shift:
+            tan = np.gradient(p, axis=0)
+            tan /= np.linalg.norm(tan, axis=1)[:, None]
+            p = p + shift * np.stack([tan[:, 1], -tan[:, 0]], 1)
+        head, tail = p[0] - p[1], p[-1] - p[-2]
+        self.line = np.vstack([p[0] + head / np.linalg.norm(head) * extend * d[-1], p, p[-1] + tail / np.linalg.norm(tail) * extend * d[-1]])
+        inv = self.frame.inverted()
+        eye = inv @ Vector(cam["C"])
+        rays = []
+        for q in self.line:
+            o, dr = camsolve.ray(cam, q)
+            rays.append((inv.to_3x3() @ Vector(dr)).normalized())
+        self.eye = eye
+        self.planes = [(a.cross(b).normalized(), eye) for a, b in zip(rays, rays[1:])]
+
+    def side(self, points):
+        import camsolve
+        import numpy as np
+        world = np.array([list(self.frame @ Vector(p)) for p in points])
+        q = camsolve.project(self.cam, world)
+        a, d = self.line[:-1], self.line[1:] - self.line[:-1]
+        length = np.maximum((d * d).sum(1), 1e-12)
+        t = np.clip(((q[:, None] - a) * d).sum(2) / length, 0, 1)
+        off = q[:, None] - (a + t[:, :, None] * d)
+        k = np.linalg.norm(off, axis=2).argmin(1)
+        i = np.arange(len(q))
+        return (d[k, 0] * off[i, k, 1] - d[k, 1] * off[i, k, 0]) / np.sqrt(length[k])
+
+    def toward(self, pixel):
+        """The sign of the side a pixel of the sheet is on."""
+        import numpy as np
+        q = np.asarray(pixel, float)
+        a, d = self.line[:-1], self.line[1:] - self.line[:-1]
+        t = np.clip(((q - a) * d).sum(1) / np.maximum((d * d).sum(1), 1e-12), 0, 1)
+        off = q - (a + t[:, None] * d)
+        k = np.linalg.norm(off, axis=1).argmin()
+        return 1.0 if d[k, 0] * off[k, 1] - d[k, 1] * off[k, 0] > 0 else -1.0
+
+
+def plate(name, mass, keep, proud=0.06, wall=0.08, mat="khaki", cutters=(), bevel=0.018, flat=True, curtains=()):
+    """The mass's surface inside `keep`, as a plate of its own: the surface is lifted `proud` first and cut after,
+    so a cut stands where it was asked for on the lifted face. `mass` is a solid() as built (before any carve:
+    pass the uncarved mesh's object, or a copy). `curtains` are [(Curtain, pixel)]: the plate is what lies on the
+    pixel's side of each traced line as the camera sees it. Its wall is a Kit Solidify and its chamfer a Kit Bevel
+    (`bevel` wide: 0.04 and up reads as a chamfered edge at figure scale), the names brokkr_kitbash.cut and
+    surface.Skin look for. Returns the object, or None where nothing of the surface is kept."""
     bm = bmesh.new()
     bm.from_mesh(mass.data)
+    bm.normal_update()
+    for v in bm.verts:
+        v.co += v.normal * proud
     for n, d in keep:
         n = Vector(n)
         bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-5, plane_co=n * (d / n.length_squared), plane_no=n, clear_outer=True)
+    for curtain, pixel in curtains:
+        if not bm.faces:
+            break
+        for n, co in curtain.planes:
+            bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-5, plane_co=co, plane_no=n)
+        faces = bm.faces[:]
+        side = curtain.side([f.calc_center_median() for f in faces]) * curtain.toward(pixel)
+        bmesh.ops.delete(bm, geom=[f for f, s in zip(faces, side) if s < 0], context="FACES")
     if not bm.faces:
         bm.free()
         print(f"PLATE {name}: nothing kept", flush=True)
         return None
-    bm.normal_update()
-    for v in bm.verts:
-        v.co += v.normal * proud
+    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(0.5), verts=bm.verts[:], edges=bm.edges[:])
     obj = _object(name, bm, mat, mass.matrix_world)
-    mod = obj.modifiers.new("Wall", "SOLIDIFY")
+    mod = obj.modifiers.new("Kit Solidify", "SOLIDIFY")
     mod.thickness, mod.offset, mod.use_even_offset = wall, -1.0, True
-    for c in cutters:
+    world = obj.matrix_world
+    pts = [world @ v.co for v in obj.data.vertices]
+    lo, hi = Vector([min(q[k] for q in pts) - wall for k in range(3)]), Vector([max(q[k] for q in pts) + wall for k in range(3)])
+    for c in cutters:       # only the cutters that reach the plate: an exact Boolean is slow, and can lose a plate it does not touch
+        box = [c.matrix_world @ Vector(q) for q in c.bound_box]
+        if any(max(q[k] for q in box) < lo[k] or min(q[k] for q in box) > hi[k] for k in range(3)):
+            continue
         mod = obj.modifiers.new("Cut", "BOOLEAN")
         mod.operation, mod.solver, mod.object = "DIFFERENCE", "EXACT", c
+        M.update()
+        if not len(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.polygons):
+            mod.solver = "FLOAT" if hasattr(mod, "solver") and "FLOAT" in {e.identifier for e in mod.bl_rna.properties["solver"].enum_items} else "FAST"
+            M.update()
+            if not len(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.polygons):
+                obj.modifiers.remove(mod)
+                print(f"PLATE {name}: the cut by {c.name} leaves nothing by either solver; left uncut", flush=True)
     if bevel:
-        mod = obj.modifiers.new("Bevel", "BEVEL")
-        mod.width, mod.segments, mod.limit_method, mod.angle_limit = bevel, 1, "ANGLE", math.radians(40)
+        mod = obj.modifiers.new("Kit Bevel", "BEVEL")
+        mod.width, mod.segments, mod.limit_method, mod.angle_limit = min(bevel, 0.45 * wall), 1, "ANGLE", math.radians(40)
     for p in obj.data.polygons:
         p.use_smooth = not flat
+    lo, hi = (min(v.co[k] for v in obj.data.vertices) for k in range(3)), (max(v.co[k] for v in obj.data.vertices) for k in range(3))
+    print(f"PLATE {name}: {len(obj.data.polygons)} faces, " + " ".join(f"{a:.2f}..{b:.2f}" for a, b in zip(lo, hi)), flush=True)
     return obj

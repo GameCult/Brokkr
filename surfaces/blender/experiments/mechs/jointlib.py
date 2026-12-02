@@ -239,7 +239,8 @@ class Rig:
         may be a list of candidates, and then ramfit.search picks the pair). Draws the ram at the child's angle,
         once or as twins `twin` apart along the axis (`shift` moves the lot along it), a clevis at each end running
         toward_a / toward_b into its host, and cuts a recess from the ram's sweep where pocket_a / pocket_b name
-        the side it is open on. Returns the Fit; a ram that does not fit is still drawn, and reported."""
+        the side it is open on. Returns the Fit; a ram that does not fit (it, or its twin) is reported and NOT drawn:
+        no ram, no clevis, no pocket."""
         parent = child.parent
         ram = ramfit.Ram(bore, tail=tail, min_arm=min_arm)
         lo, hi = self.lo if lo is None else lo, self.hi if hi is None else hi
@@ -264,6 +265,9 @@ class Rig:
                 ok, text = False, text + "; TWIN: " + other.report()
         self.fits[name] = {"fit": fit, "ok": ok, "text": text, "twin": twin, "lo": lo, "hi": hi}
         print(f"RAM {self.name}.{name}: {text}", flush=True)
+        if not ok:      # a ram that does not fit is not drawn: a drawn one reads as a working mechanism
+            print(f"RAM {self.name}.{name}: NOT DRAWN, no seat pair fits", flush=True)
+            return fit
         for dx in offsets:
             move = ax * (dx - offsets[0])
             _draw_ram(parent, fit, child.angle, move, boot_, mat)
