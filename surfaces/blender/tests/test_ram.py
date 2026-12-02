@@ -1268,6 +1268,19 @@ class Refusals(unittest.TestCase):
         self.assertEqual((caught.exception.gate, caught.exception.pin), ("arm", "b"))
         self.assertIn(f"arm at {caught.exception.angle:g} deg (pin b)", str(caught.exception))
 
+    def test_a_mesh_is_read_piece_by_piece(self):
+        # Signed's split: two tetrahedra in one mesh, the second's vertices listed first and its faces interleaved,
+        # come back as two closed pieces with their own vertices; a mesh of one piece comes back whole
+        tet = [(0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2, 3)]
+        a, b = np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)], float), np.array([(0.2, 0.2, 0.2), (5, 0, 0), (0, 5, 0), (0, 0, 5)], float)
+        faces = [face for pair in zip([tuple(i + 4 for i in f) for f in tet], tet) for face in pair]
+        pieces = R._pieces(np.concatenate([b, a]), faces)
+        self.assertEqual(len(pieces), 2)
+        for (verts, got), want in zip(pieces, (a, b)):
+            self.assertEqual((verts.tolist(), sorted(got)), (want.tolist(), tet))
+        whole = R._pieces(a, tet)
+        self.assertEqual((len(whole), whole[0][0].tolist(), whole[0][1]), (1, a.tolist(), tet))
+
     def test_no_blender(self):
         source = (SURFACE / "brokkr_kitbash" / "ram.py").read_text(encoding="utf-8")
         for word in ("bpy", "np.gradient"):
