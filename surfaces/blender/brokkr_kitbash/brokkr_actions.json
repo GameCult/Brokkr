@@ -45,7 +45,7 @@
     },
     {
       "name": "brokkr_kitbash.set_params",
-      "doc": "Change params of a placed kit part and rebuild its mesh in place; modifiers and materials stay, and its connection and the parts attached to it are seated again. Refuses a change that breaks a connection, a mesh another object shares and a scaled part. Reports as place_part.",
+      "doc": "Change params of a placed kit part and rebuild its mesh in place; modifiers and materials stay, and its connection and the parts attached to it are seated again. Refuses a change that breaks a connection, a frozen part, a mesh another object shares and a scaled part. Reports as place_part.",
       "changesScene": true,
       "editModeSafe": false,
       "result": "brokkr_mesh_polish_result",
@@ -93,7 +93,7 @@
     },
     {
       "name": "brokkr_kitbash.report",
-      "doc": "Placed kit parts as the scene has them: kit, part, params, faces, shells, each socket's world 4x4, the connection (parent, sockets, roll, residual, holds). Evaluates no modifier. Refuses a part scaled in the world: resize with set_params.",
+      "doc": "Placed kit parts as the scene has them: kit, part, params, faces, shells, each socket's world 4x4, the connection (parent, sockets, roll, residual, holds) and frozen. Evaluates no modifier. Refuses a part scaled in the world: resize with set_params.",
       "changesScene": false,
       "editModeSafe": true,
       "result": "brokkr_mesh_polish_result",
@@ -548,6 +548,38 @@
           "minLength": 2,
           "maxLength": 16000,
           "doc": "a JSON array of 1 to 64 cutters, each {\"name\", \"part\", \"origin\": [x, y, z], \"direction\": [x, y, z]} and optionally \"params\" (name=value; ...), \"up\": [x, y, z] (default 0, 0, 1), \"roll\" (degrees) and \"axis\": [x, y, z], with the meanings of brokkr_kitbash.cut's fields"
+        }
+      ]
+    },
+    {
+      "name": "brokkr_kitbash.freeze",
+      "doc": "Freeze a mesh object that has modifiers (a kit part, a shell or any mesh) when its cuts are settled: its mesh becomes its evaluated mesh, its live mesh is held by its kit_frozen property, and every modifier stays in the stack, turned off, with its collections and cutters. Blender re-evaluates a live collection Boolean after any removal, hide or mesh read anywhere in the scene; a frozen object costs nothing there. Sockets, connections and report rows stay. set_params, boolean, cut, cut_many, ribs and a shell or hose rebuild refuse a frozen object: thaw it first. Refuses a frozen object, one with no modifiers, one with a modifier already off (named) and one Blender does not evaluate. Reports object (or the part), frozen, faces, volume, nonManifoldEdges, modifiers and booleans.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63
+        }
+      ]
+    },
+    {
+      "name": "brokkr_kitbash.thaw",
+      "doc": "Thaw a frozen object: its live mesh comes back, every modifier is turned on, and the frozen mesh is removed. Evaluates nothing; Blender evaluates the object once afterwards. Refuses an object that is not frozen or whose held mesh is gone. Reports object, frozen false, modifiers and the live mesh's faces.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63
         }
       ]
     },

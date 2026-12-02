@@ -1,5 +1,5 @@
 """Kitbash parts: place parametric machine parts from a kit, mate them socket to socket, cut them and any other
-mesh, and bake them.
+mesh, and freeze them.
 
 A host add-on for Brokkr beside brokkr_mesh_polish and brokkr_rig (it imports the polish package's operator base,
 Refused and mesh_object, and nothing from Brokkr): brokkr_actions.json beside this file lists the operators agents
@@ -17,7 +17,9 @@ A connection belongs to the child: its parent pointer (under an identity parent 
 properties, kit_socket, kit_parent_socket and kit_roll. Its matrix_basis is derived from them and both parts'
 params by core.mate; attach and set_params write it, and a report says how far the child stands from it.
 write_connection is the one writer of a connection. roll, aim and reach rewrite an attached part's roll through it,
-in place: roll states the roll, aim and reach solve it in closed form (core.aim_roll, core.reach_roll). Placing a
+in place: roll states the roll, aim and reach solve it in closed form (core.aim_roll, core.reach_roll). kit_frozen
+is the frozen state: freeze holds the live mesh there while the object carries its evaluated one with every modifier
+off, and thaw is its one undo. Placing a
 loose part, hiding a cutter, materials and export are Brokkr's own rows (setObjectTransform, setObjectVisibility,
 assignMaterial, exportGltf).
 
@@ -32,7 +34,7 @@ identity parent inverse: its matrix_basis is the recess frame and its params the
 the cutter object moves the cut and its floor socket together, and nothing else stores either. Machinery attaches
 to a floor socket with the ordinary attach. Blender evaluates a changed target after every action, so each cut costs
 one Boolean evaluation; cut_many places many cutters for one. Every action that evaluates an object (boolean, cut,
-cut_many) first refuses one Blender does not evaluate (evaluable). A report's list that would not fit a
+cut_many, freeze) first refuses one Blender does not evaluate (evaluable). A report's list that would not fit a
 receipt is trimmed by fitted, the rows left off counted beside it: the scene keeps what they would have said.
 
 ribs derives the frame under an armor cage from the cage: ribs behind the plate along plane sections, stopped where
@@ -86,6 +88,7 @@ from . import core, route
 
 KIT, PART, PARAMS = "kit_kit", "kit_part", "kit_params"
 SOCKET, PARENT_SOCKET, ROLL = "kit_socket", "kit_parent_socket", "kit_roll"
+FROZEN = "kit_frozen"  # on a frozen object: an ID pointer to its live mesh; its presence is the frozen state, freeze sets it and thaw deletes it
 CLOSE, CLOSE_TO, CLOSE_TO_SOCKET = "kit_close_socket", "kit_close_to", "kit_close_to_socket"
 HELD = 1e-5  # a connection or a closure holds when its residual is at most this (as RIGID)
 BEVEL = "Kit Bevel"
@@ -352,7 +355,15 @@ def part_report(obj, part, built) -> dict:
     return {"object": obj.name, "kit": part["kit"], "part": part["name"], "params": built.params,
             "faces": len(obj.data.polygons), "shells": built.shell_count, "bevel": round(built.bevel, 6),
             "sockets": core.socket_rows(built.sockets, np.array(obj.matrix_world)),
-            "connection": connection_report(obj, part, built), "closure": closure_report(obj, part, built)}
+            "connection": connection_report(obj, part, built), "closure": closure_report(obj, part, built),
+            "frozen": FROZEN in obj}
+
+
+def live(obj, doing: str) -> None:
+    """Refuses a frozen object: its mesh is its frozen evaluation and its modifiers are off, so a write would land on
+    a mesh thaw discards, or under a stack nothing evaluates."""
+    if FROZEN in obj:
+        raise Refused(f"{obj.name!r} is frozen, and {doing} it needs its live mesh and modifiers: thaw it first; nothing changed.")
 
 
 def own_mesh(obj, doing: str) -> None:
@@ -400,14 +411,14 @@ def uncut(target, cutter) -> None:
 
 def evaluated_of(context, obj):
     """(depsgraph, obj with its modifier stack evaluated). An Exact Boolean costs from a few tenths of a second (a
-    kit part) to a few seconds (a subdivided shell), so only boolean and ribs call this; no report does."""
+    kit part) to a few seconds (a subdivided shell), so only boolean, freeze (through evaluable) and ribs call this; no report does."""
     depsgraph = context.evaluated_depsgraph_get()
     return depsgraph, obj.evaluated_get(depsgraph)
 
 
 def evaluable(context, obj):
     """evaluated_of, for an object Blender evaluates: refuses one the evaluated depsgraph does not hold, which has no
-    evaluated mesh to cast at or cut. Membership of the depsgraph is the test, whatever keeps the object out
+    evaluated mesh to cast at, cut or freeze. Membership of the depsgraph is the test, whatever keeps the object out
     of it. Every action that evaluates calls this before its first write."""
     depsgraph, evaluated = evaluated_of(context, obj)
     if not evaluated.is_evaluated:
@@ -470,6 +481,7 @@ def place_cutters(context, target, specs) -> list:
     first did, and no Boolean is evaluated here. Blender evaluates the changed target once after the action, however
     many cutters it placed."""
     rigid(target)
+    live(target, "cutting")
     kit, made, names = core.load_kit(CUTTERS), [], set()
     for spec in specs:
         name = spec["name"]
@@ -556,6 +568,7 @@ class BROKKR_KITBASH_OT_set_params(PolishOperator):
     def work(self, context):
         obj = mesh_object(self.object_name)
         part, stored = kit_part_of(obj)
+        live(obj, "setting params of")
         own_mesh(obj, "rebuilding")
         built = core.build(part, core.resolve_params(part, core.parse_params(self.params), stored))
         closing = closure(obj)  # a closure this part is an end of must still be one its new sockets may make; where they stand is only reported
@@ -792,6 +805,7 @@ class BROKKR_KITBASH_OT_boolean(PolishOperator):
             raise Refused(f"{obj.name!r} cannot cut itself; nothing changed.")
         report = part_report(obj, *built_part(obj)) if PART in obj else {"object": obj.name}
         rigid(obj)
+        live(obj, "cutting")
         uncut(obj, cutter)
         evaluable(context, obj)
         operation_collection(obj, self.operation, True).objects.link(cutter)
@@ -872,6 +886,68 @@ class BROKKR_KITBASH_OT_cut_many(PolishOperator):
         report = {"object": target.name, "cutters": [cutter.name for cutter, _, _ in place_cutters(context, target, specs)]}
         report["booleans"] = fitted(report, "booleans", booleans(target))
         return report
+
+
+class BROKKR_KITBASH_OT_freeze(PolishOperator):
+    """Freeze a mesh object that has modifiers, a kit part or any other: its mesh becomes its evaluated mesh, its live
+    mesh is held by its kit_frozen property, and every modifier stays in the stack, off in viewports and renders, with
+    its collections; Blender then evaluates no Boolean for it until thaw"""
+    bl_idname = "brokkr_kitbash.freeze"
+    bl_label = "Freeze Cut Object"
+    object_name: bpy.props.StringProperty(name="Object", description="A mesh with modifiers: a kit part, a shell or any mesh")
+
+    @kit_work
+    def work(self, context):
+        obj = mesh_object(self.object_name)
+        live(obj, "freezing")
+        if not obj.modifiers:
+            raise Refused(f"{obj.name!r} has no modifiers to freeze; nothing changed.")
+        off = [modifier.name for modifier in obj.modifiers if not (modifier.show_viewport and modifier.show_render)]
+        if off:
+            raise Refused(f"{obj.name!r} has {', '.join(off)} off in viewports or renders, and thaw turns every modifier on: "
+                          "it would not give this stack back. Show them, or remove them; nothing changed.")
+        report = part_report(obj, *built_part(obj)) if PART in obj else {"object": obj.name}
+        depsgraph, evaluated = evaluable(context, obj)
+        slots = len(obj.data.materials)
+        frozen = bpy.data.meshes.new_from_object(evaluated, preserve_all_data_layers=True, depsgraph=depsgraph)
+        while len(frozen.materials) > slots and frozen.materials[len(frozen.materials) - 1] is None:
+            frozen.materials.pop()  # a Boolean gives a part that had no material slot one empty slot
+        index = np.zeros(len(frozen.polygons), dtype=np.int32)
+        frozen.polygons.foreach_get("material_index", index)
+        if (index < 0).any():  # faces from a cutter's empty slot: slot 0, as faces from a cutter with no material
+            frozen.polygons.foreach_set("material_index", np.maximum(index, 0))
+        frozen.name = f"{obj.name} frozen"
+        obj[FROZEN] = obj.data
+        obj.data = frozen
+        for modifier in obj.modifiers:
+            modifier.show_viewport = modifier.show_render = False
+        report.update(frozen=True, **measured(frozen), modifiers=[modifier.name for modifier in obj.modifiers])
+        report["booleans"] = fitted(report, "booleans", booleans(obj))
+        return report
+
+
+class BROKKR_KITBASH_OT_thaw(PolishOperator):
+    """Thaw a frozen object: its live mesh comes back from kit_frozen, every modifier is turned on, and the frozen mesh
+    goes; evaluates nothing itself (Blender evaluates the object once afterwards)"""
+    bl_idname = "brokkr_kitbash.thaw"
+    bl_label = "Thaw Frozen Object"
+    object_name: bpy.props.StringProperty(name="Object", description="A frozen mesh object")
+
+    @kit_work
+    def work(self, context):
+        obj = mesh_object(self.object_name)
+        if FROZEN not in obj:
+            raise Refused(f"{obj.name!r} is not frozen; nothing changed.")
+        held, frozen = obj[FROZEN], obj.data
+        if not isinstance(held, bpy.types.Mesh):
+            raise Refused(f"{obj.name!r} is frozen and the live mesh its {FROZEN} held is gone: there is nothing to thaw to; nothing changed.")
+        obj.data = held
+        del obj[FROZEN]
+        for modifier in obj.modifiers:
+            modifier.show_viewport = modifier.show_render = True
+        if frozen.users == 0:
+            bpy.data.meshes.remove(frozen)
+        return {"object": obj.name, "frozen": False, "modifiers": [modifier.name for modifier in obj.modifiers], "faces": len(held.polygons)}
 
 
 RIBS = "kit_ribs"  # on a ribs object: the request that derived it, as JSON; nothing reads it to decide geometry
@@ -985,6 +1061,7 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
     def work(self, context):
         cage = mesh_object(self.object_name)
         rigid(cage)
+        live(cage, "deriving ribs from")
         depsgraph, _ = evaluable(context, cage)
         if not 1 <= len(self.ribs_name) <= 63 or self.ribs_name in bpy.data.objects:
             raise Refused(f"ribs_name {self.ribs_name!r} must be 1 to 63 characters and no object's name; nothing changed.")
@@ -1292,6 +1369,7 @@ class BROKKR_KITBASH_OT_shell(PolishOperator):
             if obj.type != "MESH" or SHELL not in obj:
                 raise Refused(f"An object named {obj.name!r} exists and is no shell (it carries no {SHELL}): shell rebuilds only what shell made; nothing changed.")
             rigid(obj)
+            live(obj, "rebuilding")
             own_mesh(obj, "rebuilding")
             if self.count_folds:
                 unseen = [modifier.name for modifier in obj.modifiers if modifier.name in (SUBSURF, SOLIDIFY) and not modifier.show_viewport]
@@ -1408,6 +1486,7 @@ class BROKKR_KITBASH_OT_hose(PolishOperator):
         if hose is not None:
             if hose.type != "MESH" or HOSE not in hose:
                 raise Refused(f"An object named {hose.name!r} exists and is no hose (it carries no {HOSE}): hose rebuilds only what hose made; nothing changed.")
+            live(hose, "rebuilding")
             own_mesh(hose, "rebuilding")
         sizes = route.bundle(self.count, self.radius, self.spread, self.clearance, self.bend)
         r, need, floor, lead, half_width = self.radius, sizes["need"], sizes["floor"], sizes["lead"], sizes["envelope"] - self.radius
@@ -1789,7 +1868,7 @@ class BROKKR_KITBASH_OT_describe(PolishOperator):
 
 class BROKKR_KITBASH_OT_report(PolishOperator):
     """Report placed kit parts as the scene has them: kit, part, params, faces, shells, each socket's world frame,
-    the connection and the closure and whether each holds"""
+    the connection and the closure and whether each holds, and whether the part is frozen"""
     bl_idname = "brokkr_kitbash.report"
     bl_label = "Report Kit Parts"
     bl_options = {"REGISTER"}
@@ -1804,7 +1883,8 @@ class BROKKR_KITBASH_OT_report(PolishOperator):
 
 classes = (BROKKR_KITBASH_OT_place_part, BROKKR_KITBASH_OT_set_params, BROKKR_KITBASH_OT_describe, BROKKR_KITBASH_OT_report,
            BROKKR_KITBASH_OT_attach, BROKKR_KITBASH_OT_detach, BROKKR_KITBASH_OT_roll, BROKKR_KITBASH_OT_aim, BROKKR_KITBASH_OT_reach,
-           BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_cut, BROKKR_KITBASH_OT_cut_many, BROKKR_KITBASH_OT_ribs,
+           BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_cut, BROKKR_KITBASH_OT_cut_many, BROKKR_KITBASH_OT_freeze, BROKKR_KITBASH_OT_thaw,
+           BROKKR_KITBASH_OT_ribs,
            BROKKR_KITBASH_OT_shell, BROKKR_KITBASH_OT_hose)
 
 

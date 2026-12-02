@@ -1812,7 +1812,7 @@ class SheetTests(unittest.TestCase):
 
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
         "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach", "brokkr_kitbash.close",
-        "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.ribs",
+        "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.freeze", "brokkr_kitbash.thaw", "brokkr_kitbash.ribs",
         "brokkr_kitbash.shell", "brokkr_kitbash.hose"]
 
 
@@ -1859,6 +1859,7 @@ class HostFileTests(unittest.TestCase):
         self.assertEqual(at.validate(boolean, host)["operation"], "DIFFERENCE")
         for bad in ({**attach, "roll": 360.5}, {**attach, "socket": "a b"}, {**attach, "parent_socket": ""}, {**attach, "matrix": [1, 0, 0]},
                     {**boolean, "operation": "SLICE"}, {**boolean, "solver": "EXACT"}, {**boolean, "cutter": ""},
+                    {**envelope, "action": "brokkr_kitbash.freeze"}, {**envelope, "action": "brokkr_kitbash.thaw", "object_name": ""},
                     {**envelope, "action": "brokkr_kitbash.detach", "object_name": "x" * 64},
                     {**close, "socket": "end b"}, {**close, "other_socket": "x" * 33}, {**close, "other_name": ""}, {**close, "roll": 10},
                     {k: v for k, v in close.items() if k != "other_socket"}):
@@ -1973,10 +1974,20 @@ class OwnershipTests(unittest.TestCase):
         self.assertLess(place.index("modifier.show_viewport = False"), place.index("evaluable("))
         self.assertLess(place.index("evaluable("), place.index("modifier.show_viewport = True"))
         # unevaluable-target: every action that evaluates refuses an object Blender does not evaluate before its first write
-        for body, first_write in ((place, "bpy.data.meshes.new("), (bodies["boolean"], ".objects.link("),
+        for body, first_write in ((place, "bpy.data.meshes.new("), (bodies["boolean"], ".objects.link("), (bodies["freeze"], "bpy.data.meshes.new_from_object("),
                                   (bodies["ribs"], "show_viewport = False"), (bodies["shell"], "clear_geometry()")):
             self.assertLess(body.index("evaluable("), body.index(first_write))
-        self.assertEqual([name for name, body in bodies.items() if "evaluable(" in body], ["boolean", "ribs", "shell", "hose"])
+        self.assertEqual([name for name, body in bodies.items() if "evaluable(" in body], ["boolean", "freeze", "ribs", "shell", "hose"])
+        # frozen: thaw evaluates nothing, and every action that writes a mesh or a modifier stack refuses a frozen object before its first write
+        for call in ("evaluable(", "evaluated_of(", "to_mesh(", "depsgraph", "view_layer.update"):
+            self.assertNotIn(call, bodies["thaw"])
+        for body, first_write in ((place, "bpy.data.meshes.new("), (bodies["boolean"], ".objects.link("), (bodies["freeze"], "bpy.data.meshes.new_from_object("),
+                                  (bodies["ribs"], "show_viewport = False"), (bodies["shell"], "clear_geometry()"), (bodies["set_params"], "write_mesh("),
+                                  (bodies["hose"], "write_mesh(")):
+            self.assertLess(body.index("live("), body.index(first_write))
+        self.assertEqual((source.count("obj[FROZEN] ="), source.count("del obj[FROZEN]"), source.count("live(")), (1, 1, 8))  # its def and the seven callers above
+        self.assertIn("obj[FROZEN] =", bodies["freeze"])
+        self.assertIn("del obj[FROZEN]", bodies["thaw"])
         ribs = bodies["ribs"]  # every refusal before the ribs object is written, and the cage's modifiers shown again whatever happened
         self.assertLess(ribs.rindex("raise Refused("), ribs.index("mesh = bpy.data.meshes.new(self.ribs_name)"))
         self.assertLess(ribs.index("finally:"), ribs.index("modifier.show_viewport = True"))
@@ -2100,7 +2111,7 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(assigned, ["        obj[CLOSE], obj[CLOSE_TO], obj[CLOSE_TO_SOCKET] = self.socket, other, self.other_socket"])
         self.assertIn(assigned[0], bodies["close"])
         deleted = re.findall(r"[^\n]*\(SOCKET, PARENT_SOCKET, ROLL, CLOSE, CLOSE_TO, CLOSE_TO_SOCKET\)[^\n]*\n[^\n]*\n\s*del obj\[key\]", source)
-        self.assertEqual((len(deleted), source.count("del obj["), "del obj[key]" in bodies["detach"]), (1, 1, True))
+        self.assertEqual((len(deleted), source.count("del obj["), "del obj[key]" in bodies["detach"]), (1, 2, True))  # detach's keys, and thaw's kit_frozen
         self.assertEqual(source.count("CLOSE_TO]"), 1)  # the one subscript write above; every read goes through .get
         placing = r"matrix_basis|matrix_world\s*=(?!=)|matrix_parent_inverse|\.parent\s*=(?!=)|\bseat\(|\.location|\.rotation"
         self.assertIsNone(re.search(placing, bodies["close"]))

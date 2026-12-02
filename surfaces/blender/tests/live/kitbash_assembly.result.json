@@ -7,7 +7,7 @@
    "detail": null
   },
   {
-   "name": "a part nobody attached reports connection null and baked false",
+   "name": "a part nobody attached reports connection null",
    "ok": true,
    "detail": null
   },
@@ -497,42 +497,97 @@
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: apply on a mesh that is not a kit part",
+   "name": "refused, scene unchanged: freeze on a mesh with no modifiers",
    "ok": true,
    "detail": null
   },
   {
-   "name": "apply makes the evaluated mesh the tank's mesh: the same faces and volume, no modifiers, one mesh datablock of the old name",
+   "name": "refused, scene unchanged: thaw on a live part",
    "ok": true,
    "detail": null
   },
   {
-   "name": "apply keeps the material slots exactly, and faces of both materials",
+   "name": "refused, scene unchanged: freeze on a part with a modifier already off names it",
    "ok": true,
    "detail": null
   },
   {
-   "name": "apply marks the part baked and keeps what it is",
+   "name": "freeze makes the evaluated mesh the tank's mesh: the same faces, volume and non-manifold edges, and the tank still evaluates to them",
    "ok": true,
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: set_params on a baked part",
+   "name": "freeze holds the live mesh in kit_frozen and keeps the stack, off, with its collection and cutter",
    "ok": true,
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: apply on a baked part with no modifiers left",
+   "name": "freeze keeps the material slots exactly, and faces of both materials",
    "ok": true,
    "detail": null
   },
   {
-   "name": "a baked part still reports its sockets where its params put them, and what is attached to it still holds",
+   "name": "a frozen part keeps what it is",
    "ok": true,
    "detail": null
   },
   {
-   "name": "a new part attaches to a baked one",
+   "name": "refused, scene unchanged: set_params on a frozen part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: boolean on a frozen part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut on a frozen part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut_many on a frozen part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: freeze on a frozen part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a frozen part still reports its sockets where its params put them, and what is attached to it still holds",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a new part attaches to a frozen one",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a frozen child rolls where it hangs on a frozen parent, and what hangs on it follows",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the held live mesh survives a purge of orphans",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "thaw puts the live mesh back, turns every modifier on and removes the frozen mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the thawed tank evaluates to what it did before freeze, and reports frozen false",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: thaw on a frozen part whose held mesh was removed",
    "ok": true,
    "detail": null
   },
@@ -542,22 +597,17 @@
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: apply on a mesh a linked duplicate shares",
+   "name": "freeze on a part with no material slot leaves the frozen mesh with none (Blender's Boolean shows it with one empty slot); a linked duplicate keeps the live mesh",
    "ok": true,
    "detail": null
   },
   {
-   "name": "apply on a part with no material slot leaves it with none (Blender's Boolean shows it with one empty slot)",
+   "name": "a thawed part is cut and frozen again; a cutter that has a material brings it after the part's own slots, on the faces it made",
    "ok": true,
    "detail": null
   },
   {
-   "name": "a baked part is cut and baked again; a cutter that has a material brings it after the part's own slots, on the faces it made",
-   "ok": true,
-   "detail": null
-  },
-  {
-   "name": "a vent that fits attaches to the baked plate's front",
+   "name": "a vent that fits attaches to the frozen plate's front",
    "ok": true,
    "detail": null
   },
@@ -577,17 +627,27 @@
    "detail": null
   },
   {
-   "name": "apply keeps a part's own empty last slot when the cutter has no material",
+   "name": "freeze keeps a part's own empty last slot when the cutter has no material",
    "ok": true,
    "detail": null
   },
   {
-   "name": "apply leaves no face outside the material slots when a cutter's first slot is empty",
+   "name": "freeze leaves no face outside the material slots when a cutter's first slot is empty",
    "ok": true,
    "detail": null
   },
   {
    "name": "and each face keeps its own slot: the cutter's brass faces are brass, the faces from its empty slot and the plate's own are the plate's paint",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "removing an orphan mesh re-evaluates the three live cut tanks, and none of them frozen",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and the update with them frozen costs under the bound of what it costs with them live",
    "ok": true,
    "detail": null
   }
@@ -598,6 +658,7 @@
   "close nudged": 0.00032,
   "closed": 3.9e-07,
   "cut": 0.25,
+  "frozenCost": 0.0016,
   "kept": 6e-08,
   "nudged": 0.00032,
   "roll": 6.6e-06,
@@ -636,6 +697,50 @@
   "faces": 1661,
   "volume": 0.006031088,
   "nonManifoldEdges": 0
+ },
+ "frozenCost": {
+  "liveSeconds": 1.0356,
+  "frozenSeconds": 0.00168,
+  "live": [
+   [
+    1.0412,
+    [
+     "Cold0",
+     "Cold1",
+     "Cold2"
+    ]
+   ],
+   [
+    1.0356,
+    [
+     "Cold0",
+     "Cold1",
+     "Cold2"
+    ]
+   ],
+   [
+    0.9348,
+    [
+     "Cold0",
+     "Cold1",
+     "Cold2"
+    ]
+   ]
+  ],
+  "frozen": [
+   [
+    0.00168,
+    []
+   ],
+   [
+    0.00264,
+    []
+   ],
+   [
+    0.00165,
+    []
+   ]
+  ]
  },
  "ok": true
 }
