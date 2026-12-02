@@ -237,6 +237,132 @@ class SolveTests(unittest.TestCase):
         self.assertNotIn("NaN", json.dumps(held))
 
 
+def crease(n=2000):
+    """A crease of a part in its frame, x > 0: a bowed line 2 m long, as dense as a line drawn with a ruler."""
+    t = np.linspace(0, 1, n)
+    return np.stack([0.4 + 0.2 * np.sin(2.5 * t), -1.0 + 2.0 * t, 0.5 + 0.3 * t * t], 1)
+
+
+FRAME = [[0.9659258262890683, -0.25881904510252074, 0.0, 0.3], [0.25881904510252074, 0.9659258262890683, 0.0, -0.2], [0.0, 0.0, 1.0, 0.1], [0.0, 0.0, 0.0, 1.0]]  # turned 15 degrees about z and moved
+VIEWS = ((35, 20, 50), (-60, 40, 85), (150, 10, 35))
+
+
+@unittest.skipIf(np is None, "numpy")
+class LiftTests(unittest.TestCase):
+    """Traced lines lifted into a frame, the cage through a crease, and the flow score. Mutants, each run once:
+      N1 the mirror camera without MIRROR                 test_a_mirrored_pair_lifts_back_to_its_crease
+      N2 the first crossing kept                          test_a_folded_line_takes_the_crossing_its_neighbours_agree_with
+      N3 crease_run without the limit step                test_crease_run_is_one_level_of_subdivision
+      N3b its first step weighs (1, 4, 1) / 6             the same
+      N4 along without the direction test                 test_along_scores_edges_that_run_with_the_line
+      N6 cage_through stops after one round               test_the_cage_through_a_crease_builds_through_it
+    N5 (back-facing creases counted) is claimed by tests/live/reference_lift.py."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.truth = crease()
+        F = np.array(FRAME)
+        both = np.vstack([cls.truth, cls.truth * [-1, 1, 1]]) @ F[:3, :3].T + F[:3, 3]
+        cls.cams = [camera(both, *view) for view in VIEWS]
+
+    def traced(self, cam, side=1):
+        return core.seen(cam, FRAME, self.truth * [side, 1, 1])
+
+    def off(self, lifted):
+        """How far lifted points stand from the true crease, metres: the worst."""
+        return float(core._off(np.array(lifted), self.truth).max())
+
+    def test_a_mirrored_pair_lifts_back_to_its_crease(self):
+        """pair-exact, N1: with nothing mirrored both sight lines are one camera's and the lift is nowhere: 6.0 m off
+        at the first view and on the wrong side at the second. Shipped reads 1e-15 m, float noise; 1e-6 m is the
+        cut's tolerance round the truth."""
+        for cam, flipped in zip(self.cams, (1, -1, 1)):
+            out = core.pair(cam, FRAME, self.traced(cam, flipped), self.traced(cam, -flipped))
+            self.assertEqual((len(out["crease"]), out["side"], out["ambiguous"], out["unmatched"]), (24, flipped, 0, 0))
+            self.assertLess(self.off(out["crease"]), 1e-6)
+            for side, line in ((out["side"], self.traced(cam, flipped)), (-out["side"], self.traced(cam, -flipped))):
+                self.assertLess(float(core._off(core.seen(cam, FRAME, np.array(out["crease"]) * [side, 1, 1]), line).max()), 1e-6)
+
+    def test_a_hand_traced_pair_lifts_within_a_bound(self):
+        """pair-exact at 1.5 px: twelve points a line, each 1.5 px off (a hand's trace). A tolerance round the truth
+        that no mutant claims: the worst of three views reads 0.0122 m, 0.6% of the crease's 2.05 m."""
+        r = np.random.default_rng(11)
+        worst = 0.0
+        for cam in self.cams:
+            a, b = (core.resampled(self.traced(cam, side), 12) + r.normal(0, 1.5, (12, 2)) for side in (1, -1))
+            out = core.pair(cam, FRAME, a, b)
+            self.assertGreaterEqual(len(out["crease"]), 20)
+            worst = max(worst, self.off(out["crease"]))
+        self.assertLess(worst, 0.02)
+
+    def test_a_folded_line_takes_the_crossing_its_neighbours_agree_with(self):
+        """pair-folded-line, N2: line b starts with a stroke that doubles back beside itself, so the first points of
+        `a` meet it twice or more. Shipped reads 9e-16 m off the true crease (float noise, for which the exact
+        lift's 1e-6 m stands), the first crossing kept (N2) 0.0089 m: the bound is the geometric mean of 1e-6 and
+        0.0089, separation 94 each side."""
+        cam = self.cams[0]
+        a, b = self.traced(cam)[100:], self.traced(cam, -1)
+        d = b[600] - b[0]
+        hook = b[600:0:-40] + 0.04 * np.array([-d[1], d[0]])
+        out = core.pair(cam, FRAME, a, np.vstack([hook, b]), extend=0.02)
+        self.assertGreater(out["ambiguous"], 3)
+        self.assertEqual((out["unmatched"], len(out["crease"])), (0, 24))
+        self.assertLess(self.off(out["crease"]), 9.4e-5)
+
+    def test_a_line_with_no_mirror_is_counted_unmatched(self):
+        cam = self.cams[0]
+        out = core.pair(cam, FRAME, self.traced(cam), self.traced(cam, -1)[:1000], extend=0.0)
+        self.assertGreater(out["unmatched"], 8)
+        self.assertEqual(len(out["crease"]) + out["unmatched"], 24)
+        self.assertLess(self.off(out["crease"]), 1e-6)
+
+    def test_a_line_lifted_onto_a_plane_stands_on_it(self):
+        cam = self.cams[1]
+        flat = np.c_[np.full(50, 0.3), np.linspace(-1, 1, 50), np.linspace(0.2, 0.9, 50) ** 2]
+        lifted = np.array(core.on_plane(cam, FRAME, core.seen(cam, FRAME, flat), [0.3, 0.0, 0.0], [1.0, 0.0, 0.0]))
+        self.assertLess(np.abs(lifted[:, 0] - 0.3).max(), 1e-9)
+        self.assertLess(float(core._off(lifted, flat).max()), 1e-3)
+
+    COLUMN = [[0.5, 0.0, 0.0], [0.6, 0.2, 1.0], [0.4, 0.1, 2.0], [0.7, -0.2, 3.0], [0.5, 0.0, 4.0]]
+    BUILT = [[0.5, 0.0, 0.0], [0.54375, 0.09375, 0.5], [0.55, 0.15, 1.0], [0.504167, 0.139583, 1.5], [0.483333, 0.066667, 2.0], [0.55, -0.04375, 2.5],
+             [0.616667, -0.116667, 3.0], [0.589583, -0.089583, 3.5], [0.5, 0.0, 4.0]]  # Blender 5.3's level-1 Subdivision of this column creased hard, as tests/live/reference_lift.py printed it
+
+    def test_crease_run_is_one_level_of_subdivision(self):
+        """crease-run-and-through, N3: against Blender's own numbers, which are the limit curve's (the modifier's
+        Limit Surface is on unless turned off). Shipped reads 3.3e-7 m, the fixture's rounding; N3b 0.0139 and N3
+        0.0208: the bound is the geometric mean of 3.3e-7 and 0.0139, separation 205 each side."""
+        run = core.crease_run(self.COLUMN)
+        self.assertEqual(run.shape, (9, 3))
+        self.assertLess(np.abs(run - np.array(self.BUILT)).max(), 6.8e-5)
+
+    def test_the_cage_through_a_crease_builds_through_it(self):
+        """crease-run-and-through, N6: shipped reads 3.7e-11 m between the built crease and its targets, one round
+        1.57e-3: the bound is their geometric mean, separation 6500 each side."""
+        targets = self.truth[::400]
+        cage = core.cage_through(targets)
+        self.assertLess(np.abs(core.crease_run(cage)[0::2] - targets).max(), 2.4e-7)
+
+    def test_along_scores_edges_that_run_with_the_line(self):
+        """along-scores, N4: rungs 5 px apart cross the line square-on, each within the 10 px that counts as near."""
+        line = [[100.0, 200.0], [500.0, 200.0]]
+        self.assertEqual(core.along(line, [[80.0, 203.0, 520.0, 203.0]], 1000.0), {"on": 1.0, "off": 0.3, "run": 1.0})
+        rungs = [[float(u), 150.0, float(u), 250.0] for u in range(100, 501, 5)]
+        self.assertEqual(core.along(line, rungs, 1000.0), {"on": 0.0, "off": 5.0, "run": 0.0})
+        half = core.along(line, [[100.0, 200.0, 300.0, 200.0]], 1000.0)
+        self.assertAlmostEqual(half["on"], 0.5, delta=0.03)
+        self.assertEqual(half["run"], half["on"])
+        self.assertEqual(core.along(line, [], 1000.0), {"on": 0.0, "off": 5.0, "run": 0.0})
+
+    def test_line_parsers(self):
+        self.assertEqual(core.polyline("1,2 3,4.5", "line_a").tolist(), [[1.0, 2.0], [3.0, 4.5]])
+        self.assertEqual({k: v.tolist() for k, v in core.polylines("r: 1,2 3,4; l: 5,6 7,8;", "lines").items()}, {"r": [[1.0, 2.0], [3.0, 4.0]], "l": [[5.0, 6.0], [7.0, 8.0]]})
+        for call, text, said in ((core.polyline, "1,2", "no length"), (core.polyline, "1,2 1,2", "no length"), (core.polyline, "1,2 3", "point"),
+                                 (core.polylines, "1,2 3,4", "no tag"), (core.polylines, "r: 1,2 3,4; r: 1,2 3,4", "twice"), (core.polylines, " ; ", "no line")):
+            with self.assertRaises(core.ReferenceFitError) as caught:
+                call(text, "lines")
+            self.assertIn(said, str(caught.exception))
+
+
 @unittest.skipIf(np is None, "numpy")
 class CameraTests(unittest.TestCase):
     CAM = {"C": [3.0, -7.0, 2.5], "f": 1400.0, "c": [640.0, 395.0], "box": BOX}
@@ -300,13 +426,15 @@ class HostFileTests(unittest.TestCase):
 
     def test_the_row_names_the_operator_and_properties_the_add_on_defines(self):
         source = (SURFACE / "brokkr_reference" / "__init__.py").read_text(encoding="utf-8")
-        (row,) = self.document["actions"]
-        self.assertIn(f'bl_idname = "{row["name"]}"', source)
-        self.assertEqual(row.get("result"), "brokkr_mesh_polish_result")
-        body = source.split(f'bl_idname = "{row["name"]}"')[1].split("def work")[0]
-        for field in row["fields"]:
-            self.assertIn(f"    {field['name']}: bpy.props.", body, field["name"])
-        self.assertEqual(body.count(": bpy.props."), len(row["fields"]))
+        self.assertEqual([row["name"] for row in self.document["actions"]], ["brokkr_reference.solve_camera", "brokkr_reference.lift_pair", "brokkr_reference.flow_score"])
+        self.assertEqual(source.count("bl_idname = "), 3)
+        for row in self.document["actions"]:
+            self.assertIn(f'bl_idname = "{row["name"]}"', source)
+            self.assertEqual(row.get("result"), "brokkr_mesh_polish_result")
+            body = source.split(f'bl_idname = "{row["name"]}"')[1].split("def work")[0]
+            for field in row["fields"]:
+                self.assertIn(f"    {field['name']}: bpy.props.", body, field["name"])
+            self.assertEqual(body.count(": bpy.props."), len(row["fields"]), row["name"])
 
     def test_a_valid_intent_is_admitted_and_a_bound_miss_is_refused(self):
         fields = {"world": "a=0,0,0", "pixels": "a=1,2", "box": "0,0,10,10"}
@@ -315,6 +443,14 @@ class HostFileTests(unittest.TestCase):
         for bad in ({"lens": 4001}, {"model": "fisheye"}, {"width": 8}, {"world": ""}):
             with self.assertRaises(at.IntentInvalid):
                 at.validate({**self.envelope, **fields, **bad}, self.host)
+        lift = {**self.envelope, "action": "brokkr_reference.lift_pair", "camera_name": "Concept", "frame_name": "Hull", "line_a": "1,2 3,4", "line_b": "5,6 7,8"}
+        admitted = at.validate(lift, self.host)
+        self.assertEqual((admitted["samples"], admitted["extend"]), (24, 0.2))
+        flow = {**self.envelope, "action": "brokkr_reference.flow_score", "camera_name": "Concept", "lines": "r: 1,2 3,4"}
+        self.assertEqual((at.validate(flow, self.host)["angle"], at.validate(flow, self.host)["height"]), (18, 0))
+        for intent, bad in ((lift, {"samples": 1}), (lift, {"frame_name": ""}), (lift, {"extend": 1.5}), (flow, {"angle": 0}), (flow, {"lines": ""}), (flow, {"camera_name": "x" * 64})):
+            with self.assertRaises(at.IntentInvalid):
+                at.validate({**intent, **bad}, self.host)
 
 
 class OwnershipTests(unittest.TestCase):
@@ -325,9 +461,10 @@ class OwnershipTests(unittest.TestCase):
         self.assertIsNone(re.search(r"import bpy|mathutils", (SURFACE / "brokkr_reference" / "core.py").read_text(encoding="utf-8")))
 
     def test_the_package_reads_no_image_or_sheet(self):
+        """Nor does it hold the harness's recipes: the centre plate, the outline descent and their masks stay there."""
         for path in (SURFACE / "brokkr_reference").glob("*"):
             if path.is_file():
-                self.assertIsNone(re.search(r"concepts\.json|PIL|Image\.open", path.read_text(encoding="utf-8")), path.name)
+                self.assertIsNone(re.search(r"concepts\.json|PIL|Image\.open|centre_plate|silhouette|polygon_mask|knotted", path.read_text(encoding="utf-8")), path.name)
 
     def test_no_other_package_names_this_one(self):
         for package in ("brokkr_kitbash", "brokkr_rig", "brokkr_bridge", "brokkr_mesh_polish"):

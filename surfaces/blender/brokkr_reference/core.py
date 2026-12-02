@@ -23,7 +23,18 @@ focal length trade against each other (a dolly zoom), and "lens_band" says how f
   blender(cam, width)                          what a Blender camera takes to be this one, the frame being the box
   camera_of(params, box)                       the record of a Blender camera: blender() read back
   in_frame(cam, pixels, width)                 image pixels as pixels of the frame blender() renders
-  points(text, size), numbers(text, count)     the action's string fields
+  points, numbers, polyline, polylines         the actions' string fields
+
+A line traced on the view is two numbers a point; a crease in the world is three. The third comes from what is
+known of the part, in a frame: a 4 x 4 frame-to-world matrix whose x = 0 is the part's mirror plane.
+
+  pair(cam, frame, a, b)                       two traced lines that are one crease and its mirror image: the crease
+  on_plane(cam, frame, line, point, normal)    one traced line lifted onto a plane of the frame
+  seen(cam, frame, points)                     pixels of points of a frame
+  crease_run(points)                           where Blender builds the hard crease of a cage column at one level
+  cage_through(targets)                        the cage column whose built crease passes through the targets
+  drawn_off(cam, frame, points, line)          mean distance, pixels, from a drawn polyline of the frame to a line
+  along(line, segments, height)                the flow score: how much of a traced line has a seen edge along it
 """
 from __future__ import annotations
 
@@ -334,6 +345,172 @@ def in_frame(cam, pixels, width):
     return (np.asarray(pixels, float) - np.array([u0, v0], float)) * k + np.array([0.0, (round(k * (v1 - v0)) - k * (v1 - v0)) / 2])
 
 
+# --- traced lines lifted into a frame ---------------------------------------------------------------------------------
+
+MIRROR = np.diag([-1.0, 1.0, 1.0, 1.0])  # a frame's mirror plane is its x = 0
+
+
+def matrix(cam):
+    """The camera as a 3 x 4 projection: pixels = (P @ [x, y, z, 1])[:2] / its third."""
+    R, C, f, c = np.asarray(cam["R"], float), np.asarray(cam["C"], float), cam["f"], cam["c"]
+    K = np.array([[f, 0, -c[0]], [0, -f, -c[1]], [0, 0, -1.0]])
+    return K @ np.c_[R, -R @ C]
+
+
+def resampled(points, n):
+    """A polyline as n points evenly spaced along it."""
+    p = np.asarray(points, float)
+    d = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+    t = np.linspace(0, d[-1], n)
+    return np.stack([np.interp(t, d, p[:, k]) for k in range(p.shape[1])], 1)
+
+
+def extended(points, by):
+    """A polyline run on straight past both ends by `by` of its length."""
+    p = np.asarray(points, float)
+    length = np.linalg.norm(np.diff(p, axis=0), axis=1).sum()
+    head, tail = p[0] - p[1], p[-1] - p[-2]
+    return np.vstack([p[0] + head / np.linalg.norm(head) * by * length, p, p[-1] + tail / np.linalg.norm(tail) * by * length])
+
+
+def pair(cam, frame, a, b, n=24, extend=0.2):
+    """The crease that traced lines `a` and `b` (pixels) are the two mirror images of, on a part symmetric about its
+    frame's x = 0. A point of `a` and its mirror on `b` lie on a line through the vanishing point of the frame's x
+    axis; the pair is triangulated as one point seen by the camera and by the camera's mirror image, so each lifted
+    point draws back onto both lines exactly. `b` is run on past its ends by `extend` of its length to find mirrors
+    for the ends of `a`.
+
+    Returns {"crease": [[x, y, z], ...] in the frame, x >= 0, in the order of `a`; "side": the side of the frame
+    `a` is on, +1 or -1; "unmatched": points of `a` whose line to the vanishing point never meets `b`, left out;
+    "ambiguous": points whose line meets `b` more than once}. Every crossing of such a line triangulates to a
+    point that draws back onto both lines, so the drawing cannot say which is meant; the crease can: an ambiguous
+    point takes the crossing whose lift stands nearest where its two lifted neighbours along `a` run on to, the
+    points with one crossing first. With no such point anywhere, the first ambiguous point takes its first crossing along `b`.
+
+    The lift is as sure as the frame's turn to the camera: seen nearly along the mirror plane the two sight lines
+    are nearly parallel, and a degree of turn moves the crease a long way in depth."""
+    P = matrix(cam)
+    F = np.asarray(frame, float)
+    P1, P2 = P @ F, P @ F @ MIRROR
+    vp = P1 @ np.array([1.0, 0, 0, 0])
+    A, B = resampled(a, n), extended(b, extend)
+    found = []
+    for q in A:
+        d = vp[:2] - vp[2] * q  # toward the vanishing point, wherever it is (at infinity too)
+        s = (B - q) @ (np.array([-d[1], d[0]]) / np.linalg.norm(d))
+        lifts = []
+        for k in np.nonzero((s[:-1] < 0) != (s[1:] < 0))[0]:
+            m = B[k] + s[k] / (s[k] - s[k + 1]) * (B[k + 1] - B[k])
+            M = np.array([q[0] * P1[2] - P1[0], q[1] * P1[2] - P1[1], m[0] * P2[2] - P2[0], m[1] * P2[2] - P2[1]])
+            X = np.linalg.svd(M)[2][-1]
+            lifts.append(X[:3] / X[3])
+        found.append(lifts)
+    chosen = [lifts[0] if len(lifts) == 1 else None for lifts in found]
+    open_ = [i for i, lifts in enumerate(found) if len(lifts) > 1]
+    if open_ and len(open_) == sum(1 for lifts in found if lifts):
+        chosen[open_[0]] = found[open_[0]][0]
+    fold = lambda X: np.array([abs(X[0]), X[1], X[2]])  # noqa: E731
+    for order in (range(n), range(n - 1, -1, -1)):
+        last = []  # the two lifted points before this one, as (index, point): the crease runs on from them
+        for i in order:
+            if chosen[i] is None and found[i] and last:
+                (j, X1), (k, X0) = last[-1], last[-2] if len(last) > 1 else last[-1]
+                ahead = X1 + (X1 - X0) * ((i - j) / (j - k) if j != k else 0.0)
+                chosen[i] = min(found[i], key=lambda X: np.linalg.norm(fold(X) - ahead))
+            if chosen[i] is not None:
+                last = (last + [(i, fold(chosen[i]))])[-2:]
+    lifted = [X for X in chosen if X is not None]
+    return {"crease": [[float(v) for v in fold(X)] for X in lifted], "side": 1 if sum(np.sign(X[0]) for X in lifted) >= 0 else -1,
+            "ambiguous": len(open_), "unmatched": sum(1 for lifts in found if not lifts)}
+
+
+def on_plane(cam, frame, line, point, normal, n=24):
+    """A traced line (pixels) lifted onto the plane of the frame through `point` with `normal`: [[x, y, z], ...] in
+    the frame."""
+    F = np.asarray(frame, float)
+    inv = np.linalg.inv(F)
+    p0, nw = F[:3, :3] @ np.asarray(point, float) + F[:3, 3], np.asarray(normal, float) @ inv[:3, :3]
+    return [[float(v) for v in inv[:3, :3] @ lift(cam, q, p0, nw) + inv[:3, 3]] for q in resampled(line, n)]
+
+
+def seen(cam, frame, points):
+    """Pixels of points of a frame."""
+    F = np.asarray(frame, float)
+    return project(cam, np.asarray(points, float) @ F[:3, :3].T + F[:3, 3])
+
+
+def crease_run(points):
+    """The built edges of a hard crease whose cage column is `points`, after one level of Catmull-Clark as Blender's
+    Subdivision modifier builds it: each inner cage point moves to (1, 6, 1) / 8 of itself and its neighbours, a
+    new point stands at each middle, the ends stay; then every point but the ends is set on the limit curve,
+    (1, 4, 1) / 6 of itself and its new neighbours (the modifier's Limit Surface, on by default; with it off the
+    crease stands at the first step and this is not it). A polyline of 2n - 1 points; the cage's own points are
+    its even ones, each at (1, 4, 1) / 6 of the cage."""
+    p = np.asarray(points, float)
+    v = p.copy()
+    v[1:-1] = (p[:-2] + 6 * p[1:-1] + p[2:]) / 8
+    out = np.empty((2 * len(p) - 1, p.shape[1]))
+    out[0::2], out[1::2] = v, (p[:-1] + p[1:]) / 2
+    out[1:-1] = (out[:-2] + 4 * out[1:-1] + out[2:]) / 6
+    return out
+
+
+def cage_through(targets, rounds=30):
+    """The cage column whose built crease (crease_run) passes through `targets` at its own points."""
+    t = np.asarray(targets, float)
+    c = t.copy()
+    for _ in range(rounds):
+        c += t - crease_run(c)[0::2]
+    return c
+
+
+def _off(points, line):
+    """Per point, its distance to a polyline."""
+    p, q = np.asarray(points, float), np.asarray(line, float)
+    a, d = q[:-1], q[1:] - q[:-1]
+    t = np.clip(((p[:, None] - a) * d).sum(2) / np.maximum((d * d).sum(1), 1e-18), 0, 1)
+    return np.linalg.norm(a + t[:, :, None] * d - p[:, None], axis=2).min(1)
+
+
+def drawn_off(cam, frame, points, line, n=200):
+    """Mean distance, pixels, from where the camera draws a polyline of the frame to a traced line."""
+    return float(_off(resampled(seen(cam, frame, points), n), line).mean())
+
+
+def along(line, segments, height, near=0.01, turn=20.0, cap=0.05):
+    """The flow score: how much of a traced line (pixels) has a seen edge running along it. `segments` are
+    [u0, v0, u1, v1] in the same pixels, `height` the figure's height there. Per point of the line: the distance to
+    the nearest segment within `turn` degrees of the line's direction. Returns {"on": the share of the line with
+    such an edge within `near` of the height, "off": the mean distance to one in % of the height, capped at `cap`,
+    "run": the longest unbroken share that is on}."""
+    p = resampled(line, 80)
+    tan = np.gradient(p, axis=0)
+    tan /= np.linalg.norm(tan, axis=1)[:, None]
+    S = np.asarray(segments, float).reshape(-1, 4)
+    if not len(S):
+        return {"on": 0.0, "off": 100 * cap, "run": 0.0}
+    a, d = S[:, :2], S[:, 2:] - S[:, :2]
+    length = np.maximum(np.linalg.norm(d, axis=1), 1e-9)
+    u = d / length[:, None]
+    dist = np.empty(len(p))
+    for i, (q, t) in enumerate(zip(p, tan)):
+        ok = np.abs(u @ t) >= math.cos(math.radians(turn))
+        if not ok.any():
+            dist[i] = np.inf
+            continue
+        s = np.clip(((q - a[ok]) * u[ok]).sum(1), 0, length[ok])
+        dist[i] = np.linalg.norm(a[ok] + s[:, None] * u[ok] - q, axis=1).min()
+    on = dist <= near * height
+    run = best = 0
+    for flag in on:
+        run = run + 1 if flag else 0
+        best = max(best, run)
+    return {"on": round(float(on.mean()), 3), "off": round(float(100 * np.minimum(dist / height, cap).mean()), 2), "run": round(best / len(on), 3)}
+
+
+# --- fields ----------------------------------------------------------------------------------------------------------
+
+
 def numbers(text, count, what):
     """'1, 2.5, 3' as `count` finite floats; ReferenceFitError names `what`."""
     try:
@@ -359,4 +536,30 @@ def points(text, size, what):
         if name in out:
             raise ReferenceFitError(f"{what} names {name!r} twice")
         out[name] = numbers(values, size, f"{what} point {name!r}:")
+    return out
+
+
+def polyline(text, what):
+    """'u,v u,v ...' as an (n, 2) array of two or more different points; ReferenceFitError names `what`."""
+    line = np.array([numbers(piece, 2, f"{what} point") for piece in text.split()], float).reshape(-1, 2)
+    if len(line) < 2 or not np.ptp(line, axis=0).max() > 0:
+        raise ReferenceFitError(f"{what} is {len(line)} points of no length; a traced line is two or more, 'u,v u,v ...'")
+    return line
+
+
+def polylines(text, what):
+    """'tag: u,v u,v ...; tag: ...' as {tag: polyline}; a tag given twice is refused."""
+    out = {}
+    for entry in (piece.strip() for piece in text.split(";")):
+        if not entry:
+            continue
+        tag, colon, line = entry.partition(":")
+        tag = tag.strip()
+        if not colon or not tag:
+            raise ReferenceFitError(f"{what} entry {entry[:40]!r} has no tag; it is 'tag: u,v u,v ...'")
+        if tag in out:
+            raise ReferenceFitError(f"{what} names {tag!r} twice")
+        out[tag] = polyline(line, f"{what} line {tag!r}")
+    if not out:
+        raise ReferenceFitError(f"{what} holds no line; it is 'tag: u,v u,v ...; tag: ...'")
     return out

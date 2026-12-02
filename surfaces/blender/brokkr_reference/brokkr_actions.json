@@ -80,6 +80,128 @@
           "doc": "pixels across the frame the box becomes when camera_name is given"
         }
       ]
+    },
+    {
+      "name": "brokkr_reference.lift_pair",
+      "doc": "Lift two traced lines that are one crease and its mirror image, on a part symmetric about its frame's x = 0, through a camera into the frame. The result is the crease, the cage column whose level-1 crease is built through it, the counts of ambiguous and unmatched points, and how far the built crease draws from each line (docs/reference.md).",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "camera_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "the camera object the view is seen through (solve_camera stands one)"
+        },
+        {
+          "name": "box",
+          "type": "string",
+          "maxLength": 120,
+          "doc": "u0,v0,u1,v1: the camera's frame on the image, in the pixels the lines were traced in; absent is the render's own frame from 0,0"
+        },
+        {
+          "name": "frame_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "an object whose matrix_world is the part's frame; its x = 0 is the mirror plane"
+        },
+        {
+          "name": "line_a",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 4000,
+          "doc": "u,v u,v ... the crease as traced on one side, pixels, v down"
+        },
+        {
+          "name": "line_b",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 4000,
+          "doc": "u,v u,v ... its mirror image as traced on the other side"
+        },
+        {
+          "name": "samples",
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 200,
+          "default": 24,
+          "doc": "points lifted, evenly along line_a"
+        },
+        {
+          "name": "extend",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.2,
+          "doc": "line_b is run on straight past its ends by this share of its length, to find mirrors for the ends of line_a"
+        },
+        {
+          "name": "curve_name",
+          "type": "string",
+          "maxLength": 63,
+          "doc": "a curve object to create or update along the crease on line_a's side, parented to the frame; absent draws none"
+        }
+      ]
+    },
+    {
+      "name": "brokkr_reference.flow_score",
+      "doc": "Score traced lines against the edges a camera sees on the evaluated build (creases, contours and open borders, unhidden): per line, the share with a built edge running along it (on), the mean distance to one in % of height (off) and the longest unbroken share (run); and the count of edges by kind (docs/reference.md).",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "camera_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "the camera object the view is seen through (solve_camera stands one)"
+        },
+        {
+          "name": "box",
+          "type": "string",
+          "maxLength": 120,
+          "doc": "u0,v0,u1,v1: the camera's frame on the image, in the pixels the lines were traced in; absent is the render's own frame from 0,0"
+        },
+        {
+          "name": "height",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000,
+          "default": 0,
+          "doc": "the figure's height in those pixels: an edge within 1% of it is near; 0 is the box's height"
+        },
+        {
+          "name": "lines",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 12000,
+          "doc": "tag: u,v u,v ...; tag: u,v u,v ... the traced lines"
+        },
+        {
+          "name": "objects",
+          "type": "string",
+          "maxLength": 4000,
+          "doc": "mesh objects whose edges are read, name; name; ... absent is every mesh the render shows"
+        },
+        {
+          "name": "angle",
+          "type": "number",
+          "minimum": 1,
+          "maximum": 179,
+          "default": 18,
+          "doc": "degrees between two faces' normals past which their edge is a crease"
+        }
+      ]
     }
   ]
 }
