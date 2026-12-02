@@ -1,9 +1,29 @@
 """Experiment helpers for armor-shell mechs over brokkr_kitbash. Runs inside a background Blender with private
-BLENDER_USER_* directories. Nothing here is a Brokkr action; the follow-ups name what should become one.
+BLENDER_USER_* directories. Nothing here is a Brokkr action yet; this is where the action shapes are being found.
 
 Conventions: a kit part's frame is its own (limbs run along +z, +y is front, x is the pin axis). Armor shells,
-their cutters, ribs, standoffs and longerons are authored in the frame of the kit part that carries them and
-parented to it with identity matrices, so they follow any pose. Hoses are routed in the world, after posing.
+their cutters, fittings, ribs, standoffs and longerons are authored in the frame of the kit part that carries
+them (the host) and parented to it with identity matrices, so they follow any pose. Hoses are routed in the
+world, after posing. Every helper is deterministic: same arguments, same scene, same result.
+
+Helpers that have held up across six mechs, and what Brokkr would need to make each an action:
+
+  shell / recess / slab_cut / finish   cut an armor cage where a ray meets it; the recess floor comes back as a
+      frame. Needs: boolean on a mesh that is not a kit part; a cut's floor stored as a named frame on the object
+      (today SHELLS, a Python dict that dies with the process, owns the uncut surface and the pending cutters).
+  ribs                                 ribs, lightening holes, standoff posts and longerons from sections of the
+      subdivided shell. Needs: the same uncut-surface owner; a way to say where inside is without a caller's point.
+  bolt_row / rail / stencil            fittings set on the surface by rays. Needs: nothing new but the surface owner.
+  seat_loose / seat_on                 core.mate onto any frame. Needs: attach to a non-kit host and across kits.
+  best_roll / aim_roll / plant / level_foot   pose by search over one roll. Needs: attach able to re-roll an
+      attached part (each trial is a detach and an attach), or a pose solver in core.
+  joint_ram / ram_between              a ram sized and rolled to span two pins, on the seat pair that clears the
+      hinge. Needs: a clearance report (does a part's line pass through another part) and the re-roll above.
+  Geo.sweep / beam / truss / gusset    structural sections. Needs: an extrude shape in the kit format.
+  hose / hose_bundle                   Bezier hoses between frames. Needs: hose-port sockets, clamps, avoidance.
+  stage / shot / turntable / gpu       a cyclorama, a light rig that turns with the camera, a camera distance
+      fitted to the bounding sphere. Needs: turntable_recipe.py to fit its radius the same way, and a GPU choice
+      made per session (it lives in preferences, not in the .blend).
 """
 import json
 import math
@@ -167,7 +187,8 @@ def _signed_angle(axis, a, b):
 
 
 def level_foot(foot, down=Vector((0, 0, -1)), bias=0.0):
-    """Turn a foot about its ankle pin until its sole faces `down`."""
+    """Turn an attached foot about its ankle pin until its sole (its own +z) faces `down`, plus `bias` degrees.
+    Analytic: the signed angle about the pin, both signs tried. Returns the roll it left the foot at."""
     update()
     best = None
     axis = (foot.matrix_world.to_3x3() @ Vector((1, 0, 0))).normalized()
@@ -191,7 +212,12 @@ def lug_on(name, parent, parent_socket, bore_r, height=None, width=None, roll=0.
 
 
 def ram_between(name, lug_a, lug_b, bore_r, body_fraction=0.6):
-    """A ram pinned in lug_a's clevis whose rod eye is driven to lug_b's pin; closed with `close` when it meets."""
+    """A ram pinned in lug_a's clevis whose rod eye is driven to lug_b's pin.
+    Contract: the two lugs' pins must be parallel and their clevises on one plane (the off-plane distance is
+    printed). The far lug is turned half round if its clevis faces the other way. The ram's body takes
+    `body_fraction` of the free span and its extension the rest; its roll is found from the signed angle about the
+    pin and both signs are tried. Ends with brokkr_kitbash.close, and prints whether the loop closed. Returns the
+    ram, or None, placing nothing, when the pins stand closer than the ram closed plus 0.1 m or beyond its reach."""
     a, b = sockets(lug_a)["pivot"], sockets(lug_b)["pivot"]
     if a.col[2].xyz.dot(b.col[2].xyz) < 0:      # the two clevises face opposite ways along the pin: turn the far one half round
         reroll(lug_b, float(lug_b["kit_roll"]) + 180.0)
