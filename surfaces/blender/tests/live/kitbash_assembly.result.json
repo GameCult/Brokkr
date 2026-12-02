@@ -2,7 +2,7 @@
  "blender": "5.3.0",
  "checks": [
   {
-   "name": "the nine kitbash rows load as host actions with no errors",
+   "name": "the twelve kitbash rows load as host actions with no errors",
    "ok": true,
    "detail": null
   },
