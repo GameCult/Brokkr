@@ -118,16 +118,16 @@
   },
   {
    "name": "portal",
-   "doc": "Portal frame in the xz plane: one I section up a leg, across and down the other, mitred at both corners. Its flanges face +y and -y.",
+   "doc": "Portal frame in the xz plane: one I section up a leg, across and down the other, mitred at both corners. Its web stands in the frame's plane; its flanges run across y on the inside and the outside of the frame.",
    "params": [
     {"name": "width", "type": "number", "min": 0.5, "max": 4.0, "default": 1.2, "doc": "leg axis to leg axis (x)"},
     {"name": "height", "type": "number", "min": 0.4, "max": 3.0, "default": 0.9, "doc": "feet to the beam's axis (z)"},
-    {"name": "w", "type": "number", "min": 0.04, "max": 0.3, "default": 0.1, "doc": "section width, in the frame's plane"},
-    {"name": "h", "type": "number", "min": 0.04, "max": 0.3, "default": 0.1, "doc": "section height (y)"},
+    {"name": "w", "type": "number", "min": 0.04, "max": 0.3, "default": 0.1, "doc": "flange width, across the frame's plane (y)"},
+    {"name": "h", "type": "number", "min": 0.04, "max": 0.3, "default": 0.1, "doc": "section height, flange to flange in the frame's plane"},
     {"name": "t", "type": "number", "min": 0.004, "max": 0.04, "default": 0.01, "doc": "wall thickness; held under 0.45 of the smaller of w and h"}
    ],
    "shapes": [
-    {"shape": "extrude", "section": "I", "w": "w", "h": "h", "t": "min(t,0.45*min(w,h))", "path": [["-width/2", 0, 0], ["-width/2", 0, "height"], ["width/2", 0, "height"], ["width/2", 0, 0]], "up": [0, 1, 0]}
+    {"shape": "extrude", "section": "I", "w": "w", "h": "h", "t": "min(t,0.45*min(w,h))", "path": [["-width/2", 0, 0], ["-width/2", 0, "height"], ["width/2", 0, "height"], ["width/2", 0, 0]], "up": [[1, 0, 0], [1, 0, -1], [-1, 0, -1], [-1, 0, 0]]}
    ],
    "sockets": [
     {"name": "foot_a", "type": "mount", "size": "min(w,h)", "at": ["-width/2", 0, 0], "z": "-z", "y": "+y"},

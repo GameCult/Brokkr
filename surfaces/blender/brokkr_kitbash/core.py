@@ -250,7 +250,13 @@ def _shape(shape: Any, names, where: str, inside_repeat: bool = False) -> dict:
         if not isinstance(path, list) or not least <= len(path) <= PATH:
             raise KitError(f"{where} path must be an array of {least} to {PATH} [x, y, z] points{' (it is a loop)' if made['loop'] else ''}")
         made["path"] = [_vector(point, names, f"{where} path[{i}]") for i, point in enumerate(path)]
-        made["up"] = _vector(shape["up"], names, f"{where} up")
+        ups = shape["up"]
+        if isinstance(ups, list) and ups and all(isinstance(up, list) for up in ups):  # one up for each path point
+            if len(ups) != len(path):
+                raise KitError(f"{where} up lists {len(ups)} vectors for a path of {len(path)} points: give one [x, y, z] or one for each point")
+            made["up"] = [_vector(up, names, f"{where} up[{i}]") for i, up in enumerate(ups)]
+        else:
+            made["up"] = [_vector(ups, names, f"{where} up")]
         return made
     for key in ("loop", "smooth"):
         if not isinstance(shape.get(key, False), bool):
@@ -572,12 +578,13 @@ def _box(shape: dict, env):
 def _extrude(shape: dict, env):
     """A PROFILES section swept along the path: profile and sweep own the geometry (the outline's x is up cross the
     path's tangent, its y is up taken off the tangent, the joints are mitred), and what either refuses is refused
-    here under the shape's name. Every face is flat."""
+    here under the shape's name. `up` is one vector for the whole path or one for each point, as sweep takes them.
+    Every face is flat."""
     size = [shape[key].value(env) for key in ("w", "h", "t")]
     path = [[e.value(env) for e in point] for point in shape["path"]]
-    up = [e.value(env) for e in shape["up"]]
+    ups = [[e.value(env) for e in up] for up in shape["up"]]
     try:
-        swept = sweep(path, profile(shape["section"], *size), up, shape["loop"])
+        swept = sweep(path, profile(shape["section"], *size), ups[0] if len(ups) == 1 else ups, shape["loop"])
     except KitError as error:
         raise KitError(f"{shape['where']}: {error}") from None
     return swept.V, swept.faces, swept.counts, swept.smooth, NO_SHARP
