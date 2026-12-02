@@ -50,12 +50,14 @@ object rewrites the mesh in place, leaving the object, its cutters, ribs, Boolea
 evaluates nothing: Blender's own update after the action evaluates the plate once.
 
 hose routes a bundle of hoses between two sockets. route.py owns the path (legs searched on a voxel grid of the
-scene's clearance, pulled taut, sagged a little, filleted, verified, and turned through the rolls of the one pin it may
-cross) and core.sweep owns every tube, ferrule and clamp. A hose is a bake of the scene at the call: posing or moving a
+scene's clearance and pulled taut, which is a seed; refined in continuous space where its corners lack straight, sagged a
+little, filleted, verified, and turned through the rolls of the one pin it may cross; other grid origins and half the
+step are searched before a route is refused) and core.sweep owns every tube, ferrule and clamp. A hose is a bake of the scene at the call: posing or moving a
 part leaves it stale until hose runs again on its name. It is one object: where it crosses a pin it is meant to be
 skinned between the bones on either side, and this package writes no weights. kit_hose on it is the request, kept as
 a record: hose is its one writer, and the one thing read back from it is which two parts a hose joins, by a later hose
-that crosses the same pin (it bends with the pin, so it is measured as an obstacle where it stands and not across the rolls).
+that crosses the same pin (it bends with the pin, so it is measured as an obstacle where it stands and not across the rolls:
+follow-up aetheria-release:follow_up:hose-motion-clearance-from-skinning owes that check).
 
 Connections are a tree. A loop (a brace from one branch to another) is closed by a closure: three ID properties
 on the closing part, kit_close_socket, kit_close_to (a pointer to the other part) and kit_close_to_socket. close
@@ -101,6 +103,8 @@ HOSE = "kit_hose"  # on a hose: the request it was routed from, as JSON; its pre
 HOSE_CLAMPS = 8  # clamps in one hose: each is one more leg to search
 HOSE_VOXELS = 2 ** 19  # voxels of one leg's search box: 1.8 s of capped nearest-face queries at 3.4 us each
 HOSE_MARGIN = 0.25  # metres a leg's search box reaches beyond its two ends: the room a way around an obstacle between them has
+HOSE_OFFSETS = ((0.0, 0.0, 0.0), (0.5, 0.5, 0.5), (0.31, 0.67, 0.13))  # of a step: the grid origins a leg's seed is searched on before a route is refused
+HOSE_FINEST = 0.005  # metres: the least step, and the least a refused step is halved to for one more round of seeds
 HOSE_SEGMENTS = 12  # sides of a hose, a ferrule and a clamp's pad
 ROLL_STEP = 5.0  # degrees between the rolls of a joint's range that hose measures first: the step an assembly's clearance is read at
 ROLL_FINEST = 0.3  # degrees: the half width under which a bin of rolls that falls short is refused instead of halved (5 degrees halved 4 times)
@@ -1489,42 +1493,45 @@ class BROKKR_KITBASH_OT_hose(PolishOperator):
         rest, moved, through = self.trees(start["depsgraph"], hose, pin and pin["child"], kits)
         reach = need + 2.0 * floor + self.step
         roomy = route.BEND * floor  # room beyond need a leg is searched with: what the arc of a quarter turn at the floor takes
-        occupied = self.reader((rest, moved, through), need + roomy + route.REACH * self.step)
         far, far_rest, far_moved = self.reader((rest, moved, through), reach), self.reader((rest,), reach), self.reader((moved,), reach)
-        room = lambda a, b: route.room(a, b, far, need)  # noqa: E731
         exempt = max(lead, need)  # a bundle wider than its lead stands on its own port's face that far
         stand = sizes["envelope"] + self.clearance + r  # a clamped bundle's centre line above the socket's face: its pad is one radius thick
-        held = 2.0 * 2.0 * r + floor
+        ends = [port["matrix"][:3, 3] + port["matrix"][:3, 2] * (lead + floor) for port in (start, end)]  # a leg starts where the first bend has its floor's length of straight behind it
+        stops = [("clamp", f"clamps[{index}]", clamp["matrix"][:3, 3] + clamp["matrix"][:3, 2] * stand, clamp["matrix"][:3, 1]) for index, clamp in enumerate(clamps)]
+        if pin is not None:
+            stops.insert(pin["before"], ("pin", "the pin", pin["point"], None))
+        sized = {"need": need, "floor": floor, "lead": lead, "exempt": exempt, "roomy": roomy, "held": 2.0 * 2.0 * r + floor, "kept": 4.0 * 2.0 * r,  # a clamp keeps 2 outside diameters of straight each side of its point
+                 "far": far, "far_rest": far_rest, "far_moved": far_moved, "room": lambda a, b: route.room(a, b, far, need), "pin": pin, "joint": joint}
+        steps = [self.step] + [self.step / 2.0] * (self.step / 2.0 >= HOSE_FINEST)
+        shaped, tried, blocked = None, [], None
         try:
-            ends = [port["matrix"][:3, 3] + port["matrix"][:3, 2] * (lead + floor) for port in (start, end)]  # a leg starts where the first bend has its floor's length of straight behind it
-            stops = [("clamp", f"clamps[{index}]", clamp["matrix"][:3, 3] + clamp["matrix"][:3, 2] * stand, clamp["matrix"][:3, 1]) for index, clamp in enumerate(clamps)]
-            if pin is not None:
-                stops.insert(pin["before"], ("pin", "the pin", pin["point"], None))
-            legs, at, came = [], ends[0], "start"
-            for kind, label, point, y in stops + [("end", "end", ends[1], None)]:
-                into, out = point, point
-                if kind == "clamp":
-                    into, out = sorted((point - y * held, point + y * held), key=lambda p: float(np.linalg.norm(p - at)))
-                name = f"leg {len(legs) + 1} ({came} to {label})"
-                for pad in (roomy, 0.0):  # with room for its bends where a way with that room exists; a clamp stands nearer its seat than that
+            for step in steps:  # a seed's vertices follow its lattice: a route is refused only after other lattices gave their seeds
+                occupied = self.reader((rest, moved, through), need + roomy + route.REACH * step)
+                for offset in HOSE_OFFSETS:
                     try:
-                        pulled, voxels = route.leg(at, into, occupied, far, need, self.step, HOSE_MARGIN, HOSE_VOXELS, name, pad)
+                        points, kinds, voxels = self.seed(start, end, ends, stops, occupied, step, offset, sized)
+                        shaped = (*self.routed(points, kinds, sized), voxels, {"step": round(step, 6), "offset": list(offset)})
                         break
-                    except route.RouteError:
-                        if pad <= 0.0:
-                            raise
-                legs.append((pulled, voxels, kind, out))
-                at, came = out, label
-            shaped, refusals = None, []
-            for depth in dict.fromkeys((self.sag * 2.0 * r, 0.0)):  # slack yields to clearance: a route the sag breaks is made taut
-                try:
-                    shaped = self.shaped(legs, start, end, depth, room, far, far_rest, far_moved, pin, joint, need, floor, lead, exempt, 4.0 * 2.0 * r)  # a clamp keeps 2 outside diameters of straight each side of its point
+                    except route.Blocked as error:  # where a waypoint stands: no other seed lifts it
+                        blocked = str(error)
+                        break
+                    except route.RouteError as error:
+                        tried.append(str(error))
+                if shaped is not None or blocked is not None:
                     break
-                except route.RouteError as error:
-                    refusals.append(("sagged" if depth > 0.0 else "taut", str(error)))
-            if shaped is None:  # both attempts are named: the taut one is the one sag 0 would make
-                raise route.RouteError(refusals[0][1] if len({text for _, text in refusals}) == 1 else "; ".join(f"{how}: {text}" for how, text in refusals))
-            curve, made, sagged, least, swing = shaped
+            if shaped is None:
+                for what, port, towards in (("start", start, stops[0][2] if stops else ends[1]), ("end", end, stops[-1][2] if stops else ends[0])):
+                    tip, out = port["matrix"][:3, 3] + port["matrix"][:3, 2] * lead, port["matrix"][:3, 2]
+                    if (lead >= need and np.linalg.norm(towards - tip) > 2.0 * floor and float(far(tip[None])[0]) >= need - route.HELD
+                            and not route.leaves(tip, out, floor, far, need)):
+                        raise route.RouteError(f"the bundle is too stiff to leave its {what}: from the end of its lead at {route.spot(tip)} no curve that bends at the floor radius {floor:.4g} m or wider "
+                                               f"keeps {need:.4g} m from what stands within {2.0 * floor:.4g} m of it (a lower bend, thinner hoses, or more room before the port)")
+                if blocked is not None:
+                    raise route.RouteError(blocked)
+                origins = ", ".join("(" + ", ".join(f"{v:g}" for v in offset) + ")" for offset in HOSE_OFFSETS)
+                raise route.RouteError(f"the search found no route: it tried step{'s' if len(steps) > 1 else ''} {' and '.join(f'{step:g}' for step in steps)}, each on grid origins {origins} of a step, "
+                                       f"and refined each seed in continuous space; this does not show that no route exists. The first refusal: {tried[0]}")
+            curve, made, sagged, least, swing, refined, voxels, seeded = shaped
             built = self.built(curve, start, clamps, stand, r, sizes["spread"], half_width)
         except route.RouteError as error:
             raise Refused(f"{error}; nothing changed.") from None
@@ -1550,7 +1557,7 @@ class BROKKR_KITBASH_OT_hose(PolishOperator):
         report = {"object": hose.name, "rebuilt": rebuilt, "hoses": self.count, "length": round(float(np.linalg.norm(np.diff(curve, axis=0), axis=1).sum()), 6),
                   "lengthChange": None if swing is None else round(swing["lengthChange"], 6), "floor": round(floor, 6),
                   "clearance": None if not math.isfinite(least) else round(least - sizes["envelope"], 6), "capped": round(reach - sizes["envelope"], 6),
-                  "voxels": [voxels for _, voxels, _, _ in legs], "sag": [round(drop, 6) for drop in sagged],
+                  "voxels": voxels, "seed": {**seeded, "refined": refined}, "sag": [round(drop, 6) for drop in sagged],
                   "rolls": None if swing is None else swing["rolls"], "worstRoll": None if swing is None else swing["worstRoll"],
                   "worstClearance": None if swing is None or not math.isfinite(swing["least"]) else round(swing["least"] - sizes["envelope"], 6), **measured(mesh)}
         report["radii"] = {"least": round(float(radii.min()), 6) if len(radii) else None}
@@ -1677,35 +1684,102 @@ class BROKKR_KITBASH_OT_hose(PolishOperator):
             return out
         return distance
 
-    def shaped(self, legs, start, end, depth, room, far, far_rest, far_moved, pin, joint, need, floor, lead, exempt, kept):
+    @staticmethod
+    def seed(start, end, ends, stops, occupied, step, offset, sized):
+        """(points, kinds, the voxels each leg searched) of one seed: every leg searched on the grid of `step` at
+        `offset` and pulled (route.leg), joined port to port. A point's kind says what holds it: "P" a port, "E" the
+        end of a fitting's straight, "I" and "O" where the hose comes onto and leaves a clamp's straight, "J" the
+        pin point; None is a vertex the search put there, which a refinement may move."""
+        points, kinds, voxels, at, came = [start["matrix"][:3, 3]], ["P"], [], ends[0], "start"
+        for kind, label, point, y in stops + [("end", "end", ends[1], None)]:
+            into, out = point, point
+            if kind == "clamp":
+                into, out = sorted((point - y * sized["held"], point + y * sized["held"]), key=lambda p: float(np.linalg.norm(p - at)))
+            name = f"leg {len(voxels) + 1} ({came} to {label})"
+            for pad in (sized["roomy"], 0.0):  # with room for its bends where a way with that room exists; a clamp stands nearer its seat than that
+                try:
+                    pulled, searched = route.leg(at, into, occupied, sized["far"], sized["need"], step, HOSE_MARGIN, HOSE_VOXELS, name, pad, offset)
+                    break
+                except route.Blocked:
+                    raise
+                except route.RouteError:
+                    if pad <= 0.0:
+                        raise
+            if kinds[-1] != "J":  # a leg from the pin point starts on the point the last one ended on
+                points.append(pulled[0])
+                kinds.append("E" if came == "start" else "O")
+            points += list(pulled[1:])
+            kinds += [None] * (len(pulled) - 2) + [{"pin": "J", "clamp": "I", "end": "E"}[kind]]
+            voxels.append(searched)
+            at, came = out, label
+        return np.array(points + [end["matrix"][:3, 3]]), kinds + ["P"], voxels
+
+    @staticmethod
+    def straights(points, kinds, sized):
+        """(keep, centred, least) for route's fillet and strain: a clamp's straight keeps its length in its middle,
+        and the corner at the pin holds the tangent its sharpest turn of the joint's range takes at the floor."""
+        clamped = np.array([a == "I" and b == "O" for a, b in zip(kinds, kinds[1:])])
+        least, pin = np.zeros(len(points) - 2), sized["pin"]
+        if pin is not None:
+            j = kinds.index("J")
+            before, after = points[j] - points[j - 1], points[j + 1] - points[j]
+            if min(np.linalg.norm(before), np.linalg.norm(after)) > 1e-9:
+                before, after = before / np.linalg.norm(before), after / np.linalg.norm(after)
+                if pin["child_first"]:  # read from the parent's side, as route.passes turns it
+                    before, after = -after, -before
+                low, high = (v - pin["current"] for v in sized["joint"]["range"])
+                least[j - 1] = sized["floor"] * math.tan(min(route.sharpest_turn(before, after, pin["axis"], low, high), route.STIFF) / 2.0)
+        return np.where(clamped, sized["kept"], 0.0), clamped, least
+
+    def routed(self, points, kinds, sized):
+        """(curve, its fillet, sags, least distance, passes, whether the seed was refined) of one seed: shaped as it
+        is, sagged and then taut (slack yields to clearance); and where that is refused, refined in continuous space
+        (route.relax: until every segment has the straight its corners' tangents take at the floor, each moved
+        segment proven clear with the room a leg is pulled with) and shaped again. Refuses with what each shaping
+        was refused for, by name."""
+        fixed = np.array([point for point, kind in zip(points, kinds) if kind is not None])
+        padded = lambda p: np.asarray(sized["far"](p)) - np.minimum(sized["roomy"], 0.5 * np.linalg.norm(np.asarray(p)[:, None] - fixed[None], axis=2).min(axis=1))  # noqa: E731
+        refusals = []
+        for refined in (False, True):
+            if refined:
+                moved, tags = route.relax(points, kinds, lambda p, g: route.strain(p, sized["floor"], sized["lead"], *self.straights(p, g, sized)),
+                                          lambda a, b: route.clear(a, b, padded, sized["need"], 1.5), sized["floor"])
+                if len(moved) == len(points) and np.allclose(moved, points, atol=1e-12):
+                    break
+                points, kinds = moved, tags
+            for depth in dict.fromkeys((self.sag * 2.0 * self.radius, 0.0)):
+                try:
+                    return (*self.shaped(points, kinds, depth, sized), refined)
+                except route.RouteError as error:
+                    refusals.append((("sagged" if depth > 0.0 else "taut") + (", refined" if refined else ""), str(error)))
+        raise route.RouteError(refusals[0][1] if len({text for _, text in refusals}) == 1 else "; ".join(f"{how}: {text}" for how, text in refusals))
+
+    def shaped(self, points, kinds, depth, sized):
         """(curve, its fillet, the metres each leg sagged, the least distance outside the leads, the joint's passes or
-        None) of the legs joined at one sag depth: one polyline from port to port, one fillet, one verification, and
-        with a pin its whole range: the rolls from the range's low to its high every ROLL_STEP degrees, each answering
-        for the rolls about it, and more between them where one falls short (route.passes)."""
-        points, keep, centred, sagged, j, last = [start["matrix"][:3, 3]], [], [], [], None, None
-        for pulled, _, kind, _ in legs:
-            hung, drop = route.sag(pulled, depth, room)
-            sagged.append(drop)
-            hung = hung[1:] if last == "pin" else hung  # a leg from the pin point starts on the point the last one ended on
-            points += list(hung)
-            keep += [kept if last == "clamp" else 0.0] + [0.0] * (len(hung) - 1)  # a leg from a clamp starts at the far end of the clamp's straight
-            centred += [last == "clamp"] + [False] * (len(hung) - 1)
-            if kind == "pin":
-                j = len(points) - 1
-            last = kind
-        points.append(end["matrix"][:3, 3])
-        keep.append(0.0)
-        centred.append(False)
-        points = np.array(points)
-        made = route.fillet(points, room, floor, lead, keep, centred)
-        least = route.verify(made.curve, far, need, exempt)
+        None) of a polyline at one sag depth: each leg sagged (the runs between held points, but a fitting's straight
+        and a clamp's), one fillet, one verification, and with a pin its whole range: the rolls from the range's low
+        to its high every ROLL_STEP degrees, each answering for the rolls about it, and more between them where one
+        falls short (route.passes)."""
+        hung, tags, sagged = [points[0]], [kinds[0]], []
+        held = [index for index, kind in enumerate(kinds) if kind is not None]
+        for a, b in zip(held, held[1:]):
+            run = points[a:b + 1]
+            if (kinds[a], kinds[b]) not in (("P", "E"), ("E", "P"), ("I", "O")):
+                run, drop = route.sag(run, depth, sized["room"])
+                sagged.append(drop)
+            hung += list(run[1:])
+            tags += [None] * (len(run) - 2) + [kinds[b]]
+        points, pin = np.array(hung), sized["pin"]
+        keep, centred, least = self.straights(points, tags, sized)
+        made = route.fillet(points, sized["room"], sized["floor"], sized["lead"], keep, centred, least)
+        clearance = route.verify(made.curve, sized["far"], sized["need"], sized["exempt"])
         swing = None
         if pin is not None:
-            order = slice(None, None, -1) if pin["child_first"] else slice(None)  # passes reads a polyline from the parent's side
+            j, order = tags.index("J"), slice(None, None, -1) if pin["child_first"] else slice(None)  # passes reads a polyline from the parent's side
             swing = route.passes(points[order], made.t[order], (len(points) - 1 - j) if pin["child_first"] else j, pin["origin"], pin["axis"],
-                                 route.rolls_of(joint["range"][0], joint["range"][1], ROLL_STEP), ROLL_FINEST, pin["current"], far_rest, far_moved, need, floor, exempt,
-                                 keep=np.array(keep)[order])
-        return made.curve, made, sagged, least, swing
+                                 route.rolls_of(sized["joint"]["range"][0], sized["joint"]["range"][1], ROLL_STEP), ROLL_FINEST, pin["current"], sized["far_rest"], sized["far_moved"],
+                                 sized["need"], sized["floor"], sized["exempt"], keep=keep[order])
+        return made.curve, made, sagged, clearance, swing
 
     def built(self, curve, start, clamps, stand, r, spread, half_width):
         """The mesh, in world space: each hose swept along the curve offset across the bundle, two ferrule collars at

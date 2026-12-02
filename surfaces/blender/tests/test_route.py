@@ -224,12 +224,79 @@ class FilletTests(unittest.TestCase):
             route.verify(free.curve, distance, 0.05, 0.0)
 
     def test_a_corner_under_the_floor_is_refused_by_name(self):
-        with self.assertRaisesRegex(route.RouteError, r"^corner 1 at \[1, 0, 0\] turns 90\.0 degrees and gets a bend of radius 0\.15 m, under the floor 0\.5: the bundle is too stiff for this route: "
+        with self.assertRaisesRegex(route.RouteError, r"^corner 1 at \[1, 0, 0\] turns 90\.0 degrees and gets a bend of radius 0\.15 m, under the floor 0\.5: "
                                                       r"the corner's segments leave 0\.3 m of straight for the 0\.5 m its tangent takes at the floor"):
             route.fillet(self.ZIGZAG, None, 0.5, 0.2)
         with self.assertRaisesRegex(route.RouteError, r"^corner 1 at \[0, 0, 0\] turns 90\.0 degrees and gets a bend of radius 0(\.00\d+)? m, under the floor 0\.05: the route passes too near an obstacle to bend here: "
                                                       r"its segments stand 0(\.00\d+)? m clear beyond what the bundle needs and the arc at the floor takes 0\.01464 "):
             route.fillet(np.array([[-1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]]), room_of(ball([-0.05, 0.05, 0.0], 0.02), 0.05), 0.05, 0.0)  # a ball in the corner
+
+    def test_a_corner_keeps_its_floor_s_tangent_before_its_neighbour_gets_more(self):
+        """bend-room-searched. Two corners on a 0.5 segment ask 0.5 and 0.25 of it and need 0.22 each at the floor:
+        each keeps its need and the 0.06 left is shared by what each asked beyond it. Mutant T1 (shared in proportion
+        to what each asked, floor = 0 in tangents): the second corner gets 0.167 and the polyline is refused."""
+        points = np.array([[0.0, 0.0, 0.0], [3.0, 0.0, 0.0], [3.0, 0.5, 0.0], [3.25, 0.5, 0.0]])
+        made = route.fillet(points, None, 0.22, 0.0)
+        self.assertAlmostEqual(float(made.t.sum()), 0.5, places=12)
+        self.assertAlmostEqual(float((made.t[0] - 0.22) / (made.t[1] - 0.22)), 0.28 / 0.03, places=9)
+        self.assertAlmostEqual(float(route.tangents(points, None, 0.0)[1]), 0.5 / 3.0, places=12)  # the share a corner got before its need counted
+        self.assertEqual(float(route.strain(points, 0.22, 0.0).sum()), 0.0)
+        self.assertAlmostEqual(float(route.strain(points, 0.3, 0.0)[1]), 0.1, places=12)
+        self.assertAlmostEqual(float(route.strain(points, 0.3, 0.0, keep=[0.0, 0.1, 0.0], centred=[False, True, False])[1]), 0.2, places=12)
+        held = route.fillet(points, None, 0.1, 0.0, least=[0.4, 0.0])  # a corner that will turn further holds the tangent that takes
+        self.assertAlmostEqual(float(held.t[0]), 0.4, places=12)
+        self.assertAlmostEqual(float(held.t[1]), 0.1, places=12)
+
+    def test_a_seed_without_the_straight_for_its_bends_is_refined_where_the_oracle_allows(self):
+        """bend-room-searched. A seed's vertex stands 0.18 from a held corner and their two tangents at the floor take
+        0.25; a ball closes the straight way past it. relax moves the vertex until every segment has its straight,
+        each moved segment proven clear. Mutant X1 (relax returns its seed): strain stays and fillet refuses."""
+        distance, need, floor = ball([1.0, 0.7, 0.0], 0.05), 0.05, 0.3
+        seed, tags = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.15, 0.1, 0.0], [1.15, 1.5, 0.0]]), ["P", "E", None, "P"]
+        self.assertFalse(route.clear(seed[1], seed[3], distance, need))
+        self.assertGreater(float(route.strain(seed, floor, 0.0).sum()), 0.05)
+        with self.assertRaisesRegex(route.RouteError, "under the floor 0.3: it shares a segment with the corner beside it"):
+            route.fillet(seed, room_of(distance, need), floor, 0.0)
+        tried = []
+
+        def sure(a, b):
+            tried.append((a, b))
+            return route.clear(a, b, distance, need)
+        points, kept = route.relax(seed, tags, lambda p, g: route.strain(p, floor, 0.0), sure, floor)
+        self.assertTrue(tried)
+        self.assertEqual(float(route.strain(points, floor, 0.0).sum()), 0.0)
+        self.assertEqual([tag for tag in kept if tag is not None], ["P", "E", "P"])
+        for index in (0, 1, -1):
+            self.assertTrue((points[index] == seed[index]).all())
+        self.assertGreaterEqual(float(distance(np.vstack([dense(p, q, 0.001) for p, q in zip(points[:-1], points[1:])])).min()), need)
+        made = route.fillet(points, room_of(distance, need), floor, 0.0)
+        self.assertGreaterEqual(float(made.radii.min()), floor * (1 - 1e-9))
+        open_points, open_tags = route.relax(seed, tags, lambda p, g: route.strain(p, floor, 0.0), lambda a, b: True, floor)
+        self.assertEqual(open_tags, ["P", "E", "P"])  # with nothing in the way the vertex is dropped
+        same, _ = route.relax(seed, tags, lambda p, g: route.strain(p, floor, 0.0), lambda a, b: False, floor)
+        self.assertTrue((same == seed).all())  # nothing the oracle does not prove is kept
+
+    def test_too_stiff_is_proven_of_a_pocket_and_of_nothing_else(self):
+        """bend-room-searched. A wall 0.08 ahead of a point a hose leaves along x: no curve of radius 0.2 turns
+        aside in the 0.06 its centre line has, and one of radius 0.04 does. Mutant S1 (the balls a curve cannot
+        enter left out of leaves): the stiff bundle is said to leave."""
+        wall = lambda at: (lambda p: at - np.asarray(p)[:, 0])  # noqa: E731
+        origin, ahead = np.zeros(3), np.array([1.0, 0.0, 0.0])
+        self.assertFalse(route.leaves(origin, ahead, 0.2, wall(0.08), 0.02))
+        self.assertTrue(route.leaves(origin, ahead, 0.04, wall(0.08), 0.02))
+        self.assertTrue(route.leaves(origin, ahead, 0.2, wall(0.5), 0.02))
+        slit = lambda p: np.where(np.abs(np.asarray(p)[:, 1]) < 0.03, 1.0, wall(0.08)(p))  # noqa: E731  the wall, open along a slit 0.06 wide straight ahead
+        self.assertTrue(route.leaves(origin, ahead, 0.2, slit, 0.02))
+
+    def test_the_sharpest_turn_of_a_range_is_exact(self):
+        """range-measured-unposed. The turn at a pin over a range of rolls, against the turn at 4001 rolls of it."""
+        rng = np.random.default_rng(7)
+        for low, high in ((-20.0, 20.0), (-170.0, 5.0), (30.0, 31.0), (-360.0, 360.0), (4.0, 4.0)):
+            before, after, axis = (v / np.linalg.norm(v) for v in rng.normal(size=(3, 3)))
+            turns = [math.acos(max(-1.0, min(1.0, float(before @ route.turned(after[None], np.zeros(3), axis, float(roll))[0])))) for roll in np.linspace(low, high, 4001)]
+            found = route.sharpest_turn(before, after, axis, low, high)
+            self.assertGreaterEqual(found, max(turns) - 1e-12)
+            self.assertLess(found - max(turns), 1e-5)
 
     def test_the_floor_is_the_innermost_hose_s(self):
         """Mutant H8 (the floor taken at the centre line): the innermost of three hoses bends tighter than bend

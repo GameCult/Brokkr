@@ -2039,8 +2039,12 @@ class OwnershipTests(unittest.TestCase):
         work = body.split("    @staticmethod")[0]
         first = min(work.index(write) for write in ("clear_geometry()", "bpy.data.meshes.new(", "write_mesh(", ".parent =", "[HOSE] ="))
         self.assertLess(work.rindex("raise Refused("), first)  # every refusal before any write
-        for call in ("route.leg(", "self.shaped(", "self.built(", "self.trees(", "self.crossed(", "self.rows()", "self.frame("):
+        for call in ("self.seed(", "self.routed(", "route.leaves(", "self.built(", "self.trees(", "self.crossed(", "self.rows()", "self.frame("):
             self.assertLess(work.rindex(call), first, call)
+        for write in ("clear_geometry()", "bpy.data.meshes.new(", "write_mesh(", ".parent =", "[HOSE] ="):  # what work calls to seed, refine and shape a route writes nothing
+            self.assertEqual(body.count(write), work.count(write), write)
+        for owner, call in (("seed", "route.leg("), ("routed", "route.relax("), ("routed", "self.shaped(")):
+            self.assertIn(call, body.split(f"    def {owner}(")[1].split("\n    def ")[0], call)
         shaped = body.split("    def shaped(")[1].split("    def built(")[0]
         self.assertLess(shaped.index("route.fillet("), shaped.index("route.verify("))
         self.assertLess(shaped.index("route.verify("), shaped.index("route.passes("))

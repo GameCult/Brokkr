@@ -6,7 +6,12 @@ owns what an obstacle is and may cap the answer. `need` is how far a hose's cent
 obstacle: the bundle's half width plus its clearance.
 
 A leg between two waypoints is searched on a voxel grid of the box around them (grid, wavefront), then pulled taut
-(pull). A voxel is free when it stands need plus half a voxel's diagonal from every obstacle: distance changes by at
+(pull). That polyline is a seed and no more: where its vertices stand follows the grid's lattice, so whether its
+corners have straight enough for their bends does too. relax then moves, drops and adds vertices in continuous
+space until every segment has the straight its corners' tangents take at the floor radius (strain), each move kept
+only if the oracle proves its segments clear; tangents gives every corner its floor's tangent before any corner gets
+more. leaves is the one proof of a bundle too stiff: a curve that bends no tighter than the floor cannot get out of
+what stands about the end of a fitting's lead. A voxel is free when it stands need plus half a voxel's diagonal from every obstacle: distance changes by at
 most the distance moved, so every point of a step between two neighbouring free voxels keeps need. The same bound is
 what every measurement of a line rests on (measure): a reading answers for the piece around it, less half the piece's
 length, and pieces are halved until that proves need, so nothing thinner than the spacing of some samples can stand
@@ -31,6 +36,10 @@ class RouteError(ValueError):
     """A route that cannot be made, in words that name where."""
 
 
+class Blocked(RouteError):
+    """A refusal that rests on where a waypoint stands, not on a search: no other grid lifts it."""
+
+
 NEIGHBOURS = [(i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1) if (i, j, k) != (0, 0, 0)]
 REACH = math.sqrt(3.0) / 2.0  # of a voxel: how far a point of a step between two neighbouring voxels can stand from the nearer one
 STRAIGHT = 1e-9  # radians: a corner that turns less is no corner
@@ -38,6 +47,8 @@ HELD = 1e-9  # metres under need that a reading may stand and hold it
 FINE = 1e-3  # metres: the shortest piece measure halves to; a line must keep need by half of this to be proven
 BEND = 1.0 - math.cos(math.pi / 4.0)  # of a radius: how far the arc of a quarter turn stands from its tangent segments
 ARC = 24  # arc segments a radian of turn
+STIFF = math.radians(170.0)  # a turn past this is priced as this one: its tangent at the floor is already 11 floors long
+AXES = [np.array(v, dtype=np.float64) for v in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]
 
 
 def spot(point) -> str:
@@ -78,6 +89,14 @@ def grid(lo, hi, step: float, distance, need: float, limit: int = 2 ** 19) -> Gr
     return Grid(free=(np.asarray(distance(points)) >= need).reshape(n), lo=lo, step=float(step))
 
 
+def _grow(front: np.ndarray) -> np.ndarray:
+    """The 26 neighbours of a front's voxels, by array shifts."""
+    n, padded, grown = front.shape, np.pad(front, 1), np.zeros(front.shape, dtype=bool)
+    for i, j, k in NEIGHBOURS:
+        grown |= padded[1 + i:1 + i + n[0], 1 + j:1 + j + n[1], 1 + k:1 + k + n[2]]
+    return grown
+
+
 def wavefront(free: np.ndarray, start, goal) -> list:
     """The voxels of a shortest 26-connected way from start to goal through free voxels, both ends included: a
     wavefront grown from the goal by array shifts, then walked down from the start, at each step to the neighbour one
@@ -94,10 +113,7 @@ def wavefront(free: np.ndarray, start, goal) -> list:
     wave = 0
     while waves[start] == unreached and front.any():
         wave += 1
-        padded, grown = np.pad(front, 1), np.zeros(n, dtype=bool)
-        for i, j, k in NEIGHBOURS:
-            grown |= padded[1 + i:1 + i + n[0], 1 + j:1 + j + n[1], 1 + k:1 + k + n[2]]
-        front = grown & free & (waves == unreached)
+        front = _grow(front) & free & (waves == unreached)
         waves[front] = wave
     if waves[start] == unreached:
         raise RouteError("no free way joins its ends: obstacles close every way through its search box")
@@ -184,21 +200,22 @@ def pull(points, distance, need: float, rate: float = 1.0) -> np.ndarray:
     return np.array(kept)
 
 
-def leg(a, b, occupancy, distance, need: float, step: float, margin: float, limit: int, name: str, pad: float = 0.0):
+def leg(a, b, occupancy, distance, need: float, step: float, margin: float, limit: int, name: str, pad: float = 0.0, offset=(0.0, 0.0, 0.0)):
     """(the pulled polyline from a to b, the voxels searched): a grid over the two ends' box plus margin, free where
     `occupancy` reads need plus pad plus REACH of a voxel, a wavefront between the free voxels beside the ends, pulled
     against `distance`. `pad` is room kept beyond need for the bends the leg's corners will get: a line pulled at
     need alone grazes what it wraps, and the corner there has no room for an arc. Within twice pad of an end the pull
-    asks for half the distance from that end instead, since an end stands where it is given. Refuses, naming the
-    leg: an end nearer an obstacle than need, an end with no free voxel in sight beside it, a box over the limit, and
-    no way through."""
+    asks for half the distance from that end instead, since an end stands where it is given. `offset`, in steps along
+    each axis, moves the lattice's origin: the polyline is a seed whose vertices follow the lattice, and another origin
+    gives another seed. Refuses, naming the leg: an end nearer an obstacle than need (Blocked: no grid lifts that), an
+    end with no free voxel in sight beside it, a box over the limit, and no way through."""
     a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
     for label, point in (("start", a), ("end", b)):
         reads = float(np.asarray(distance(point[None]))[0])
         if reads < need - HELD:
-            raise RouteError(f"{name}: its {label} {spot(point)} stands {reads:.4g} m from an obstacle, under the {need:.4g} m the bundle needs")
+            raise Blocked(f"{name}: its {label} {spot(point)} stands {reads:.4g} m from an obstacle, under the {need:.4g} m the bundle needs")
     try:
-        cells = grid(np.minimum(a, b) - margin, np.maximum(a, b) + margin, step, occupancy, need + pad + REACH * step, limit)
+        cells = grid(np.minimum(a, b) - margin - step * np.asarray(offset, dtype=np.float64), np.maximum(a, b) + margin, step, occupancy, need + pad + REACH * step, limit)
     except RouteError as error:
         raise RouteError(f"{name}: {error}") from None
     ends = []
@@ -277,23 +294,131 @@ def _radius(point, before, after, turn: float, cap: float, room) -> float:
     return low
 
 
-def tangents(points, room, lead: float, keep=None, centred=None) -> np.ndarray:
+def _straights(lengths, lead: float, keep, centred):
+    """(free, each, centred) of a polyline's segments: the straight a segment has to give its corners' tangents (its
+    length less what it keeps: `keep`, and `lead` more on the first and last), and what one end of it may take: all of
+    it, or half on a centred segment, whose kept straight stays in its middle."""
+    free = np.maximum(lengths - _kept(len(lengths), lead, keep), 0.0)
+    centred = np.zeros(len(lengths), dtype=bool) if centred is None else np.asarray(centred, dtype=bool)
+    return free, np.where(centred, free / 2.0, free), centred
+
+
+def _floors(turn, floor: float, least) -> np.ndarray:
+    """The tangent length each corner needs: its turn's at the floor radius, and `least` where that is more (a corner
+    that will turn further than it does here: the one at a pin)."""
+    need = floor * np.tan(np.minimum(turn, STIFF) / 2.0)
+    return need if least is None else np.maximum(need, np.asarray(least, dtype=np.float64))
+
+
+def tangents(points, room, lead: float, keep=None, centred=None, floor: float = 0.0, least=None) -> np.ndarray:
     """The tangent length of the arc at each interior point of a polyline (0 where it runs straight on). Each corner
-    first gets the largest radius its room allows (_radius) within the straight its two segments have to give: a
-    segment's length less what it keeps straight (`keep` for each segment, and `lead` more on the first and last), or
-    half of that at each end of a `centred` segment, whose kept straight stays in its middle. Where two corners'
-    tangents overlap on a segment both shrink in proportion until they share it."""
+    first gets the largest radius its room allows (_radius) within the straight its two segments have to give
+    (_straights). Where two corners' tangents overlap on a segment, each keeps what it needs (_floors: its tangent at
+    `floor`, or `least`) and what the segment has beyond that is shared in proportion to what each asked beyond its
+    need; a corner holds its `least` of a segment even where its arc here is shorter. Where the two needs do not fit
+    the segment both shrink in proportion, and fillet refuses the corner."""
     points = np.asarray(points, dtype=np.float64)
     lengths, unit, turn = _turns(points)
-    free = np.maximum(lengths - _kept(len(lengths), lead, keep), 0.0)
-    each = np.where(np.zeros(len(lengths), dtype=bool) if centred is None else np.asarray(centred, dtype=bool), free / 2.0, free)
+    free, each, _ = _straights(lengths, lead, keep, centred)
     t = np.zeros(len(turn))
     for c in np.flatnonzero(turn >= STRAIGHT):
         t[c] = _radius(points[c + 1], unit[c], unit[c + 1], float(turn[c]), float(min(each[c], each[c + 1])), room) * math.tan(turn[c] / 2.0)
-    share = np.ones(len(lengths))
-    both = t[:-1] + t[1:]  # on segment s, between corners s - 1 and s
-    share[1:-1] = np.where(both > free[1:-1], free[1:-1] / np.maximum(both, 1e-300), 1.0)
-    return t * np.minimum(share[:-1], share[1:])
+    need = _floors(turn, floor, least)
+    claim = np.maximum(t, need)
+    held = claim.copy()
+    for s in range(1, len(lengths) - 1):  # segment s, between corners s - 1 and s
+        both, needs = claim[s - 1] + claim[s], need[s - 1] + need[s]
+        if both > free[s]:
+            for c in (s - 1, s):
+                held[c] = min(held[c], need[c] + (claim[c] - need[c]) * (free[s] - needs) / (both - needs) if needs <= free[s] else claim[c] * free[s] / both)
+    return np.minimum(t, held)
+
+
+def strain(points, floor: float, lead: float, keep=None, centred=None, least=None) -> np.ndarray:
+    """For each segment of a polyline, the straight its corners' tangents take at the floor radius beyond what the
+    segment has to give (_straights, _floors); all 0 where every corner has the straight for its bend. What fillet
+    refuses for want of straight, as lengths relax can lower."""
+    lengths, _, turn = _turns(np.asarray(points, dtype=np.float64))
+    free, each, centred = _straights(lengths, lead, keep, centred)
+    need = _floors(turn, floor, least)
+    first, last = np.r_[0.0, need], np.r_[need, 0.0]  # of the corner a segment starts at, and the one it ends at
+    return np.where(centred, np.maximum(first - each, 0.0) + np.maximum(last - each, 0.0), np.maximum(first + last - free, 0.0))
+
+
+def relax(points, tags, cost, clear, reach: float, rounds: int = 64):
+    """(points, tags) of a polyline refined in continuous space until `cost(points, tags)`, an amount for each
+    segment, is all 0 or nothing tried lowers its sum. A vertex whose tag is None is free; the others stay. Each round
+    tries, about the segments that cost: a free vertex dropped; a free vertex moved by a length (first `reach`) along
+    each axis and along its two segments; and a vertex added at a segment's middle, moved that length along an axis.
+    The try that lowers the sum most among those whose changed segments `clear(a, b)` proves is kept; with none, the
+    length is halved, down to FINE. The oracle alone says what is clear: no lattice is read."""
+    points, tags = np.asarray(points, dtype=np.float64), list(tags)
+
+    def price(p, g):
+        try:
+            return float(np.sum(cost(p, g)))
+        except RouteError:  # two vertices on one point
+            return math.inf
+
+    now, delta, most = price(points, tags), float(reach), len(points) + 4
+    for _ in range(rounds):
+        if not 0.0 < now < math.inf or delta < FINE:
+            break
+        strained = np.flatnonzero(np.asarray(cost(points, tags)) > 0.0)
+        tries = []
+        for v in sorted({v for s in strained for v in range(s - 1, s + 3) if 0 < v < len(points) - 1 and tags[v] is None}):
+            tries.append((np.delete(points, v, axis=0), tags[:v] + tags[v + 1:], (v - 1,)))
+            along = [(points[v + side] - points[v]) / max(float(np.linalg.norm(points[v + side] - points[v])), 1e-12) for side in (-1, 1)]
+            for way in AXES + along + [-d for d in along]:
+                moved = points.copy()
+                moved[v] += delta * way
+                tries.append((moved, tags, (v - 1, v)))
+        if len(points) < most:
+            for s in sorted({q for s in strained for q in (s - 1, s, s + 1) if 0 <= q < len(points) - 1}):
+                for way in AXES:
+                    tries.append((np.insert(points, s + 1, (points[s] + points[s + 1]) / 2.0 + delta * way, axis=0), tags[:s + 1] + [None] + tags[s + 1:], (s, s + 1)))
+        priced = sorted(((price(p, g), index) for index, (p, g, _) in enumerate(tries)), key=lambda row: row[0])
+        for value, index in priced:
+            if not value < now - 1e-12:
+                delta /= 2.0
+                break
+            p, g, changed = tries[index]
+            if all(clear(p[q], p[q + 1]) for q in changed):
+                now, points, tags = value, p, g
+                break
+        else:
+            delta /= 2.0
+    return points, tags
+
+
+def leaves(point, heading, floor: float, distance, need: float, cells: int = 6) -> bool:
+    """Whether a curve that bends no tighter than `floor` and keeps need can get 2 floors away from `point`, which it
+    leaves along `heading`. False is a proof that none can: the bundle is too stiff for the room there.
+
+    Until such a curve is pi floors long it stays out of every ball of radius floor that touches its line at the
+    point and never falls behind the point (it has gone floor x sin(length / floor) along its heading), and by then
+    it stands at least 2 floors from the point (Schwarz's bound on a curve's chord; Dubins, "On curves of minimal
+    length with a constraint on average curvature", Amer. J. Math. 79, 1957). So it reaches the sphere of 2 floors
+    through points that keep need, stand outside those balls and are not behind the point. On voxels of floor / cells
+    a voxel is open unless its centre reads under need less REACH of a voxel, or stands more than that inside the
+    balls or behind the point: every point of such a curve then lies in an open voxel, and neighbouring points in neighbouring voxels.
+    When no open voxel on the sphere is joined to the point's, no curve exists; the grid sets how often the proof is
+    found, never whether it is true."""
+    point, heading = np.asarray(point, dtype=np.float64), np.asarray(heading, dtype=np.float64) / np.linalg.norm(heading)
+    step, n = floor / cells, 4 * cells + 3  # 2 floors and a voxel each way
+    axis = step * (np.arange(n) - (n - 1) / 2.0)
+    offsets = np.stack(np.meshgrid(axis, axis, axis, indexing="ij"), axis=-1).reshape(-1, 3)
+    along = offsets @ heading
+    inside = floor - np.sqrt((np.linalg.norm(offsets - along[:, None] * heading, axis=1) - floor) ** 2 + along ** 2)
+    opened = ((np.asarray(distance(point + offsets)) >= need - REACH * step) & (inside <= REACH * step) & (along >= -REACH * step)).reshape(n, n, n)
+    reached = np.zeros((n, n, n), dtype=bool)
+    reached[(n - 1) // 2, (n - 1) // 2, (n - 1) // 2] = True
+    while True:
+        front = _grow(reached) & opened & ~reached
+        if not front.any():
+            break
+        reached |= front
+    return bool((reached.reshape(-1) & (np.linalg.norm(offsets, axis=1) >= 2.0 * floor - REACH * step)).any())
 
 
 def arcs(points, t):
@@ -330,25 +455,25 @@ class Filleted(NamedTuple):
     radii: np.ndarray     # radius at each interior point, inf where the polyline runs straight on
 
 
-def fillet(polyline, room, floor: float, lead: float, keep=None, centred=None) -> Filleted:
+def fillet(polyline, room, floor: float, lead: float, keep=None, centred=None, least=None) -> Filleted:
     """A polyline with its corners rounded (tangents, arcs). `room(a, b)` is the least obstacle distance along the
-    segment a..b less need, or None where nothing stands near. Refuses a corner whose radius is under `floor`, naming
-    the corner, its point, the radius it got and the floor."""
+    segment a..b less need, or None where nothing stands near. `least` is the tangent length a corner holds of its
+    segments whatever it turns here. Refuses a corner whose radius is under `floor`, naming the corner, its point, the
+    radius it got, the floor and what this polyline lacks there: it speaks of this polyline, not of every route."""
     polyline = np.asarray(polyline, dtype=np.float64)
     if len(polyline) < 3:
         return Filleted(polyline, np.full(len(polyline), -1), np.zeros(0), np.zeros(0))
-    t = tangents(polyline, room, lead, keep, centred)
+    t = tangents(polyline, room, lead, keep, centred, floor, least)
     turn = _turns(polyline)[2]
     radii = np.where(turn >= STRAIGHT, t / np.tan(np.maximum(turn, STRAIGHT) / 2.0), np.inf)
     under = np.flatnonzero(radii < floor * (1.0 - 1e-9))
     if len(under):
         c = int(under[np.argmin(radii[under])])
         lengths, unit, _ = _turns(polyline)
-        free = np.maximum(lengths - _kept(len(lengths), lead, keep), 0.0)
-        each = np.where(np.zeros(len(lengths), dtype=bool) if centred is None else np.asarray(centred, dtype=bool), free / 2.0, free)
+        each = _straights(lengths, lead, keep, centred)[1]
         straight, tangent, depth = float(min(each[c], each[c + 1])), floor * math.tan(turn[c] / 2.0), floor * (1.0 - math.cos(turn[c] / 2.0))
         if straight < tangent:
-            why = (f"the bundle is too stiff for this route: the corner's segments leave {straight:.4g} m of straight for the {tangent:.4g} m its tangent takes at the floor "
+            why = (f"the corner's segments leave {straight:.4g} m of straight for the {tangent:.4g} m its tangent takes at the floor "
                    "(a lower bend, thinner hoses, or ends, clamps and the pin point further apart)")
         elif room is not None and _radius(polyline[c + 1], unit[c], unit[c + 1], float(turn[c]), straight, room) < floor * (1.0 - 1e-9):
             stands = min(room(polyline[c + 1] - unit[c] * tangent, polyline[c + 1]), room(polyline[c + 1], polyline[c + 1] + unit[c + 1] * tangent))
@@ -422,6 +547,18 @@ def turned(points, origin, axis, degrees: float) -> np.ndarray:
     return origin + p * c + np.cross(axis, p) * s + axis[None] * (p @ axis)[:, None] * (1.0 - c)
 
 
+def sharpest_turn(before, after, axis, low: float, high: float) -> float:
+    """The largest turn, in radians, from the unit `before` to the unit `after` turned about `axis` by any angle of
+    low..high degrees. The turn's cosine is a + b cos + c sin of the angle, least at one angle of a full turn: the
+    largest turn is there where the range holds that angle, and at an end of the range where it does not."""
+    axis = np.asarray(axis, dtype=np.float64) / np.linalg.norm(axis)
+    along = axis * float(after @ axis)
+    a, b, c = float(before @ along), float(before @ (after - along)), float(before @ np.cross(axis, after))
+    worst = math.degrees(math.atan2(-c, -b))
+    angles = [low, high] + [worst + 360.0 * k for k in range(-2, 3) if low < worst + 360.0 * k < high]
+    return max(math.acos(max(-1.0, min(1.0, a + b * math.cos(math.radians(v)) + c * math.sin(math.radians(v))))) for v in angles)
+
+
 def rolls_of(low: float, high: float, step: float) -> list:
     """low, then every step up to high, and high."""
     return [float(v) for v in np.arange(low, high - 1e-9, step)] + [float(high)]
@@ -437,7 +574,7 @@ def passes(polyline, t, j: int, origin, axis, rolls, finest: float, current: flo
     that stands rho from the axis moves at most rho x w against the other side's parts, so its reading against them
     counts for that much less (`parent` and `child` read each side's parts where they stand at `current`; samples are
     turned back for the child's). The bend at the pin has one radius through a bin, the largest that fits at the bin's
-    sharpest turn: its arc then stands within radius x (1 - cos(turn / 2)) of its two tangent segments, which are swept
+    sharpest turn (sharpest_turn, over the bin's rolls): its arc then stands within radius x (1 - cos(turn / 2)) of its two tangent segments, which are swept
     for need and that much more. Everything else outside the leads is swept for need (measure). A bin that falls short
     is halved and measured at each half's middle, down to `finest` degrees of half width, where it is refused, naming
     the roll, the side, the point and the reading; so is a bin whose bend at the pin has no room for the floor.
@@ -464,7 +601,7 @@ def passes(polyline, t, j: int, origin, axis, rolls, finest: float, current: flo
         sides = {"parent's side": lambda p: np.minimum(np.asarray(parent(p)), np.asarray(child(back(p))) - moves(p)),
                  "child's side": lambda p: np.minimum(np.asarray(child(back(p))), np.asarray(parent(p)) - moves(p))}
         lengths_, unit, turn = _turns(posed)
-        corner, sharpest = posed[j], min(float(turn[c]) + width, math.pi - 1e-6)
+        corner, sharpest = posed[j], min(sharpest_turn(unit[c], unit[c + 1], axis, low - roll, high - roll), math.pi - 1e-6)
         cap = min(lengths_[c] - kept[c] - (sharp[c - 1] if c > 0 else 0.0), lengths_[c + 1] - kept[c + 1] - (sharp[c + 1] if c + 1 < len(sharp) else 0.0))
 
         def fits(bend: float):
