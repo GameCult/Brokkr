@@ -595,7 +595,7 @@ class CuttersKitTests(unittest.TestCase):
                 self.assertAlmostEqual(float(b.V[:, 2].min()), -depth, places=12)
                 self.assertAlmostEqual(float(b.V[:, 2].max()), lift, places=12)
                 for socket in b.sockets:
-                    side = {"floor": 0.0, "floor_l": -1.0, "floor_r": 1.0}[socket["name"]] * b.params.get("width", 0.0) / 3
+                    side = {"floor": 0.0, "floor_l": -1.0, "floor_r": 1.0}[socket["name"]] * (b.params.get("width", 0.0) - b.params.get("height", 0.0)) / 2
                     self.assertEqual(socket["matrix"][:, 3].tolist(), [side, 0.0, -depth, 1.0])
                     self.assertEqual(socket["matrix"][:3, :3].tolist(), np.eye(3).tolist())
                     self.assertGreater(socket["size"], 0.0)
@@ -619,13 +619,21 @@ class CuttersKitTests(unittest.TestCase):
                 self.assertTrue(seat < 1e-12 if count % 2 else abs(seat - 0.015) < 1e-12, f"{name} x{count}: {seat}")  # even: 0.015 from each middle copy
 
     def test_a_slot_has_three_floors_on_its_bottom(self):
-        """A visor carries three eyes: floor_l and floor_r lie a third of the width to each side, on the slot's own
-        bottom, each the size of the slot's height. Mutant B4 (the two side floors swapped)."""
+        """slot-floors. A visor carries three eyes: floor_l and floor_r lie at the centres of the slot's round ends, on
+        its own bottom; the three never overlap (centres at least a size apart) and none passes the slot's ends, also
+        where height exceeds a third of the width. Mutants B4 (the two side floors swapped) and F1 (the side floors
+        back at a third of the width, each the size of the height: at 0.3 by 0.25 they overlap by 0.15 and pass the
+        ends by 0.075)."""
         part = self.kit["parts"]["slot"]
-        for given in ({"width": 0.66, "height": 0.12, "depth": 0.045}, {"width": 0.3, "height": 0.25}, {"width": 0.3, "height": 0.05, "count": 3, "pitch": 0.2}):
+        for given in ({"width": 0.66, "height": 0.12, "depth": 0.045}, {"width": 0.3, "height": 0.25}, {"width": 0.3, "height": 0.05, "count": 3, "pitch": 0.2},
+                      {"width": 0.06, "height": 0.05}, {"width": 0.3, "height": 0.1}):
             b = core.build(part, given)
-            self.assertEqual([(s["name"], round(float(s["matrix"][0, 3]), 12), s["size"]) for s in b.sockets],
-                             [("floor", 0.0, given["height"]), ("floor_l", round(-given["width"] / 3, 12), given["height"]), ("floor_r", round(given["width"] / 3, 12), given["height"])])
+            side, size = (given["width"] - given["height"]) / 2, min(given["height"], (given["width"] - given["height"]) / 2)
+            self.assertEqual([(s["name"], round(float(s["matrix"][0, 3]), 12), round(s["size"], 12)) for s in b.sockets],
+                             [("floor", 0.0, round(size, 12)), ("floor_l", round(-side, 12), round(size, 12)), ("floor_r", round(side, 12), round(size, 12))])
+            xs = [float(s["matrix"][0, 3]) for s in b.sockets]
+            self.assertGreaterEqual(min(xs[0] - xs[1], xs[2] - xs[0]), b.sockets[0]["size"] - 1e-12, given)
+            self.assertLessEqual(max(abs(x) for x in xs) + b.sockets[0]["size"] / 2, given["width"] / 2 + 1e-12, given)
             for socket in b.sockets:
                 self.assertLess(socket_seat(b, dict(socket, matrix=socket["matrix"] @ core.FLIP)), 1e-12, socket["name"])
 
@@ -1156,9 +1164,284 @@ class PoseTests(unittest.TestCase):
                 core.reach_roll(world, sp, sc, [rng.uniform(-1, 1) for _ in range(3)], (world @ sp["matrix"])[:3, 2], 0.0, 0.0)
 
 
+@unittest.skipIf(np is None, "numpy is not installed")
+class StructureTests(unittest.TestCase):
+    """core's sweep, band, crossings, resample and spans: what brokkr_kitbash.ribs builds a frame from. Every reading is
+    exact arithmetic, so each assertion is the built value and names the mutant it kills."""
+    SQUARE = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)]
+    BENT = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.7, 0.0), (0.2, 1.4, 0.0)]
+
+    @staticmethod
+    def area(outline) -> float:
+        x, y = np.asarray(outline, dtype=np.float64).T
+        return float(0.5 * np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+
+    def test_the_profiles_are_counter_clockwise_sections(self):
+        w, h, t = 0.06, 0.1, 0.012
+        areas = {"I": 2 * w * t + (h - 2 * t) * t, "C": 2 * w * t + (h - 2 * t) * t, "T": w * t + (h - t) * t, "L": w * t + (h - t) * t, "box": w * h}
+        self.assertEqual(sorted(core.PROFILES), sorted(areas))
+        for kind, area in areas.items():
+            outline = core.profile(kind, w, h, t)
+            self.assertAlmostEqual(self.area(outline), area, places=15, msg=kind)
+            self.assertAlmostEqual(float(outline[:, 0].max() - outline[:, 0].min()), w, places=15)
+            self.assertAlmostEqual(float(outline[:, 1].max() - outline[:, 1].min()), h, places=15)
+        self.assertAlmostEqual(self.area(core.circle(0.5, 16)), 0.5 * 16 * 0.25 * math.sin(2 * math.pi / 16), places=15)
+        self.assertEqual(core.circle(0.5, 16)[0].tolist(), [0.5, 0.0])
+        for bad in (("Z", w, h, t), ("I", w, h, h / 2), ("T", w, h, w), ("L", 0.0, h, t), ("C", w, h, float("nan")), ("box", w, h, 0.0)):
+            with self.assertRaisesRegex(core.KitError, "profile"):
+                core.profile(*bad)
+        for bad in ((0.0, 16), (0.5, 2), (0.5, 129)):
+            with self.assertRaisesRegex(core.KitError, "circle of radius"):
+                core.circle(*bad)
+
+    def test_a_sweep_is_closed_wound_outward_and_mitred(self):
+        """sweep-closed-mitred. A mitred section whose centroid lies on the path in the plane of each turn sweeps its
+        area times the path's length exactly. Mutants K1 (no mitre: the square loop of a 0.1 by 0.2 box loses
+        0.0117 of 0.08, and its corner stands 0.0354 from each wall, not 0.05) and K3 (caps wound inward: an open
+        sweep is no longer oriented)."""
+        box, tee = core.profile("box", 0.1, 0.2, 0.01), core.profile("T", 0.1, 0.12, 0.02)
+        for outline in (box, tee):
+            loop = core.sweep(self.SQUARE, outline, (0.0, 0.0, 1.0), closed=True)
+            self.assertTrue(closed_and_oriented(loop))
+            self.assertAlmostEqual(signed_volume(loop), self.area(outline) * 4.0, places=12)
+            self.assertEqual((len(loop.V), len(loop.counts), int(loop.counts.sum()), bool(loop.smooth.any()), len(loop.sharp)), (4 * len(outline), 4 * len(outline), 16 * len(outline), False, 0))
+            bent = core.sweep(self.BENT, outline, (0.0, 0.0, 1.0))
+            self.assertTrue(closed_and_oriented(bent))
+            self.assertAlmostEqual(signed_volume(bent), self.area(outline) * (1.0 + 0.7 + math.hypot(0.8, 0.7)), places=12)
+            self.assertEqual(sorted(bent.counts.tolist())[-2:], [len(outline)] * 2)  # two n-gon caps
+        loop = core.sweep(self.SQUARE, box, (0.0, 0.0, 1.0), closed=True)
+        ring = loop.V[4:8]  # at the corner (1, 0, 0), between the walls y = 0 and x = 1
+        self.assertAlmostEqual(float(np.abs(ring[:, 1]).max()), 0.05, places=12)
+        self.assertAlmostEqual(float(np.abs(ring[:, 0] - 1.0).max()), 0.05, places=12)
+        self.assertAlmostEqual(float(np.abs(ring[:, 0] - 1.0).min()), 0.05, places=12)
+        self.assertEqual(sorted(round(float(z), 12) for z in ring[:, 2]), [-0.1, -0.1, 0.1, 0.1])
+        again = core.sweep(self.SQUARE, box, (0.0, 0.0, 1.0), closed=True)
+        self.assertTrue(all(np.array_equal(a, b) for a, b in zip(loop, again)))
+
+    def test_a_sweep_stands_as_a_surface_frame_does(self):
+        """x = y cross t, as core.surface_frame's x = y cross z: a rod along +z with up +y carries its outline as that frame does."""
+        rod = core.sweep([(0.0, 0.0, 0.0), (0.0, 0.0, 2.0)], [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)], (0.0, 1.0, 0.0))
+        frame = core.surface_frame((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
+        self.assertEqual(rod.V[:3].tolist(), [[0.0, 0.0, 0.0], frame[:3, 0].tolist(), frame[:3, 1].tolist()])
+        self.assertEqual(rod.V[3:, 2].tolist(), [2.0, 2.0, 2.0])
+        self.assertAlmostEqual(signed_volume(rod), 1.0, places=12)
+        per_point = core.sweep([(0.0, 0.0, 0.0), (0.0, 0.0, 2.0)], [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)], [(0.0, 1.0, 0.0), (1.0, 0.0, 0.0)])
+        self.assertEqual(np.round(per_point.V[3:], 12).tolist(), [[0.0, 0.0, 2.0], [0.0, -1.0, 2.0], [1.0, 0.0, 2.0]])  # the far ring turned with its own up
+
+    def test_sweep_refuses_what_makes_no_section(self):
+        """sweep-refusals, each naming the path point. Mutant K2 (no fold refusal: the tight arc is swept into a
+        shell that crosses itself)."""
+        box = core.profile("box", 0.1, 0.1, 0.01)
+        with self.assertRaisesRegex(core.KitError, "needs 2 points of three finite numbers; it has 1"):
+            core.sweep([(0.0, 0.0, 0.0)], box, (0.0, 0.0, 1.0))
+        with self.assertRaisesRegex(core.KitError, "needs 3 points when closed"):
+            core.sweep(self.SQUARE[:2], box, (0.0, 0.0, 1.0), closed=True)
+        with self.assertRaisesRegex(core.KitError, "path point 1: the segment from it is shorter than 1e-9"):
+            core.sweep([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.0, 0.0), (2.0, 0.0, 0.0)], box, (0.0, 0.0, 1.0))
+        sharp = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0 - math.cos(math.radians(10)), math.sin(math.radians(10)), 0.0)]
+        with self.assertRaisesRegex(core.KitError, r"path point 1: the path turns 170\.0 degrees there, over 150"):
+            core.sweep(sharp, box, (0.0, 0.0, 1.0))
+        with self.assertRaisesRegex(core.KitError, r"path point 0: up \[1\.0, 0\.0, 0\.0\] runs along the path there"):
+            core.sweep(self.BENT, box, (1.0, 0.0, 0.0))
+        with self.assertRaisesRegex(core.KitError, r"path point 2: up \[0\.0, 0\.0, 0\.0\] runs along the path there"):
+            core.sweep(self.BENT, box, [(0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)])
+        with self.assertRaisesRegex(core.KitError, "one up or one for each of its 4 points"):
+            core.sweep(self.BENT, box, [(0.0, 0.0, 1.0)] * 3)
+        arc = [(0.05 * math.cos(a), 0.05 * math.sin(a), 0.0) for a in np.linspace(0.0, math.pi, 13)]  # radius 0.05, turning left about +z
+        inside = [(0.1, -0.05), (0.3, -0.05), (0.3, 0.05), (0.1, 0.05)]                                # x = y cross t points into this turn: 0.1 to 0.3 inside a radius of 0.05
+        with self.assertRaisesRegex(core.KitError, r"path point \d+: the section folds there"):
+            core.sweep(arc, inside, (0.0, 0.0, 1.0))
+        outside = [(-x, y) for x, y in inside][::-1]
+        self.assertTrue(closed_and_oriented(core.sweep(arc, outside, (0.0, 0.0, 1.0))))
+        self.assertTrue(closed_and_oriented(core.sweep(arc, [(x * 0.1, y) for x, y in inside], (0.0, 0.0, 1.0))))  # 0.01 to 0.03 inside a radius of 0.05
+
+    def test_crossings_do_not_depend_on_where_a_chain_starts(self):
+        """crossings-start-free. The same closed chain rotated to every start and reversed crosses a half-plane at
+        the same point; the opposite half-plane finds the opposite point; a chain off the plane finds none. Mutant K9
+        (a station at a fraction of the section's length: it moves with the start)."""
+        angle = 2.0 * math.pi * (np.arange(40) + 0.3) / 40
+        chain = np.stack([0.8 * np.cos(angle), 0.5 * np.sin(angle), np.full(40, 0.7)], axis=1)
+        origin, axis = (0.1, 0.05, 0.0), (0.0, 0.0, 1.0)
+        (segment, point), = core.crossings(chain, True, origin, axis, (1.0, 0.3, 0.0))
+        self.assertTrue(point[0] > 0.1 and abs((point[1] - 0.05) - 0.3 * (point[0] - 0.1)) < 1e-12 and point[2] == 0.7)
+        self.assertTrue(np.allclose(point, chain[segment] + (chain[(segment + 1) % 40] - chain[segment]) * 0.5, atol=0.1))
+        for start in range(40):
+            for turned in (np.roll(chain, -start, axis=0), np.roll(chain, -start, axis=0)[::-1]):
+                (_, again), = core.crossings(turned, True, origin, axis, (1.0, 0.3, 0.0))
+                self.assertLess(float(np.abs(again - point).max()), 1e-12)
+        (_, other), = core.crossings(chain, True, origin, axis, (-1.0, -0.3, 0.0))
+        self.assertLess(other[0], 0.1)
+        self.assertEqual(core.crossings(chain + [5.0, 0.0, 0.0], True, origin, axis, (0.0, 1.0, 0.0)), [])
+        self.assertEqual(len(core.crossings(chain[:20], False, origin, axis, (-1.0, -0.3, 0.0))), 0)  # the open half that holds the other point only
+        self.assertEqual(len(core.crossings(chain[:20], False, origin, axis, (1.0, 0.3, 0.0))), 1)
+        on_vertex = [(-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0)]  # its middle vertex lies on the plane x = 0: one crossing, not two
+        self.assertEqual([(i, p.tolist()) for i, p in core.crossings(on_vertex, False, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))], [(1, [0.0, 1.0, 0.0])])
+        two = core.crossings([(-1.0, 1.0, 2.0), (1.0, 1.0, 2.0), (1.0, 1.0, 1.0), (-1.0, 1.0, 1.0)], False, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
+        self.assertEqual([(i, p.tolist()) for i, p in two], [(2, [0.0, 1.0, 1.0]), (0, [0.0, 1.0, 2.0])])  # ordered along the axis
+        with self.assertRaisesRegex(core.KitError, "has no direction"):
+            core.crossings(chain, True, origin, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0))
+        with self.assertRaisesRegex(core.KitError, "runs along the axis"):
+            core.crossings(chain, True, origin, axis, (0.0, 0.0, 2.0))
+
+    def test_inset_steps_each_vertex_behind_every_face_it_is_a_corner_of(self):
+        """A flat vertex steps along its normal, a crease's to where its two faces' offsets meet, a corner's to where three do; four faces that share no
+        point are each held at least 1 off (mutant I1, a step along the mean normal, leaves a crease's faces cos 45 off)."""
+        cube = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (1.0, 0.0, 1.0), (1.0, 1.0, 1.0), (0.0, 1.0, 1.0)]
+        faces = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]  # wound outward
+        self.assertTrue(np.allclose(core.inset(cube, faces), [[1.0 - 2.0 * v for v in corner] for corner in cube], atol=1e-12))  # every corner toward the middle, 1 behind each of its three faces
+        self.assertTrue(np.allclose(core.inset(cube, faces[:1]), [[0.0, 0.0, 1.0]] * 4 + [[0.0, 0.0, 0.0]] * 4, atol=1e-12))  # one face: along its normal's back; a vertex of no face, nowhere
+        self.assertTrue(np.allclose(core.inset(cube, faces[2:4])[[1, 5]], [[-1.0, 1.0, 0.0]] * 2, atol=1e-12))  # a right-angle crease: its mitre, root 2 long
+        lean = math.tan(math.radians(20.0))
+        hip = [(sx * (1.0 + z), sy * (1.0 + z * lean), z) for z in (0.0, 1.0) for sx, sy in ((1, -1), (1, 1), (-1, 1), (-1, -1))]  # walls that lean 45 and 20 degrees
+        walls = [(k, (k + 1) % 4, 4 + (k + 1) % 4, 4 + k) for k in range(4)]
+        step, normals = core.inset(hip, walls), [np.array(n) / np.linalg.norm(n) for n in ((1.0, 0.0, -1.0), (0.0, 1.0, -lean), (-1.0, 0.0, -1.0), (0.0, -1.0, -lean))]
+        for face, normal in zip(walls, normals):
+            self.assertTrue(np.allclose(step[list(face)] @ normal, -1.0, atol=1e-12))  # unequal leans: still exactly 1 behind both walls
+        spire = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (-1.0, 0.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, 0.3), (0.4, 0.0, 0.0)]
+        sides = [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 5, 4), (5, 0, 4)]  # five faces round an apex that share no point once moved
+        behind = [-(core.inset(spire, sides)[4] @ (np.cross(np.subtract(spire[b], spire[a]), np.subtract(spire[c], spire[a])) / np.linalg.norm(np.cross(np.subtract(spire[b], spire[a]), np.subtract(spire[c], spire[a])))))
+                  for a, b, c in sides]
+        self.assertTrue(1.0 - 1e-9 < min(behind) < 1.0 + 1e-9 and max(behind) < 2.0, behind)  # the nearest face 1 off, the others further, never nearer
+
+    def test_resample_keeps_every_corner_and_fills_between(self):
+        """A corner stays a point of the chain, and no two points stand over the step apart."""
+        line = core.resample([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.5, 0.0)], False, 0.3)
+        self.assertEqual((len(line), line[0].tolist(), line[4].tolist(), line[-1].tolist()), (7, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.5, 0.0]))
+        self.assertTrue(np.allclose(np.linalg.norm(np.diff(line, axis=0), axis=1), [0.25] * 6, atol=1e-12))
+        loop = core.resample(self.SQUARE, True, 0.25)
+        self.assertEqual((len(loop), loop[0].tolist(), loop[4].tolist(), loop[15].tolist()), (16, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.25, 0.0]))
+        self.assertEqual(core.resample(self.SQUARE, True, 100.0).tolist(), [list(p) for p in self.SQUARE])
+        self.assertEqual(len(core.resample(self.SQUARE[:2], False, 100.0)), 2)
+        doubled = core.resample([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.0, 1e-9), (1.0, 1.0, 0.0)], False, 100.0)
+        self.assertEqual(len(doubled), 3)  # the doubled point is one
+        for bad in ((self.SQUARE[:1], False, 0.1), (self.SQUARE, True, 0.0), ([(0.0, 0.0, 0.0)] * 2, False, 0.1)):
+            with self.assertRaisesRegex(core.KitError, "resample"):
+                core.resample(*bad)
+
+    def test_away_is_the_least_distance_to_a_polyline(self):
+        el = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0)]
+        self.assertEqual(core.away([(0.5, 0.25, 0.0), (2.0, 0.0, 0.0), (-3.0, 4.0, 0.0), (0.5, 0.5, 0.0)], el, False).tolist(), [0.25, 1.0, 5.0, 0.5])
+        self.assertAlmostEqual(float(core.away((0.5, 0.75, 0.0), el, True)[0]), 0.25 / math.sqrt(2.0), places=15)  # closed, the segment back to the start is nearest
+        turns = np.linspace(0.0, 6.0 * math.pi, 400)  # a spiral of 399 segments, seven blocks of them, and points all over it: a limit changes no value under it
+        spiral = np.stack([turns * np.cos(turns), turns * np.sin(turns), np.zeros(400)], axis=1)
+        spots = np.random.default_rng(7).uniform(-20.0, 20.0, (500, 3)) * (1.0, 1.0, 0.0)
+        lengths = np.linspace(0.0, 2.0, 399)
+        for closed, less in ((False, 0.0), (True, 0.0), (False, lengths), (True, np.linspace(0.0, 2.0, 400))):
+            every = core.away(spots, spiral, closed, less)
+            for limit in (0.0, 1.5):
+                self.assertEqual(core.away(spots, spiral, closed, less, limit).tolist(), np.minimum(every, limit).tolist())  # mutant A1 (a block's own segments only) reads the limit where another turn is nearer
+            self.assertTrue((every < 0.0).any() or less is 0.0)
+            self.assertTrue((every > 1.5).any())
+
+    def test_a_band_stands_beside_a_polyline_on_the_side_it_is_told(self):
+        """band on a straight run and on a square: the built values. A straight run is built at its two ends only; the
+        side comes from `inward`, whichever way the polyline runs; inside a square the far edge is clipped to the
+        smaller square (the points within a set-back of a corner are left out) and the volume is the ring's."""
+        line, up = [(0.0, 0.0, 0.0), (0.5, 0.0, 0.0), (1.0, 0.0, 0.0)], (0.0, 0.0, 1.0)
+        for path in (line, line[::-1]):
+            for side in (1.0, -1.0):
+                made = core.band(path, False, up, [(0.0, side, 0.0)] * 3, 0.1, 0.2, 0.05)
+                self.assertTrue(closed_and_oriented(made.shell))
+                self.assertAlmostEqual(signed_volume(made.shell), 1.0 * 0.2 * 0.05, places=15)
+                self.assertEqual((made.at.tolist(), len(made.shell.V), len(made.shell.counts)), ([0, 2], 8, 6))
+                self.assertEqual(sorted(made.outer[:, 1].tolist() + made.centre[:, 1].tolist() + made.inner[:, 1].tolist()), sorted([0.1 * side, 0.2 * side, side * (0.1 + 0.2)] * 2))
+        self.assertEqual(sorted(set(np.round(made.shell.V[:, 2], 12).tolist())), [-0.025, 0.025])
+        square = core.resample(self.SQUARE, True, 0.25)
+        middle = np.array([0.5, 0.5, 0.0])
+        for path in (square, square[::-1]):
+            inside = core.band(path, True, up, middle - path, 0.1, 0.2, 0.05)
+            self.assertTrue(closed_and_oriented(inside.shell))
+            self.assertAlmostEqual(signed_volume(inside.shell), (0.8 ** 2 - 0.4 ** 2) * 0.05, places=15)
+            self.assertEqual((len(inside.outer), len(inside.inner)), (16, 8))  # 0.25 from a corner the far edge, set back 0.3, is clipped; the near one, set back 0.1, is not
+            outside = core.band(path, True, up, path - middle, 0.1, 0.2, 0.05)
+            self.assertTrue(closed_and_oriented(outside.shell))
+            self.assertAlmostEqual(signed_volume(outside.shell), (1.6 ** 2 - 1.2 ** 2) * 0.05, places=14)
+            self.assertEqual((len(outside.outer), len(outside.inner)), (4, 4))
+        el = core.resample([(-1.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, -1.0, 0.0)], False, 0.05)  # a distance for each segment: 0.1 along x, 0.3 along y, inside the right angle
+        two = core.band(el, False, up, [(-1.0, -1.0, 0.0)] * len(el), [0.1] * 20 + [0.3] * 20, 0.2, 0.05)
+        self.assertTrue(closed_and_oriented(two.shell))
+        self.assertAlmostEqual(signed_volume(two.shell), (0.2 * (0.7 + 0.5) / 2.0 + 0.2 * (0.9 + 0.7) / 2.0) * 0.05, places=15)  # each edge's corner stands each leg's own distance off it
+        self.assertIn([-0.3, -0.1, 0.0], two.outer.round(12).tolist())
+        self.assertIn([-0.5, -0.3, 0.0], two.inner.round(12).tolist())
+        for edge, length in ((two.outer, 0.7 + 0.9), (two.centre, 0.6 + 0.8), (two.inner, 0.5 + 0.7)):
+            # an edge runs once along each leg: mutant L1 (the corner the greater distance off both legs) runs 0.2 past the corner and back, mutant V1
+            # (clipped at a point's own distance) runs the first leg's edge on to 0.1 from the second; mutant W1 (no weld) has the corner twice
+            self.assertAlmostEqual(float(np.linalg.norm(np.diff(edge, axis=0), axis=1).sum()), length, places=12)
+            self.assertGreater(float(np.linalg.norm(np.diff(edge, axis=0), axis=1).min()), 1e-9)
+        self.assertEqual(core.away([(-0.3, -0.1, 0.0), (-0.3, -0.3, 0.0)], [(-1.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, -1.0, 0.0)], False, [0.1, 0.3]).round(12).tolist(), [0.0, 0.0])
+        with self.assertRaisesRegex(core.KitError, "path point 0: the section leaves a rib no room"):
+            core.band(square, True, up, middle - square, 0.1, 0.45, 0.05)  # 0.55 in from a square 1 wide: nothing is that far from its sides
+        with self.assertRaisesRegex(core.KitError, "path point 1: the path turns 160.0 degrees there, over 150"):
+            core.band([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0 - math.cos(math.radians(20.0)), math.sin(math.radians(20.0)), 0.0)], False, up, [(0.0, 1.0, 0.0)] * 3, 0.1, 0.2, 0.05)
+        with self.assertRaisesRegex(core.KitError, "path point 0: the segment from it is shorter than 1e-9"):
+            core.band([line[0], line[0], line[2]], False, up, [(0.0, 1.0, 0.0)] * 3, 0.1, 0.2, 0.05)
+        for bad in ((line[:1], False), (line[:2], True)):
+            with self.assertRaisesRegex(core.KitError, "a band needs"):
+                core.band(bad[0], bad[1], up, [(0.0, 1.0, 0.0)] * len(bad[0]), 0.1, 0.2, 0.05)
+
+    # What a band inside a crease holds, over the area of the true clipped offset, less 1. Bound by
+    # lodur:ruling:deterministic-bound-margin: shipped 0.0013 (each clipped corner is cut by a chord between points
+    # 0.01 apart); least claimed mutant 0.079 (C1, nothing clipped: both edges fold through the crease); separation 7.9.
+    CREASED = 0.0099
+
+    def test_a_band_follows_a_crease_tighter_than_it_reaches(self):
+        """ribs-fold-at-crease. Two runs of 0.3 that turn 49.4 degrees at each end of a facet of 0.062, as a creased
+        shell's section does, and a rib from 0.09 to 0.17 inside the turn: both of the facet's offsets are gone (each
+        end sets them back 0.041 and 0.078), so each edge is the two runs' offsets, met at one corner. No vertex
+        stands nearer the section than 0.09 or further than 0.17. Mutant C1 reads 0.079 and stands 0.07 off."""
+        turn, facet, run, near, far = math.radians(49.4), 0.062, 0.3, 0.09, 0.17
+        section = [(-facet / 2 - run * math.cos(turn), -run * math.sin(turn), 0.0), (-facet / 2, 0.0, 0.0), (facet / 2, 0.0, 0.0), (facet / 2 + run * math.cos(turn), -run * math.sin(turn), 0.0)]
+        dense = core.resample(section, False, 0.01)
+        made = core.band(dense, False, (0.0, 0.0, 1.0), [(0.0, -1.0, 0.0)] * len(dense), near, far - near, 0.014)
+        self.assertTrue(closed_and_oriented(made.shell))
+        apex = facet / 2 / math.cos(turn)  # from each end of the facet to where the two runs' lines meet
+        area = 2.0 * ((run + apex) * (far - near) - math.tan(turn) * (far ** 2 - near ** 2) / 2.0)
+        self.assertLess(abs(signed_volume(made.shell) / 0.014 / area - 1.0), self.CREASED)
+        off = core.away(made.shell.V * (1.0, 1.0, 0.0), section, False)
+        self.assertGreaterEqual(float(off.min()), near - 1e-15)
+        self.assertLessEqual(float(off.max()), far + 1e-15)
+        self.assertEqual((len(made.outer), len(made.centre), len(made.inner)), (12, 8, 4))  # the far edge: an end, the last point before the corner, the first after, an end; the centre line and the near edge also where the edges further in start and stop being clipped
+        middle = core.away(made.centre, section, False)
+        self.assertAlmostEqual(float(middle.min()), (near + far) / 2.0, places=15)  # the centre line stands half a depth off both edges, so a hole of radius 0.3 of depth on it stays in the rib
+        self.assertAlmostEqual(float(middle.max()), (near + far) / 2.0, places=15)
+
+    def test_spans_bridge_a_break_and_stand_clear_of_a_port(self):
+        """spans. Twenty points 0.25 apart, a bridge of 1.25 and a clearance of 0.5. Mutants K5 (bridge ignored: the two-point break splits the run) and K6
+        (clearance ignored: the run reaches the port's edge points)."""
+        def flags(*opened):
+            return [i in opened for i in range(20)]
+        closed, unclosed = [0.25] * 20, [0.25] * 19
+        as_lists = lambda found: [run.tolist() for run in found]  # noqa: E731
+        self.assertEqual(as_lists(core.spans(flags(), closed, True, 1.25, 0.5)), [list(range(20))])
+        self.assertEqual(as_lists(core.spans(flags(), unclosed, False, 1.25, 0.5)), [list(range(20))])
+        self.assertEqual(core.spans([True] * 20, closed, True, 1.25, 0.5), [])
+        # a break of two open points is 0.75 between the kept points either side: under the bridge it closes, and the run is whole
+        self.assertEqual(as_lists(core.spans(flags(7, 8), closed, True, 1.25, 0.5)), [list(range(20))])
+        self.assertEqual(as_lists(core.spans(flags(7, 8), closed, True, 0.75, 0.0)), [list(range(9, 20)) + list(range(7))])  # as long as the bridge: not closed; the run wraps the start
+        # a port of six open points (1.75) stays open, and the kept points within 0.5 of it go: two each side
+        self.assertEqual(as_lists(core.spans(flags(*range(5, 11)), closed, True, 1.25, 0.5)), [list(range(13, 20)) + list(range(3))])
+        self.assertEqual(as_lists(core.spans(flags(*range(5, 11)), unclosed, False, 1.25, 0.5)), [list(range(0, 3)), list(range(13, 20))])  # an open chain's own ends stand
+        self.assertEqual(as_lists(core.spans(flags(*range(5, 11)), unclosed, False, 1.25, 0.0)), [list(range(0, 5)), list(range(11, 20))])
+        # a port across a closed chain's start is one run; an open chain's first points being open is no break to bridge
+        self.assertEqual(as_lists(core.spans(flags(18, 19, 0, 1, 2, 3), closed, True, 1.25, 0.5)), [list(range(6, 16))])
+        self.assertEqual(as_lists(core.spans(flags(0, 1), unclosed, False, 1.25, 0.5)), [list(range(4, 20))])
+        self.assertEqual(as_lists(core.spans(flags(7, 8, *range(12, 18)), closed, True, 1.25, 0.5)), [list(range(0, 10))])
+        self.assertEqual(core.spans(flags(*range(2, 18)), closed, True, 1.25, 0.5), [])  # four kept points, each within 0.5 of the port
+        with self.assertRaisesRegex(core.KitError, "20 points closed have 20 segments, not 19"):
+            core.spans(flags(), unclosed, True, 1.25, 0.5)
+
+    def test_joined_shells_stand_beside_each_other(self):
+        a, b = core.sweep(self.BENT, core.profile("box", 0.1, 0.1, 0.01), (0.0, 0.0, 1.0)), core.sweep(self.SQUARE, core.profile("T", 0.1, 0.12, 0.02), (0.0, 0.0, 1.0), closed=True)
+        both = core.joined([a, b])
+        self.assertTrue(closed_and_oriented(both))
+        self.assertAlmostEqual(signed_volume(both), signed_volume(a) + signed_volume(b), places=12)
+        self.assertEqual((len(both.V), len(both.counts), both.faces[len(a.faces):].min()), (len(a.V) + len(b.V), len(a.counts) + len(b.counts), len(a.V)))
+        self.assertEqual((len(core.joined([]).V), len(core.joined([]).counts)), (0, 0))
+
+
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
         "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach", "brokkr_kitbash.close",
-        "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.apply"]
+        "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.apply", "brokkr_kitbash.ribs"]
 
 
 class HostFileTests(unittest.TestCase):
@@ -1226,6 +1509,20 @@ class HostFileTests(unittest.TestCase):
         for row in self.document["actions"][4:]:
             self.assertTrue(all(field["type"] in ("string", "number") for field in row["fields"]), row["name"])
 
+    def test_the_ribs_row_takes_64_planes_and_16_longerons_at_full_precision(self):
+        """planes-string-cap-below-64. A float's longest repr is 24 characters (-1.2345678901234567e-05): 64 planes of
+        them are 11.3 KB and 16 longerons 4.2 KB, each under its cap; the 65th and 17th are the action's to refuse."""
+        host = [{**row, "host": "brokkr_kitbash"} for row in self.document["actions"]]
+        long = [-1.2345678901234567e-05] * 3
+        planes, longerons = json.dumps([{"origin": long, "normal": long}] * 64), json.dumps([{"origin": long, "axis": long, "toward": long}] * 16)
+        self.assertEqual((len(planes), len(longerons)), (11264, 4176))
+        intent = {"schema": "brokkr.blender.command_intent.v0", "commandId": "t-1", "requestedBy": "test/driver", "action": "brokkr_kitbash.ribs", "object_name": "Pod",
+                  "ribs_name": "Ribs", "planes": planes, "longerons": longerons}
+        self.assertEqual(at.validate(intent, host)["planes"], planes)
+        for field, cap in (("planes", 16000), ("longerons", 8000)):
+            with self.assertRaisesRegex(Exception, f"{field} must have at most {cap} characters"):
+                at.validate({**intent, field: "[" + " " * cap}, host)
+
     def test_the_pose_rows_take_scalars_inside_their_bounds(self):
         host = [{**row, "host": "brokkr_kitbash"} for row in self.document["actions"]]
         envelope = {"schema": "brokkr.blender.command_intent.v0", "commandId": "t-1", "requestedBy": "test/driver", "object_name": "Strut"}
@@ -1262,7 +1559,14 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "cutters.v0.json", "mechanical.v0.json"])
         for pattern in self.PACKAGE:
             for name, text in self.sources().items():
+                if pattern is self.PACKAGE[2] and name == "__init__.py":
+                    continue
                 self.assertIsNone(re.search(pattern, text), f"{pattern} in {name}")
+        # one Manifold Boolean in the package: the rib hole cut inside ribs, on shells ribs built closed and apart; a target's live Booleans stay Exact with self-intersection
+        source = self.sources()["__init__.py"]
+        self.assertEqual(re.findall(self.PACKAGE[2], source), ['solver = "MANIFOLD'])
+        self.assertIn('modifier.solver = "MANIFOLD"', source.split("class BROKKR_KITBASH_OT_ribs(")[1].split("class BROKKR_KITBASH_OT_")[0])
+        self.assertIn('"COLLECTION", "EXACT", True', source.split("def operation_collection(")[1].split("\n\n\n")[0])
         self.assertIsNone(re.search(self.CORE, self.sources()["core.py"], re.M))
         schemas = [p for p in (SURFACE.parents[1] / "schemas").rglob("*") if p.is_file()]
         self.assertTrue(schemas)
@@ -1275,18 +1579,36 @@ class OwnershipTests(unittest.TestCase):
         source = self.sources()["__init__.py"]
         self.assertEqual(source.count("evaluated_get("), 1)
         self.assertIn("evaluated_get(", source.split("def evaluated_of(")[1].split("\n\n\n")[0])
-        callers = [body.split("(")[0] for body in source.split("class BROKKR_KITBASH_OT_")[1:] if "evaluated_of(" in body]
-        self.assertEqual(callers, ["boolean", "apply"])
-        self.assertEqual(source.count("evaluated_of("), 4)
+        bodies = {body.split("(")[0]: body.split("\n\n\n")[0] for body in source.split("class BROKKR_KITBASH_OT_")[1:]}
+        self.assertEqual([name for name, body in bodies.items() if "evaluated_of(" in body], ["boolean", "apply", "ribs"])
+        self.assertEqual(source.count("evaluated_of("), 7)  # its def, evaluable, boolean, apply, and ribs for the designed surface, for the plate's two faces and for its holes
+        self.assertIn("evaluated_of(", source.split("def evaluable(")[1].split("\n\n\n")[0])
         place = source.split("def place_cutters(")[1].split("\n\n\n")[0]  # cut and cut_many place through it: one evaluation, with the Booleans off
-        self.assertEqual(place.count("evaluated_of("), 1)
-        self.assertLess(place.index("modifier.show_viewport = False"), place.index("evaluated_of("))
-        self.assertLess(place.index("evaluated_of("), place.index("modifier.show_viewport = True"))
-        self.assertLess(place.index("report(booleans(target)"), place.index("bpy.data.meshes.new("))  # every refusal before any write
+        self.assertEqual((place.count("evaluable("), place.count("evaluated_of(")), (1, 0))
+        self.assertLess(place.index("modifier.show_viewport = False"), place.index("evaluable("))
+        self.assertLess(place.index("evaluable("), place.index("modifier.show_viewport = True"))
+        # unevaluable-target: every action that evaluates refuses an object Blender does not evaluate before its first write
+        for body, first_write in ((place, "bpy.data.meshes.new("), (bodies["boolean"], ".objects.link("), (bodies["apply"], "bpy.data.meshes.new_from_object("),
+                                  (bodies["ribs"], "show_viewport = False")):
+            self.assertLess(body.index("evaluable("), body.index(first_write))
+        self.assertEqual([name for name, body in bodies.items() if "evaluable(" in body], ["boolean", "apply", "ribs"])
+        ribs = bodies["ribs"]  # every refusal before the ribs object is written, and the cage's modifiers shown again whatever happened
+        self.assertLess(ribs.rindex("raise Refused("), ribs.index("mesh = bpy.data.meshes.new(self.ribs_name)"))
+        self.assertLess(ribs.index("finally:"), ribs.index("modifier.show_viewport = True"))
+        self.assertLess(ribs.index("modifier.show_viewport = True"), ribs.index("mesh = bpy.data.meshes.new(self.ribs_name)"))
         for body in (place, *(source.split(f"class BROKKR_KITBASH_OT_{name}(")[1].split("class BROKKR_KITBASH_OT_")[0] for name in ("cut", "cut_many"))):
             self.assertNotIn("view_layer.update", body)  # an update after a cutter joins would evaluate the Boolean
             self.assertEqual(body.count("place_cutters("), 0 if body is place else 1)
-        self.assertEqual(source.count("to_mesh("), 1)
+        self.assertEqual(source.count("to_mesh("), 4)  # boolean's report, and in ribs the designed surface, the plate's two faces and the holed webs
+
+    def test_only_ribs_writes_kit_ribs(self):
+        """kit_ribs is the request a ribs object was derived from: ribs assigns it once and nothing reads it back to
+        decide geometry."""
+        source = self.sources()["__init__.py"]
+        writes = re.findall(r'[^\n]*\[(?:RIBS|"kit_ribs")\]\s*=(?!=)[^\n]*', source)
+        self.assertEqual(len(writes), 1)
+        self.assertIn(writes[0], source.split("class BROKKR_KITBASH_OT_ribs(")[1].split("class BROKKR_KITBASH_OT_")[0])
+        self.assertEqual(len(re.findall(r'\[RIBS\]|\bRIBS\b(?! =)|"kit_ribs"', source)), 2)  # the constant's own line, and that write
 
     def test_only_write_connection_writes_the_roll(self):
         """one-writer. kit_roll is the one statement of a connection's roll, and write_connection its one writer: attach
