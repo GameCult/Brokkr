@@ -595,7 +595,7 @@ class CuttersKitTests(unittest.TestCase):
                 self.assertAlmostEqual(float(b.V[:, 2].min()), -depth, places=12)
                 self.assertAlmostEqual(float(b.V[:, 2].max()), lift, places=12)
                 for socket in b.sockets:
-                    side = {"floor": 0.0, "floor_l": -1.0, "floor_r": 1.0}[socket["name"]] * b.params.get("width", 0.0) / 3
+                    side = {"floor": 0.0, "floor_l": -1.0, "floor_r": 1.0}[socket["name"]] * (b.params.get("width", 0.0) - b.params.get("height", 0.0)) / 2
                     self.assertEqual(socket["matrix"][:, 3].tolist(), [side, 0.0, -depth, 1.0])
                     self.assertEqual(socket["matrix"][:3, :3].tolist(), np.eye(3).tolist())
                     self.assertGreater(socket["size"], 0.0)
@@ -619,13 +619,21 @@ class CuttersKitTests(unittest.TestCase):
                 self.assertTrue(seat < 1e-12 if count % 2 else abs(seat - 0.015) < 1e-12, f"{name} x{count}: {seat}")  # even: 0.015 from each middle copy
 
     def test_a_slot_has_three_floors_on_its_bottom(self):
-        """A visor carries three eyes: floor_l and floor_r lie a third of the width to each side, on the slot's own
-        bottom, each the size of the slot's height. Mutant B4 (the two side floors swapped)."""
+        """slot-floors. A visor carries three eyes: floor_l and floor_r lie at the centres of the slot's round ends, on
+        its own bottom; the three never overlap (centres at least a size apart) and none passes the slot's ends, also
+        where height exceeds a third of the width. Mutants B4 (the two side floors swapped) and F1 (the side floors
+        back at a third of the width, each the size of the height: at 0.3 by 0.25 they overlap by 0.15 and pass the
+        ends by 0.075)."""
         part = self.kit["parts"]["slot"]
-        for given in ({"width": 0.66, "height": 0.12, "depth": 0.045}, {"width": 0.3, "height": 0.25}, {"width": 0.3, "height": 0.05, "count": 3, "pitch": 0.2}):
+        for given in ({"width": 0.66, "height": 0.12, "depth": 0.045}, {"width": 0.3, "height": 0.25}, {"width": 0.3, "height": 0.05, "count": 3, "pitch": 0.2},
+                      {"width": 0.06, "height": 0.05}, {"width": 0.3, "height": 0.1}):
             b = core.build(part, given)
-            self.assertEqual([(s["name"], round(float(s["matrix"][0, 3]), 12), s["size"]) for s in b.sockets],
-                             [("floor", 0.0, given["height"]), ("floor_l", round(-given["width"] / 3, 12), given["height"]), ("floor_r", round(given["width"] / 3, 12), given["height"])])
+            side, size = (given["width"] - given["height"]) / 2, min(given["height"], (given["width"] - given["height"]) / 2)
+            self.assertEqual([(s["name"], round(float(s["matrix"][0, 3]), 12), round(s["size"], 12)) for s in b.sockets],
+                             [("floor", 0.0, round(size, 12)), ("floor_l", round(-side, 12), round(size, 12)), ("floor_r", round(side, 12), round(size, 12))])
+            xs = [float(s["matrix"][0, 3]) for s in b.sockets]
+            self.assertGreaterEqual(min(xs[0] - xs[1], xs[2] - xs[0]), b.sockets[0]["size"] - 1e-12, given)
+            self.assertLessEqual(max(abs(x) for x in xs) + b.sockets[0]["size"] / 2, given["width"] / 2 + 1e-12, given)
             for socket in b.sockets:
                 self.assertLess(socket_seat(b, dict(socket, matrix=socket["matrix"] @ core.FLIP)), 1e-12, socket["name"])
 
@@ -1275,14 +1283,18 @@ class OwnershipTests(unittest.TestCase):
         source = self.sources()["__init__.py"]
         self.assertEqual(source.count("evaluated_get("), 1)
         self.assertIn("evaluated_get(", source.split("def evaluated_of(")[1].split("\n\n\n")[0])
-        callers = [body.split("(")[0] for body in source.split("class BROKKR_KITBASH_OT_")[1:] if "evaluated_of(" in body]
-        self.assertEqual(callers, ["boolean", "apply"])
-        self.assertEqual(source.count("evaluated_of("), 4)
+        bodies = {body.split("(")[0]: body.split("\n\n\n")[0] for body in source.split("class BROKKR_KITBASH_OT_")[1:]}
+        self.assertEqual([name for name, body in bodies.items() if "evaluated_of(" in body], ["boolean", "apply"])
+        self.assertEqual(source.count("evaluated_of("), 4)  # its def, evaluable, boolean and apply
+        self.assertIn("evaluated_of(", source.split("def evaluable(")[1].split("\n\n\n")[0])
         place = source.split("def place_cutters(")[1].split("\n\n\n")[0]  # cut and cut_many place through it: one evaluation, with the Booleans off
-        self.assertEqual(place.count("evaluated_of("), 1)
-        self.assertLess(place.index("modifier.show_viewport = False"), place.index("evaluated_of("))
-        self.assertLess(place.index("evaluated_of("), place.index("modifier.show_viewport = True"))
-        self.assertLess(place.index("report(booleans(target)"), place.index("bpy.data.meshes.new("))  # every refusal before any write
+        self.assertEqual((place.count("evaluable("), place.count("evaluated_of(")), (1, 0))
+        self.assertLess(place.index("modifier.show_viewport = False"), place.index("evaluable("))
+        self.assertLess(place.index("evaluable("), place.index("modifier.show_viewport = True"))
+        # unevaluable-target: every action that evaluates refuses an object Blender does not evaluate before its first write
+        for body, first_write in ((place, "bpy.data.meshes.new("), (bodies["boolean"], ".objects.link("), (bodies["apply"], "bpy.data.meshes.new_from_object(")):
+            self.assertLess(body.index("evaluable("), body.index(first_write))
+        self.assertEqual([name for name, body in bodies.items() if "evaluable(" in body], ["boolean", "apply"])
         for body in (place, *(source.split(f"class BROKKR_KITBASH_OT_{name}(")[1].split("class BROKKR_KITBASH_OT_")[0] for name in ("cut", "cut_many"))):
             self.assertNotIn("view_layer.update", body)  # an update after a cutter joins would evaluate the Boolean
             self.assertEqual(body.count("place_cutters("), 0 if body is place else 1)

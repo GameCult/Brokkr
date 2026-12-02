@@ -32,7 +32,9 @@ cut cuts a mesh where a ray meets it. The cut is a placed part of the cutters ki
 identity parent inverse: its matrix_basis is the recess frame and its params the recess size, so moving or resizing
 the cutter object moves the cut and its floor socket together, and nothing else stores either. Machinery attaches
 to a floor socket with the ordinary attach. Blender evaluates a changed target after every action, so each cut costs
-one Boolean evaluation; cut_many places many cutters for one.
+one Boolean evaluation; cut_many places many cutters for one. Every action that evaluates an object (boolean, cut,
+cut_many, apply) first refuses one Blender does not evaluate (evaluable). A report's list that would not fit a
+receipt is trimmed by fitted, the rows left off counted beside it: the scene keeps what they would have said.
 
 Connections are a tree. A loop (a brace from one branch to another) is closed by a closure: three ID properties
 on the closing part, kit_close_socket, kit_close_to (a pointer to the other part) and kit_close_to_socket. close
@@ -297,8 +299,7 @@ def closure_report(obj, part, built, held=None, kits=None):
 def scene_closures(context, report: dict, ends=()) -> list:
     """Every closure stated in the scene as {part, to, holds}, for a set_params report: a change of params can open
     a closure anywhere below the part. The closures `ends` are parts of come first, then those that do not hold,
-    then the rest, each by name; rows that would take the report past what a receipt carries are left off the end
-    and counted in closuresOmitted."""
+    then the rest, each by name, trimmed to a receipt by fitted."""
     held, kits, rows = closers(), {}, []
     for obj in (o for o in context.scene.objects if o.type == "MESH" and CLOSE in o):
         try:
@@ -306,14 +307,7 @@ def scene_closures(context, report: dict, ends=()) -> list:
         except (Refused, core.KitError):  # the closing part itself cannot be read (scaled)
             found = {"to": closure(obj)[1].name if closure(obj)[1] else None, "holds": False}
         rows.append((obj not in ends and closure(obj)[1] not in ends, found["holds"], obj.name, {"part": obj.name, "to": found["to"], "holds": found["holds"]}))
-    kept, size = [], len(json.dumps(report, separators=(",", ":"))) + 40
-    for *_, row in sorted(rows, key=lambda r: r[:3]):
-        size += len(json.dumps(row, separators=(",", ":"))) + 1
-        if size > REPORT_LIMIT:
-            report["closuresOmitted"] = len(rows) - len(kept)
-            break
-        kept.append(row)
-    return kept
+    return fitted(report, "closures", [row for *_, row in sorted(rows, key=lambda r: r[:3])])
 
 
 def part_report(obj, part, built) -> dict:
@@ -375,6 +369,17 @@ def evaluated_of(context, obj):
     return depsgraph, obj.evaluated_get(depsgraph)
 
 
+def evaluable(context, obj):
+    """evaluated_of, for an object Blender evaluates: refuses one the evaluated depsgraph does not hold, which has no
+    evaluated mesh to cast at, cut or bake. Membership of the depsgraph is the test, whatever keeps the object out
+    of it. Every action that evaluates calls this before its first write."""
+    depsgraph, evaluated = evaluated_of(context, obj)
+    if not evaluated.is_evaluated:
+        raise Refused(f"Blender does not evaluate {obj.name!r} in this view layer: it is disabled in viewports, or in no collection the "
+                      "view layer shows. Enable it, or link it to the scene; nothing changed.")
+    return depsgraph, evaluated
+
+
 def measured(mesh) -> dict:
     """Faces, signed volume (overlapping shells count twice) and edges that do not join exactly two faces."""
     bm = bmesh.new()
@@ -407,13 +412,27 @@ def bounded(report: dict, advice: str) -> dict:
     return report
 
 
-def place_cutters(context, target, specs, report=None) -> list:
+def fitted(report: dict, key: str, rows: list) -> list:
+    """The rows of one list of a report that fit what a receipt carries beside the rest of the report, in order; those
+    left off the end are counted in report[key + 'Omitted']. The one rule that trims a report's rows to a receipt:
+    the scene keeps what the rows would have said."""
+    kept, size = [], len(json.dumps(report, separators=(",", ":"))) + 2 * len(key) + 24
+    for row in rows:
+        size += len(json.dumps(row, separators=(",", ":"))) + 1
+        if size > REPORT_LIMIT:
+            report[key + "Omitted"] = len(rows) - len(kept)
+            break
+        kept.append(row)
+    return kept
+
+
+def place_cutters(context, target, specs) -> list:
     """Place a cutters part for each spec ({name, part, origin, direction} and optionally params, up, roll, axis; the
     vectors in the target's own frame) and add them to the target's difference Boolean; [(cutter, part, built)].
     Every refusal comes before any write. The rays are cast in one evaluation of the target with its Kit Booleans
     off, the surface as designed and not as already cut: a second cut on the ray of a through bay lands where the
     first did, and no Boolean is evaluated here. Blender evaluates the changed target once after the action, however
-    many cutters it placed. `report`, given the booleans rows to be, may refuse a report too long for a receipt."""
+    many cutters it placed."""
     rigid(target)
     kit, made, names = core.load_kit(CUTTERS), [], set()
     for spec in specs:
@@ -430,7 +449,7 @@ def place_cutters(context, target, specs, report=None) -> list:
     try:
         for modifier in cuts:
             modifier.show_viewport = False
-        depsgraph, _ = evaluated_of(context, target)
+        depsgraph, _ = evaluable(context, target)
         tree = BVHTree.FromObject(target, depsgraph)
     finally:
         for modifier in cuts:
@@ -447,8 +466,6 @@ def place_cutters(context, target, specs, report=None) -> list:
             raise Refused(f"{spec['name']!r}: the axis {tuple(round(v, 6) for v in axis)} points into the surface (its normal there is "
                           f"{tuple(round(v, 6) for v in normal)}); nothing changed.")
         frames.append(core.surface_frame(hit, axis if axis.length > 0.0 else normal, spec.get("up", (0.0, 0.0, 1.0)), spec.get("roll", 0.0)))
-    if report is not None:
-        report(booleans(target) + [{"cutter": spec["name"], "operation": "DIFFERENCE"} for spec in specs])
     placed = []
     for spec, (part, built), frame in zip(specs, made, frames):
         mesh = bpy.data.meshes.new(spec["name"])
@@ -743,10 +760,12 @@ class BROKKR_KITBASH_OT_boolean(PolishOperator):
         report = part_report(obj, *built_part(obj)) if PART in obj else {"object": obj.name}
         rigid(obj)
         uncut(obj, cutter)
+        evaluable(context, obj)
         operation_collection(obj, self.operation, True).objects.link(cutter)
         _, evaluated = evaluated_of(context, obj)
-        report["booleans"], report["evaluated"] = booleans(obj), measured(evaluated.to_mesh())
+        report["evaluated"] = measured(evaluated.to_mesh())
         evaluated.to_mesh_clear()
+        report["booleans"] = fitted(report, "booleans", booleans(obj))
         return report
 
 
@@ -782,7 +801,9 @@ class BROKKR_KITBASH_OT_cut(PolishOperator):
                 "origin": (self.origin_x, self.origin_y, self.origin_z), "direction": (self.direction_x, self.direction_y, self.direction_z),
                 "up": (self.up_x, self.up_y, self.up_z), "axis": (self.axis_x, self.axis_y, self.axis_z)}
         (cutter, part, built), = place_cutters(context, target, [spec])
-        return {"object": target.name, "cutter": part_report(cutter, part, built), "booleans": booleans(target)}
+        report = {"object": target.name, "cutter": part_report(cutter, part, built)}
+        report["booleans"] = fitted(report, "booleans", booleans(target))
+        return report
 
 
 CUT_KEYS = {"name": str, "part": str, "params": str, "origin": list, "direction": list, "up": list, "axis": list, "roll": (int, float)}
@@ -815,9 +836,9 @@ class BROKKR_KITBASH_OT_cut_many(PolishOperator):
                 if not isinstance(value, CUT_KEYS[key]) or isinstance(value, bool) or (vector and (len(value) != 3 or not all(core.finite(v) for v in value))) \
                         or (key == "roll" and not (core.finite(value) and -360.0 <= value <= 360.0)) or (key == "name" and not 1 <= len(value) <= 63):
                     raise Refused(f"{where}.{key} must be {'three numbers' if vector else 'a number from -360 to 360' if key == 'roll' else 'a string' + (' of 1 to 63 characters' if key == 'name' else '')}; nothing changed.")
-        placed = place_cutters(context, target, specs, report=lambda rows: bounded({"object": target.name, "cutters": [spec["name"] for spec in specs], "booleans": rows},
-                                                                              "cut fewer at once"))
-        return {"object": target.name, "cutters": [cutter.name for cutter, _, _ in placed], "booleans": booleans(target)}
+        report = {"object": target.name, "cutters": [cutter.name for cutter, _, _ in place_cutters(context, target, specs)]}
+        report["booleans"] = fitted(report, "booleans", booleans(target))
+        return report
 
 
 class BROKKR_KITBASH_OT_apply(PolishOperator):
@@ -831,6 +852,7 @@ class BROKKR_KITBASH_OT_apply(PolishOperator):
     @kit_work
     def work(self, context):
         obj = mesh_object(self.object_name)
+        evaluable(context, obj)
         part, built = built_part(obj)
         own_mesh(obj, "baking")
         if not obj.modifiers:

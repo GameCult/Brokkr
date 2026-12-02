@@ -43,7 +43,7 @@
   },
   {
    "name": "slot",
-   "doc": "Round-ended slot, long along x: a visor, a gill, a vent. width must exceed height. Three floor sockets face out of the recess: floor at the frame's centre (between the two middle copies when count is even), floor_l and floor_r a third of the width to each side; each holds one part.",
+   "doc": "Round-ended slot, long along x: a visor, a gill, a vent. width must exceed height. Three floor sockets face out of the recess: floor at the frame's centre (between the two middle copies when count is even), floor_l and floor_r at the centres of the two round ends; each holds one part and is as large as fits beside the next, min(height, (width-height)/2).",
    "params": [
     {"name": "width", "type": "number", "min": 0.01, "max": 8, "default": 0.3, "doc": "end to end (x); more than height"},
     {"name": "height", "type": "number", "min": 0.005, "max": 4, "default": 0.05, "doc": "across the slot (y); the ends are half-rounds of this diameter"},
@@ -58,9 +58,9 @@
     {"shape": "repeat", "count": "count", "step": [0, "pitch", 0], "of": {"shape": "tube", "r0": "height/2", "r1": "height/2", "length": "depth+lift", "segments": 32, "at": ["(width-height)/2", "-(count-1)*pitch/2", "-depth"]}}
    ],
    "sockets": [
-    {"name": "floor", "type": "mount", "size": "height", "at": [0, 0, "-depth"], "z": "+z", "y": "+y"},
-    {"name": "floor_l", "type": "mount", "size": "height", "at": ["-width/3", 0, "-depth"], "z": "+z", "y": "+y"},
-    {"name": "floor_r", "type": "mount", "size": "height", "at": ["width/3", 0, "-depth"], "z": "+z", "y": "+y"}
+    {"name": "floor", "type": "mount", "size": "min(height, (width-height)/2)", "at": [0, 0, "-depth"], "z": "+z", "y": "+y"},
+    {"name": "floor_l", "type": "mount", "size": "min(height, (width-height)/2)", "at": ["-(width-height)/2", 0, "-depth"], "z": "+z", "y": "+y"},
+    {"name": "floor_r", "type": "mount", "size": "min(height, (width-height)/2)", "at": ["(width-height)/2", 0, "-depth"], "z": "+z", "y": "+y"}
    ]
   },
   {

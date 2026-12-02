@@ -162,7 +162,7 @@
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: cut_many whose report would not fit a receipt places none",
+   "name": "refused, scene unchanged: M7: cut_many of 65 cutters, one over the limit",
    "ok": true,
    "detail": null
   },
@@ -182,7 +182,7 @@
    "detail": null
   },
   {
-   "name": "a slot's three floors each take a part: at the centre and a third of the width to each side, all on the slot's one floor plane",
+   "name": "slot-floors: a slot's three floors each take a part: at the centre and at the round ends, all on the slot's one floor plane",
    "ok": true,
    "detail": null
   },
@@ -212,6 +212,11 @@
    "detail": null
   },
   {
+   "name": "M3: a cut whose ray meets what a union added lands on the surface as designed: the cast has the Kit Union off too",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "a part cut by union, then intersect, then difference carries the three modifiers as difference, union, intersect, above its Bevel, and lists its cutters so",
    "ok": true,
    "detail": null
@@ -223,6 +228,11 @@
   },
   {
    "name": "refused, scene unchanged: apply on the cage, which is not a kit part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "M6: apply keeps a collection a copied part's modifier still reads",
    "ok": true,
    "detail": null
   },
@@ -273,6 +283,81 @@
   },
   {
    "name": "a cut on a plain cube with up +y and roll 90: the cutter's y points along -x, its floor 0.02 under the top face",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: M1: an axis exactly along the surface, neither out of it nor into it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "M16: a ray that meets a one-sided face from behind gives a cutter whose z faces the ray, against the face's own normal",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: unevaluable-target: cut on a target disabled in viewports",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut_many on a target disabled in viewports",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: boolean on a target disabled in viewports",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: unevaluable-target: cut on a target in a collection outside the view layer",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut_many on a target in a collection outside the view layer",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: boolean on a target in a collection outside the view layer",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: apply on a part disabled in viewports",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: apply on a part in a collection outside the view layer",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "receipt-fitted: cut past what a receipt carries is accepted, its booleans cut short and the rest counted in booleansOmitted",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "receipt-fitted: cut_many past what a receipt carries is accepted, its booleans cut short and the rest counted in booleansOmitted",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "receipt-fitted: boolean past what a receipt carries is accepted, its booleans cut short and the rest counted in booleansOmitted",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the scene keeps every cutter a short receipt left off",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a report that fits carries every row and no count",
    "ok": true,
    "detail": null
   },
@@ -329,7 +414,7 @@
  ],
  "hostErrors": [],
  "readings": {
-  "floored": 2.6e-07,
+  "floored": 3.3e-07,
   "framed": 5.1e-07,
   "recast": 0.0
  },
