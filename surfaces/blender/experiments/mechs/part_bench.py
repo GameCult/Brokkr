@@ -29,4 +29,9 @@ for name in names:
     M.update()
     rig, cam, centre, radius = M.stage_field(int(os.environ.get("MECH_SAMPLES", "32")))
     M.shot(rig, cam, radius, az, el, out / f"{name}.png", (800, 800), margin=margin, lens=85.0)
+    if name in getattr(lib, "FRAMES", {}):  # a second view, from underneath: the frame the plate stands on
+        faz, fel, fmargin, hidden = lib.FRAMES[name]
+        for other in hidden:
+            bpy.data.objects[other].hide_render = True
+        M.shot(rig, cam, radius, faz, fel, out / f"{name}_frame.png", (800, 800), margin=fmargin, lens=85.0)
     print("PART", name, "s", round(time.time() - t0, 1), "faces", sum(len(o.data.polygons) for o in bpy.data.objects if o.type == "MESH"))
