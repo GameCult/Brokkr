@@ -493,6 +493,37 @@ class Geo:
             self.cylinder(matrix @ Matrix.Translation((r * math.cos(a), r * math.sin(a), 0.5 * (height or size))), size, height or size, 6)
         return self
 
+    def hull(self, points, matrix=None, mirror=False):
+        """A faceted convex chunk: the convex hull of points (with their x-mirrors when `mirror`)."""
+        pts = [Vector(q) for q in points]
+        if mirror:
+            pts += [Vector((-q.x, q.y, q.z)) for q in pts if abs(q.x) > 1e-6]
+        verts = [self.bm.verts.new((matrix @ q) if matrix is not None else q) for q in pts]
+        got = bmesh.ops.convex_hull(self.bm, input=verts)
+        junk = list({v for v in got["geom_interior"] + got["geom_unused"] if isinstance(v, bmesh.types.BMVert)})
+        if junk:
+            bmesh.ops.delete(self.bm, geom=junk, context="VERTS")
+        return self
+
+    def prism(self, matrix, outline, depth, chamfer=0.0, scale=1.0):
+        """A plate or block of any convex outline: counter-clockwise 2D points on the matrix's xy plane, drawn
+        `depth` along its z to the outline scaled by `scale`, the far rim chamfered."""
+        c = min(chamfer, 0.45 * depth)
+        far = [(x * scale, y * scale) for x, y in outline]
+        rings = [(outline, 0.0), (far, depth - c), (_inset(far, c) if c > 1e-6 else far, depth)]
+        loops = [[self.bm.verts.new(matrix @ Vector((q[0], q[1], z))) for q in ring] for ring, z in rings]
+        n = len(outline)
+        self.bm.faces.new(list(reversed(loops[0])))
+        self.bm.faces.new(loops[2])
+        for lower, upper in ((loops[0], loops[1]), (loops[1], loops[2])):
+            for i in range(n):
+                self.bm.faces.new((lower[i], lower[(i + 1) % n], upper[(i + 1) % n], upper[i]))
+        return self
+
+    def tube(self, matrix, r, bore, length, segments=32):
+        """An open pipe along the matrix's z: wall from `bore` to r, closed at the back by a floor."""
+        return self.lathe(matrix, [(0, 0.04 * length), (bore, 0.04 * length), (bore, length), (r, length), (r, 0), (0, 0)], segments)
+
     def truss(self, a, b, up, height, bays, chord=0.04, web=0.014):
         """Two chords `height` apart along `up`, verticals and alternating diagonals."""
         a, b, up = Vector(a), Vector(b), Vector(up).normalized()
@@ -2058,3 +2089,60 @@ class Shields:
             self.fit.to_object(self.name + ".struts", "gunmetal", self.host)
         print(f"SHIELDS {self.name}: {self.count} plates, {len(mesh.polygons)} faces")
         return obj
+
+
+def rect(w, h, corner=0.0):
+    """A rectangle's outline for Geo.prism, counter-clockwise, its corners clipped by `corner` (one or four, from
+    the bottom left)."""
+    cs = [corner] * 4 if isinstance(corner, (int, float)) else list(corner)
+    base = [(-0.5 * w, -0.5 * h), (0.5 * w, -0.5 * h), (0.5 * w, 0.5 * h), (-0.5 * w, 0.5 * h)]
+    out = []
+    for i, k in enumerate(cs):
+        q, a, b = Vector(base[i]), Vector(base[i - 1]), Vector(base[(i + 1) % 4])
+        out += [tuple(q + (a - q).normalized() * k), tuple(q + (b - q).normalized() * k)] if k > 1e-6 else [tuple(q)]
+    return out
+
+
+class Build:
+    """One component built from raw geometry on a host: a Geo per material (b["khaki"].hull(...)), made into one
+    object per material by done(). Armor materials are shaded flat with a thin bevel, so every facet's edge
+    catches light as a chamfer; machinery is shaded by angle."""
+    ARMOR = ("khaki", "olive", "olive_light")
+
+    def __init__(self, name, host=None, to_host=None):
+        self.name, self.host, self.to_host, self.geos = name, host, to_host, {}
+
+    def __getitem__(self, mat):
+        if mat not in self.geos:
+            self.geos[mat] = Geo()
+        return self.geos[mat]
+
+    def done(self, bevel=0.014):
+        out = []
+        for mat, geo in self.geos.items():
+            if self.to_host is not None:
+                bmesh.ops.transform(geo.bm, matrix=Matrix(self.to_host), verts=geo.bm.verts[:])
+            obj = geo.to_object(f"{self.name}.{mat}", mat, self.host, 22.0 if mat in self.ARMOR else 38.0)
+            if mat in self.ARMOR and bevel:
+                mod = obj.modifiers.new("Bevel", "BEVEL")
+                mod.width, mod.segments, mod.limit_method, mod.angle_limit = bevel, 1, "ANGLE", math.radians(18)
+            out.append(obj)
+        self.geos = {}
+        return out
+
+
+def seat(host, origin=(0, 0, 0), outboard=None, side=1, scale=1.0):
+    """Where a component drawn upright (x right, y forward, z up) goes on a host: Build's to_host. The part's z is
+    laid along whichever of the host's +z or -z points up, its y along the host's +y or -y that points forward,
+    at `origin` in the host's frame. `outboard` is the sign of the part's own x that is its outer side (-1 for a
+    part drawn as a left one), `side` the mech's side it goes on (-1 left): the part is mirrored when they differ."""
+    update()
+    R = host.matrix_world.to_3x3()
+    z = Vector((0, 0, 1 if (R @ Vector((0, 0, 1))).z > 0 else -1))
+    y = Vector((0, 1 if (R @ Vector((0, 1, 0))).y > 0 else -1, 0))
+    x = y.cross(z)
+    if outboard is not None and ((R @ x).x > 0) != (outboard * side > 0):
+        x = -x
+    m = Matrix((x * scale, y * scale, z * scale)).transposed().to_4x4()
+    m.translation = Vector(origin)
+    return m

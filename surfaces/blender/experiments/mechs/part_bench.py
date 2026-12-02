@@ -1,0 +1,32 @@
+"""Builds components alone and renders each from its concept inset's side.
+MECH_PARTS: comma-separated names from <MECH_SET>_parts.PARTS (default all); MECH_SET: the mech (default seraph).
+Writes MECH_OUT/<mech>/parts/<name>.png, 800 px, for compare.py's components sheet."""
+import importlib, math, os, sys, time
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mechlib as M
+from mathutils import Matrix
+import bpy
+
+M.setup()
+mech = os.environ.get("MECH_SET", "seraph")
+lib = importlib.import_module(mech + "_parts")
+out = Path(os.environ["MECH_OUT"]) / mech / "parts"
+assert out.is_absolute()
+out.mkdir(parents=True, exist_ok=True)
+names = [n for n in os.environ.get("MECH_PARTS", "").split(",") if n] or list(lib.PARTS)
+for name in names:
+    t0 = time.time()
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    az, el, margin, pitch = lib.VIEWS[name]
+    host = bpy.data.objects.new("Bench", None)
+    bpy.context.scene.collection.objects.link(host)
+    host.matrix_world = Matrix.Translation((0, 0, getattr(lib, "GROUND", {}).get(name, 5.0))) @ Matrix.Rotation(math.radians(pitch), 4, "X")
+    build = M.Build(name, host)
+    lib.PARTS[name](build)
+    build.done()
+    M.update()
+    rig, cam, centre, radius = M.stage_field(int(os.environ.get("MECH_SAMPLES", "32")))
+    M.shot(rig, cam, radius, az, el, out / f"{name}.png", (800, 800), margin=margin, lens=85.0)
+    print("PART", name, "s", round(time.time() - t0, 1), "faces", sum(len(o.data.polygons) for o in bpy.data.objects if o.type == "MESH"))

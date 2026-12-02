@@ -798,6 +798,97 @@
      }
     }
    }
+  },
+  "components": {
+   "unit": 1024,
+   "crops": {
+    "cockpit": [
+     703,
+     453,
+     857,
+     598
+    ],
+    "battery": [
+     863,
+     453,
+     1017,
+     598
+    ],
+    "cannon": [
+     703,
+     620,
+     857,
+     792
+    ],
+    "emitter": [
+     863,
+     620,
+     1017,
+     792
+    ],
+    "cooling": [
+     5,
+     815,
+     225,
+     995
+    ],
+    "hip": [
+     232,
+     815,
+     428,
+     995
+    ],
+    "knee": [
+     436,
+     815,
+     598,
+     995
+    ],
+    "foot": [
+     606,
+     815,
+     818,
+     995
+    ],
+    "chest": [
+     225,
+     85,
+     490,
+     300
+    ],
+    "pauldron": [
+     470,
+     35,
+     660,
+     270
+    ],
+    "thigh": [
+     395,
+     265,
+     570,
+     480
+    ],
+    "shin": [
+     430,
+     440,
+     610,
+     730
+    ]
+   },
+   "labels": {
+    "cockpit": "COCKPIT / SENSOR CLUSTER",
+    "battery": "RIGHT SHOULDER MISSILE BATTERY",
+    "cannon": "RIGHT FOREARM BALLISTIC CANNON",
+    "emitter": "LEFT FOREARM ENERGY EMITTER",
+    "cooling": "REAR COOLING ASSEMBLIES",
+    "hip": "HIP JOINT DETAIL",
+    "knee": "KNEE ASSEMBLY",
+    "foot": "FOOT DETAIL",
+    "chest": "chest plates (hero view)",
+    "pauldron": "left pauldron (hero view)",
+    "thigh": "left thigh plate (hero view)",
+    "shin": "left shin plates (hero view)"
+   }
   }
  },
  "_doc_skeleton": "skeleton: joints marked by hand on the sheet (pixels of the sheet scaled to skeleton.unit wide), the mech's own left and right; ground is the soles' line, top the figure's highest point in that view. skeleton.py reads it."

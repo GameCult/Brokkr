@@ -8,6 +8,8 @@ with `quick`). Writes, under MECH_OUT/compare/:
                           and, where the sheet carries a front silhouette icon, that icon against our front view
   <name>_joints.png       each joint inset of the sheet beside the same view of the build
   <name>_trace.png        the traced outline drawn on the concept, to check the trace itself
+  <name>_components.png   each component crop of the sheet (concepts.json "components") beside that part built alone
+                          (part_bench.py)
   <name>_proportions.png  the concept's rear and hero views with their marked skeleton (concepts.json) drawn on,
                           each beside the build's same view with its own joints projected on (<name>_skeleton.json,
                           from mechlib.field_views), and skeleton.table() of each pair: joint heights, spans and
@@ -144,6 +146,24 @@ if rows:
         canvas.paste(c, (x, 0))
         x += c.width + 8
     canvas.save(dst / f"{name}_joints.png")
+if "components" in spec and (src / "parts").is_dir():
+    comp = spec["components"]
+    kc = sheet.width / comp["unit"]
+    cells = []
+    for tag, box in comp["crops"].items():
+        path = src / "parts" / f"{tag}.png"
+        if path.exists():
+            cells.append(row([label(fit(sheet.crop(tuple(int(v * kc) for v in box)), 520), "concept: " + comp["labels"][tag]), label(fit(Image.open(path), 520), "ours: " + tag)], 520))
+    per = (len(cells) + 2) // 3
+    cols = [stack(cells[i:i + per]) for i in range(0, len(cells), per)]
+    canvas = Image.new("RGB", (sum(c.width for c in cols) + 8 * (len(cols) - 1), max(c.height for c in cols)), (24, 24, 24))
+    x = 0
+    for c in cols:
+        canvas.paste(c, (x, 0))
+        x += c.width + 8
+    canvas.save(dst / f"{name}_components.png")
+    canvas.resize((2400, max(1, round(canvas.height * 2400 / canvas.width))), Image.LANCZOS).save(dst / f"{name}_components_small.jpg", quality=88)
+
 BONES = (("shoulder_l", "shoulder_r"), ("hip_l", "hip_r"), ("waist", "shoulder_l"), ("waist", "shoulder_r"), ("waist", "hip_l"), ("waist", "hip_r")) + tuple(
     (a + s, b + s) for s in ("_l", "_r") for a, b in (("shoulder", "elbow"), ("elbow", "wrist"), ("hip", "knee"), ("knee", "ankle")))
 
