@@ -31,6 +31,9 @@ it turns with: a thigh's core, the bracket that carries the rocker's pivot, a li
 for each member of MEMBERS[kind], zones (part, pin, radius, depth). Every member meets every part. A zone lowers
 what the member's samples keep from one part, and only within `radius` of the axis of `pin`, one of the member's
 own (RIDES), measured across the hinge axis: there a sample may come as near the part as -depth and no nearer.
+The part is one of a body that pin joins (JOINS: a the parent; the rocker's pivot the parent and the rocker; p the
+rocker and the coupler; c the coupler and the child; b the child; d the rocker), or the record is refused: what a
+member meets at a pin is of the bodies pinned there, and a part of any other body is never let near it.
 depth is 0 for what is stacked beside the member on the pin (a plate, the bracket or horn the pin stands in: the
 member's axis stays outside it, so a pin whose place along the axis is inside the part it claims to stand beside
 is refused), the pin's radius for the pin through the member's eye, half the thickness for the member's own plate
@@ -68,6 +71,9 @@ MEMBERS = {"direct": ("barrel", "rod"), "four_bar": ("barrel", "rod", "rocker", 
 EYE = {"direct": "b", "four_bar": "d", "bell_crank": "d"}        # the pin the rod's eye rides
 RIDES = {kind: {"barrel": ("a", EYE[kind]), "rod": ("a", EYE[kind]), "rocker": ("rocker", "p"), "coupler": ("p", "c"), "rocker arm": ("rocker", "d")}
          for kind in KINDS}                                        # member -> the pins at its start and its end
+JOINS = {kind: {"a": ("parent",), "b": ("child",)} if kind == "direct" else
+         {"a": ("parent",), "rocker": ("parent", "rocker"), "p": ("rocker", "coupler"), "c": ("coupler", "child"), "d": ("rocker",)}
+         for kind in KINDS}                                        # pin -> the bodies it joins: only their parts are zoned about it
 GATES = ("assembly", "stroke", "toggle", "arm", "load", "clash")
 SCHEMA, VERSION = "brokkr.ram", 1
 ZONE = ("part", "pin", "radius", "depth")           # a zone of `touch`, as the record writes it
@@ -216,6 +222,9 @@ class Mechanism:
                 radius, depth = _number(self.kind, f"{member} {part} radius", radius, 0.0), _number(self.kind, f"{member} {part} depth", depth)
                 if depth < 0.0:
                     raise RamError(self.kind, "record", f"a depth of 0 or more, got {depth!r}", pin=f"{member} {part} depth")
+                if self.parts[part] not in JOINS[self.kind][pin]:
+                    raise RamError(self.kind, "record", f"{member} may touch about {pin} a part of a body the pin joins ({', '.join(JOINS[self.kind][pin])}); "
+                                                        f"{part!r} turns with {self.parts[part]}", pin=f"{member} {part} pin")
                 span = _span(self, member)
                 for name, value in (("radius", radius), ("depth", depth)):
                     if value > span:
