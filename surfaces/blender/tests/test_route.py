@@ -245,6 +245,13 @@ class FrameTests(unittest.TestCase):
             route.frames(planar, planar[1] - planar[0])
 
 
+    def test_a_short_straight_between_two_arcs_is_dropped(self):
+        curve = np.array([[0.0, 0, 0], [1.0, 0, 0], [1.0 + 1e-6, 0, 0], [2.0, 1, 0], [2.0, 1 + 1e-6, 0]])
+        self.assertEqual(route.thinned(curve, 1e-3).tolist(), curve[[0, 1, 4]].tolist())  # the ends stay, the last in place of a point beside it
+        self.assertEqual(route.thinned(curve, 1e-9).tolist(), curve.tolist())
+        self.assertEqual(route.thinned(curve[:2], 10.0).tolist(), curve[:2].tolist())
+
+
 @unittest.skipIf(np is None, "numpy is not installed")
 class JointTests(unittest.TestCase):
     P = np.array([[0.5, 0.0, 1.0], [0.2, 0.0, 0.0], [0.5, 0.0, -1.0]])  # through a point on the x axis

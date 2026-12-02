@@ -1813,7 +1813,7 @@ class SheetTests(unittest.TestCase):
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
         "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach", "brokkr_kitbash.close",
         "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.apply", "brokkr_kitbash.ribs",
-        "brokkr_kitbash.shell"]
+        "brokkr_kitbash.shell", "brokkr_kitbash.hose"]
 
 
 class HostFileTests(unittest.TestCase):
@@ -1883,7 +1883,7 @@ class HostFileTests(unittest.TestCase):
         self.assertEqual([(row["name"], field["name"], field["default"]) for row in self.document["actions"] for field in row["fields"] if field["type"] == "boolean"],
                          [("brokkr_kitbash.shell", "count_folds", False)])  # the one evaluation shell makes is asked for, never the default
         self.assertEqual([(row["name"], field["name"]) for row in self.document["actions"] for field in row["fields"] if field["type"] == "integer"],
-                         [("brokkr_kitbash.shell", "levels")])
+                         [("brokkr_kitbash.shell", "levels"), ("brokkr_kitbash.hose", "count")])
         sheet = json.dumps({"rings": [[[0, 0, 0], [1, 0, 0]], [[0, 0, 1], [1, 0, 1]]]})
         shell = {**envelope, "action": "brokkr_kitbash.shell", "object_name": "Plate", "sheet": sheet}
         self.assertEqual([at.validate(shell, host)[k] for k in ("thickness", "offset", "levels", "bevel", "count_folds")], [0.05, -1, 3, 0, False])
@@ -1976,7 +1976,7 @@ class OwnershipTests(unittest.TestCase):
         for body, first_write in ((place, "bpy.data.meshes.new("), (bodies["boolean"], ".objects.link("), (bodies["apply"], "bpy.data.meshes.new_from_object("),
                                   (bodies["ribs"], "show_viewport = False"), (bodies["shell"], "clear_geometry()")):
             self.assertLess(body.index("evaluable("), body.index(first_write))
-        self.assertEqual([name for name, body in bodies.items() if "evaluable(" in body], ["boolean", "apply", "ribs", "shell"])
+        self.assertEqual([name for name, body in bodies.items() if "evaluable(" in body], ["boolean", "apply", "ribs", "shell", "hose"])
         ribs = bodies["ribs"]  # every refusal before the ribs object is written, and the cage's modifiers shown again whatever happened
         self.assertLess(ribs.rindex("raise Refused("), ribs.index("mesh = bpy.data.meshes.new(self.ribs_name)"))
         self.assertLess(ribs.index("finally:"), ribs.index("modifier.show_viewport = True"))
@@ -2023,6 +2023,47 @@ class OwnershipTests(unittest.TestCase):
         for name in ("SUBSURF", "SOLIDIFY", '"crease_edge"', '"crease_vert"'):
             self.assertEqual(len(re.findall(rf"(?<!['\"])\b{name}\b(?!['\"])" if name[0] != '"' else name, source.replace(body, ""))), 0 if name[0] == '"' else 1, name)
             self.assertIn(name, body)
+
+    def test_only_hose_writes_kit_hose(self):
+        """kit_hose is the request a hose was routed from: hose assigns it once, after its last refusal, and outside
+        hose it is named only by its constant's line. The path is route.py's, which needs no Blender; every tube is
+        core.sweep's: no curve object, no hide flag and no deleted object stand in for either (mutant H11: a write
+        before the range's refusal)."""
+        source = self.sources()["__init__.py"]
+        body = source.split("class BROKKR_KITBASH_OT_hose(")[1].split("class BROKKR_KITBASH_OT_")[0]
+        writes = re.findall(r'[^\n]*\[(?:HOSE|"kit_hose")\]\s*=(?!=)[^\n]*', source)
+        self.assertEqual(len(writes), 1)
+        self.assertIn(writes[0], body)
+        self.assertEqual(len(re.findall(r'\bHOSE\b|"kit_hose"', source.replace(body, ""))), 2)  # outside hose: the constant's own line, its name and its value
+        self.assertEqual(re.findall(r"\[HOSE\]|HOSE not in hose|HOSE in \w+", body), ["HOSE not in hose", "[HOSE]"])
+        work = body.split("    @staticmethod")[0]
+        first = min(work.index(write) for write in ("clear_geometry()", "bpy.data.meshes.new(", "write_mesh(", ".parent =", "[HOSE] ="))
+        self.assertLess(work.rindex("raise Refused("), first)  # every refusal before any write
+        for call in ("route.leg(", "self.shaped(", "self.built(", "self.trees(", "self.crossed(", "self.rows()", "self.frame("):
+            self.assertLess(work.rindex(call), first, call)
+        shaped = body.split("    def shaped(")[1].split("    def built(")[0]
+        self.assertLess(shaped.index("route.fillet("), shaped.index("route.verify("))
+        self.assertLess(shaped.index("route.verify("), shaped.index("route.passes("))
+        self.assertEqual((body.count("route.fillet("), body.count("route.verify("), body.count("route.passes("), body.count("route.leg(")), (1, 1, 1, 1))  # every leg and both sags through one path
+        for pattern in (r"bevel_depth|curves\.new|\"CURVE\"", r"objects\.remove|meshes\.remove|to_mesh\(", r"scene\.frame_set|view_layer\.update|write_connection\(|\[ROLL\]"):
+            self.assertIsNone(re.search(pattern, body), pattern)  # no curve object, nothing deleted or baked, and no part posed to measure a roll
+        self.assertIsNone(re.search(r"bevel_depth|curves\.new|\"CURVE\"", source))
+        self.assertIsNone(re.search(r"^import bpy|^from bpy|^import bmesh|mathutils", self.sources()["route.py"], re.M))
+        self.assertEqual(len(re.findall(r"core\.sweep\(", body)), 5)  # a hose, two collars, a strap and a pad
+        self.assertIsNone(re.search(r"def sweep|sweep\(", self.sources()["route.py"]))  # route.py sweeps nothing
+
+    def test_the_hose_row_takes_its_bounds(self):
+        host = [{**row, "host": "brokkr_kitbash"} for row in json.loads((SURFACE / "brokkr_kitbash" / "brokkr_actions.json").read_text(encoding="utf-8"))["actions"]]
+        hose = {"schema": "brokkr.blender.command_intent.v0", "commandId": "t-1", "requestedBy": "test/driver", "action": "brokkr_kitbash.hose", "object_name": "Hose",
+                "start": "Ram:port_cap", "end": "Feed"}
+        admitted = at.validate(hose, host)
+        self.assertEqual([admitted[k] for k in ("count", "radius", "spread", "clearance", "bend", "step", "sag", "clamps", "joint")], [1, 0.01, 0, 0.01, 4, 0.02, 1, "[]", ""])
+        at.validate({**hose, "count": 8, "radius": 0.003, "step": 0.005, "sag": 0, "joint": '{"socket": "Shin:end_a_back", "standoff": 0.05, "range": [-120, 10]}'}, host)
+        for bad in ({**hose, "count": 9}, {**hose, "count": 1.5}, {**hose, "radius": 0.002}, {**hose, "step": 0.004}, {**hose, "bend": 0.5}, {**hose, "sag": 9}, {**hose, "clamps": ""},
+                    {**hose, "clamps": "[" + " " * 4000}, {**hose, "joint": "{" + " " * 4000}, {k: v for k, v in hose.items() if k != "end"}, {**hose, "start": ""}, {**hose, "object_name": "x" * 64},
+                    {**hose, "range": [0, 1]}):
+            with self.assertRaises(at.IntentInvalid, msg=str(bad)[:200]):
+                at.validate(bad, host)
 
     def test_only_write_connection_writes_the_roll(self):
         """one-writer. kit_roll is the one statement of a connection's roll, and write_connection its one writer: attach

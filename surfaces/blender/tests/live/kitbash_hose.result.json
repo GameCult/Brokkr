@@ -1,0 +1,340 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "the actuator's ports sit on its boss faces, facing out",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-behind-armour: three hoses route from the thigh's ram to the shin's, round the plate and through the pin point",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the hose is one object, the start's child under an identity parent inverse, and carries its request",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "every hose and collar is a closed shell",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "each hose starts on the port's face, side by side across it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the straight way from the port to the pin point is through the plate",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-behind-armour: the hose's surface keeps the clearance from every other mesh outside its leads",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the hose passes the pin's axis: its vertices come within the bundle of the point 0.08 beyond the shin's pin face",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the report states sag for both legs, no more than the sag asked for",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "sag 0 routes taut and no longer than the sagged hose",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a rebuild at the same pose reports what the first call did",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-through-range: the range passes and reports the length's change",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a range that swings the shin's hose into the thigh's parts",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "after a roll the hose rebuilds in place on its name",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the rebuilt hose keeps the clearance at the new pose",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-through-range: roll then rebuild gives the same report as a fresh hose",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a second hose routes through the same knee",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-behind-armour: the second hose keeps the clearance from the first",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a pin point another hose already passes",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-clamps-ports: a hose runs from the tank's flange over two clamps to the ram's port",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "three hoses with four collars each, two straps and two pads",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-clamps-ports: each hose passes each clamp point straight along the socket's y",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the bundle runs straight for two outside diameters each side of a clamp point: no ring of a bend stands nearer",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the clamped hose reports the clearance it keeps (its pads stand on their seats)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a bundle wider than the port",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a hose runs from a flange to an empty",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a name taken by a mesh that is no hose",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a socket the part does not have",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: an object that does not exist",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a pivot as an end",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a mesh that is no empty as an end",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a clamp on a pivot",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: clamps that are not rows of socket",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: nine clamps",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a pin crossed with no joint",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a joint where no pin is crossed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: two pins crossed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a joint socket off the crossed pin's axis",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: the current roll outside the range",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a range over a full turn",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a grid past the voxel limit",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a scaled part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a hidden end",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "readings": {
+  "clamped": 4.6e-08,
+  "clear": 0.03,
+  "kept": 0.028,
+  "slack": 0.021
+ },
+ "reports": {
+  "feed": {
+   "object": "Feed",
+   "rebuilt": false,
+   "hoses": 3,
+   "length": 1.64165,
+   "lengthChange": 0.030219,
+   "floor": 0.0636,
+   "clearance": 0.005763,
+   "capped": 0.1522,
+   "voxels": [
+    79488,
+    53406
+   ],
+   "sag": [
+    0.001609,
+    0.009076
+   ],
+   "rolls": 9,
+   "worstRoll": -20.0,
+   "worstClearance": 0.057408,
+   "faces": 3378,
+   "volume": 0.000577078,
+   "nonManifoldEdges": 0,
+   "radii": {
+    "least": 0.123768,
+    "corners": [
+     0.248224,
+     0.123768,
+     30.12343,
+     0.218148,
+     3.812707,
+     0.129781
+    ]
+   }
+  },
+  "return": {
+   "object": "Return",
+   "rebuilt": false,
+   "hoses": 3,
+   "length": 1.678891,
+   "lengthChange": 0.034002,
+   "floor": 0.0636,
+   "clearance": 0.021671,
+   "capped": 0.1622,
+   "voxels": [
+    26040,
+    28560
+   ],
+   "sag": [
+    0.006276,
+    0.00844
+   ],
+   "rolls": 9,
+   "worstRoll": 20.0,
+   "worstClearance": 0.034016,
+   "faces": 4926,
+   "volume": 0.000589144,
+   "nonManifoldEdges": 0,
+   "radii": {
+    "least": 0.071383,
+    "corners": [
+     0.073199,
+     7.398753,
+     0.071383,
+     0.118904,
+     10.830696,
+     0.095513
+    ]
+   }
+  },
+  "line": {
+   "object": "Line",
+   "rebuilt": false,
+   "hoses": 3,
+   "length": 2.10108,
+   "lengthChange": null,
+   "floor": 0.0636,
+   "clearance": 0.011,
+   "capped": 0.1522,
+   "voxels": [
+    49815,
+    34992,
+    43011
+   ],
+   "sag": [
+    0.00942,
+    0.012,
+    0.011996
+   ],
+   "rolls": null,
+   "worstRoll": null,
+   "worstClearance": null,
+   "faces": 2510,
+   "volume": 0.000777433,
+   "nonManifoldEdges": 0,
+   "radii": {
+    "least": 0.09689,
+    "corners": [
+     0.097757,
+     4.439012,
+     0.09689,
+     1.734649,
+     2.898844,
+     1.734649,
+     1.665625,
+     7.39548,
+     10.86245
+    ]
+   }
+  }
+ },
+ "ok": true
+}

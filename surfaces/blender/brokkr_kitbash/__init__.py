@@ -49,6 +49,13 @@ shell is the one writer of the mesh, its crease attributes and those two modifie
 object rewrites the mesh in place, leaving the object, its cutters, ribs, Booleans and material slots. shell
 evaluates nothing: Blender's own update after the action evaluates the plate once.
 
+hose routes a bundle of hoses between two sockets. route.py owns the path (legs searched on a voxel grid of the
+scene's clearance, pulled taut, sagged a little, filleted, verified, and turned through the rolls of the one pin it may
+cross) and core.sweep owns every tube, ferrule and clamp. A hose is a bake of the scene at the call: posing or moving a
+part leaves it stale until hose runs again on its name. It is one object: where it crosses a pin it is meant to be
+skinned between the bones on either side, and this package writes no weights. kit_hose on it is the request, kept as
+a record: nothing reads it to decide geometry, and hose is its one writer.
+
 Connections are a tree. A loop (a brace from one branch to another) is closed by a closure: three ID properties
 on the closing part, kit_close_socket, kit_close_to (a pointer to the other part) and kit_close_to_socket. close
 writes them, only when the two sockets already meet, and writes nothing else; detach clears them. Nothing here
@@ -73,7 +80,7 @@ try:
 except ImportError as error:  # register() says so; the classes below only need something to subclass
     RESULT, PolishOperator, Refused, mesh_object, MISSING = "brokkr_mesh_polish_result", bpy.types.Operator, RuntimeError, None, error
 
-from . import core
+from . import core, route
 
 KIT, PART, PARAMS = "kit_kit", "kit_part", "kit_params"
 SOCKET, PARENT_SOCKET, ROLL, BAKED = "kit_socket", "kit_parent_socket", "kit_roll", "kit_baked"
@@ -89,6 +96,12 @@ LONGERONS_LIMIT = 16  # longerons in one ribs
 SHELL = "kit_shell"  # on a shell: the request its cage is derived from, as JSON; its presence admits a rebuild, and nothing reads it to decide geometry
 SUBSURF, SOLIDIFY = "Kit Subsurf", "Kit Solidify"  # a shell's own modifiers, in that order, before any of its Booleans and the Kit Bevel
 SHELL_FACES_LIMIT = 262144  # faces of a shell's subdivided surface: cage quads times 4 to the levels
+HOSE = "kit_hose"  # on a hose: the request it was routed from, as JSON; its presence admits a rebuild, and nothing reads it to decide geometry
+HOSE_CLAMPS = 8  # clamps in one hose: each is one more leg to search
+HOSE_VOXELS = 2 ** 19  # voxels of one leg's search box: 1.8 s of capped nearest-face queries at 3.4 us each
+HOSE_MARGIN = 0.25  # metres a leg's search box reaches beyond its two ends: the room a way around an obstacle between them has
+HOSE_SEGMENTS = 12  # sides of a hose, a ferrule and a clamp's pad
+ROLL_STEP = 5.0  # degrees between the rolls of a joint's range that hose measures: the step an assembly's clearance is read at
 
 
 def kit_work(work):
@@ -1405,6 +1418,308 @@ class BROKKR_KITBASH_OT_shell(PolishOperator):
                 evaluated.to_mesh_clear()
 
 
+class BROKKR_KITBASH_OT_hose(PolishOperator):
+    """Route a bundle of hoses between two sockets around every mesh in the scene, through clamps on mount sockets and
+    through a point on a pin's axis across the pin's roll range; on an object that is already a hose, rebuild it in
+    place"""
+    bl_idname = "brokkr_kitbash.hose"
+    bl_label = "Route A Hose"
+    object_name: bpy.props.StringProperty(name="Object", description="The hose's name: a new object, or a hose to rebuild")
+    start: bpy.props.StringProperty(name="Start", description="'Object:socket', a hose or flange socket of a kit part; or 'Object', an empty whose z the hose leaves along")
+    end: bpy.props.StringProperty(name="End", description="As start")
+    count: bpy.props.IntProperty(name="Count", default=1, min=1, max=8, description="Hoses in the bundle, side by side")
+    radius: bpy.props.FloatProperty(name="Radius", default=0.01, min=0.0029, max=0.1, description="A hose's outside radius")
+    spread: bpy.props.FloatProperty(name="Spread", default=0.0, min=0.0, max=0.5, description="Centre to centre between hoses; 0: 2.6 radii")
+    clearance: bpy.props.FloatProperty(name="Clearance", default=0.01, min=0.0, max=0.5, description="Free space kept between the bundle and every other mesh")
+    bend: bpy.props.FloatProperty(name="Bend", default=4.0, min=1.0, max=20.0, description="Least bend radius of the innermost hose, in outside diameters")
+    step: bpy.props.FloatProperty(name="Step", default=0.02, min=0.0049, max=0.2, description="Voxel size of the search")
+    sag: bpy.props.FloatProperty(name="Sag", default=1.0, min=0.0, max=8.0, description="How far the middle of each free span hangs, in outside diameters; 0: taut")
+    clamps: bpy.props.StringProperty(name="Clamps", default="[]", description="A JSON array of up to 8 {socket: 'Object:socket'}, mount sockets, in order along the hose")
+    joint: bpy.props.StringProperty(name="Joint", default="", description="Empty, or a JSON object {socket, standoff, range: [lo, hi]}: the pin the hose crosses")
+
+    # the action table states radius from 0.003 and step from 0.005: a float property rounds those up, so its bounds stand just under
+    @kit_work
+    def work(self, context):
+        if not 1 <= len(self.object_name) <= 63:
+            raise Refused(f"object_name {self.object_name!r} must be 1 to 63 characters; nothing changed.")
+        hose = bpy.data.objects.get(self.object_name)
+        if hose is not None:
+            if hose.type != "MESH" or HOSE not in hose:
+                raise Refused(f"An object named {hose.name!r} exists and is no hose (it carries no {HOSE}): hose rebuilds only what hose made; nothing changed.")
+            own_mesh(hose, "rebuilding")
+        sizes = route.bundle(self.count, self.radius, self.spread, self.clearance, self.bend)
+        r, need, floor, lead, half_width = self.radius, sizes["need"], sizes["floor"], sizes["lead"], sizes["envelope"] - self.radius
+        kits = {}
+        start, end = (self.frame(context, text, what, ("hose", "flange"), kits, True) for text, what in ((self.start, "start"), (self.end, "end")))
+        for what, port in (("start", start), ("end", end)):
+            if port["size"] is not None and sizes["width"] > port["size"] * (1.0 + core.SLACK):
+                raise Refused(f"{what}: a bundle of {self.count} hoses is {sizes['width']:.6g} m wide, over socket {port['name']!r} ({port['type']}, size {port['size']:.6g}): "
+                              "use fewer or thinner hoses, a smaller spread, or a larger port; nothing changed.")
+        clamp_rows, joint = self.rows()
+        clamps = [self.frame(context, row, f"clamps[{index}]", ("mount",), kits) for index, row in enumerate(clamp_rows)]
+        pins, pin = self.crossed(start["object"], end["object"], kits), None
+        if joint is None and pins:
+            raise Refused(f"The hose crosses the pin of {pins[0][0].name!r} on {pins[0][0].parent.name!r} (socket {pins[0][1]['name']!r}): give joint, a socket on that pin's axis, "
+                          "a standoff and the roll range; nothing changed.")
+        if joint is not None and len(pins) != 1:
+            raise Refused(("joint is given and the hose crosses no pin: its ends are on parts no pivot connection stands between" if not pins else
+                           f"The hose crosses {len(pins)} pins ({', '.join(repr(child.name) + ' on ' + repr(child.parent.name) for child, _, _ in pins)}): a hose crosses one; "
+                           "end it on a part between them and route the next from there") + "; nothing changed.")
+        if pins:
+            child, socket, current = pins[0]
+            if current is None:
+                raise Refused(f"{child.name!r} on {child.parent.name!r}: its {ROLL} is not a number: detach it and attach it again; nothing changed.")
+            on = self.frame(context, joint["socket"], "joint.socket", None, kits)
+            axis = np.array(child.parent.matrix_world) @ socket["matrix"]
+            off = float(np.linalg.norm(np.cross(on["matrix"][:3, 3] - axis[:3, 3], axis[:3, 2])))
+            lean = float(np.linalg.norm(np.cross(on["matrix"][:3, 2], axis[:3, 2])))
+            if off > 1e-6 or lean > 1e-6:
+                raise Refused(f"joint.socket {on['name']!r} is not on the axis of the pin the hose crosses ({child.name!r} on {child.parent.name!r}, socket {socket['name']!r}): "
+                              f"its origin stands {off:.6g} m off the axis and its z leans {math.degrees(math.asin(min(1.0, lean))):.6g} degrees from it; nothing changed.")
+            if not joint["range"][0] - 1e-9 <= current <= joint["range"][1] + 1e-9:
+                raise Refused(f"{child.name!r} stands at roll {current:.6g}, outside joint.range {joint['range']}: the range holds the pose the hose is routed at; nothing changed.")
+            sides = [child in self.chain(stop["object"]) for stop in (start, *clamps, end)]
+            changes = [index for index in range(len(sides) - 1) if sides[index] != sides[index + 1]]
+            if len(changes) != 1:
+                raise Refused(f"clamps cross the pin of {child.name!r} {len(changes)} times: list them in order along the hose, those on the start's side of the pin first; nothing changed.")
+            pin = {"origin": axis[:3, 3], "axis": axis[:3, 2], "current": current, "before": changes[0], "child": child, "child_first": sides[0],
+                   "point": on["matrix"][:3, 3] + on["matrix"][:3, 2] * joint["standoff"]}
+        rest, moved = self.trees(start["depsgraph"], hose, pin and pin["child"])
+        reach = need + 2.0 * floor + self.step
+        occupied = self.reader((rest, moved), need + route.REACH * self.step)
+        far, far_rest, far_moved = self.reader((rest, moved), reach), self.reader((rest,), reach), self.reader((moved,), reach)
+        room = lambda a, b: float(far(route.along(a, b, self.step / 2.0)).min()) - need  # noqa: E731
+        exempt = max(lead, need)  # a bundle wider than its lead stands on its own port's face that far
+        stand = sizes["envelope"] + self.clearance + r  # a clamped bundle's centre line above the socket's face: its pad is one radius thick
+        held = 2.0 * 2.0 * r + floor
+        try:
+            ends = [port["matrix"][:3, 3] + port["matrix"][:3, 2] * (lead + floor) for port in (start, end)]  # a leg starts where the first bend has its floor's length of straight behind it
+            stops = [("clamp", f"clamps[{index}]", clamp["matrix"][:3, 3] + clamp["matrix"][:3, 2] * stand, clamp["matrix"][:3, 1]) for index, clamp in enumerate(clamps)]
+            if pin is not None:
+                stops.insert(pin["before"], ("pin", "the pin", pin["point"], None))
+            legs, at, came = [], ends[0], "start"
+            for kind, label, point, y in stops + [("end", "end", ends[1], None)]:
+                into, out = point, point
+                if kind == "clamp":
+                    into, out = sorted((point - y * held, point + y * held), key=lambda p: float(np.linalg.norm(p - at)))
+                pulled, voxels = route.leg(at, into, occupied, far, need, self.step, HOSE_MARGIN, HOSE_VOXELS, f"leg {len(legs) + 1} ({came} to {label})")
+                legs.append((pulled, voxels, kind, out))
+                at, came = out, label
+            shaped, refusal = None, None
+            for depth in dict.fromkeys((self.sag * 2.0 * r, 0.0)):  # slack yields to clearance: a route the sag breaks is made taut
+                try:
+                    shaped = self.shaped(legs, start, end, depth, room, far, far_rest, far_moved, pin, joint, need, floor, lead, exempt, 4.0 * 2.0 * r)  # a clamp keeps 2 outside diameters of straight each side of its point
+                    break
+                except route.RouteError as error:
+                    refusal = refusal or error
+            if shaped is None:
+                raise refusal
+            curve, made, sagged, least, swing = shaped
+            built = self.built(curve, start, clamps, stand, r, sizes["spread"], half_width)
+        except route.RouteError as error:
+            raise Refused(f"{error}; nothing changed.") from None
+        world = np.array(start["object"].matrix_world)
+        built = built._replace(V=(built.V - world[:3, 3]) @ world[:3, :3])  # into the start's object's frame: the hose is its child
+        rebuilt = hose is not None
+        if rebuilt:
+            mesh = hose.data
+            mesh.clear_geometry()
+        else:
+            mesh = bpy.data.meshes.new(self.object_name)
+        write_mesh(mesh, built)
+        if not rebuilt:
+            hose = bpy.data.objects.new(self.object_name, mesh)
+            context.scene.collection.objects.link(hose)
+        hose.parent = start["object"]
+        hose.matrix_world = start["object"].matrix_world.copy()  # read by a report; no depsgraph update here
+        seat(hose, np.eye(4))
+        hose[HOSE] = json.dumps({"object_name": self.object_name, "start": self.start, "end": self.end, "count": self.count, "radius": self.radius, "spread": self.spread,
+                                 "clearance": self.clearance, "bend": self.bend, "step": self.step, "sag": self.sag, "clamps": json.loads(self.clamps),
+                                 "joint": json.loads(self.joint) if self.joint else None})
+        radii = made.radii[np.isfinite(made.radii)]
+        report = {"object": hose.name, "rebuilt": rebuilt, "hoses": self.count, "length": round(float(np.linalg.norm(np.diff(curve, axis=0), axis=1).sum()), 6),
+                  "lengthChange": None if swing is None else round(swing["lengthChange"], 6), "floor": round(floor, 6),
+                  "clearance": None if not math.isfinite(least) else round(least - sizes["envelope"], 6), "capped": round(reach - sizes["envelope"], 6),
+                  "voxels": [voxels for _, voxels, _, _ in legs], "sag": [round(drop, 6) for drop in sagged],
+                  "rolls": None if swing is None else swing["rolls"], "worstRoll": None if swing is None else swing["worstRoll"],
+                  "worstClearance": None if swing is None or not math.isfinite(swing["least"]) else round(swing["least"] - sizes["envelope"], 6), **measured(mesh)}
+        report["radii"] = {"least": round(float(radii.min()), 6) if len(radii) else None}
+        report["radii"]["corners"] = fitted(report, "corners", [round(float(v), 6) for v in radii])
+        return report
+
+    @staticmethod
+    def chain(obj) -> list:
+        """An object and its parents, nearest first."""
+        found = []
+        while obj is not None:
+            found.append(obj)
+            obj = obj.parent
+        return found
+
+    @staticmethod
+    def frame(context, text: str, what: str, kinds, kits, loose: bool = False) -> dict:
+        """What a hose reads at 'Object:socket': {object, matrix (the socket's world frame), size, type, name, depsgraph}.
+        The socket is a kit part's, of one of `kinds` (any when None); with `loose`, 'Object' alone names an empty and
+        its own frame. Refuses a name with no object, a part that is scaled (rigid), a socket the part does not have or
+        of another type, and an object Blender does not evaluate."""
+        name, socket = (text, "") if text in bpy.data.objects or ":" not in text else text.rsplit(":", 1)
+        obj = bpy.data.objects.get(name)
+        if obj is None:
+            raise Refused(f"{what}: no object named {name!r}; nothing changed.")
+        if not socket:
+            if not loose or obj.type != "EMPTY":
+                raise Refused(f"{what} {text!r} names no socket: give 'Object:socket'" + (", or an empty whose z the hose leaves along" if loose else "") + "; nothing changed.")
+            rigid(obj)
+            return {"object": obj, "matrix": np.array(obj.matrix_world), "size": None, "type": "empty", "name": text, "depsgraph": evaluable(context, obj)[0]}
+        part, built = built_part(obj, kits)
+        found = [s for s in built.sockets if s["name"] == socket]
+        if not found:
+            raise Refused(f"{what}: {obj.name!r} (a {part['name']}) has no socket {socket!r}; its sockets: {', '.join(s['name'] for s in built.sockets) or 'none'}; nothing changed.")
+        if kinds is not None and found[0]["type"] not in kinds:
+            raise Refused(f"{what}: socket {socket!r} of {obj.name!r} is a {found[0]['type']} socket; this takes a {' or '.join(kinds)} socket; nothing changed.")
+        return {"object": obj, "matrix": np.array(obj.matrix_world) @ found[0]["matrix"], "size": found[0]["size"], "type": found[0]["type"], "name": text,
+                "depsgraph": evaluable(context, obj)[0]}
+
+    def rows(self):
+        """(the clamps' 'Object:socket' texts, the joint as {socket, standoff, range} or None), each refused by shape."""
+        try:
+            clamps, joint = json.loads(self.clamps or "[]"), json.loads(self.joint) if self.joint else None
+        except ValueError as error:
+            raise Refused(f"clamps and joint must be JSON ({error}); nothing changed.") from None
+        if not isinstance(clamps, list) or len(clamps) > HOSE_CLAMPS:
+            raise Refused(f"clamps must be a JSON array of 0 to {HOSE_CLAMPS} objects; nothing changed.")
+        for index, row in enumerate(clamps):
+            if not isinstance(row, dict) or set(row) != {"socket"} or not isinstance(row["socket"], str):
+                raise Refused(f"clamps[{index}] must be an object of socket, an 'Object:socket' text; nothing changed.")
+        if joint is not None:
+            span = joint.get("range") if isinstance(joint, dict) else None
+            if (not isinstance(joint, dict) or set(joint) != {"socket", "standoff", "range"} or not isinstance(joint["socket"], str)
+                    or not (core.finite(joint["standoff"]) and 0.0 <= joint["standoff"] <= 10.0)
+                    or not (isinstance(span, list) and len(span) == 2 and all(core.finite(v) and -360.0 <= v <= 360.0 for v in span) and 0.0 <= span[1] - span[0] <= 360.0)):
+                raise Refused("joint must be an object of socket (an 'Object:socket' text), standoff (0 to 10) and range ([lo, hi] in degrees, lo to hi at most 360, each within 360 of 0); nothing changed.")
+        return [row["socket"] for row in clamps], joint
+
+    def crossed(self, start, end, kits) -> list:
+        """The pins between two objects, [(child, the parent's pivot socket, roll)]: a connection is a child's parent
+        pointer and its kit_parent_socket (link), and it is a pin when that socket is a pivot. Read along both parent
+        chains up to the first object they share; with none shared, along both whole chains."""
+        up, down = self.chain(start), self.chain(end)
+        shared = [obj for obj in up if obj in down]
+        between = up[:up.index(shared[0])] + down[:down.index(shared[0])] if shared else up + down
+        pins = []
+        for child in between:
+            stated = link(child)
+            if stated is None or child.parent is None or PART not in child.parent:
+                continue
+            socket = [s for s in built_part(child.parent, kits)[1].sockets if s["name"] == stated[1] and s["type"] == "pivot"]
+            if socket:
+                pins.append((child, socket[0], stated[2]))
+        return pins
+
+    def trees(self, depsgraph, hose, child):
+        """(a tree of every mesh the depsgraph evaluates but this hose and the pin's child side, a tree of the child
+        side: the objects whose parent chain passes `child`), in world space; None for a side with no face. Membership
+        of the depsgraph is what makes a mesh an obstacle: no flag or name is read. Only evaluated meshes are read: no
+        datablock is made or freed."""
+        sides = ([], [])
+        for evaluated in depsgraph.objects:
+            source = evaluated.original
+            if evaluated.type != "MESH" or source == hose or not len(evaluated.data.polygons):
+                continue
+            mesh, world = evaluated.data, np.array(evaluated.matrix_world)
+            points = np.zeros(3 * len(mesh.vertices))
+            mesh.vertices.foreach_get("co", points)
+            mesh.calc_loop_triangles()
+            corners = np.zeros(3 * len(mesh.loop_triangles), dtype=np.int32)
+            mesh.loop_triangles.foreach_get("vertices", corners)
+            sides[child is not None and child in self.chain(source)].append((points.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3], corners.reshape(-1, 3)))
+        made = []
+        for side in sides:
+            offsets = np.cumsum([0] + [len(points) for points, _ in side[:-1]])
+            made.append(BVHTree.FromPolygons(np.vstack([points for points, _ in side]).tolist(), np.vstack([corners + offset for (_, corners), offset in zip(side, offsets)]).tolist())
+                        if side else None)
+        return made
+
+    @staticmethod
+    def reader(trees, cap: float):
+        """A route distance over trees: how far each point stands from the nearest face, no further than cap (a capped
+        find_nearest costs 3.4 us on 82,000 faces where an uncapped one costs 100)."""
+        def distance(points):
+            out = np.full(len(points), cap)
+            for tree in trees:
+                if tree is not None:
+                    for index, point in enumerate(np.asarray(points, dtype=np.float64).tolist()):
+                        found = tree.find_nearest(point, cap)[3]
+                        if found is not None and found < out[index]:
+                            out[index] = found
+            return out
+        return distance
+
+    def shaped(self, legs, start, end, depth, room, far, far_rest, far_moved, pin, joint, need, floor, lead, exempt, kept):
+        """(curve, its fillet, the metres each leg sagged, the least distance outside the leads, the joint's passes or
+        None) of the legs joined at one sag depth: one polyline from port to port, one fillet, one verification, and
+        with a pin every roll of its range from the range's low to its high every ROLL_STEP degrees."""
+        points, keep, centred, sagged, j, last = [start["matrix"][:3, 3]], [], [], [], None, None
+        for pulled, _, kind, _ in legs:
+            hung, drop = route.sag(pulled, depth, room)
+            sagged.append(drop)
+            hung = hung[1:] if last == "pin" else hung  # a leg from the pin point starts on the point the last one ended on
+            points += list(hung)
+            keep += [kept if last == "clamp" else 0.0] + [0.0] * (len(hung) - 1)  # a leg from a clamp starts at the far end of the clamp's straight
+            centred += [last == "clamp"] + [False] * (len(hung) - 1)
+            if kind == "pin":
+                j = len(points) - 1
+            last = kind
+        points.append(end["matrix"][:3, 3])
+        keep.append(0.0)
+        centred.append(False)
+        points = np.array(points)
+        made = route.fillet(points, room, floor, lead, keep, centred)
+        least = route.verify(made.curve, far, need, exempt, self.step / 2.0)
+        swing = None
+        if pin is not None:
+            order = slice(None, None, -1) if pin["child_first"] else slice(None)  # passes reads a polyline from the parent's side
+            swing = route.passes(points[order], made.t[order], (len(points) - 1 - j) if pin["child_first"] else j, pin["origin"], pin["axis"],
+                                 route.rolls_of(joint["range"][0], joint["range"][1], ROLL_STEP), pin["current"], far_rest, far_moved, need, floor, exempt, self.step / 2.0,
+                                 keep=np.array(keep)[order])
+        return made.curve, made, sagged, least, swing
+
+    def built(self, curve, start, clamps, stand, r, spread, half_width):
+        """The mesh, in world space: each hose swept along the curve offset across the bundle, two ferrule collars at
+        each of its ends, and at each clamp a pad on the socket's face and a strap around the bundle. The ups are
+        route.frames', turned so the bundle lies flat on the first clamp."""
+        curve = route.thinned(curve, 0.05 * r)  # an arc's chord is at least a twelfth of a radius at the least bend
+        steps = np.diff(curve, axis=0)
+        steps /= np.linalg.norm(steps, axis=1)[:, None]
+        tangent = np.vstack([steps[:1], steps[:-1] + steps[1:], steps[-1:]])
+        tangent /= np.linalg.norm(tangent, axis=1)[:, None]
+        ups = route.frames(curve, start["matrix"][:3, 1])
+        seats = [int(np.argmin(np.linalg.norm(curve - (clamp["matrix"][:3, 3] + clamp["matrix"][:3, 2] * stand), axis=1))) for clamp in clamps]
+        if clamps:  # rotation-minimising ups keep their angle to each other: turning the first turns every one as much
+            k, z = seats[0], clamps[0]["matrix"][:3, 2]
+            turn = math.atan2(float(tangent[k] @ np.cross(ups[k], z)), float(ups[k] @ z))
+            ups = route.frames(curve, ups[0] * math.cos(turn) + np.cross(tangent[0], ups[0]) * math.sin(turn))
+        side = np.cross(ups, tangent)
+        shells, section = [], core.circle(r, HOSE_SEGMENTS)
+        for index in range(self.count):
+            path = curve + side * ((index - (self.count - 1) / 2.0) * spread)
+            shells.append(core.sweep(path, section, ups))
+            for at, along_, up in ((path[0], tangent[0], ups[0]), (path[-1], -tangent[-1], ups[-1])):
+                shells.append(core.sweep([at, at + along_ * 4.5 * r], core.circle(1.45 * r, HOSE_SEGMENTS), up))
+                shells.append(core.sweep([at + along_ * 4.5 * r, at + along_ * 6.0 * r], core.circle(1.2 * r, HOSE_SEGMENTS), up))
+        band, reach = 0.5 * r, 1.25 * r + 1e-4  # a strap's thickness, and its mid-line's distance from a hose's centre
+        for clamp, k in zip(clamps, seats):
+            centre, across, up = curve[k], side[k], ups[k]
+            turns = np.radians(np.arange(-90.0, 90.0 + 1e-9, 30.0))
+            loop = ([centre + across * (half_width + reach * math.cos(a)) + up * (reach * math.sin(a)) for a in turns]
+                    + [centre - across * (half_width + reach * math.cos(a)) - up * (reach * math.sin(a)) for a in turns])
+            loop = np.array(loop if half_width > 1e-9 else loop[:6] + loop[7:13])
+            shells.append(core.sweep(loop, core.profile("box", band, 2.0 * r, band), tangent[k], closed=True))
+            face, out = clamp["matrix"][:3, 3], clamp["matrix"][:3, 2]
+            shells.append(core.sweep([face, face + out * (float(((loop - face) @ out).min()) + 0.25 * band)], core.circle(1.5 * r + 0.5 * half_width, HOSE_SEGMENTS), clamp["matrix"][:3, 1]))
+        return core.joined(shells)
+
+
 class BROKKR_KITBASH_OT_describe(PolishOperator):
     """List a kit's parts, or one part: params with type, bounds, default and doc, and sockets in the part's frame
     at default params"""
@@ -1437,7 +1752,7 @@ class BROKKR_KITBASH_OT_report(PolishOperator):
 classes = (BROKKR_KITBASH_OT_place_part, BROKKR_KITBASH_OT_set_params, BROKKR_KITBASH_OT_describe, BROKKR_KITBASH_OT_report,
            BROKKR_KITBASH_OT_attach, BROKKR_KITBASH_OT_detach, BROKKR_KITBASH_OT_roll, BROKKR_KITBASH_OT_aim, BROKKR_KITBASH_OT_reach,
            BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_cut, BROKKR_KITBASH_OT_cut_many, BROKKR_KITBASH_OT_apply, BROKKR_KITBASH_OT_ribs,
-           BROKKR_KITBASH_OT_shell)
+           BROKKR_KITBASH_OT_shell, BROKKR_KITBASH_OT_hose)
 
 
 def register():

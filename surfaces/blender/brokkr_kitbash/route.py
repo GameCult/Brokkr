@@ -318,6 +318,20 @@ def verify(curve, distance, need: float, lead: float, spacing: float, name: str 
     return float(reads[worst])
 
 
+def thinned(curve, gap: float) -> np.ndarray:
+    """A curve without the points that stand within `gap` of the point kept before them; its two ends stay. Where two
+    arcs meet tangent to tangent they can leave a straight far shorter than a tube is wide between them, and a
+    section swept over it would fold; with the short straight gone the two arcs meet at one point."""
+    curve = np.asarray(curve, dtype=np.float64)
+    kept = [0]
+    for index in range(1, len(curve)):
+        if np.linalg.norm(curve[index] - curve[kept[-1]]) > gap:
+            kept.append(index)
+    if kept[-1] != len(curve) - 1:
+        kept[-1 if len(kept) > 1 else len(kept):] = [len(curve) - 1]
+    return curve[kept]
+
+
 def frames(curve, up0) -> np.ndarray:
     """An up for each point of a curve, rotation minimising: the first is up0 projected off the tangent, each next the
     last reflected twice (Wang et al. 2008), so the ups do not twist about the curve. Tangents are the unit bisectors
