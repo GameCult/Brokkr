@@ -177,7 +177,7 @@ if g["flashes"]:
             o.scale = (sc * size,) * 3
             o.rotation_euler.rotate_axis("Z", 0.9)
             o.keyframe_insert("scale", frame=frame + df)
-            lamp.data.energy = en * 6e3 * size * (H / 3.4) ** 2
+            lamp.data.energy = en * 2.5e3 * size * (H / 3.4) ** 2
             lamp.data.keyframe_insert("energy", frame=frame + df)
     for trg in c["targets"][:2]:                              # what it shoots at: a pylon at each target
         b, d, h = math.radians(trg["bearing"]), trg["range"] * H, trg["height"] * H
@@ -202,7 +202,7 @@ def key_camera():
             cam.keyframe_insert("location", frame=i + 1)
             cam.keyframe_insert("rotation_euler", frame=i + 1)
     else:
-        look(cam, (-2.6 * H, 6.4 * H, 0.95 * H), (0.1 * H, 0.6 * H, 0.9 * H))
+        look(cam, (-2.1 * H, 4.7 * H, 0.8 * H), (0.05 * H, 0.5 * H, 0.92 * H))
 
 
 def render_frames(frames, directory, prefix="f"):

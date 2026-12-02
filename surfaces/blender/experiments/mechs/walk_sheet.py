@@ -74,7 +74,7 @@ def side():
             f"gait period {fit['period']:.2f} s; {rep['frames']} frames at {rep['fps']} fps",
             f"attained: planted-foot slip {att['slip'] * 1000:.1f} mm, sole tilt {att.get('tilt', 0):.2f} deg; pelvis height miss {att['pelvis_z'] * 1000:.0f} mm, path miss {att['pelvis_y'] * 1000:.0f} mm; "
             f"sway {100 * (att['sway'] or 0):.0f} % of the goal, pelvis yaw {100 * (att['yaw'] or 0):.0f} % (a goal with no axis on this chassis is given up, not paid for with a sliding foot)",
-            "driven: " + "; ".join(f"{k.split('.')[0]} {k.split('.')[-1]} travel {m['travel'][0]:+.2f}..{m['travel'][1]:+.2f} m, seat left {min(m['bottom'], m['gland']):.2f} m" for k, m in rep["rams"].items())
+            "driven rams: " + "; ".join(f"{k.replace('Leg', '').replace('RecessRam', '')} {m['travel'][0]:+.2f}..{m['travel'][1]:+.2f} m (seat {min(m['bottom'], m['gland']):.2f})" for k, m in rep["rams"].items())
             + (f"; hoses' ends {min(h[0] for h in rep['hoses'].values()):.2f}..{max(h[1] for h in rep['hoses'].values()):.2f} of their built span" if rep["hoses"] else "")]
     th = 34 * len(text) + 20
     sheet = Image.new("RGB", (sw, sh + cw + th), BG)
