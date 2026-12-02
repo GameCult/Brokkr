@@ -627,14 +627,27 @@ pulled taut. The legs joined are one polyline, and each corner is rounded by the
 allows: the arc stands within `radius * (1 - cos(turn / 2))` of its two tangent segments, so with that much room
 beyond the clearance measured along them it keeps the clearance. Where two arcs would overlap on a segment both
 shrink in proportion. The floor is `bend` outside diameters for the innermost hose (the centre line's is half the
-bundle's spread more); a corner that gets less is refused, naming its point, the radius it got and the floor. The
-finished curve is measured once more against every mesh before anything is written.
+bundle's spread more). The finished curve is measured once more against every mesh before anything is written.
 
-A corner that wraps an edge stands about 0.87 of a voxel beyond the clearance, and that is its room: the radius it
-can get is `0.87 * step / (1 - cos(turn / 2))`. When a bend round an edge is refused under the floor, raise `step`
-(the hose then swings wider), lower `clearance` or `bend`, or give the hose a clamp to steer it. A 90 degree bend
-straight out of a fitting needs `0.29 * floor` of room at the lead's end, which a bundle of three at the default
-clearance of 0.01 does not have: 0.005 does.
+**Measured, not sampled.** Every line the route trusts (a sight line of the pull, a tangent segment's room, the
+finished curve, each side at each roll) is measured by `route.measure`: a reading answers for the piece of line
+around it, less half the piece's length, because a distance to obstacles changes by no more than the distance
+moved. A piece that this proves clear is done, one that reads under the need is refused, and any other is halved,
+down to 1 mm. So a plate thinner than any spacing cannot stand unseen between two readings, and no measurement
+depends on `step`: `step` sets only how fine the search for a way is. The price is half a millimetre: a line that
+keeps the clearance by less than that cannot be proven and is refused as too near.
+
+**Room for the bends.** A line pulled taut at the clearance alone grazes whatever it wraps, and the corner there
+has no room for an arc; how much it happened to keep changed with `step`, so a bundle could route at 0.02 and at
+0.03 and be refused at 0.0125. Each leg is therefore searched and pulled with room for its bends first: 0.29 of the
+floor beyond the clearance, what the arc of a quarter turn at the floor takes (within twice that of a leg's end
+the pull asks half the distance from the end instead, since an end stands where it is given). A leg with no way
+that roomy (a clamp stands nearer its seat than that, and so does a gap the bundle only just passes) is searched
+again without, and the hose is longer where the roomy way goes round. A corner under the floor is refused by what
+limits it: the bundle too stiff for the route (the corner's segments are shorter than its tangent at the floor),
+an obstacle too near the corner's segments for the arc (both distances named), or two corners that cannot share
+the segment between them. The remedies are a lower `bend`, thinner or fewer hoses, waypoints further apart (a
+larger `standoff`), or a clamp that leads the hose wide; a different `step` is not one.
 
 **Slack.** `sag` (outside diameters, default 1) lowers the middle of each free span's longest segment along world
 -z, by less where the span runs steeply, and never by more than half the room measured along it: both halves then
@@ -651,17 +664,30 @@ between clamps, and a later clamp's strap follows the bundle as it arrives.
 `joint` names a socket on that pin's axis whose z runs along it (the free end face of the pin: a strut's
 `end_a_back`), a `standoff` and the pin's roll `range`. The hose passes through the point `standoff` beyond that
 socket, on the axis, as a robot's dress pack does: the straights on each side then move with their own part and
-only the bend at that point changes with the roll. Every roll from `lo` to `hi` in steps of 5 degrees is measured
-without posing anything: the child's side of the polyline is turned about the axis, the corner at the pin point is
-rounded again, and each side is measured against the other side's parts where that roll puts them. A roll that
-fails is refused by name (`roll 50: the hose's child's side stands 0.02384 m from the parts on the other side of
-the pin`). `lengthChange` is the centre line's longest less its shortest over the range, as each roll rounds the
+only the bend at that point changes with the roll. The whole range is measured without posing anything, not a
+list of rolls in it. Each roll from `lo` to `hi` in steps of 5 degrees answers for the rolls nearer it than any
+other: within such a bin of half width w a point that stands rho from the pin's axis moves at most `rho * w`
+against the other side's parts, so its reading against them counts for that much less. The bend at the pin has one
+radius through a bin, the largest that fits at the bin's sharpest turn, and its two tangent segments are measured
+for the clearance and the arc's dip more. A bin that falls short is halved and measured again at each half's
+middle, down to 0.3 degrees of half width, so a range that is clear costs 9 rolls for 40 degrees and one that
+passes near a part costs more only there (`rolls` reports how many were measured). A range that fails is refused
+by roll, side and point (`roll 49.22: the hose's child's side reads 0.02653 m from the parts about the pin at
+[-0.2107, -0.2043, 0.7271], counting the 0.0005832 m it can move against the other side's through the 0.156 degrees
+either side of it: under the 0.0266 m the bundle needs`); when the sagged route and the taut one both fail the
+refusal names both. `worstClearance` is the least reading over the range, each less what its point can move within
+its bin. `lengthChange` is the centre line's longest less its shortest over the rolls measured, as each rounds the
 bend. Two pins between the ends are refused: end the hose on a part between them.
+
+Another hose through the same pin bends with it and belongs to neither side. A route keeps clear of it where it
+stands, and across the rolls each hose is measured against the parts of the two sides, not against where the other
+hose stood: give two hoses through one pin different standoffs, and their clearance from each other holds at the
+pose they were routed at.
 
 **What it writes.** One mesh object, a child of the start's object under identity matrices, with no modifier and
 no material: each hose, two ferrule collars at each of its ends, and the clamps, all swept by `core.sweep`.
-`kit_hose` on it is the request as JSON, a record nothing reads back. Other hoses are obstacles like any mesh, so
-route the stiffest first. The hose is a bake of the scene at the call: after a part moves or rolls, run `hose`
+`kit_hose` on it is the request as JSON; the one thing read back from it is which two parts a hose joins, by a
+later hose that crosses the same pin. Other hoses are obstacles like any mesh, so route the stiffest first. The hose is a bake of the scene at the call: after a part moves or rolls, run `hose`
 again with the same `object_name` and it is rebuilt in place.
 
 A hose that crosses a pin stays one object. In the exported mesh it is skinned geometry, meant to be weighted
@@ -674,7 +700,7 @@ names no object, no such socket, or a socket of the wrong type; a bundle wider t
 part that is scaled or that Blender does not evaluate; a pin crossed with no `joint`, a `joint` with no pin, two
 pins, a `joint` socket off the pin's axis, the current roll outside `range`; a search box over 524288 voxels,
 naming a step that fits; an end nearer an obstacle than the bundle needs; no way through; a corner under the
-floor; a roll that fails.
+floor, by what limits it; a curve not proven to keep the clearance, naming the point; a roll that fails.
 
 **Cost.** Probes in Blender 5.3 on Starfire, medians of 3 interleaved repetitions: a nearest-face query on a tree of
 81,920 faces takes 100 to 123 us uncapped and 3.4 us capped at 0.06 m, so every query is capped; on a grid of
@@ -682,13 +708,13 @@ floor; a roll that fails.
 a knee of five boxes (96,565 voxels at 0.02 m) the occupancy took 0.46 s uncapped, the search 0.19 s, the pull, the
 fillet and the verification under 2 ms together, 27 rolls 0.056 s and the sweep of three hoses 4 ms. The live
 knee of `tests/live/kitbash_hose.py` (two struts, two actuators and a plate; two legs of 79,488 and 53,406
-voxels at roll 0, timed at roll 10; three hoses of 3,378 faces, 9 rolls) took 0.50 s a call, median of 3 each after one report action: 0.28 s of it
-the occupancy (55 percent), 0.05 s the wavefront, 0.04 s the rolls, 0.02 s the fillet and its room, 0.01 s the
-pull and the verification, and the rest the trees, the sweep and the write. The same call read 0.47 to 1.1 s
-across runs while other Blenders were rendering on the machine.
+voxels at roll 0, timed at roll 10; three hoses, 9 rolls) took 0.80 s a call, median of 3 each after one report
+action, where it took 0.50 s when lines were sampled at half a voxel and each leg was searched once: the occupancy
+is read to a larger cap and the room, the curve and the rolls are measured to 1 mm near what they pass.
 
-`tests/test_route.py` proves the path without Blender (the half-diagonal rule, the fillet's tangency, sharing, room
-and floor, the sag's bound, the frames against the double reflection method, the rolls), and
+`tests/test_route.py` proves the path without Blender (the half-diagonal rule, a plate between two readings, a leg's
+room where it wraps, the fillet's tangency, sharing, room and floor, the sag's bound, the frames against the double
+reflection method, the rolls and a plate between two of them, the bend at the pin's room), and
 `tests/live/kitbash_hose.py` the action in Blender.
 
 ## Expressions

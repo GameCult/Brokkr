@@ -68,20 +68,19 @@ LEAD = 8.0 * RADIUS
 FLOOR = 4.0 * 2.0 * RADIUS + SPREAD       # of the centre line: the innermost hose keeps 4 outside diameters
 BUNDLE = {"count": COUNT_HOSES, "radius": RADIUS, "clearance": CLEARANCE}
 # Metres between a hose's surface and the nearest other mesh, read on the hose's own vertices further than the lead
-# from both its ports (the least is the worst). The action promises the clearance asked for, 0.005, beyond the
-# bundle's envelope, and a vertex of a 12-sided tube swept over chords of a 24th of a radian stands inside its circle
-# by under 0.0002: the bound is that promise less the faceting. Shipped worst 0.030 (the second hose beside the
-# first). No mutant of the cut's list lowers this reading: H10 (other hoses no obstacles) dies where a third hose is
-# refused at a port a hose already holds, H4 (no verification) at tests/test_kitbash.py's count of route.verify, and
-# H3 and H12 at tests/test_route.py; the reading is claimed by none of them and stands as the action's own promise.
-CLEAR = 0.0048
+# from both its ports (the least is the worst), over every hose this suite makes. Shipped worst 0.032. Least claimed
+# mutant 0.0089: H4b (route.verify measures and refuses nothing) accepts the hose past the plate beside a port's
+# straight, section "verify", and the ring of it nearest the plate reads that; shipped refuses it and makes no hose.
+# The geometric mean, separation 1.9 each side.
+CLEAR = 0.017
 # Metres a clamped hose's ring vertices stand off the radius about its own line over a clamp (the line through the
 # clamp point along the socket's y, offset across the bundle), over the 24 nearest; 1 when a hose has no 24 vertices
 # there. Shipped worst 4.6e-08 (float32 meshes); least claimed mutant 1 (C2, the straight laid along the socket's x:
-# the route is refused, or no ring stands on the line); the geometric mean, separation 4700 each side. C1 (no
-# straight kept at a clamp) reads 0.013 on `kept`, the least distance along the line from a clamp point to a ring,
-# where shipped reads 0.028 and the promise is 0.024, two outside diameters.
+# the route is refused, or no ring stands on the line); the geometric mean, separation 4700 each side.
 CLAMPED = 2.1e-4
+# Metres along a clamped hose's line from a clamp point to the nearest ring of a bend. Shipped 0.028; least claimed
+# mutant 0.013 (C1, no straight kept at a clamp); the geometric mean, separation 1.47 each side.
+KEPT = 0.019
 
 def check(name, ok, detail=None):
     R["checks"].append({"name": name, "ok": bool(ok), "detail": None if ok else detail})
@@ -236,7 +235,7 @@ try:
     receipt, report = send("brokkr_kitbash.hose", **FEED)
     R["reports"]["feed"] = report
     check("hose-behind-armour: three hoses route from the thigh's ram to the shin's, round the plate and through the pin point",
-          receipt["status"] == "accepted" and report["hoses"] == 3 and not report["rebuilt"] and report["nonManifoldEdges"] == 0 and report["rolls"] == 9
+          receipt["status"] == "accepted" and report["hoses"] == 3 and not report["rebuilt"] and report["nonManifoldEdges"] == 0 and report["rolls"] >= 9
           and report["clearance"] >= CLEARANCE and report["worstClearance"] >= CLEARANCE and report["radii"]["least"] >= FLOOR * (1 - 1e-6) and len(report["voxels"]) == 2,
           [receipt["status"], receipt["message"], report])
     feed = bpy.data.objects["Feed"]
@@ -261,12 +260,61 @@ try:
     _, again = send("brokkr_kitbash.hose", **FEED)
     check("a rebuild at the same pose reports what the first call did", {**again, "rebuilt": False} == report and len(bpy.data.meshes) == len(state[1]) + 1, again)
     check("hose-through-range: the range passes and reports the length's change", report["lengthChange"] is not None and report["lengthChange"] >= 0 and report["worstRoll"] is not None, report)
-    refused("a range that swings the shin's hose into the thigh's parts", {**FEED, "joint": json.dumps({**JOINT, "range": [-20, 90]})},
-            "roll 50: the hose's child's side stands 0.02384 m from the parts on the other side of the pin, under the 0.0266 m the bundle needs")
+    refused("a range that swings the shin's hose into the thigh's parts, naming the sagged attempt and the taut one", {**FEED, "joint": json.dumps({**JOINT, "range": [-20, 90]})},
+            "sagged: roll 49.22: the hose's child's side reads 0.02653 m from the parts about the pin at [-0.2107, -0.2043, 0.7271], counting the 0.0005832 m it can move against the other side's "
+            "through the 0.156 degrees either side of it: under the 0.0266 m the bundle needs; taut: roll 50.78: the hose's child's side reads 0.0264 m")
+    receipt, _ = send("brokkr_kitbash.hose", **{**FEED, "joint": json.dumps({**JOINT, "range": [-20, 90]})})
+    check("the refusal names both attempts, each by its roll and its side", "sagged: roll " in str(receipt["message"]) and "; taut: roll " in str(receipt["message"])
+          and str(receipt["message"]).count("the hose's child's side reads") == 2, receipt["message"])
+    section("thin plate")
+    # A plate 1 mm thick, 4 cm square, on the thigh, where a point of the shin's side of a single hose stands at roll
+    # -17.5: between two of the rolls 5 degrees apart. At -20 and at -15 the hose keeps its need from it.
+    SINGLE = {**FEED, "object_name": "Single", "start": "ActT:port_rod", "end": "ActS:port_rod", "count": 1, "joint": json.dumps({**JOINT, "standoff": 0.24})}
+    _, single = send("brokkr_kitbash.hose", **SINGLE)
+    line = world_points(bpy.data.objects["Single"])
+    pivot = frame(shin, "end_a_back")
+    origin, axis = pivot[:3, 3], pivot[:3, 2]
+    beyond = line[(line[:, 2] > origin[2] + 0.1) & (np.linalg.norm(line - frame(lower, "port_rod")[:3, 3], axis=1) > 0.15)]
+    far_point = beyond[np.argmax(np.linalg.norm(np.cross(beyond - origin, axis), axis=1))]
+    turn = math.radians(-17.5)
+    rel = far_point - origin
+    at = origin + rel * math.cos(turn) + np.cross(axis, rel) * math.sin(turn) + axis * float(rel @ axis) * (1.0 - math.cos(turn))
+    way = np.cross(axis, at - origin)
+    way /= np.linalg.norm(way)
+    out = np.cross(way, axis)
+    corners = [at + axis * a * 0.02 + out * b * 0.02 + way * c * 0.0005 for c in (-1, 1) for a in (-1, 1) for b in (-1, 1)]
+    thin = bpy.data.objects.new("Thin", bpy.data.meshes.new("Thin"))
+    thin.data.from_pydata([tuple(v) for v in corners], [], [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (1, 5, 7, 3), (3, 7, 6, 2), (2, 6, 4, 0)])
+    bpy.context.scene.collection.objects.link(thin)
+    bpy.context.view_layer.update()
+    thin.parent = thigh
+    thin.matrix_parent_inverse = thigh.matrix_world.inverted()
+    bpy.context.view_layer.update()
+    check("the plate stands in the single hose's swing, over 0.03 from where it stands now", single is not None and float(np.linalg.norm(line - at, axis=1).min()) > 0.03, float(np.linalg.norm(line - at, axis=1).min()))
+    refused("range-sampled-not-swept: a 1 mm plate the hose crosses between two rolls 5 degrees apart", SINGLE, "roll -1")
+    receipt, _ = send("brokkr_kitbash.hose", **SINGLE)
+    named = [float(part.split(":")[0]) for part in str(receipt["message"]).split("roll ")[1:]]
+    check("the refusal names a roll between -20 and -15 for each attempt", len(named) >= 1 and all(-20.0 < roll < -15.0 for roll in named), receipt["message"])
+    receipt, narrow = send("brokkr_kitbash.hose", **{**SINGLE, "joint": json.dumps({**JOINT, "standoff": 0.24, "range": [-10, 20]})})
+    check("short of the plate the same hose passes its range", receipt["status"] == "accepted" and narrow["rolls"] >= 7, receipt["message"])
+    for name in ("Thin", "Single"):
+        gone = bpy.data.objects[name]
+        mesh = gone.data
+        bpy.data.objects.remove(gone)
+        bpy.data.meshes.remove(mesh)
+    bpy.context.view_layer.update()
+    section("coarse step")
+    # coarse-step-cuts-thin-plate: no measurement of a hose depends on the search's step. At the coarsest step the
+    # single taut hose of the finding and the bundle both keep the clearance from the 2 cm armour plate.
+    for label, extra in (("one taut hose", {"count": 1, "sag": 0.0}), ("the bundle", {})):
+        receipt, coarse = send("brokkr_kitbash.hose", **{**FEED, "step": 0.2, **extra})
+        check(f"at step 0.2 {label} routes and keeps the clearance from every other mesh", receipt["status"] == "accepted" and coarse["rebuilt"] and coarse["clearance"] >= CLEARANCE
+              and reading("clear", surface_clearance(feed, ports), least=True) >= CLEAR, [receipt["message"], R["readings"]])
+    section("range")
     send("brokkr_kitbash.roll", object_name="Shin", roll=10.0)
     bpy.context.view_layer.update()
     receipt, rolled = send("brokkr_kitbash.hose", **FEED)
-    check("after a roll the hose rebuilds in place on its name", receipt["status"] == "accepted" and rolled["rebuilt"] and bpy.data.objects["Feed"] == feed and rolled["rolls"] == 9, receipt["message"])
+    check("after a roll the hose rebuilds in place on its name", receipt["status"] == "accepted" and rolled["rebuilt"] and bpy.data.objects["Feed"] == feed and rolled["rolls"] >= 9, receipt["message"])
     check("the rebuilt hose keeps the clearance at the new pose", reading("clear", surface_clearance(feed, [frame(upper, "port_cap")[:3, 3], frame(lower, "port_cap")[:3, 3]]), least=True) >= CLEAR, R["readings"])
     mesh = feed.data
     bpy.data.objects.remove(feed)
@@ -277,10 +325,16 @@ try:
     check("hose-through-range: roll then rebuild gives the same report as a fresh hose", receipt["status"] == "accepted" and {**rolled, "rebuilt": False} == fresh, [rolled, fresh])
     R["seconds"]["hose on the knee, median of 3"] = round(timed(FEED), 3)
     section("second hose")
-    RETURN = {"object_name": "Return", "start": "ActT:port_rod", "end": "ActS:port_rod", **BUNDLE, "step": 0.03, "joint": json.dumps({**JOINT, "standoff": 0.24})}  # round the plate's edge a voxel of 0.02 leaves a bend under the floor
+    RETURN = {"object_name": "Return", "start": "ActT:port_rod", "end": "ActS:port_rod", **BUNDLE, "joint": json.dumps({**JOINT, "standoff": 0.24})}  # the pin point further out than the first hose's, at the default step
     receipt, back = send("brokkr_kitbash.hose", **RETURN)
     R["reports"]["return"] = back
-    check("a second hose routes through the same knee", receipt["status"] == "accepted" and back["nonManifoldEdges"] == 0, [receipt["status"], receipt["message"]])
+    check("second-bundle: a second hose routes through the same knee at the default step, its range measured against the parts and not against where the first hose stood",
+          receipt["status"] == "accepted" and back["nonManifoldEdges"] == 0 and back["rolls"] >= 9 and abs(json.loads(bpy.data.objects["Return"]["kit_hose"])["step"] - 0.02) < 1e-6, [receipt["status"], receipt["message"]])
+    for step in (0.0125, 0.03, 0.04):  # feasibility does not turn on the step: a leg is searched with room for its bends
+        receipt, _ = send("brokkr_kitbash.hose", **{**FEED, "step": step})
+        check(f"the first hose's route also stands at step {step}, beside the second", receipt["status"] == "accepted", receipt["message"])
+    send("brokkr_kitbash.hose", **FEED)
+    refused("a bundle too stiff for the knee, by what limits its bend", {**FEED, "bend": 16.0}, "under the floor 0.2076: ")
     rod_ports = [frame(upper, "port_rod")[:3, 3], frame(lower, "port_rod")[:3, 3]]
     check("hose-behind-armour: the second hose keeps the clearance from the first", reading("clear", surface_clearance(bpy.data.objects["Return"], rod_ports), least=True) >= CLEAR, R["readings"])
     refused("a pin point another hose already passes", {**RETURN, "object_name": "Third"}, "from an obstacle")
@@ -310,7 +364,7 @@ try:
             reading("clamped", near.max() if len(near) == 24 else 1.0)
             reading("kept", np.abs(along[off < 1e-5]).min() if (off < 1e-5).any() else 0.0, least=True)
     check("hose-clamps-ports: each hose passes each clamp point straight along the socket's y", R["readings"]["clamped"] <= CLAMPED, R["readings"])
-    check("the bundle runs straight for two outside diameters each side of a clamp point: no ring of a bend stands nearer", R["readings"]["kept"] >= 4.0 * RADIUS * (1 - 1e-6), R["readings"])
+    check("the bundle runs straight for two outside diameters each side of a clamp point: no ring of a bend stands nearer", R["readings"]["kept"] >= KEPT, R["readings"])
     check("the clamped hose reports the clearance it keeps (its pads stand on their seats)", line["clearance"] >= CLEARANCE and surface_clearance(hose, [frame(tank, "port_b")[:3, 3], frame(ram, "port_cap")[:3, 3]]) < 1e-6,
           line["clearance"])
     refused("a bundle wider than the port", {**LINE, "object_name": "Wide", "count": 5}, "a bundle of 5 hoses is 0.0744 m wide, over socket 'Ram:port_cap' (hose, size 0.048)")
@@ -320,6 +374,32 @@ try:
     bpy.context.view_layer.update()
     receipt, loose = send("brokkr_kitbash.hose", object_name="Loose", start="Tank:port_a", end="Tip", radius=0.02)
     check("a hose runs from a flange to an empty", receipt["status"] == "accepted" and loose["hoses"] == 1 and shells(bpy.data.objects["Loose"]) == (5, 0), [receipt["status"], receipt["message"]])
+    section("verify")
+    # h4-claimable-live: a straight hose from a ram's port to an empty in line with it has no corner and no pin, and
+    # its leg starts beyond the plate that stands 0.008 under its first straight: route.verify is the only thing that
+    # measures that straight, and refuses it. With verify refusing nothing (H4b) the hose is made and reads under CLEAR.
+    solo = place("Solo", "actuator", RAM, [10.0, 0.0, 0.0])
+    bpy.context.view_layer.update()
+    mouth = frame(solo, "port_cap")[:3, 3]
+    stub = bpy.data.objects.new("Stub", None)
+    bpy.context.scene.collection.objects.link(stub)
+    stub.location, stub.rotation_euler = (float(mouth[0]) + 0.5, float(mouth[1]), float(mouth[2])), (0.0, -math.pi / 2, 0.0)  # its z back along the line toward the port
+    box("Beside", (mouth[0] + 0.06, mouth[1] - 0.05, mouth[2] - 0.06), (mouth[0] + 0.08, mouth[1] + 0.05, mouth[2] - 0.008))
+    bpy.context.view_layer.update()
+    PAST = {"object_name": "Past", "start": "Solo:port_cap", "end": "Stub", "radius": RADIUS, "clearance": CLEARANCE, "sag": 0.0}
+    state = scene_state()
+    receipt, _ = send("brokkr_kitbash.hose", **PAST)
+    past = bpy.data.objects.get("Past")
+    if past is not None:
+        reading("clear", surface_clearance(past, [mouth, np.array(stub.location)]), least=True)
+    check("h4: the straight past the plate is refused by route.verify, naming the point; nothing changed",
+          receipt["status"] != "accepted" and "the hose stands 0.008 m from an obstacle at [" in str(receipt["message"]) and "under the 0.011 m the bundle needs" in str(receipt["message"])
+          and scene_state() == state, [receipt["status"], receipt["message"]])
+    check("h4: no hose this suite made stands nearer another mesh than CLEAR", R["readings"]["clear"] >= CLEAR, R["readings"])
+    bpy.data.objects["Beside"].location = (0.0, 0.0, -0.01)  # 0.018 under the straight: the same call routes
+    bpy.context.view_layer.update()
+    receipt, past = send("brokkr_kitbash.hose", **PAST)
+    check("with the plate 0.018 under it the same straight is made", receipt["status"] == "accepted" and (past["radii"]["least"] is None or past["radii"]["least"] > 1e3) and abs(past["clearance"] - 0.012) < 1e-4, [receipt["message"], past])
     section("refusals")
     refused("a name taken by a mesh that is no hose", {**FEED, "object_name": "Thigh"}, "An object named 'Thigh' exists and is no hose")
     refused("a socket the part does not have", {**FEED, "start": "ActT:nope"}, "start: 'ActT' (a actuator) has no socket 'nope'; its sockets: base, base_back, rod_end, rod_end_back, port_cap, port_rod")

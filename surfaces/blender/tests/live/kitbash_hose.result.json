@@ -62,7 +62,42 @@
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: a range that swings the shin's hose into the thigh's parts",
+   "name": "refused, scene unchanged: a range that swings the shin's hose into the thigh's parts, naming the sagged attempt and the taut one",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the refusal names both attempts, each by its roll and its side",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the plate stands in the single hose's swing, over 0.03 from where it stands now",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: range-sampled-not-swept: a 1 mm plate the hose crosses between two rolls 5 degrees apart",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the refusal names a roll between -20 and -15 for each attempt",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "short of the plate the same hose passes its range",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "at step 0.2 one taut hose routes and keeps the clearance from every other mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "at step 0.2 the bundle routes and keeps the clearance from every other mesh",
    "ok": true,
    "detail": null
   },
@@ -82,7 +117,27 @@
    "detail": null
   },
   {
-   "name": "a second hose routes through the same knee",
+   "name": "second-bundle: a second hose routes through the same knee at the default step, its range measured against the parts and not against where the first hose stood",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the first hose's route also stands at step 0.0125, beside the second",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the first hose's route also stands at step 0.03, beside the second",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the first hose's route also stands at step 0.04, beside the second",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a bundle too stiff for the knee, by what limits its bend",
    "ok": true,
    "detail": null
   },
@@ -128,6 +183,21 @@
   },
   {
    "name": "a hose runs from a flange to an empty",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "h4: the straight past the plate is refused by route.verify, naming the point; nothing changed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "h4: no hose this suite made stands nearer another mesh than CLEAR",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "with the plate 0.018 under it the same straight is made",
    "ok": true,
    "detail": null
   },
@@ -220,7 +290,7 @@
  "hostErrors": [],
  "readings": {
   "clamped": 4.6e-08,
-  "clear": 0.03,
+  "clear": 0.032,
   "kept": 0.028,
   "slack": 0.021
  },
@@ -229,33 +299,33 @@
    "object": "Feed",
    "rebuilt": false,
    "hoses": 3,
-   "length": 1.64165,
-   "lengthChange": 0.030219,
+   "length": 1.646929,
+   "lengthChange": 0.029095,
    "floor": 0.0636,
-   "clearance": 0.005763,
+   "clearance": 0.024995,
    "capped": 0.1522,
    "voxels": [
     79488,
     53406
    ],
    "sag": [
-    0.001609,
+    0.001879,
     0.009076
    ],
    "rolls": 9,
    "worstRoll": -20.0,
-   "worstClearance": 0.057408,
+   "worstClearance": 0.025029,
    "faces": 3378,
-   "volume": 0.000577078,
+   "volume": 0.000578788,
    "nonManifoldEdges": 0,
    "radii": {
-    "least": 0.123768,
+    "least": 0.122563,
     "corners": [
-     0.248224,
-     0.123768,
-     30.12343,
-     0.218148,
-     3.812707,
+     0.297307,
+     0.122563,
+     31.156603,
+     0.207446,
+     3.895369,
      0.129781
     ]
    }
@@ -264,33 +334,34 @@
    "object": "Return",
    "rebuilt": false,
    "hoses": 3,
-   "length": 1.678891,
-   "lengthChange": 0.034002,
+   "length": 1.691847,
+   "lengthChange": 0.024737,
    "floor": 0.0636,
-   "clearance": 0.021671,
-   "capped": 0.1622,
+   "clearance": 0.026695,
+   "capped": 0.1522,
    "voxels": [
-    26040,
-    28560
+    82110,
+    92820
    ],
    "sag": [
-    0.006276,
+    0.008745,
     0.00844
    ],
    "rolls": 9,
-   "worstRoll": 20.0,
-   "worstClearance": 0.034016,
-   "faces": 4926,
-   "volume": 0.000589144,
+   "worstRoll": -20.0,
+   "worstClearance": 0.027636,
+   "faces": 5430,
+   "volume": 0.000593342,
    "nonManifoldEdges": 0,
    "radii": {
-    "least": 0.071383,
+    "least": 0.070247,
     "corners": [
-     0.073199,
-     7.398753,
-     0.071383,
-     0.118904,
-     10.830696,
+     0.070247,
+     4.795067,
+     0.124489,
+     0.24111,
+     0.07885,
+     10.851944,
      0.095513
     ]
    }
@@ -299,10 +370,10 @@
    "object": "Line",
    "rebuilt": false,
    "hoses": 3,
-   "length": 2.10108,
+   "length": 2.10125,
    "lengthChange": null,
    "floor": 0.0636,
-   "clearance": 0.011,
+   "clearance": 0.010962,
    "capped": 0.1522,
    "voxels": [
     49815,
@@ -318,14 +389,14 @@
    "worstRoll": null,
    "worstClearance": null,
    "faces": 2510,
-   "volume": 0.000777433,
+   "volume": 0.000777488,
    "nonManifoldEdges": 0,
    "radii": {
-    "least": 0.09689,
+    "least": 0.091455,
     "corners": [
      0.097757,
      4.439012,
-     0.09689,
+     0.091455,
      1.734649,
      2.898844,
      1.734649,
