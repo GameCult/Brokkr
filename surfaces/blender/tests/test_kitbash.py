@@ -1439,9 +1439,130 @@ class StructureTests(unittest.TestCase):
         self.assertEqual((len(core.joined([]).V), len(core.joined([]).counts)), (0, 0))
 
 
+class SheetTests(unittest.TestCase):
+    """core.sheet: the cage and creases of a shell description. Exact arithmetic: each assertion is the built value
+    and names the mutant it kills."""
+
+    @staticmethod
+    def rings(count=3, points=4, x0=0.0):
+        """Rings upward in z, points toward +x, bowed toward -y: by the winding rule their outside is -y."""
+        return [[[x0 + 0.2 * j, -0.3 + 0.05 * j * j, 0.25 * i] for j in range(points)] for i in range(count)]
+
+    @staticmethod
+    def normals(built):
+        V = built.V[built.faces.reshape(-1, 4)]
+        return np.cross(V[:, 1] - V[:, 0], V[:, 3] - V[:, 0])
+
+    @staticmethod
+    def weights(built) -> dict:
+        return {tuple(pair): weight for pair, weight in zip(built.creases.tolist(), built.weights.tolist())}
+
+    def test_a_grid_of_quads_wound_by_the_rule(self):
+        """sheet-grid. S2 (winding reversed): every quad's normal faces the known outside, -y; flip turns all."""
+        built = core.sheet({"rings": self.rings(3, 4)})
+        self.assertEqual((built.rings, built.points, len(built.V), len(built.counts), set(built.counts.tolist())), (3, 4, 12, 6, {4}))
+        self.assertEqual(built.faces[:4].tolist(), [0, 1, 5, 4])  # P[0][0], P[0][1], P[1][1], P[1][0]
+        self.assertTrue((self.normals(built)[:, 1] < 0).all())
+        self.assertTrue(built.smooth.all() and len(built.sharp) == 0)
+        flipped = core.sheet({"rings": self.rings(3, 4), "flip": True})
+        self.assertTrue((self.normals(flipped)[:, 1] > 0).all())
+        self.assertEqual(flipped.faces[:4].tolist(), [4, 5, 1, 0])
+        ring = [[math.cos(a), math.sin(a)] for a in (0.0, 2.0, 4.0)]  # counter-clockwise from above, rings upward: outward
+        tube = core.sheet({"rings": [[[x, y, z] for x, y in ring] for z in (0.0, 1.0, 2.0)], "closed": True})
+        self.assertEqual((tube.points, len(tube.counts)), (3, 6))
+        centres = tube.V[tube.faces.reshape(-1, 4)].mean(axis=1)
+        self.assertTrue((np.einsum("ij,ij->i", self.normals(tube)[:, :2], centres[:, :2]) > 0).all())
+        self.assertEqual(sorted(self.weights(tube)), [(0, 1), (0, 2), (1, 2), (6, 7), (6, 8), (7, 8)])  # a closed loft's rim: its two end rings
+
+    def test_a_mirrored_sheet_is_symmetric(self):
+        """sheet-mirror. S3 (the mirrored half not reversed): the ring runs from -x to +x through point 0, vertex for
+        vertex the mirror of itself, and every quad faces the same outside. S10 (creases on one half)."""
+        built = core.sheet({"rings": self.rings(3, 3), "mirror": True, "rim": 0.0, "creases": [
+            {"ring": 1, "from": 0, "to": 2, "weight": 0.75}, {"column": 1, "from": 0, "to": 2, "weight": 0.5}, {"point": [2, 2], "weight": 0.25},
+            {"point": [1, 0], "weight": 1.0}]})
+        self.assertEqual((built.rings, built.points, len(built.V)), (3, 5, 15))
+        P = built.V.reshape(3, 5, 3)
+        self.assertEqual(P[:, :, 0].tolist(), [[-0.4, -0.2, 0.0, 0.2, 0.4]] * 3)
+        np.testing.assert_array_equal(P[:, ::-1] * (-1.0, 1.0, 1.0), P)
+        self.assertTrue((self.normals(built)[:, 1] < 0).all())
+        quads = {tuple(q) for q in built.faces.reshape(-1, 4).tolist()}
+        across = lambda v: v // 5 * 5 + 4 - v % 5  # noqa: E731
+        self.assertEqual({tuple(across(v) for v in (q[1], q[0], q[3], q[2])) for q in quads}, quads)  # mirrored and rewound, the same faces
+        self.assertEqual(self.weights(built), {(5, 6): 0.75, (6, 7): 0.75, (7, 8): 0.75, (8, 9): 0.75,  # ring 1, joined across point 0
+                                               (1, 6): 0.5, (6, 11): 0.5, (3, 8): 0.5, (8, 13): 0.5})  # column 1, on both halves
+        self.assertEqual((built.corners.tolist(), built.corner_weights.tolist()), ([7, 10, 14], [1.0, 0.25, 0.25]))
+
+    def test_runs_map_to_edges_and_the_rim_takes_the_rest(self):
+        """sheet-creases. S4 (rim ignored): every boundary edge no run names carries rim. S9 (a second run wins)."""
+        built = core.sheet({"rings": self.rings(3, 4), "rim": 0.4, "creases": [
+            {"ring": 1, "from": 1, "to": 3, "weight": 1.0}, {"column": 2, "from": 0, "to": 1, "weight": 0.6}, {"ring": 0, "from": 0, "to": 1, "weight": 0.0},
+            {"ring": 2, "from": 2, "to": 3, "weight": 0.9}, {"point": [0, 3], "weight": 0.7}]})
+        rim = {(1, 2), (2, 3), (8, 9), (9, 10), (0, 4), (4, 8), (3, 7), (7, 11)}  # the boundary less (0, 1), stated 0, and (10, 11), stated 0.9
+        self.assertEqual(self.weights(built), {**{e: 0.4 for e in rim}, (5, 6): 1.0, (6, 7): 1.0, (2, 6): 0.6, (10, 11): 0.9})
+        self.assertEqual((built.corners.tolist(), built.corner_weights.tolist()), ([3], [0.7]))
+        self.assertEqual(len(core.sheet({"rings": self.rings(3, 4), "rim": 0.0}).creases), 0)
+        self.assertEqual(set(core.sheet({"rings": self.rings(3, 4)}).weights.tolist()), {1.0})
+        ring = [[math.cos(a), math.sin(a), 0.0] for a in (0.0, 1.5, 3.0, 4.5)]
+        tube = core.sheet({"rings": [[[x, y, z] for x, y, _ in ring] for z in (0.0, 1.0, 2.0)], "closed": True, "rim": 0.0,
+                           "creases": [{"ring": 1, "from": 2, "to": 4, "weight": 1.0}]})
+        self.assertEqual(self.weights(tube), {(6, 7): 1.0, (4, 7): 1.0})  # points 2-3, and 3 back to 0
+        same = {"rings": self.rings(3, 4), "creases": [{"ring": 1, "from": 0, "to": 2, "weight": 0.5}, {"ring": 1, "from": 1, "to": 3, "weight": 0.5}]}
+        self.assertEqual(self.weights(core.sheet({**same, "rim": 0.0})), {(4, 5): 0.5, (5, 6): 0.5, (6, 7): 0.5})
+        same["creases"][1]["weight"] = 0.6
+        with self.assertRaisesRegex(core.KitError, r"sheet\.creases\[1\] gives an edge weight 0\.6 that sheet\.creases\[0\] gives 0\.5"):
+            core.sheet(same)
+        with self.assertRaisesRegex(core.KitError, r"sheet\.creases\[1\] gives a point weight 1 that sheet\.creases\[0\] gives 0\.5"):
+            core.sheet({"rings": self.rings(), "creases": [{"point": [0, 0], "weight": 0.5}, {"point": [0, 0], "weight": 1.0}]})
+
+    def test_refusals_name_the_field_and_index(self):
+        """sheet-refusals."""
+        good = self.rings(3, 4)
+        bad_ring, short, nan, collapsed = copy.deepcopy(good), copy.deepcopy(good), copy.deepcopy(good), copy.deepcopy(good)
+        bad_ring[2] = bad_ring[2][:3]
+        short[1][2] = [0.0, 1.0]
+        nan[1][2][0] = math.nan
+        collapsed[1][1] = collapsed[1][2] = collapsed[0][1] = list(collapsed[0][2])
+        off, behind = self.rings(3, 3, 0.01), self.rings(3, 3)
+        behind[1][2][0] = -0.2
+        run = lambda **keys: {"rings": good, "creases": [keys]}  # noqa: E731
+        cases = [
+            ([], "sheet must be an object"), ({}, "sheet lacks 'rings'"), ({"rings": good, "ring": 1}, "sheet has no key 'ring'"),
+            ({"rings": good[:1]}, r"sheet\.rings must be 2 to 64 rings, not 1"), ({"rings": [good[0]] * 65}, r"2 to 64 rings, not 65"),
+            ({"rings": [[[0, 0, 0]], [[0, 0, 1]]]}, r"sheet\.rings\[0\] must be 2 to 64 points, not 1"),
+            ({"rings": [[[float(j), 0.0, float(i)] for j in range(65)] for i in range(2)]}, r"sheet\.rings\[0\] must be 2 to 64 points, not 65"),
+            ({"rings": bad_ring}, r"sheet\.rings\[2\] has 3 points and sheet\.rings\[0\] has 4"),
+            ({"rings": short}, r"sheet\.rings\[1\]\[2\] must be three finite numbers"), ({"rings": nan}, r"sheet\.rings\[1\]\[2\] must be three finite"),
+            ({"rings": collapsed}, r"the quad between rings 0 and 1 at point 1 \(as built\) has area 0 m2"),
+            ({"rings": off, "mirror": True}, r"sheet\.rings\[0\]\[0\] has x = 0\.01: a mirrored ring starts on x = 0"),
+            ({"rings": behind, "mirror": True}, r"sheet\.rings\[1\]\[2\] has x = -0\.2: a mirrored ring is authored on the \+x side"),
+            ({"rings": self.rings(3, 3), "mirror": True, "closed": True}, r"sheet\.mirror with sheet\.closed"),
+            ({"rings": good, "closed": 1}, r"sheet\.closed must be true or false"), ({"rings": good, "rim": 1.5}, r"sheet\.rim must be a number from 0 to 1"),
+            ({"rings": good, "rim": math.inf}, r"sheet\.rim must be"), ({"rings": good, "creases": {}}, r"sheet\.creases must be an array"),
+            (run(ring=3, **{"from": 0, "to": 1}, weight=1), r"sheet\.creases\[0\]\.ring must be a whole number from 0 to 2, not 3"),
+            (run(ring=0, **{"from": 0, "to": 4}, weight=1), r"sheet\.creases\[0\]\.to must be a whole number from 0 to 3, not 4"),
+            (run(column=4, **{"from": 0, "to": 1}, weight=1), r"sheet\.creases\[0\]\.column must be a whole number from 0 to 3"),
+            (run(column=0, **{"from": 0, "to": 3}, weight=1), r"sheet\.creases\[0\]\.to must be a whole number from 0 to 2"),
+            (run(ring=0, **{"from": 2, "to": 2}, weight=1), r"sheet\.creases\[0\]: from 2 must be under to 2"),
+            (run(ring=0, **{"from": 0, "to": 1}, weight=1.01), r"sheet\.creases\[0\]\.weight must be a number from 0 to 1"),
+            (run(ring=0, **{"from": 0, "to": 1}), r"sheet\.creases\[0\] lacks 'weight'"),
+            (run(ring=0, **{"from": 0.0, "to": 1}, weight=1), r"sheet\.creases\[0\]\.from must be a whole number"),
+            (run(ring=0, column=0, **{"from": 0, "to": 1}, weight=1), r"sheet\.creases\[0\] must be \{ring, from, to, weight\}"),
+            (run(weight=1), r"sheet\.creases\[0\] must be \{ring"), (run(point=[0, 4], weight=1), r"sheet\.creases\[0\]\.point\[1\] must be a whole number from 0 to 3"),
+            (run(point=[0], weight=1), r"sheet\.creases\[0\]\.point must be \[ring, point\]"), (run(point=[0, 0], weight=1, ring=0), r"sheet\.creases\[0\] has no key 'ring'"),
+        ]
+        for document, message in cases:
+            with self.assertRaisesRegex(core.KitError, message, msg=message):
+                core.sheet(document)
+        closed = {"rings": [[[math.cos(a), math.sin(a), z] for a in (0.0, 2.0, 4.0)] for z in (0.0, 1.0)], "closed": True}
+        core.sheet({**closed, "creases": [{"ring": 0, "from": 0, "to": 3, "weight": 1}]})  # a closed ring's run may end at the count
+        with self.assertRaisesRegex(core.KitError, r"\.to must be a whole number from 0 to 3, not 4"):
+            core.sheet({**closed, "creases": [{"ring": 0, "from": 0, "to": 4, "weight": 1}]})
+
+
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
         "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach", "brokkr_kitbash.close",
-        "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.apply", "brokkr_kitbash.ribs"]
+        "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.apply", "brokkr_kitbash.ribs",
+        "brokkr_kitbash.shell"]
 
 
 class HostFileTests(unittest.TestCase):
@@ -1507,7 +1628,20 @@ class HostFileTests(unittest.TestCase):
             with self.assertRaises(at.IntentInvalid, msg=str(bad)):
                 at.validate(bad, host)
         for row in self.document["actions"][4:]:
-            self.assertTrue(all(field["type"] in ("string", "number") for field in row["fields"]), row["name"])
+            self.assertTrue(all(field["type"] in ("string", "number", "integer", "boolean") for field in row["fields"]), row["name"])
+        self.assertEqual([(row["name"], field["name"], field["default"]) for row in self.document["actions"] for field in row["fields"] if field["type"] == "boolean"],
+                         [("brokkr_kitbash.shell", "count_folds", False)])  # the one evaluation shell makes is asked for, never the default
+        self.assertEqual([(row["name"], field["name"]) for row in self.document["actions"] for field in row["fields"] if field["type"] == "integer"],
+                         [("brokkr_kitbash.shell", "levels")])
+        sheet = json.dumps({"rings": [[[0, 0, 0], [1, 0, 0]], [[0, 0, 1], [1, 0, 1]]]})
+        shell = {**envelope, "action": "brokkr_kitbash.shell", "object_name": "Plate", "sheet": sheet}
+        self.assertEqual([at.validate(shell, host)[k] for k in ("thickness", "offset", "levels", "bevel", "count_folds")], [0.05, -1, 3, 0, False])
+        self.assertEqual(at.validate({**shell, "thickness": 0.001, "levels": 4}, host)["levels"], 4)
+        for bad in ({**shell, "levels": 5}, {**shell, "levels": 2.5}, {**shell, "levels": 0}, {**shell, "thickness": 0.0005}, {**shell, "offset": 1.5}, {**shell, "bevel": 0.2},
+                    {**shell, "sheet": "{" + " " * 32000}, {**shell, "sheet": ""}, {k: v for k, v in shell.items() if k != "sheet"}, {**shell, "object_name": "x" * 64},
+                    {**shell, "rings": []}, {**shell, "count_folds": 1}):
+            with self.assertRaises(at.IntentInvalid, msg=str(bad)[:200]):
+                at.validate(bad, host)
 
     def test_the_ribs_row_takes_64_planes_and_16_longerons_at_full_precision(self):
         """planes-string-cap-below-64. A float's longest repr is 24 characters (-1.2345678901234567e-05): 64 planes of
@@ -1589,9 +1723,9 @@ class OwnershipTests(unittest.TestCase):
         self.assertLess(place.index("evaluable("), place.index("modifier.show_viewport = True"))
         # unevaluable-target: every action that evaluates refuses an object Blender does not evaluate before its first write
         for body, first_write in ((place, "bpy.data.meshes.new("), (bodies["boolean"], ".objects.link("), (bodies["apply"], "bpy.data.meshes.new_from_object("),
-                                  (bodies["ribs"], "show_viewport = False")):
+                                  (bodies["ribs"], "show_viewport = False"), (bodies["shell"], "clear_geometry()")):
             self.assertLess(body.index("evaluable("), body.index(first_write))
-        self.assertEqual([name for name, body in bodies.items() if "evaluable(" in body], ["boolean", "apply", "ribs"])
+        self.assertEqual([name for name, body in bodies.items() if "evaluable(" in body], ["boolean", "apply", "ribs", "shell"])
         ribs = bodies["ribs"]  # every refusal before the ribs object is written, and the cage's modifiers shown again whatever happened
         self.assertLess(ribs.rindex("raise Refused("), ribs.index("mesh = bpy.data.meshes.new(self.ribs_name)"))
         self.assertLess(ribs.index("finally:"), ribs.index("modifier.show_viewport = True"))
@@ -1599,7 +1733,22 @@ class OwnershipTests(unittest.TestCase):
         for body in (place, *(source.split(f"class BROKKR_KITBASH_OT_{name}(")[1].split("class BROKKR_KITBASH_OT_")[0] for name in ("cut", "cut_many"))):
             self.assertNotIn("view_layer.update", body)  # an update after a cutter joins would evaluate the Boolean
             self.assertEqual(body.count("place_cutters("), 0 if body is place else 1)
-        self.assertEqual(source.count("to_mesh("), 4)  # boolean's report, and in ribs the designed surface, the plate's two faces and the holed webs
+        shell, count = bodies["shell"].split("    def folded_faces(")  # shell evaluates nothing unless count_folds asks, and then the wall alone: no Boolean runs for it
+        shell, alone = shell.split("    def wall_alone(")
+        for call in ("evaluated_of(", "to_mesh(", "view_layer.update", "evaluated_get(", "depsgraph"):
+            self.assertNotIn(call, shell)
+        self.assertEqual((shell.count("evaluable("), shell.count("folded_faces("), shell.count("self.count_folds")), (1, 1, 2))
+        self.assertLess(shell.index("if self.count_folds:"), shell.index("with self.wall_alone(obj):"))
+        self.assertLess(shell.index("with self.wall_alone(obj):"), shell.index("evaluable("))
+        self.assertIn("self.folded_faces(context, obj, cage_faces * 4 ** self.levels) if self.count_folds else None", shell)
+        self.assertLess(count.index("wall_alone(shell):"), count.index("evaluable("))
+        self.assertEqual((count.count("evaluable("), count.count("to_mesh("), source.count("folded_faces("), source.count("wall_alone(")), (1, 1, 2, 3))
+        self.assertLess(alone.index("finally:"), alone.index("modifier.show_viewport = True"))
+        self.assertLess(shell.rindex("raise Refused("), shell.index("clear_geometry()"))  # every refusal before any write
+        self.assertLess(shell.index("core.sheet("), shell.index("clear_geometry()"))
+        self.assertLess(shell.index("clear_geometry()"), shell.index("bpy.data.meshes.new("))
+        self.assertNotIn("objects.remove(", shell)  # a rebuild rewrites the mesh in place: a new object would orphan its cutters and ribs
+        self.assertEqual(source.count("to_mesh("), 5)  # boolean's report, in ribs the designed surface, the plate's two faces and the holed webs, and shell's fold count
 
     def test_only_ribs_writes_kit_ribs(self):
         """kit_ribs is the request a ribs object was derived from: ribs assigns it once and nothing reads it back to
@@ -1609,6 +1758,20 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(len(writes), 1)
         self.assertIn(writes[0], source.split("class BROKKR_KITBASH_OT_ribs(")[1].split("class BROKKR_KITBASH_OT_")[0])
         self.assertEqual(len(re.findall(r'\[RIBS\]|\bRIBS\b(?! =)|"kit_ribs"', source)), 2)  # the constant's own line, and that write
+
+    def test_only_shell_writes_kit_shell(self):
+        """kit_shell is the request a shell's cage is derived from: shell assigns it once, and elsewhere it is only
+        asked for (its presence admits a rebuild); shell alone names its two modifiers and its crease attributes."""
+        source = self.sources()["__init__.py"]
+        body = source.split("class BROKKR_KITBASH_OT_shell(")[1].split("class BROKKR_KITBASH_OT_")[0]
+        writes = re.findall(r'[^\n]*\[(?:SHELL|"kit_shell")\]\s*=(?!=)[^\n]*', source)
+        self.assertEqual(len(writes), 1)
+        self.assertIn(writes[0], body)
+        self.assertEqual(len(re.findall(r'\bSHELL\b|"kit_shell"', source.replace(body, ""))), 2)  # outside shell: the constant's own line, its name and its value
+        self.assertEqual(re.findall(r"\[SHELL\]|SHELL not in obj|SHELL in obj", body), ["SHELL not in obj", "[SHELL]"])
+        for name in ("SUBSURF", "SOLIDIFY", '"crease_edge"', '"crease_vert"'):
+            self.assertEqual(len(re.findall(rf"(?<!['\"])\b{name}\b(?!['\"])" if name[0] != '"' else name, source.replace(body, ""))), 0 if name[0] == '"' else 1, name)
+            self.assertIn(name, body)
 
     def test_only_write_connection_writes_the_roll(self):
         """one-writer. kit_roll is the one statement of a connection's roll, and write_connection its one writer: attach
