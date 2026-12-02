@@ -1941,7 +1941,7 @@ class OwnershipTests(unittest.TestCase):
         return {p.name: p.read_text(encoding="utf-8") for p in sorted((SURFACE / "brokkr_kitbash").rglob("*")) if p.suffix in (".py", ".json")}
 
     def test_no_pattern_matches(self):
-        self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "cutters.v0.json", "frame.v0.json", "mechanical.v0.json", "route.py"])
+        self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "cutters.v0.json", "frame.v0.json", "mechanical.v0.json", "ram.py", "route.py"])
         for pattern in self.PACKAGE:
             for name, text in self.sources().items():
                 if pattern is self.PACKAGE[2] and name == "__init__.py":
