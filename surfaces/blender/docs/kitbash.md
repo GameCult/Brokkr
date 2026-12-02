@@ -368,6 +368,19 @@ the outline, and the plate left between two bites is a tab.
 **With ribs.** `ribs` reads the plate's thickness from `Kit Solidify` and follows a crease, clipping a rib inside
 it; a rib deeper than the room a tight crease leaves is refused with the size to lower.
 
+**Thickness at a crease.** `shell` takes any `thickness` in its range and does not refuse one the cage cannot
+hold: it reads no evaluated mesh, and the limit is a fact of the subdivided one. Even thickness moves a vertex on a
+full crease along the crease's bisector, which slides it `thickness` x tan(phi) across each facet, phi being half
+the angle between the two facets' normals; the vertices beside it move straight in. Where that slide is longer than
+the first row of subdivided faces, the wall's inner face folds over itself beside the crease: at a `thickness` over
+(W / 2^`levels`) / tan(phi), W the facet's width across the crease. Measured on a ridge of two flat facets under a
+wall grown inward, a crease of 1.0: the fold starts at 1.00 of that figure in 13 readings (W 1 and 0.4; phi 30, 45,
+60; levels 1 to 3), which is 0.217 for W 1, phi 30, levels 3, and 0.029 for W 0.4, phi 60, levels 3. A crease of
+0.5 folds at 1.02 to 1.3 of it, and an uncreased ridge folds too, at 1.1 to 4.2 of it. The fold is inside the
+wall and one subdivided row wide: the designed surface is unchanged and the mesh has no open or non-manifold
+edge, but the solid passes through itself there, and a cut through that place is untested. Keep `thickness`
+under the figure where a creased plate is cut near its crease: a thinner wall, fewer `levels`, or wider facets.
+
 Refused, each before anything is written and naming the field and index: a missing or unknown key; a non-finite
 number; fewer than 2 or more than 64 rings or points; rings of unequal counts; a quad under 1e-8 m2 (a collapsed
 corner); a mirrored ring that does not start on x = 0 or has a point behind it; `mirror` with `closed`; a run out
