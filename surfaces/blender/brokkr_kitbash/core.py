@@ -14,6 +14,10 @@ Two sockets mate through mate (the child's matrix under its parent), mate_refusa
 (how far a placed child stands from its mate). closure_residual is how far two sockets stand from meeting as a pin,
 whatever the roll: what closes a loop the tree of connections cannot state.
 
+A pin's roll is its one degree of freedom, and it is solved in closed form: roll_terms gives how a point or an axis
+of the child moves along a world direction as the roll turns (a cosine, a sine and a constant), aim_roll the roll
+that points an axis of the child at a direction, reach_roll the roll that brings a point of the child to a plane.
+
 Every refusal is a KitError whose message names the kit, part and field.
 """
 from __future__ import annotations
@@ -619,6 +623,59 @@ def residual(parent_world, parent_socket: dict, child_world, child_socket: dict,
     frame its socket should have in the world and the frame it has."""
     wanted = np.asarray(parent_world, dtype=np.float64) @ parent_socket["matrix"] @ _roll(roll_degrees) @ FLIP
     return float(np.abs(wanted - np.asarray(child_world, dtype=np.float64) @ child_socket["matrix"]).max())
+
+
+def roll_terms(parent_world, parent_socket: dict, child_socket: dict, local, w: float, direction) -> tuple[float, float, float]:
+    """(A, B, C) with direction . (the child's `local`, in the world) = A cos(roll) + B sin(roll) + C when the child
+    is mated on parent_socket at that roll. `local` is in the child's own frame: a point with w 1, an axis with w 0.
+    Everything but the roll is held: the parent's world matrix and both sockets."""
+    M = np.asarray(parent_world, dtype=np.float64) @ parent_socket["matrix"]
+    q = FLIP @ np.linalg.inv(child_socket["matrix"]) @ np.array([*local, w], dtype=np.float64)
+    direction = np.asarray(direction, dtype=np.float64)
+    e = M[:3, :3].T @ direction
+    return (float(e[0] * q[0] + e[1] * q[1]), float(e[1] * q[0] - e[0] * q[1]), float(e[2] * q[2] + w * (direction @ M[:3, 3])))
+
+
+# The least hypot(A, B) aim_roll solves for: below it the axis or the direction lies along the pin and no roll turns
+# one toward the other. Least aimable case of the tests 0.0175 (a direction 1 degree off the pin); a degenerate case
+# reads at most 1.2e-16 (float rounding of an axis along the pin); the geometric mean, separation 1.2e7 each side.
+AIM_FLOOR = 1.5e-9
+
+
+def _wrapped(degrees: float) -> float:
+    """An angle in (-180, 180]."""
+    return 180.0 - (180.0 - degrees) % 360.0
+
+
+def aim_roll(parent_world, parent_socket: dict, child_socket: dict, axis, direction) -> tuple[float, float]:
+    """(roll in degrees in (-180, 180], the dot it achieves) that turns the child's own `axis` as far toward the
+    world `direction` as its pin lets it: roll = atan2(B, A), dot = C + hypot(A, B), for unit vectors. Refuses an
+    axis or a direction along the pin, which no roll turns."""
+    direction = np.asarray(direction, dtype=np.float64)
+    direction = direction / np.linalg.norm(direction)
+    A, B, C = roll_terms(parent_world, parent_socket, child_socket, axis, 0.0, direction)
+    if math.hypot(A, B) <= AIM_FLOOR:
+        raise KitError(f"socket {child_socket['name']!r} on parent socket {parent_socket['name']!r}: the axis {tuple(float(v) for v in axis)} of the part "
+                       f"or the direction {tuple(round(float(v), 6) for v in direction)} lies along the pin, so no roll turns one toward the other")
+    return _wrapped(math.degrees(math.atan2(B, A))), C + math.hypot(A, B)
+
+
+def reach_roll(parent_world, parent_socket: dict, child_socket: dict, point, direction, height: float, current_roll: float) -> tuple[float, float]:
+    """(roll in degrees in (-180, 180], residual |direction . p - height| in metres) that brings the child's own
+    `point` to the plane direction . x = height, for a unit direction: atan2(B, A) +- acos((height - C) / hypot(A, B)),
+    of the two the one nearer current_roll round the circle (a tie takes the smaller roll). Refuses a height the
+    point cannot reach, naming the range it can."""
+    direction = np.asarray(direction, dtype=np.float64)
+    direction = direction / np.linalg.norm(direction)
+    A, B, C = roll_terms(parent_world, parent_socket, child_socket, point, 1.0, direction)
+    swing = math.hypot(A, B)
+    if abs(height - C) > swing:
+        raise KitError(f"socket {child_socket['name']!r} on parent socket {parent_socket['name']!r}: no roll brings the point to {height:.6g} m along "
+                       f"{tuple(round(float(v), 6) for v in direction)}; it reaches {C - swing:.6g} m to {C + swing:.6g} m")
+    middle, spread = math.degrees(math.atan2(B, A)), math.degrees(math.acos((height - C) / swing)) if swing > 0 else 0.0
+    roots = sorted({_wrapped(middle - spread), _wrapped(middle + spread)})
+    roll = min(roots, key=lambda root: (round(abs(_wrapped(root - current_roll)), 9), root))
+    return roll, abs(A * math.cos(math.radians(roll)) + B * math.sin(math.radians(roll)) + C - height)
 
 
 def closure_residual(world_a, socket_a: dict, world_b, socket_b: dict) -> float:

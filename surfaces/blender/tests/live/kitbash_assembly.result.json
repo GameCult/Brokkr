@@ -2,7 +2,7 @@
  "blender": "5.3.0",
  "checks": [
   {
-   "name": "the nine kitbash rows load as host actions with no errors",
+   "name": "the twelve kitbash rows load as host actions with no errors",
    "ok": true,
    "detail": null
   },
@@ -152,6 +152,11 @@
    "detail": null
   },
   {
+   "name": "refused, scene unchanged: close of a brace moved by NUDGE, which a report would read as not held",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "close states the closure on the brace when its end_b meets the leg's rod pin, and moves nothing",
    "ok": true,
    "detail": null
@@ -232,6 +237,41 @@
    "detail": null
   },
   {
+   "name": "a loose part placed to meet a socket closes on it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params lists the closures its own part is an end of first, then the rest",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "with room for one row in the receipt, set_params keeps the closure it opened and counts the other in closuresOmitted",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and a closure another part's set_params opened comes before one that holds",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a closure on a part scaled by hand reads broken, naming the part and why, not gone",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "two parts that state a closure on one socket both read not held, each naming the other",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and with the copy deleted the closure holds again, though the copy is still in the file stating its own",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "refused, scene unchanged: set_params on the part a closure names, to a size its pin no longer mates",
    "ok": true,
    "detail": null
@@ -258,6 +298,26 @@
   },
   {
    "name": "a closure follows its other part through a rename",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a closure on a part unlinked from every collection reads to null, holds false, with the reason",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and holds again once the part is linked back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a closure on a part deleted with the Delete operator reads to null, holds false, though the object is still in the file",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: close onto a deleted part that is still in the file",
    "ok": true,
    "detail": null
   },
@@ -540,6 +600,7 @@
  "hostErrors": [],
  "readings": {
   "carried": 2.6e-07,
+  "close nudged": 0.00032,
   "closed": 3.9e-07,
   "cut": 0.25,
   "kept": 6e-08,

@@ -14,7 +14,9 @@ params).
 
 A connection belongs to the child: its parent pointer (under an identity parent inverse) and three more ID
 properties, kit_socket, kit_parent_socket and kit_roll. Its matrix_basis is derived from them and both parts'
-params by core.mate; attach and set_params write it, and a report says how far the child stands from it. A boolean
+params by core.mate; attach and set_params write it, and a report says how far the child stands from it.
+write_connection is the one writer of a connection. roll, aim and reach rewrite an attached part's roll through it,
+in place: roll states the roll, aim and reach solve it in closed form (core.aim_roll, core.reach_roll). A boolean
 belongs to its Boolean modifier on the target (the modifier's object is the cutter; its name is a label). kit_baked
 says apply replaced the mesh with the evaluated one: the params then only place the part's sockets. Placing a
 loose part, hiding a cutter, materials and export are Brokkr's own rows (setObjectTransform, setObjectVisibility,
@@ -95,9 +97,10 @@ def sync_bevel(obj, width: float) -> None:
 RIGID = 1e-5  # how far a world matrix's 3x3 may stand from a rotation
 
 
-def kit_part_of(obj):
+def kit_part_of(obj, kits=None):
     """(part, stored params) of a placed part, read from its ID properties. Refuses a part whose world transform is
-    not rigid: its socket frames would not be frames, and its size would have a second owner."""
+    not rigid: its socket frames would not be frames, and its size would have a second owner. `kits` is a dict one
+    call may pass to read each kit file once while it reads many parts; nothing keeps it between calls."""
     if PART not in obj:
         raise Refused(f"{obj.name!r} is not a kit part (it has no {PART} property); place_part makes one.")
     turn = np.array(obj.matrix_world)[:3, :3]
@@ -111,12 +114,15 @@ def kit_part_of(obj):
         stored = None
     if not isinstance(stored, dict):
         raise Refused(f"{obj.name!r} has a {PARAMS} property that is not a JSON object.")
-    return core.part(core.load_kit(str(obj.get(KIT, ""))), str(obj[PART])), stored
+    name, kits = str(obj.get(KIT, "")), {} if kits is None else kits
+    if name not in kits:
+        kits[name] = core.load_kit(name)
+    return core.part(kits[name], str(obj[PART])), stored
 
 
-def built_part(obj):
+def built_part(obj, kits=None):
     """(part, the part built at the object's stored params): where its sockets are, baked or not."""
-    part, stored = kit_part_of(obj)
+    part, stored = kit_part_of(obj, kits)
     return part, core.build(part, stored)
 
 
@@ -137,17 +143,27 @@ def attached(obj) -> list:
 
 def closure(obj):
     """The closure a part states, (its socket, the other part or None, the other part's socket), or None. The
-    other part is a pointer: it follows a rename and reads None once the part is deleted. close, set_params,
-    detach and every report read it here."""
+    other part is a pointer: it follows a rename. It reads None once the part is gone, which is when the pointer is
+    empty or the object is in no collection: the pointer itself keeps a deleted object in the file as an orphan.
+    close, set_params, detach and every report read it here."""
     if CLOSE not in obj:
         return None
     other = obj.get(CLOSE_TO)
-    return str(obj[CLOSE]), other if isinstance(other, bpy.types.Object) else None, str(obj.get(CLOSE_TO_SOCKET, ""))
+    return str(obj[CLOSE]), other if isinstance(other, bpy.types.Object) and other.users_collection else None, str(obj.get(CLOSE_TO_SOCKET, ""))
+
+
+def closers() -> dict:
+    """{(part, socket): [the parts in the scene whose closure names that socket]}, from one pass over the objects."""
+    found = {}
+    for obj in bpy.data.objects:
+        if CLOSE in obj and obj.users_collection and closure(obj)[1] is not None:
+            found.setdefault((closure(obj)[1], closure(obj)[2]), []).append(obj)
+    return found
 
 
 def closing_on(part) -> list:
     """The parts whose closure names this one."""
-    return [obj for obj in bpy.data.objects if CLOSE in obj and obj.get(CLOSE_TO) == part]
+    return [obj for (other, _), found in closers().items() if other == part for obj in found]
 
 
 def occupant(part, socket: str):
@@ -161,9 +177,8 @@ def occupant(part, socket: str):
         return part.parent.name if part.parent else part.name
     if part.get(CLOSE) == socket:
         return closure(part)[1].name if closure(part)[1] else part.name
-    for other in closing_on(part):
-        if other.get(CLOSE_TO_SOCKET) == socket:
-            return other.name
+    for other in closers().get((part, socket), []):
+        return other.name
     return None
 
 
@@ -196,6 +211,15 @@ def seat(child, basis) -> None:
     child.matrix_basis = Matrix(np.asarray(basis).tolist())
 
 
+def write_connection(child, parent, sockets, stated) -> None:
+    """State a connection and seat it: the child's parent, its derived matrix_basis and its three properties.
+    `sockets` is mated()'s answer for `stated`. attach, roll, aim and reach write a connection here and nowhere
+    else."""
+    child.parent = parent
+    seat(child, core.mate(*sockets, stated[2]))
+    child[SOCKET], child[PARENT_SOCKET], child[ROLL] = stated
+
+
 def connection_report(obj, part, built):
     """None for a part that states no connection, else what it states and whether it holds: the parent is a part
     of the same kit, both sockets exist, the roll is a number, the parent inverse is the identity and the child
@@ -218,46 +242,56 @@ def connection_report(obj, part, built):
     return row
 
 
-def closure_report(obj, part, built):
-    """None for a part that states no closure, else what it states and whether it holds: the other part is a kit
-    part of the same kit, both sockets exist, and the two stand within HELD of meeting (core.closure_residual).
-    `to` is null when the other part is gone or is not a part of this kit. Derived at each report; stored nowhere."""
+def closure_report(obj, part, built, held=None, kits=None):
+    """None for a part that states no closure, else what it states, whether it holds and, when it does not, why
+    not: the other part is gone (`to` null); it is not a part this one can be read against (not a kit part, of
+    another kit, scaled, or without that socket); another part's closure names the same socket (a duplicated
+    closing part); or the two sockets stand more than HELD from meeting (core.closure_residual). Derived at each
+    report; stored nowhere. `held` is closers() and `kits` kit_part_of's, for a caller that reports many."""
     stated = closure(obj)
     if stated is None:
         return None
-    row = {"to": None, "socket": stated[0], "toSocket": stated[2], "residual": None, "holds": False}
+    row = {"to": None, "socket": stated[0], "toSocket": stated[2], "residual": None, "holds": False, "reason": None}
+    if stated[1] is None:
+        row["reason"] = "the part it closed on is gone: deleted, or in no collection"
+        return row
+    row["to"] = stated[1].name
     try:
-        if stated[1] is None:
-            return row
-        other_part, other_built = built_part(stated[1])
-        if other_part["kit"] != part["kit"]:
-            return row
-        row["to"] = stated[1].name
+        other_part, other_built = built_part(stated[1], kits)
         there, here = core.joint(other_part, other_built, stated[2], part, built, stated[0])
-    except (Refused, core.KitError):
+    except (Refused, core.KitError) as error:
+        row["reason"] = str(error)
         return row
     row["residual"] = round(core.closure_residual(stated[1].matrix_world, there, obj.matrix_world, here), 9)
-    row["holds"] = bool(row["residual"] <= HELD)
+    rivals = [o.name for o in (closers() if held is None else held).get((stated[1], stated[2]), []) if o != obj]
+    if rivals:
+        row["reason"] = f"socket {stated[2]!r} of {stated[1].name!r} is also closed on by {rivals[0]!r}: one of them was copied; detach one"
+    elif row["residual"] > HELD:
+        row["reason"] = f"the two sockets stand {row['residual']:.6g} m apart"
+    row["holds"] = row["reason"] is None
     return row
 
 
-def scene_closures(context, report: dict) -> list:
-    """Every closure stated in the scene as {part, to, holds}, by part name, for a set_params report: a change of
-    params can open a closure anywhere below the part. Rows are left out, and counted in closuresOmitted, once
-    the report would pass what a receipt carries."""
-    rows, size = [], len(json.dumps(report, separators=(",", ":"))) + 40
-    for obj in sorted((o for o in context.scene.objects if o.type == "MESH" and CLOSE in o), key=lambda o: o.name):
+def scene_closures(context, report: dict, ends=()) -> list:
+    """Every closure stated in the scene as {part, to, holds}, for a set_params report: a change of params can open
+    a closure anywhere below the part. The closures `ends` are parts of come first, then those that do not hold,
+    then the rest, each by name; rows that would take the report past what a receipt carries are left off the end
+    and counted in closuresOmitted."""
+    held, kits, rows = closers(), {}, []
+    for obj in (o for o in context.scene.objects if o.type == "MESH" and CLOSE in o):
         try:
-            found = closure_report(obj, *built_part(obj))
-        except (Refused, core.KitError):
-            found = {"to": None, "holds": False}
-        row = {"part": obj.name, "to": found["to"], "holds": found["holds"]}
+            found = closure_report(obj, *built_part(obj, kits), held, kits)
+        except (Refused, core.KitError):  # the closing part itself cannot be read (scaled)
+            found = {"to": closure(obj)[1].name if closure(obj)[1] else None, "holds": False}
+        rows.append((obj not in ends and closure(obj)[1] not in ends, found["holds"], obj.name, {"part": obj.name, "to": found["to"], "holds": found["holds"]}))
+    kept, size = [], len(json.dumps(report, separators=(",", ":"))) + 40
+    for *_, row in sorted(rows, key=lambda r: r[:3]):
         size += len(json.dumps(row, separators=(",", ":"))) + 1
         if size > REPORT_LIMIT:
-            report["closuresOmitted"] = report.get("closuresOmitted", 0) + 1
-        else:
-            rows.append(row)
-    return rows
+            report["closuresOmitted"] = len(rows) - len(kept)
+            break
+        kept.append(row)
+    return kept
 
 
 def part_report(obj, part, built) -> dict:
@@ -392,7 +426,7 @@ class BROKKR_KITBASH_OT_set_params(PolishOperator):
         if seats:
             context.view_layer.update()
         report = part_report(obj, part, built)
-        report["closures"] = scene_closures(context, report)
+        report["closures"] = scene_closures(context, report, (obj,))
         return report
 
 
@@ -427,9 +461,7 @@ class BROKKR_KITBASH_OT_attach(PolishOperator):
         sockets = mated(parent, parent_part, parent_built, child, part, built, stated)
         free(parent, self.parent_socket)
         free(child, self.socket)
-        child.parent = parent
-        seat(child, core.mate(*sockets, stated[2]))
-        child[SOCKET], child[PARENT_SOCKET], child[ROLL] = stated
+        write_connection(child, parent, sockets, stated)
         context.view_layer.update()
         return part_report(child, part, built)
 
@@ -457,6 +489,97 @@ class BROKKR_KITBASH_OT_detach(PolishOperator):
         return part_report(obj, part, built)
 
 
+def pose(context, name: str, solve) -> dict:
+    """Give an attached part a new roll where it hangs: its parent and both sockets stay, and what is attached to
+    it follows. `solve(child, built, sockets, stated)` answers (the roll, what to add to the report), or refuses.
+    Refuses a part that states no connection or has no parent, and what mated() refuses. The report is the part's
+    and, as set_params', every closure in the scene with the part's own first: a roll can open one, and never
+    seats one."""
+    child = mesh_object(name)
+    part, built = built_part(child)
+    stated = link(child)
+    if stated is None:
+        raise Refused(f"{child.name!r} is not attached (it has no {SOCKET} property): attach gives it a connection to pose; nothing changed.")
+    if child.parent is None:
+        raise Refused(f"{child.name!r} states a connection and has no parent: detach it to clear the connection; nothing changed.")
+    sockets = mated(child.parent, *built_part(child.parent), child, part, built, stated)
+    try:
+        roll, solved = solve(child, built, sockets, stated)
+    except core.KitError as error:
+        raise Refused(f"{child.name!r} on {child.parent.name!r}: {error}; nothing changed.") from None
+    write_connection(child, child.parent, sockets, (stated[0], stated[1], float(roll)))
+    context.view_layer.update()
+    report = {**part_report(child, part, built), **solved}
+    report["closures"] = scene_closures(context, report, (child,))
+    return report
+
+
+def unit(operator) -> np.ndarray:
+    """An operator's direction_x, direction_y and direction_z as a unit vector; zero is refused."""
+    direction = np.array([operator.direction_x, operator.direction_y, operator.direction_z], dtype=np.float64)
+    if not np.linalg.norm(direction) > 0:
+        raise Refused("The direction is zero: give direction_x, direction_y and direction_z a world direction; nothing changed.")
+    return direction / np.linalg.norm(direction)
+
+
+class BROKKR_KITBASH_OT_roll(PolishOperator):
+    """Turn an attached kit part to a roll about its parent socket's normal, in place: its parent and sockets stay
+    and what hangs from it follows"""
+    bl_idname = "brokkr_kitbash.roll"
+    bl_label = "Roll Kit Part"
+    object_name: bpy.props.StringProperty(name="Object", description="An attached part")
+    roll: bpy.props.FloatProperty(name="Roll", default=0.0, min=-360.0, max=360.0,
+                                  description="Degrees about the parent socket's normal, right-handed; at 0 the two sockets' ys line up")
+
+    @kit_work
+    def work(self, context):
+        return pose(context, self.object_name, lambda child, built, sockets, stated: (self.roll, {}))
+
+
+class BROKKR_KITBASH_OT_aim(PolishOperator):
+    """Turn an attached kit part about its pin until one of its own axes points as near a world direction as the
+    pin lets it: the roll is solved, not searched"""
+    bl_idname = "brokkr_kitbash.aim"
+    bl_label = "Aim Kit Part"
+    object_name: bpy.props.StringProperty(name="Object", description="An attached part")
+    axis: bpy.props.EnumProperty(name="Axis", description="An axis of the part's own frame", default="+z",
+                                 items=[(name, name, "") for name in core.AXES])
+    direction_x: bpy.props.FloatProperty(name="Direction X", default=0.0, description="World direction, any length")
+    direction_y: bpy.props.FloatProperty(name="Direction Y", default=0.0)
+    direction_z: bpy.props.FloatProperty(name="Direction Z", default=0.0)
+
+    @kit_work
+    def work(self, context):
+        def solve(child, built, sockets, stated):
+            roll, dot = core.aim_roll(child.parent.matrix_world, *sockets, core.AXES[self.axis], unit(self))
+            return roll, {"aimed": {"roll": round(roll, 6), "dot": round(dot, 9)}}
+        return pose(context, self.object_name, solve)
+
+
+class BROKKR_KITBASH_OT_reach(PolishOperator):
+    """Turn an attached kit part about its pin until one of its sockets stands at a height along a world direction:
+    of the two rolls that do it, the one nearer the roll it has"""
+    bl_idname = "brokkr_kitbash.reach"
+    bl_label = "Reach With Kit Part"
+    object_name: bpy.props.StringProperty(name="Object", description="An attached part")
+    socket: bpy.props.StringProperty(name="Socket", description="The socket of the part whose origin is brought to the plane")
+    direction_x: bpy.props.FloatProperty(name="Direction X", default=0.0, description="World direction, any length")
+    direction_y: bpy.props.FloatProperty(name="Direction Y", default=0.0)
+    direction_z: bpy.props.FloatProperty(name="Direction Z", default=1.0)
+    height: bpy.props.FloatProperty(name="Height", default=0.0, min=-1000.0, max=1000.0,
+                                    description="Metres along the unit direction, in the world: the plane is direction . x = height")
+
+    @kit_work
+    def work(self, context):
+        def solve(child, built, sockets, stated):
+            found = [s for s in built.sockets if s["name"] == self.socket]
+            if not found:
+                raise Refused(f"{child.name!r} has no socket {self.socket!r}; its sockets: {', '.join(s['name'] for s in built.sockets)}; nothing changed.")
+            roll, residual = core.reach_roll(child.parent.matrix_world, *sockets, found[0]["matrix"][:3, 3], unit(self), self.height, stated[2])
+            return roll, {"reached": {"roll": round(roll, 6), "residual": round(residual, 9)}}
+        return pose(context, self.object_name, solve)
+
+
 class BROKKR_KITBASH_OT_close(PolishOperator):
     """State that a socket of a kit part meets a socket of another part of its kit, closing a loop the tree of
     connections cannot: accepted only when the two already meet, origins together and normals opposed, and it
@@ -475,6 +598,9 @@ class BROKKR_KITBASH_OT_close(PolishOperator):
         other_part, other_built = built_part(other)
         if obj == other:
             raise Refused(f"{obj.name!r} cannot close on itself; nothing changed.")
+        for gone in (obj, other):
+            if not gone.users_collection:
+                raise Refused(f"{gone.name!r} is in no collection (a deleted object something still points to): a closure is between parts in the scene; nothing changed.")
         if closure(obj) is not None:
             raise Refused(f"{obj.name!r} already states a closure (its socket {closure(obj)[0]!r}): a part states one, and detach clears it; nothing changed.")
         there, here = mated(other, other_part, other_built, obj, part, built, (self.socket, self.other_socket, 0.0), "closing on")
@@ -588,7 +714,8 @@ class BROKKR_KITBASH_OT_report(PolishOperator):
 
 
 classes = (BROKKR_KITBASH_OT_place_part, BROKKR_KITBASH_OT_set_params, BROKKR_KITBASH_OT_describe, BROKKR_KITBASH_OT_report,
-           BROKKR_KITBASH_OT_attach, BROKKR_KITBASH_OT_detach, BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_apply)
+           BROKKR_KITBASH_OT_attach, BROKKR_KITBASH_OT_detach, BROKKR_KITBASH_OT_roll, BROKKR_KITBASH_OT_aim, BROKKR_KITBASH_OT_reach,
+           BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_apply)
 
 
 def register():
