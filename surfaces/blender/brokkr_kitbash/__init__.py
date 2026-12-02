@@ -89,6 +89,7 @@ from . import core, route
 KIT, PART, PARAMS = "kit_kit", "kit_part", "kit_params"
 SOCKET, PARENT_SOCKET, ROLL = "kit_socket", "kit_parent_socket", "kit_roll"
 FROZEN = "kit_frozen"  # on a frozen object: an ID pointer to its live mesh; its presence is the frozen state, freeze sets it and thaw deletes it
+KEPT = "kit_kept"  # on a live mesh a frozen object holds: freeze gave it the fake user that keeps it through a purge, and the last thaw takes it back
 CLOSE, CLOSE_TO, CLOSE_TO_SOCKET = "kit_close_socket", "kit_close_to", "kit_close_to_socket"
 HELD = 1e-5  # a connection or a closure holds when its residual is at most this (as RIGID)
 BEVEL = "Kit Bevel"
@@ -351,12 +352,26 @@ def scene_closures(context, report: dict, ends=()) -> list:
 
 
 def part_report(obj, part, built) -> dict:
-    """A part as the scene has it. Reads stored properties and matrices only: no modifier is evaluated."""
-    return {"object": obj.name, "kit": part["kit"], "part": part["name"], "params": built.params,
-            "faces": len(obj.data.polygons), "shells": built.shell_count, "bevel": round(built.bevel, 6),
-            "sockets": core.socket_rows(built.sockets, np.array(obj.matrix_world)),
-            "connection": connection_report(obj, part, built), "closure": closure_report(obj, part, built),
-            "frozen": FROZEN in obj}
+    """A part as the scene has it. Reads stored properties and matrices only: no modifier is evaluated. `faces` is the
+    live mesh's count, frozen or not; a frozen part adds `evaluated`, the count of the frozen mesh it carries. A frozen
+    part with a modifier shown again (by hand: no action does it) is `dirty`, the modifiers named, and not `frozen`:
+    Blender applies them on top of the frozen mesh, so what it shows and exports is not what was frozen."""
+    held = obj.get(FROZEN)
+    report = {"object": obj.name, "kit": part["kit"], "part": part["name"], "params": built.params,
+              "faces": len((held if isinstance(held, bpy.types.Mesh) else obj.data).polygons), "shells": built.shell_count, "bevel": round(built.bevel, 6),
+              "sockets": core.socket_rows(built.sockets, np.array(obj.matrix_world)),
+              "connection": connection_report(obj, part, built), "closure": closure_report(obj, part, built),
+              "frozen": FROZEN in obj and not shown(obj)}
+    if FROZEN in obj:
+        report["evaluated"] = {"faces": len(obj.data.polygons)}
+        if shown(obj):
+            report["dirty"] = shown(obj)
+    return report
+
+
+def shown(obj) -> list:
+    """The modifiers Blender evaluates for the object, in a viewport or a render, by name."""
+    return [modifier.name for modifier in obj.modifiers if modifier.show_viewport or modifier.show_render]
 
 
 def live(obj, doing: str) -> None:
@@ -917,11 +932,13 @@ class BROKKR_KITBASH_OT_freeze(PolishOperator):
         if (index < 0).any():  # faces from a cutter's empty slot: slot 0, as faces from a cutter with no material
             frozen.polygons.foreach_set("material_index", np.maximum(index, 0))
         frozen.name = f"{obj.name} frozen"
+        if not obj.data.use_fake_user:  # the pointer below is a user too, but a property can be overwritten: the mesh outlives that
+            obj.data.use_fake_user = obj.data[KEPT] = True
         obj[FROZEN] = obj.data
         obj.data = frozen
         for modifier in obj.modifiers:
             modifier.show_viewport = modifier.show_render = False
-        report.update(frozen=True, **measured(frozen), modifiers=[modifier.name for modifier in obj.modifiers])
+        report.update(frozen=True, faces=len(obj[FROZEN].polygons), evaluated=measured(frozen), modifiers=[modifier.name for modifier in obj.modifiers])
         report["booleans"] = fitted(report, "booleans", booleans(obj))
         return report
 
@@ -940,9 +957,14 @@ class BROKKR_KITBASH_OT_thaw(PolishOperator):
             raise Refused(f"{obj.name!r} is not frozen; nothing changed.")
         held, frozen = obj[FROZEN], obj.data
         if not isinstance(held, bpy.types.Mesh):
-            raise Refused(f"{obj.name!r} is frozen and the live mesh its {FROZEN} held is gone: there is nothing to thaw to; nothing changed.")
+            kept = sorted(mesh.name for mesh in bpy.data.meshes if KEPT in mesh and not any(other.get(FROZEN) == mesh for other in bpy.data.objects))
+            raise Refused(f"{obj.name!r} is frozen and the live mesh its {FROZEN} held is gone: there is nothing to thaw to"
+                          + (f". Live meshes freeze kept that no frozen object holds: {', '.join(kept)}" if kept else "") + "; nothing changed.")
         obj.data = held
         del obj[FROZEN]
+        if KEPT in held and not any(other.get(FROZEN) == held for other in bpy.data.objects):
+            del held[KEPT]
+            held.use_fake_user = False
         for modifier in obj.modifiers:
             modifier.show_viewport = modifier.show_render = True
         if frozen.users == 0:

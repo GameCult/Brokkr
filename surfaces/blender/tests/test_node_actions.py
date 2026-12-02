@@ -609,6 +609,16 @@ class NodeActionTests(unittest.TestCase):
             self.assertIn("setModifierInput", receipt["message"])
         self.assertFalse(hasattr(host, "custom"))
 
+    def test_custom_property_in_the_kit_namespace_is_refused(self):
+        self.group()
+        host = self.bpy.data.objects["Host"]
+        for name in ("kit_frozen", "customProperties.kit_frozen", "kit_roll", "kit_"):
+            receipt = self.refused(action="setObjectCustomProperty", targetObjectName="Host", propertyName=name, value=3)
+            self.assertIn("brokkr_kitbash's own state (kit_*)", receipt["message"])
+        self.assertFalse(hasattr(host, "custom"))
+        self.accepted(action="setObjectCustomProperty", targetObjectName="Host", propertyName="kitchen", value=3)
+        self.assertEqual(host.custom, ("kitchen", 3))
+
     def test_custom_property_sharing_only_a_display_name_is_an_ordinary_property(self):
         self.group()
         host = self.bpy.data.objects["Host"]

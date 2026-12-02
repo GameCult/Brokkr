@@ -46,6 +46,8 @@ DEFAULT_DEBUG_MIRROR_ROOT = "//.brokkr/blender-editor-debug"
 HOST_SNAPSHOT_SCHEMA = "brokkr.blender.host_snapshot.v0"
 HOST_ACTIONS_FILE = "brokkr_actions.json"
 HOST_RESULT_LIMIT = 16000  # characters of a host operator's result copied into a receipt
+KIT_RESERVED = "kit_"  # brokkr_kitbash owns every custom property so named: setObjectCustomProperty refuses them
+KIT_FROZEN = "kit_frozen"  # brokkr_kitbash's frozen state (its FROZEN): read here only, to refuse an export that would apply a stack twice
 COMMAND_INTENT_SCHEMA = "brokkr.blender.command_intent.v0"
 COMMAND_RECEIPT_SCHEMA = "brokkr.blender.command_receipt.v0"
 SYNC_SESSION_SCHEMA = "brokkr.sync.session.v0"
@@ -944,6 +946,9 @@ class BrokkrBlenderTarget:
         property_name = command["propertyName"]
         if property_name.startswith("customProperties."):
             property_name = property_name[len("customProperties."):]
+        if property_name.startswith(KIT_RESERVED):
+            raise sa.ActionRefused(f"{property_name!r} is brokkr_kitbash's own state ({KIT_RESERVED}*): its actions write it, and a value set "
+                                   "here would leave the object and the property disagreeing. Use the brokkr_kitbash action; nothing changed.")
         modifier_name = na.drives_modifier_input(obj, property_name)
         if modifier_name:
             return self._receipt(command, "failed", f"{property_name!r} is an input of Geometry Nodes modifier {modifier_name!r}; "
@@ -1027,6 +1032,13 @@ class BrokkrBlenderTarget:
             off_layer = [o.name for o in chosen if o.name not in context.view_layer.objects]
             if off_layer:
                 raise sa.ActionRefused(f"Selection object is not in the active view layer: {off_layer[0]}")
+        if command["applyModifiers"]:
+            # A frozen object's mesh is already its stack's result: a modifier shown on it again would be applied twice.
+            dirty = sorted(o.name for o in (chosen or context.view_layer.objects.values())
+                           if o.get(KIT_FROZEN) is not None and any(m.show_viewport for m in o.modifiers))
+            if dirty:
+                raise sa.ActionRefused(f"{', '.join(dirty)}: frozen (brokkr_kitbash.freeze) with a modifier shown again, so the export would apply "
+                                       "the stack on top of its own result. Thaw it (brokkr_kitbash.thaw), or hide its modifiers; nothing written.")
         # The exporter writes into a fresh staging folder beside the target, never onto the output
         # directory: it may also write a .bin and texture files whose names Brokkr does not choose. Only
         # after it finishes does every file move into place, each refused if its name is taken, so no

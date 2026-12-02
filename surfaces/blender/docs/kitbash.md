@@ -33,6 +33,8 @@ Who owns what:
 - A boolean belongs to its Boolean modifier on the part that is cut.
 - Whether a cut object is live or frozen belongs to its `kit_frozen` property, which holds the live mesh while
   the object carries its evaluated one. Only `freeze` sets it, and `thaw`, which deletes it, is its one undo.
+- Every `kit_*` custom property is the kit's: Brokkr's `setObjectCustomProperty` refuses a name that starts with
+  `kit_`, so each has only the writers named here.
 
 ## A part, end to end
 
@@ -339,15 +341,18 @@ sphere under one Exact Boolean of four cutters each), each trigger on an unrelat
 the plates frozen, 0.004 to 0.014 s (three interleaved repetitions, Blender 5.3 on Starfire).
 
 **`freeze`** takes any mesh object that has modifiers, a kit part, a shell or a plain mesh. Its mesh becomes its
-evaluated mesh (named `<object> frozen`), its live mesh is held by an ID-pointer property, `kit_frozen`, so it
-survives a purge of orphans, and every modifier stays in the stack with its collections, turned off in viewports
-and renders. Nothing is removed: the cutter objects stay, a cutter placed by `cut` keeps its floor socket and what
+evaluated mesh (named `<object> frozen`), its live mesh is held by an ID-pointer property, `kit_frozen`, and
+given a fake user (marked `kit_kept` on the mesh, and taken back by the last `thaw`), so it survives a purge of
+orphans even if `kit_frozen` is edited by hand, and every modifier stays in the stack with its collections, turned
+off in viewports and renders. Nothing is removed: the cutter objects stay, a cutter placed by `cut` keeps its floor socket and what
 is attached to it, and `booleans` still lists what cuts the object. The frozen mesh's material slots are the
 object's own (an empty one it had included), followed by any a cutter brought; faces a cutter made from an empty
 slot of its own take the first slot. A frozen kit part keeps `kit_kit`, `kit_part`, `kit_params` and its
 connections: its sockets are still derived from the params, so `attach`, `detach`, `roll`, `aim`, `reach` and
-`close` work on it and on what hangs from it. `freeze` reports the part (or `object`), `frozen`, `faces`,
-`volume`, `nonManifoldEdges`, `modifiers` and `booleans`.
+`close` work on it and on what hangs from it. `freeze` reports the part (or `object`), `frozen`, `faces` (the live
+mesh's count, as in every report), `evaluated: {faces, volume, nonManifoldEdges}` (the frozen mesh), `modifiers`
+and `booleans`. `report` on a frozen part gives `faces`, still the live mesh's, and `evaluated: {faces}`, the
+frozen mesh's.
 
 **`thaw`** puts the live mesh back, deletes `kit_frozen`, turns every modifier on and removes the frozen mesh. It
 evaluates nothing itself; Blender evaluates the object once afterwards, and the thawed object evaluates to the
@@ -358,16 +363,22 @@ with "thaw it first": `set_params`, `boolean`, `cut`, `cut_many`, `ribs` from it
 it, and `freeze`. Derive ribs before freezing a cage. `freeze` also refuses an object with no modifiers, one with a
 modifier already off in viewports or renders (it names them: `thaw` turns every modifier on, and would not give
 that stack back), and one Blender does not evaluate. `thaw` refuses an object that is not frozen, and one whose
-held mesh was removed. What nothing detects: a modifier of a frozen object turned on by hand, and a material
-assigned to a frozen object, which lands on the frozen mesh and goes at `thaw`. `exportGltf` with `applyModifiers`
-exports a frozen object's frozen mesh, since its modifiers are off.
+`kit_frozen` no longer holds a mesh; if a hand edit overwrote it, the refusal names the live meshes freeze kept
+that no frozen object holds, and setting `kit_frozen` back to that mesh by hand lets `thaw` through.
+
+A modifier of a frozen object turned on by hand is applied on top of the frozen mesh. `report` shows such a part
+with `frozen` false and `dirty`, the names of the modifiers shown; it stays refused by the actions above until it
+is thawed. `exportGltf` with `applyModifiers` exports a frozen object's frozen mesh, since its modifiers are off,
+and refuses an export that includes a frozen object with a modifier shown in viewports. What nothing detects: a
+material assigned to a frozen object, which lands on the frozen mesh and goes at `thaw`.
 
 What it buys on an assembly: KESTREL, an experiment mech of 22 cut shells and blocks, evaluated 1035 Booleans
 where its cuts need 139 when each finished component was only hidden, and 139 when each was frozen as it was
-finished; the whole build took 4.5 times as long hidden as frozen (medians of three interleaved pairs, 3.4 to 5.7
-within a pair, Blender 5.3 on Starfire under other load; an earlier series on a quieter machine read 251.7 s
-against 51.2 s). In `tests/live/kitbash_assembly.py`, removing an orphan mesh beside three cut tanks costs 1.05 s
-with them live and 0.0023 s with them frozen.
+finished. The evaluation counts are the stable measure: they repeat exactly. Wall time follows the machine's
+load: the whole build took about 2.7 to 5.7 times as long hidden as frozen across two series of three interleaved
+pairs (Blender 5.3 on Starfire under other load; 133 to 149 s against 32 to 54 s in the later one). In
+`tests/live/kitbash_assembly.py`, removing an orphan mesh beside three cut tanks costs about 1 s with them live
+and about 0.002 s with them frozen.
 
 ## Making a shell
 
@@ -967,7 +978,7 @@ Python loop of BVH queries with three rays a sample, and the 13,824-candidate se
 | `brokkr_kitbash.describe` | `kit` (default `mechanical`), `part` (default: all) | Parts with their params (type, min, max, default, doc) and sockets in the part frame at default params. Changes nothing. |
 | `brokkr_kitbash.place_part` | `kit`, `part`, `object_name`, `params` | A new mesh object at the origin: the part's mesh, a `Kit Bevel` modifier when the part has a bevel, and the three ID properties. Refuses a name an object already has. |
 | `brokkr_kitbash.set_params` | `object_name`, `params` | Overlays `params` on the stored ones and rebuilds the mesh in the same datablock: modifiers and material slots stay, and the Bevel width follows. Per-face materials are carried by shape: each shape of the part keeps the material most of its faces had, whatever the new face count. Seats the part and the parts attached to it again; refuses a change that breaks a connection or a closure's mate, and a frozen part. Reports the part and `closures`, every closure in the scene as `{part, to, holds}`: its own first, then the broken, then the rest; rows that would not fit a receipt are left off the end and counted in `closuresOmitted`. Each closure in the scene adds a few milliseconds (both its parts are built again to find their sockets). |
-| `brokkr_kitbash.report` | `object_name` (default: every kit part) | Each part as the scene has it: kit, part, params, faces, shells, each socket's world frame, `connection`, `closure` and `frozen`. Changes nothing and evaluates no modifier. |
+| `brokkr_kitbash.report` | `object_name` (default: every kit part) | Each part as the scene has it: kit, part, params, faces, shells, each socket's world frame, `connection`, `closure` and `frozen`; a frozen part adds `evaluated: {faces}`, and `dirty` (with `frozen` false) when a modifier of it is shown again. `faces` is the live mesh's count. Changes nothing and evaluates no modifier. |
 | `brokkr_kitbash.attach` | `object_name` (the child), `socket`, `parent_name`, `parent_socket`, `roll` (degrees, -360 to 360, default 0) | Seats the child's socket on the parent's and parents it there; the two parts are of one kit or of two whose socket types agree. Reports the child. |
 | `brokkr_kitbash.detach` | `object_name` | Clears the part's connection and the closure it states; it stays where it stands. Refuses a part that has neither. |
 | `brokkr_kitbash.roll` | `object_name`, `roll` (degrees, -360 to 360) | Turns an attached part to that roll where it hangs. Refuses a part that is not attached. Reports the part and `closures` as `set_params` does. |
@@ -977,7 +988,7 @@ Python loop of BVH queries with three rays a sample, and the 13,824-candidate se
 | `brokkr_kitbash.boolean` | `object_name` (any mesh), `cutter`, `operation` (`DIFFERENCE`, `UNION` or `INTERSECT`; default `DIFFERENCE`) | Adds the cutter to the collection of the target's one live Exact Boolean for the operation, above the Bevel. Refuses a cutter that is the target, is not a mesh, or already cuts it, and a scaled target. Reports the part (or `object` for a mesh that is not one), `booleans: [{cutter, operation}]` (difference, union, intersect; each in the order added; `booleansOmitted` counts rows a receipt had no room for) and `evaluated`. |
 | `brokkr_kitbash.cut` | `object_name` (any mesh), `cutter_name`, `part` (`box`, `cyl`, `slot`, `slab`), `params`, `origin_x/y/z`, `direction_x/y/z`, `up_x/y/z` (default 0, 0, 1), `roll` (degrees, default 0), `axis_x/y/z` (default 0, 0, 0: the surface normal) | Places a `cutters` part where the ray meets the target, parented to it, and adds it to the target's difference Boolean. Refuses a ray that misses or has no direction, a name an object has, an `up` along the cutter's axis, an `axis` into the surface and a scaled target. Reports `object`, the `cutter` with its floor sockets, and `booleans` (with `booleansOmitted`, as `boolean`). |
 | `brokkr_kitbash.cut_many` | `object_name` (any mesh), `cuts` (a JSON array of 1 to 64 cutters) | `cut` for several cutters in one action: all placed or none, one evaluation of the target afterwards. Reports `object`, `cutters` (names) and `booleans` (with `booleansOmitted`, as `boolean`). |
-| `brokkr_kitbash.freeze` | `object_name` (any mesh with modifiers) | Makes the evaluated mesh the object's mesh, holds the live mesh in `kit_frozen` and turns every modifier off, keeping the stack, its collections and the cutters. Refuses a frozen object, one with no modifiers, one with a modifier already off and one Blender does not evaluate. Reports the part (or `object`), `frozen`, `faces`, `volume`, `nonManifoldEdges`, `modifiers` and `booleans`. |
+| `brokkr_kitbash.freeze` | `object_name` (any mesh with modifiers) | Makes the evaluated mesh the object's mesh, holds the live mesh in `kit_frozen` and turns every modifier off, keeping the stack, its collections and the cutters. Refuses a frozen object, one with no modifiers, one with a modifier already off and one Blender does not evaluate. Reports the part (or `object`), `frozen`, `faces` (live), `evaluated: {faces, volume, nonManifoldEdges}`, `modifiers` and `booleans`. |
 | `brokkr_kitbash.thaw` | `object_name` | Puts the live mesh back, turns every modifier on and removes the frozen mesh; evaluates nothing. Refuses an object that is not frozen or whose held mesh is gone. Reports `object`, `frozen`, `modifiers` and the live mesh's `faces`. |
 | `brokkr_kitbash.ribs` | `object_name` (the cage), `ribs_name`, `planes` (a JSON array of 1 to 64 `{origin, normal}`, up to 16000 characters), `standoff`, `depth`, `thickness`, `step`, `holes`, `posts`, `post_r`, `bridge`, `clearance`, `longerons` (a JSON array of 0 to 16 `{origin, axis, toward}`, up to 8000 characters), `longeron`, `longeron_w`, `longeron_h`, `longeron_t` | Derives ribs, lightening holes, posts and longerons from the cage as it is cut, as one mesh object under it. Refuses before it writes anything, naming the plane or longeron. Reports `object`, `ribs`, `thickness`, `sections: [{plane, chains, pieces, length, open}]`, `posts`, `holes`, `longerons: [{index, stations}]` (trimmed to a receipt, with `longeronsOmitted`), `faces`, `volume` and `nonManifoldEdges`. |
 | `brokkr_kitbash.shell` | `object_name`, `sheet` (a JSON object `{rings, closed, mirror, creases, rim, flip}`, up to 32000 characters), `thickness`, `offset`, `levels`, `bevel`, `count_folds` | Makes a faceted, hollow armor shell from a loft of rings with crease runs, or rebuilds a shell's cage in place under its cutters and ribs. Refuses before it writes anything, naming the field and index. Reports `object`, `rebuilt`, `rings`, `points`, `cageFaces`, `creases`, `folded` (with `count_folds`, the number of the evaluated wall's inner faces that fold; else null), `corners`, `subdividedFaces`, `facing`, `thickness`, `offset`, `levels` and `children`. |

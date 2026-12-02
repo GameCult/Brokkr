@@ -577,12 +577,72 @@
    "detail": null
   },
   {
+   "name": "refused, scene unchanged: setObjectCustomProperty on kit_frozen",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: setObjectCustomProperty on customProperties.kit_frozen",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: setObjectCustomProperty on kit_roll",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: setObjectCustomProperty on kit_anything",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a frozen part with a modifier shown again reports dirty with the modifier, and not frozen",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: exportGltf applying modifiers over a dirty frozen part: the scene",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: exportGltf applying modifiers over a dirty frozen part: the part by name",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params on a dirty frozen part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "with the modifier hidden again the part reports frozen; the refused exports wrote nothing",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "thaw puts the live mesh back, turns every modifier on and removes the frozen mesh",
    "ok": true,
    "detail": null
   },
   {
    "name": "the thawed tank evaluates to what it did before freeze, and reports frozen false",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a live mesh whose kit_frozen was overwritten by hand survives a purge of orphans",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: thaw on a frozen part whose kit_frozen was overwritten names the kept mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and with the kept mesh put back in kit_frozen it thaws",
    "ok": true,
    "detail": null
   },
@@ -658,7 +718,6 @@
   "close nudged": 0.00032,
   "closed": 3.9e-07,
   "cut": 0.25,
-  "frozenCost": 0.0016,
   "kept": 6e-08,
   "nudged": 0.00032,
   "roll": 6.6e-06,
@@ -699,47 +758,27 @@
   "nonManifoldEdges": 0
  },
  "frozenCost": {
-  "liveSeconds": 1.0356,
-  "frozenSeconds": 0.00168,
   "live": [
    [
-    1.0412,
-    [
-     "Cold0",
-     "Cold1",
-     "Cold2"
-    ]
+    "Cold0",
+    "Cold1",
+    "Cold2"
    ],
    [
-    1.0356,
-    [
-     "Cold0",
-     "Cold1",
-     "Cold2"
-    ]
+    "Cold0",
+    "Cold1",
+    "Cold2"
    ],
    [
-    0.9348,
-    [
-     "Cold0",
-     "Cold1",
-     "Cold2"
-    ]
+    "Cold0",
+    "Cold1",
+    "Cold2"
    ]
   ],
   "frozen": [
-   [
-    0.00168,
-    []
-   ],
-   [
-    0.00264,
-    []
-   ],
-   [
-    0.00165,
-    []
-   ]
+   [],
+   [],
+   []
   ]
  },
  "ok": true

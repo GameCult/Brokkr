@@ -33,7 +33,7 @@
       {"name": "targetObjectName", "type": "string", "required": true, "doc": "the object's name"},
       {"name": "parentObjectName", "type": "string", "doc": "empty or absent clears the parent"}
     ]},
-    {"name": "setObjectCustomProperty", "doc": "Set one custom property on an object.", "changesScene": true, "editModeSafe": false, "fields": [
+    {"name": "setObjectCustomProperty", "doc": "Set one custom property on an object. Refuses a name starting with kit_: those are brokkr_kitbash's own state, written by its actions.", "changesScene": true, "editModeSafe": false, "fields": [
       {"name": "targetObjectName", "type": "string", "required": true, "doc": "the object's name"},
       {"name": "propertyName", "type": "string", "default": "brokkrValue"},
       {"name": "value", "type": "any", "required": true, "doc": "any JSON value Blender accepts as a property"}

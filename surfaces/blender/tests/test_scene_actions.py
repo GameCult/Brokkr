@@ -114,6 +114,7 @@ class FakeBpy:
         for o in self.data.objects.values():
             o.selected = o is self.mesh
             o.select_get = (lambda o=o: o.selected)
+            o.modifiers, o.get = [], (lambda key, default=None: default)  # no modifier, no custom property
             o.select_set = (lambda state, o=o: setattr(o, "selected", state))
         add = lambda kind: (lambda mode, undo, **kw: self.add_object(kind, kw, (mode, undo)))
         self.ops = NS(import_scene=NS(gltf=self.import_gltf), render=NS(render=self.render_still),
@@ -290,6 +291,21 @@ class ActionTests(unittest.TestCase):
         self.assertTrue(call["use_selection"])
         self.assertEqual(call["selected_at_call"], ["Cam", "Lamp"])
         self.assertEqual([o.name for o in self.bpy.data.objects.values() if o.selected], ["Cube"])
+
+    def test_export_applying_modifiers_refuses_a_frozen_object_with_a_modifier_shown(self):
+        mesh = self.bpy.data.objects["Cube"]
+        mesh.get = lambda key, default=None: "live mesh" if key == "kit_frozen" else default
+        mesh.modifiers = [NS(show_viewport=False), NS(show_viewport=True)]
+        for fields in ({}, {"selection": ["Cube"]}):
+            receipt = self.run_action(action="exportGltf", filepath="dirty.glb", **fields)
+            self.assertEqual(receipt["status"], "failed", receipt)
+            self.assertIn("Cube: frozen (brokkr_kitbash.freeze) with a modifier shown again", receipt["message"])
+        self.assertEqual((self.bpy.exported, list((self.root / "out").iterdir())), ([], []))
+        for fields in ({"applyModifiers": False}, {"selection": ["Cam"]}):  # nothing applied, or the object not exported
+            receipt = self.run_action(action="exportGltf", filepath=f"ok{len(self.bpy.exported)}.glb", **fields)
+            self.assertEqual(receipt["status"], "accepted", receipt)
+        mesh.modifiers[1].show_viewport = False
+        self.assertEqual(self.run_action(action="exportGltf", filepath="frozen.glb")["status"], "accepted")
 
     def test_export_without_a_selection_never_touches_selection(self):
         def explode(*a, **k):

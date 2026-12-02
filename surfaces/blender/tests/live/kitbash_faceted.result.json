@@ -183,14 +183,6 @@
   "soft": 5.8,
   "solid": 0.027
  },
- "costs": {
-  "shell": 0.0059,
-  "shellCountingFolds": 0.0091,
-  "evaluation": 0.0022,
-  "rebuildUnderCuts": 1.7,
-  "rebuildCall": 1.6,
-  "rebuildCallCountingFolds": 1.6
- },
  "folds": {
   "seeded": {
    "5185 offset -1": [
