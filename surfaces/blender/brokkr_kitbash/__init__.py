@@ -1040,12 +1040,13 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
                 wall.vertices.foreach_get("co", both)
                 walled.to_mesh_clear()
                 walls[0].show_viewport = False
-                if len(both) != 6 * len(at):
-                    raise Refused(f"{cage.name!r}'s Solidify {walls[0].name!r} does not make the plate's two faces from the surface's own vertices ({len(both) // 3} vertices from {len(at)}): "
-                                  "ribs reads the plate from a simple Solidify with nothing after it but Bevel and Booleans; nothing changed.")
-                both = both.reshape(2, -1, 3).astype(np.float64)
-                out_of = [float(np.einsum("ij,ij->", face - at, np.array([v.normal for v in surface.verts]))) for face in both]  # the inner face is the one further against the normals
-                inner_at, outer_at = (both[0], both[1]) if out_of[0] < out_of[1] else (both[1], both[0])
+                if len(both) == 6 * len(at):
+                    both = both.reshape(2, -1, 3).astype(np.float64)
+                    out_of = [float(np.einsum("ij,ij->", face - at, np.array([v.normal for v in surface.verts]))) for face in both]  # the inner face is the one further against the normals
+                    inner_at, outer_at = (both[0], both[1]) if out_of[0] < out_of[1] else (both[1], both[0])
+                else:  # a modifier after the Solidify remade its vertices (a Subsurf), or it is not a simple one: the plate is taken as its thickness behind every face of the surface
+                    behind = core.inset(at, polygons)
+                    inner_at, outer_at = at + inner * behind, at - outer * behind
             skin = BVHTree.FromPolygons(inner_at.tolist(), polygons)  # the plate's inner face: what the standoff is measured from
             hide = BVHTree.FromPolygons(outer_at.tolist(), polygons) if self.posts > 0 else None  # its outer face: what no post may stand through
             # The inner face offset inward by the standoff, along its own faces' normals: a rib's outer edge is cut from this, so it

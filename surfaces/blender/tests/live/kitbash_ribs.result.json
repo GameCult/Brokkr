@@ -82,6 +82,11 @@
    "detail": null
   },
   {
+   "name": "a cage subdivided after its Solidify is taken as that thick behind every face: a rib, clear of the plate",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "a recess 0.8 of the plate deep is plate: the rib runs on under it (the ray looks 1.25 of the plate deep; mutant N5 looks 0.5)",
    "ok": true,
    "detail": null

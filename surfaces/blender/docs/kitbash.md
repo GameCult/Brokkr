@@ -376,22 +376,37 @@ all the same, and is cut.
 takes planes in the cage's own frame and makes, as one mesh object under the cage:
 
 - a rib along each plane's section of the cage's surface: `thickness` across the plane, set `standoff` behind
-  the plate's inner face and reaching `depth` further in. `standoff` is measured along the plate's own normal:
-  where the plate leans out of the rib's plane, the rib is set further back along the plane (the plate's
-  thickness and the standoff over the cosine of the lean, and what half the rib's thickness needs on the side the
-  plate leans over), so that no part of the rib comes nearer the inner face than `standoff`;
+  the plate's inner face and reaching `depth` further in along the plane. `standoff` is measured along the
+  plate's own normal, at any tilt of the plane and any curvature of the wall: the rib's outer edge is cut from
+  the inner face offset inward by `standoff` (every face moved along its own normal, creases mitred), then set
+  in by what half the rib's thickness needs on the side the plate leans over, and no part of the rib comes
+  nearer the inner face than `standoff`;
 - lightening holes through each rib every `holes` of its length (radius 0.3 of `depth`; 0 for none);
-- posts every `posts` that stand the plate off the rib: a rod from the middle of the plate into the rib, and a pad
-  on the plate's inner face (0 for none);
+- posts every `posts` that stand the plate off the rib: a rod from inside the plate into the rib, and a pad flat
+  on the plate's inner face (0 for none). A post starts midway between the plate's faces where it stands square
+  to them and deeper where it leans, so its end stays under the outer face; where the plate is thinner than the
+  lean of the post's end, no post stands;
 - longerons through the ribs: each `{origin, axis, toward}` is the half-plane from the line through `origin`
   along `axis`, on `toward`'s side. Where it crosses a plane's rib, at the rib's mid-depth, is a station; the
   longeron runs through the stations in the planes' order and 0.12 of the end gaps past the end ribs, a section
   `longeron` (`I`, `C`, `T`, `L` or `box`; `longeron_w`, `longeron_h`, `longeron_t`) with its up toward the plate.
 
-A rib is a band beside its section (`core.band`): the section offset twice in its plane, with mitred corners,
-and clipped as a polygon offset is. Inside a turn tighter than the rib reaches (the corner of a creased shell, a
-facet shorter than its two corners set the rib back) the rib's edges cut the corner and the rib follows the
-crease; the cut is a chord between points `step` apart, so it leaves out less than a `step` of the true corner.
+A rib's outer edge is where its plane cuts the offset surface (`core.inset` makes it: each vertex of the inner
+face stepped to where its faces, moved in by `standoff`, meet). Points `step` apart along the section each look
+square in from the plate for it, and the edge's corners are put where the offset faces they landed on meet. Where
+the offset surface has passed through itself (behind a crease, or inside a curve tighter than `standoff`) its
+points measure nearer the plate than `standoff`: they are left out, and the edge closes across them at the corner
+the faces either side make. Where nothing is left (a `standoff` greater than the wall's inner radius, a plane
+that does not reach the offset surface) the call is refused. The rib is the band beside that edge
+(`core.band`): the edge offset in its plane by `depth`, with mitred corners, and clipped as a polygon offset is,
+so inside a turn tighter than the rib reaches the inner edge cuts the corner and the rib follows the crease.
+The finished outer edge is then measured against the inner face, vertex by vertex, and moved in until none is
+nearer than `standoff` (to 1e-7, what a float32 mesh holds). What the measure corrects is the half thickness,
+which is laid off along the plane by the lean of the offset face: beside a tilted or curved wall that is right
+to first order (it moved a rib 0.0006 on a prism cut at 64 degrees, and 0.005 on a sphere of radius 1 cut 60
+degrees off its middle, where the offset surface leans 74 degrees). A rib that 8 moves do not stand off is
+refused. The move is one distance for the whole rib, so elsewhere along it the rib stands further off than
+`standoff` by up to that much.
 Lightening holes stand on the band's centre line, clipped the same way, so a hole (0.3 of `depth`) keeps 0.2 of
 `depth` of web on both sides; a post that would end outside the rib inside such a turn is left out. Posts and
 longerons are a sweep of an outline along a path with mitred corners (`core.sweep`).
@@ -405,18 +420,25 @@ shallower than the plate is plate, and the far wall of a narrow cage is not. Whe
 short, and no post or hole stands there. A recess that does not go through is plate. `ribs` reads no cutter: cut
 the cage first, in any way, and the ribs follow what the plate became.
 
-The plate's thickness and which way it grows are read from the cage's one Solidify (a cage with none has a plate
-of no thickness; one with two is refused; a negative thickness is the same plate grown to the other side of the
-surface, and is read so). The plate is taken to be that thick along its normal everywhere. Solidify's even
-thickness is not, where a vertex's faces meet at unequal angles: a wall of 0.06 on a box whose sides lean 45 and
-20 degrees is 0.057 and 0.066 thick, and the standoff there is off by as much. Inward is the side the cage's normals face away from, not a guess from
+The plate's two faces are read from the cage's one Solidify as Blender evaluates it (a cage with none has a
+plate of no thickness; one with two is refused; a negative thickness is the same plate grown to the other side
+of the surface). A simple Solidify writes the surface's vertices twice, in the surface's order, and the inner
+face is the copy further against the normals: so the standoff is from the face the plate has, whatever the
+thickness mode. Blender's default (even thickness off) moves each vertex the thickness along its own normal,
+which makes a wall of 0.06 on a box 0.0424 thick beside each right angle; even thickness on a box whose sides
+lean 45 and 20 degrees makes it 0.057 and 0.066. The report's `thickness` is the Solidify's own number, not a
+measure. Where the Solidify does not write the two faces that way (complex mode, or a modifier after it that
+remakes the vertices, such as a Subsurf after the Solidify) the plate is taken instead as the Solidify's
+thickness behind every face of the designed surface, and the standoff is off by whatever the plate differs from
+that: 0.0176 too far for a wall of 0.06 beside a right angle with even thickness off. Put the Solidify last
+before Bevel and Booleans for the plate as it is. Inward is the side the cage's normals face away from, not a guess from
 the section's shape: a cage whose normals change sides along a section is refused, and one whose normals all
 face inward gets its frame outside. A rib is built at the section's own corners, so its faces lie along the
 cage's facets, and it does not depend on which way round the section was followed.
 
 Everything is checked before the ribs object is written, and a refusal names the plane or longeron: a plane that
 misses the cage or lies along its surface; a section that leaves a rib no room, closing in on itself nearer than
-the rib reaches everywhere (lower `standoff` or `depth`); a longeron that meets a plane's ribs twice, not at all, or in an opening;
+the rib reaches everywhere (lower `standoff` or `depth`); a rib that cannot be stood `standoff` off the plate; a longeron that meets a plane's ribs twice, not at all, or in an opening;
 holes that overlap or leave the rib; a cage that is scaled or that Blender does not evaluate; more than 64 planes or
 16 longerons.
 
@@ -428,12 +450,14 @@ the holes' own. Manifold is used here and nowhere else because these shells are 
 live Booleans stay Exact.
 
 On a pod (2560 faces subdivided, a wall of 0.06, a port, a panel break and a recess; one whole evaluation
-1.36 s), five ribs with 91 holes, 51 posts and four longerons took 1.70 s and the five ribs alone
-1.51 s, medians of 3 interleaved with that evaluation (Blender 5.3 on Starfire). The hole cut is the Manifold
+1.60 s), five ribs with 91 holes, 51 posts and four longerons took 2.26 s and the five ribs alone
+2.02 s, medians of 5 calls in each of 3 processes interleaved with that evaluation (Blender 5.3 on Starfire). The hole cut is the Manifold
 Boolean: 0.017 s a call for those holes against 0.44 s with Exact, 26 times.
 
 Each call costs one whole evaluation of the cage, which scales with the cage's Exact Booleans: the action's own
-work is the rest, 0.34 s and 0.15 s here. No cheaper route was found in Blender 5.3. The designed surface is read by hiding the cage's
+work is the rest, 0.66 s and 0.42 s here: a second, light evaluation for the plate's two faces, three tree
+queries for each point of a section, and the measure of each rib's edge against the plate, which builds a rib
+again for each move (two to five on the pod). No cheaper route was found in Blender 5.3. The designed surface is read by hiding the cage's
 Solidify, Bevel and Boolean modifiers for the call, which tags the cage, and Blender evaluates it whole again
 afterwards. Reading the surface from a temporary copy without those modifiers costs 0.001 s to link and
 evaluate, but deleting the copy costs the same whole evaluation (1.44 to 1.54 s on the pod against 1.45 to

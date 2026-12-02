@@ -415,6 +415,13 @@ try:
     receipt, report = send("brokkr_kitbash.ribs", object_name="Plain", ribs_name="PlainRibs", planes=flat([0.5]), **SIZES)
     check("solidify-default-unbounded: a box whose Solidify is not even is 0.0424 thick, not its 0.06, and the rib stands the standoff off the inner face it has (read as 0.06: 0.0176 over)",
           receipt["status"] == "accepted" and report["thickness"] == 0.06 and stood(plain, bpy.data.objects["PlainRibs"], STANDOFF, "uneven") < UNEVEN, [receipt["message"], report, R["readings"]])
+    late = frustum("Late", 30, (27.0, 9.0, 0.0))
+    late.modifiers.new("Subsurf", "SUBSURF").levels = 2  # after the Solidify: the plate is the wall subdivided, and its faces are not the surface's vertices twice
+    bpy.context.view_layer.update()
+    receipt, report = send("brokkr_kitbash.ribs", object_name="Late", ribs_name="LateRibs", planes=flat([0.5]), **SIZES)
+    check("a cage subdivided after its Solidify is taken as that thick behind every face: a rib, clear of the plate",
+          receipt["status"] == "accepted" and (report["ribs"], report["thickness"], report["nonManifoldEdges"]) == (1, 0.06, 0)
+          and min(tree(late).find_nearest(Vector(v))[3] for v in points(bpy.data.objects["LateRibs"])) > 0.5 * STANDOFF, [receipt["message"], report])
 
     # --- plate-window-unpinned: how deep the ray that asks "is the plate here" looks ---------------------------------------------------
     section("the-plate-window")
