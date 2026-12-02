@@ -412,11 +412,16 @@
   "brokkr_kitbash.report",
   "brokkr_kitbash.attach",
   "brokkr_kitbash.detach",
+  "brokkr_kitbash.roll",
+  "brokkr_kitbash.aim",
+  "brokkr_kitbash.reach",
   "brokkr_kitbash.close",
   "brokkr_kitbash.boolean",
   "brokkr_kitbash.cut",
   "brokkr_kitbash.cut_many",
-  "brokkr_kitbash.apply"
+  "brokkr_kitbash.apply",
+  "brokkr_kitbash.ribs",
+  "brokkr_kitbash.shell"
  ],
  "placed": {
   "nozzle": {

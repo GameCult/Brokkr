@@ -1,12 +1,12 @@
 # Kitbash parts: machinery from kits
 
 `surfaces/blender/brokkr_kitbash` is a Blender add-on that places parametric machine parts from a **kit**, mates
-them **socket** to socket, cuts them with booleans and bakes them. It is the machinery vocabulary of a ship's fixed chassis: the frame, tanks,
+them **socket** to socket, cuts them with booleans and bakes them, and makes the faceted armor **shell** they sit under. It is the machinery vocabulary of a ship's fixed chassis: the frame, tanks,
 actuators, housings and plumbing an agent assembles offline under a hand-fit armor cage, baked once. It is a host
 add-on in Brokkr's sense (`install.md`, "Host add-on actions"), a sibling of `brokkr_mesh_polish` and `brokkr_rig`:
 it imports the polish package's operator base, `Refused` and `mesh_object`, and nothing from `brokkr_bridge`.
 Enable `brokkr_mesh_polish` first; `brokkr_kitbash` refuses to register without it. `brokkr_actions.json` beside
-its `__init__.py` lists the twelve operators agents may run. Every action writes a JSON report to
+its `__init__.py` lists the sixteen operators agents may run. Every action writes a JSON report to
 `brokkr_mesh_polish_result`, returned in the receipt's `hostResult`.
 
 Who owns what:
@@ -207,8 +207,17 @@ re-aims it.
 
 They refuse, changing nothing: a part that states no connection (`attach` it first), one whose parent was
 cleared, a connection `attach` would refuse now (sockets that no longer mate), a zero direction, an `aim` whose
-axis or direction lies along the pin (no roll turns one toward the other), and a `reach` to a height the socket's
-circle does not cross, naming the range it does. A leg is posed with them from the hip down: `aim` the yoke's
+axis or direction lies along the pin (no roll turns one toward the other), a `reach` with a socket that lies on
+the pin or a direction along it (no roll moves it), and a `reach` to a height the socket's circle does not cross,
+naming the range it does.
+
+A scene's matrices and an action's fields are float32, and a direction read from a report has 6 decimals, so
+neither test is exact. "Along the pin" is `hypot(A, B)` at most 1e-3 (`core.AIM_FLOOR`): a direction within about
+0.06 degrees of the pin, which covers the pin's own direction read from a report and typed at 4 decimals. A
+`reach` to a height up to 1e-5 m past the top or bottom of the circle (`core.REACH_EDGE`) is taken as the top or
+bottom, so the range a refusal names can be typed back; `residual` then says how far short the socket stands.
+
+A leg is posed with them from the hip down: `aim` the yoke's
 front at where the leg should point, `reach` the last link's clevis to the ground plus the foot's drop, `aim`
 the foot's sole at the ground. Each reports `closures` as `set_params` does, the part's own first: a roll moves
 everything below the part, can open a closure anywhere there, and never seats one.
@@ -297,16 +306,127 @@ so what is attached to it stays attached and new parts can attach to it, and it 
 `set_params` refuses it, since the params no longer make the mesh. `exportGltf` with `applyModifiers` already
 exports the evaluated mesh; `apply` is for a baked `.blend`.
 
+## Making a shell
+
+`shell` makes an armor plate the way one is modelled by hand: fit a sparse subdivision cage, crease the edges that
+are facets' borders, give it a wall, then cut into it. The cage is a **loft**: rings of points with equal counts,
+quads between neighbouring rings. The description is a JSON object, `sheet`:
+
+| key | default | what it says |
+| --- | --- | --- |
+| `rings` | required | 2 to 64 rings of 2 to 64 `[x, y, z]` points in the shell's own frame, equal counts |
+| `closed` | `false` | each ring joins back to its first point (a sleeve); not with `mirror` |
+| `mirror` | `false` | each ring is authored from its point 0 on x = 0 toward +x and mirrored across x: 2C - 1 points |
+| `creases` | `[]` | runs: `{"ring": i, "from": a, "to": b, "weight": w}`, `{"column": j, "from": a, "to": b, "weight": w}`, `{"point": [i, j], "weight": w}` |
+| `rim` | `1` | the weight of every boundary edge no run names |
+| `flip` | `false` | reverse every face |
+
+**Winding.** Quad (i, j) is `P[i][j], P[i][j+1], P[i+1][j+1], P[i+1][j]`: the surface faces out where, seen from
+outside, a ring's points run left to right and the rings run upward. If the report's `facing` (the cage's mean
+normal) points into the machine, set `flip` or author the rings the other way. Outward matters: the wall grows
+inward from the designed surface (`offset` -1), `cut` rays must meet the outer face, and `ribs` stands on the
+side the normals face away from.
+
+**Creases.** A ring run creases ring `i`'s edges from point `from` to point `to`; a column run creases column
+`j`'s edges from ring `from` to ring `to`; a point is one vertex. A weight of 1 is a hard facet edge, and lower
+weights are semi-sharp: on the pauldron below, 1.0 holds 52 degrees across the shoulder line and 0.6 holds 35,
+while every edge that carries no crease stays under 6. Runs are partial on purpose: a facet edge that dies out
+halfway along a plate is a run that stops there. An edge has one weight; two runs that give it different ones are
+refused, naming both. On a mirrored sheet a run names authored indices and lands on both halves, and a ring run
+from point 0 joins across the middle. A vertex where exactly two creased edges meet is smoothed along them, so a
+closed loop of runs (a raised face's border) rounds into a disc unless each of its corners is also a `point`;
+where three or more meet, or a run ends on the rim, the corner holds by itself. `rim` 1 keeps the outline as drawn, corners included; with `rim` 0 the
+outline rounds between the corners, which stay (the Subdivision preserves them).
+
+```json
+{"action": "brokkr_kitbash.shell", "object_name": "Pauldron", "thickness": 0.06, "bevel": 0.004,
+ "sheet": "{\"flip\": true, \"creases\": [{\"column\": 3, \"from\": 0, \"to\": 5, \"weight\": 1.0}], \"rings\": [[[0.47, -1.35, 1.02], [-0.17, -1.35, 1.28], [-0.77, -1.35, 1.15], [-1.15, -1.35, 0.85], [-1.32, -1.35, 0.26], [-1.4, -1.35, -0.3]], ...]}"}
+```
+
+Six rings of six points run aft to fore; each goes over the crown from inboard and down the outer face, and
+column 3, the shoulder line, is creased, so the crown and the steep outer face are two facets of one plate. Ring 2
+dips: the plate is concave there, which no convex hull can be.
+
+The object carries the cage, `crease_edge` and `crease_vert`, and the modifiers `Kit Subsurf` (`levels`, creases
+used) then `Kit Solidify` (`thickness`, `offset`, even, rim filled), then any Booleans `cut` adds, then the `Kit
+Bevel` when `bevel` is over 0. `kit_shell` on it is the request, and it owns the cage as `kit_params` owns a
+part's mesh: an edit of the cage by hand is lost at the next `shell` call. `shell` reports `object`, `rebuilt`,
+`rings`, `points`, `cageFaces`, `creases` (edges with a weight over 0), `folded` (see Thickness at a crease),
+`corners`, `subdividedFaces`, `facing`, `thickness`, `offset`, `levels` and `children`. All but `folded` are facts
+of the cage: without `count_folds`, `shell` reads no evaluated mesh.
+
+**Rebuilding.** `shell` on a name that is already a shell rewrites its cage in place. The object, its mesh
+datablock, its material slots, its cutters, its ribs and its Booleans stay, so a plate can be reshaped after it is
+cut. Cutters stay at their frames in the shell's frame: where the surface moved away from a cutter the cut is
+shallower or floats, so raise the cutter's `lift` or `depth` (`set_params`), or cut again. Ribs are a bake: after a
+rebuild, delete them and run `ribs` again. A name that is some other object is refused, as are a scaled shell and
+one that shares its mesh.
+
+**Outlines.** A loft's outline is its first and last rings and its end columns. Notches and tabs in it are
+through cuts at the rim: a `box` or `slot` cutter deeper than the wall, placed across the edge, takes a bite out of
+the outline, and the plate left between two bites is a tab.
+
+**With ribs.** `ribs` reads the plate's thickness from `Kit Solidify` and follows a crease, clipping a rib inside
+it; a rib deeper than the room a tight crease leaves is refused with the size to lower.
+
+**Thickness at a crease.** `shell` takes any `thickness` in its range and does not refuse one the cage cannot
+hold: the limit is a fact of the subdivided mesh, not of the cage. Even thickness moves a vertex on a
+full crease along the crease's bisector, which slides it `thickness` x tan(phi) across each facet, phi being half
+the angle between the two facets' normals; the vertices beside it move straight in. Where that slide is longer than
+the first row of subdivided faces, the wall's far face folds over itself beside the crease: at a wall depth over
+(W / 2^`levels`) / tan(phi), W the width across the crease of the narrower of its two facets. The fold is on the
+crease's concave side: behind a ridge, so under a wall grown inward, and in front of a valley, under a wall grown
+outward; the two read the same. Measured on two flat facets, a crease of 1.0: the fold starts at 1.00 of that
+figure in 23 of 23 readings (W 1 and 0.4; phi 15 to 60; levels 1 to 3; a ridge and a valley), which is 0.217 for W
+1, phi 30, levels 3, and 0.029 for W 0.4, phi 60, levels 3. Facets 1.0 and 0.3 wide at phi 45, levels 2, fold at
+0.075, the narrow facet's figure, not the wide one's 0.25. A crease of 0.5 folds at 1.02 to 1.32 of it, and an
+uncreased edge folds too, at 1.17 to 4.2 of it. The fold is inside the wall and one subdivided row wide: the
+designed surface is unchanged and the mesh has no open or non-manifold edge, but the solid passes through itself
+there, and a cut through that place is untested.
+
+No figure read from the cage bounds this. The flat-facet figure above, taken over every cage edge, is neither a
+floor nor a ceiling on a real plate: on seeded lofts of planar trapezoid facets with partial crease runs the
+evaluated wall first folded at 0.44 of it with the wall grown inward, at 0.03 of it at `offset` 0 and at 0.08 of it
+grown outward, and on the Seraph's plates a first face normal turned at 0.74 to 2.6 of it (`tests/fixtures/fold_lofts.json` holds three of
+those lofts; 2026-12-02). So `shell` counts instead of estimating: with `count_folds` it evaluates the wall alone,
+`Kit Subsurf` and `Kit Solidify` with every other modifier hidden for the reading and shown again, and reports
+`folded`, the number of the wall's inner faces that fold. An inner face folds when the turn at any of its corners
+runs with its outer twin's normal: the corner has passed over its neighbour. That is sooner than the face's own
+normal turning: on the Seraph's cap a corner turned at 0.033 and no face normal had at 0.0416. Without `count_folds`, `folded` is null
+and nothing is evaluated. The count cost 3.9 ms on a new plate of 1600 subdivided faces (a call of 7.7 ms against
+3.8 ms), and nothing measurable on a rebuild under six cutters (0.94 s against 0.92 s, the call's own Boolean),
+medians of three interleaved calls in the live suite (Blender 5.3 on Starfire). On a shell whose `Kit Subsurf` or
+`Kit Solidify` is hidden in viewports `count_folds` is refused before anything is written.
+
+`folded` 0 is not yet a wall an Exact Boolean takes cleanly. Short of the fold the inner quads at a tight rim corner
+are twisted, and the Boolean, which cuts quads into triangles, can read the wall as passing through itself and
+leave edges with four faces. On the Seraph's cap that began at 0.91 of the thickness at which the first face
+folds (0.0301 against 0.033), on the left cap and not on its mirror, the right; on its breast plate at 0.91 as
+well (0.032 against 0.035). Read `nonManifoldEdges` after cutting (`boolean`, `apply`, or a count on the evaluated
+mesh), and keep `thickness` clear of the first folding one with a thinner wall, fewer `levels` or wider facets at
+the corner.
+
+Refused, each before anything is written and naming the field and index: a missing or unknown key; a non-finite
+number; fewer than 2 or more than 64 rings or points; rings of unequal counts; a quad under 1e-8 m2 (a collapsed
+corner); a mirrored ring that does not start on x = 0 or has a point behind it; `mirror` with `closed`; a run out
+of range or with `from` not under `to`; a weight outside 0 to 1; more than 262144 subdivided faces (cage quads
+times 4 to the `levels`).
+
+On the pauldron (25 cage quads, 1600 subdivided faces, 3360 with the wall), `shell` took 3.5 ms a call with
+Blender's own update after it, and one whole evaluation of the Subdivision and Solidify 1.7 ms. With six cutters
+(four panel lines, two insets) and ribs under it, a rebuild took 0.92 s, which is its one Boolean evaluation.
+Medians of 3, interleaved, Blender 5.3 on Starfire (`tests/live/kitbash_faceted.py`, `costs`).
+
 ## Cutting a shell
 
-An armor plate is not a kit part: it is any mesh, usually a subdivided cage with a Solidify. `cut` cuts it, or a
+An armor plate is not a kit part: it is any mesh, usually one made by `shell`. `cut` cuts it, or a
 kit part, where a ray meets it, and what it places is itself a kit part, of the kit `cutters`:
 
 | part | params (besides `depth`, `lift`) | socket |
 | --- | --- | --- |
 | `box` | `width` (x), `height` (y), `count`, `pitch` | `floor` (mount, size the smaller side) |
 | `cyl` | `r`, `count`, `pitch` | `floor` (mount, size `2*r`) |
-| `slot` | `width` (x, end to end), `height` (across; less than `width`), `count`, `pitch` | `floor`, `floor_l`, `floor_r` (mount, size `height`) |
+| `slot` | `width` (x, end to end), `height` (across; less than `width`), `count`, `pitch` | `floor`, `floor_l`, `floor_r` (mount, size the smaller of `height` and `(width-height)/2`) |
 | `slab` | `gap` (x), `length` (y) | none |
 
 A cutter's frame has its origin where the ray met the surface, `z` along the surface normal (turned to face
@@ -332,8 +452,9 @@ resizes it, and deleting the cutter removes the cut. `cut` does not hide the cut
 and a hidden cutter still cuts.
 
 `box`, `cyl` and `slot` carry a socket, `floor`: on the bottom of the recess at `z = -depth`, at the frame's
-centre, facing out of the recess. A `slot` carries two more on the same floor, `floor_l` and `floor_r`, a third
-of its width to each side: a visor with three eyes. Machinery attaches there with the ordinary `attach` (a vent's `back`, a
+centre, facing out of the recess. A `slot` carries two more on the same floor, `floor_l` and `floor_r`, at the
+centres of its two round ends, `(width-height)/2` to each side: a visor with three eyes. The three are sized so
+that neighbours never overlap and none passes the slot's ends. Machinery attaches there with the ordinary `attach` (a vent's `back`, a
 sensor's `mount`), is a child of the cutter, and so follows the cut when the cutter moves and is seated again
 when `set_params` changes its `depth`. With an even `count` and a `pitch` wider than the copies, the centre lies
 between the two middle copies: use an odd count, or a cutter of its own, for a recess that carries a part. A
@@ -345,11 +466,115 @@ every action, so each `cut` costs one Boolean evaluation of the target: on the s
 cutter to eight. `cut_many` takes a JSON array of cutters (`name`, `part`, `origin`, `direction`, and optionally
 `params`, `up`, `roll`, `axis`), checks them all and casts every ray before it writes anything, places all of
 them or none, and costs one evaluation for the lot. On a pod with a Bevel under the Boolean (6500 faces once
-cut; one evaluation 5.2 s), 13 cutters placed by one `cut_many` took 4.9 s, and 15 placed by 15 `cut` actions
-took 113 s; the same cuts as one joined cutter, evaluated once and baked, took 4.6 s (Blender 5.3 on Starfire).
-Any later action that changes the target or a cutter (hiding the cutters, attaching a part to a floor) costs an
-evaluation again while the target is visible. `cut_many` reports `{object, cutters, booleans}` with the cutters
-by name.
+cut), the same 13 cutters took 6.1 s placed by one `cut_many` and 51.3 s placed by 13 `cut` actions, about 8
+times as long (medians of 3, Blender 5.3 on Starfire); hiding each cutter after its `cut` is a second evaluation
+each and brought the 13 to 105 s. Any later action that changes the target or a cutter (hiding the cutters,
+attaching a part to a floor) costs an evaluation again while the target is visible. `cut_many` reports
+`{object, cutters, booleans}` with the cutters by name.
+
+`booleans` in a report of `cut`, `cut_many` or `boolean` is trimmed to what a receipt carries: on a target with
+more cutters than fit (about 150 of long names), the rows left off the end are counted in `booleansOmitted`. The
+scene keeps every cutter; the target's `Kit` modifier collections list them.
+
+`cut`, `cut_many`, `boolean` and `apply` evaluate their object, and refuse one Blender does not evaluate in the
+view layer: an object disabled in viewports that nothing evaluated depends on, or one whose collections no view
+layer shows. A disabled object that an evaluated object needs (a parent of one, a cutter of one) is evaluated
+all the same, and is cut.
+
+## Ribs from a shell
+
+`ribs` derives the frame under an armor cage from the cage, so the frame fits the armor by construction. It
+takes planes in the cage's own frame and makes, as one mesh object under the cage:
+
+- a rib along each plane's section of the cage's surface: `thickness` across the plane, set `standoff` behind
+  the plate's inner face and reaching `depth` further in along the plane. `standoff` is measured along the
+  plate's own normal, at any tilt of the plane and any curvature of the wall: the rib's outer edge is cut from
+  the inner face offset inward by `standoff` (every face moved along its own normal, creases mitred), then set
+  in by what half the rib's thickness needs on the side the plate leans over, and no part of the rib comes
+  nearer the inner face than `standoff`;
+- lightening holes through each rib every `holes` of its length (radius 0.3 of `depth`; 0 for none);
+- posts every `posts` that stand the plate off the rib: a rod from inside the plate into the rib, and a pad flat
+  on the plate's inner face (0 for none). A post starts midway between the plate's faces where it stands square
+  to them and deeper where it leans, so its end stays under the outer face; where the plate is thinner than the
+  lean of the post's end, no post stands;
+- longerons through the ribs: each `{origin, axis, toward}` is the half-plane from the line through `origin`
+  along `axis`, on `toward`'s side. Where it crosses a plane's rib, at the rib's mid-depth, is a station; the
+  longeron runs through the stations in the planes' order and 0.12 of the end gaps past the end ribs, a section
+  `longeron` (`I`, `C`, `T`, `L` or `box`; `longeron_w`, `longeron_h`, `longeron_t`) with its up toward the plate.
+
+A rib's outer edge is where its plane cuts the offset surface (`core.inset` makes it: each vertex of the inner
+face stepped to where its faces, moved in by `standoff`, meet). Points `step` apart along the section each look
+square in from the plate for it, and the edge's corners are put where the offset faces they landed on meet. Where
+the offset surface has passed through itself (behind a crease, or inside a curve tighter than `standoff`) its
+points measure nearer the plate than `standoff`: they are left out, and the edge closes across them at the corner
+the faces either side make. Where nothing is left (a `standoff` greater than the wall's inner radius, a plane
+that does not reach the offset surface) the call is refused. The rib is the band beside that edge
+(`core.band`): the edge offset in its plane by `depth`, with mitred corners, and clipped as a polygon offset is,
+so inside a turn tighter than the rib reaches the inner edge cuts the corner and the rib follows the crease.
+The finished outer edge is then measured against the inner face, vertex by vertex, and moved in until none is
+nearer than `standoff` (to 1e-7, what a float32 mesh holds). What the measure corrects is the half thickness,
+which is laid off along the plane by the lean of the offset face: beside a tilted or curved wall that is right
+to first order (it moved a rib 0.0006 on a prism cut at 64 degrees, and 0.005 on a sphere of radius 1 cut 60
+degrees off its middle, where the offset surface leans 74 degrees). A rib that 8 moves do not stand off is
+refused. The move is one distance for the whole rib, so elsewhere along it the rib stands further off than
+`standoff` by up to that much.
+Lightening holes stand on the band's centre line, clipped the same way, so a hole (0.3 of `depth`) keeps 0.2 of
+`depth` of web on both sides; a post that would end outside the rib inside such a turn is left out. Posts and
+longerons are a sweep of an outline along a path with mitred corners (`core.sweep`).
+
+The cage is read twice. Evaluated with its Solidify, Bevel and Boolean modifiers off it is the surface as
+designed: each plane cuts that surface into sections, and a section may be several chains (two legs in one cage).
+Evaluated whole it is the plate as it is cut: at points `step` apart along a section, a ray from just outside the
+plate's outer face asks whether the plate is there, looking 1.25 of the plate's thickness deep: a recess
+shallower than the plate is plate, and the far wall of a narrow cage is not. Where it is not, the plate is open. An opening shorter than
+`bridge` along the section is a panel break, and the rib runs behind it; at any other the rib stops `clearance`
+short, and no post or hole stands there. A recess that does not go through is plate. `ribs` reads no cutter: cut
+the cage first, in any way, and the ribs follow what the plate became.
+
+The plate's two faces are read from the cage's one Solidify as Blender evaluates it (a cage with none has a
+plate of no thickness; one with two is refused; a negative thickness is the same plate grown to the other side
+of the surface). A simple Solidify writes the surface's vertices twice, in the surface's order, and the inner
+face is the copy further against the normals: so the standoff is from the face the plate has, whatever the
+thickness mode. Blender's default (even thickness off) moves each vertex the thickness along its own normal,
+which makes a wall of 0.06 on a box 0.0424 thick beside each right angle; even thickness on a box whose sides
+lean 45 and 20 degrees makes it 0.057 and 0.066. The report's `thickness` is the Solidify's own number, not a
+measure. Where the Solidify does not write the two faces that way (complex mode, or a modifier after it that
+remakes the vertices, such as a Subsurf after the Solidify) the plate is taken instead as the Solidify's
+thickness behind every face of the designed surface, and the standoff is off by whatever the plate differs from
+that: 0.0176 too far for a wall of 0.06 beside a right angle with even thickness off. Put the Solidify last
+before Bevel and Booleans for the plate as it is. Inward is the side the cage's normals face away from, not a guess from
+the section's shape: a cage whose normals change sides along a section is refused, and one whose normals all
+face inward gets its frame outside. A rib is built at the section's own corners, so its faces lie along the
+cage's facets, and it does not depend on which way round the section was followed.
+
+Everything is checked before the ribs object is written, and a refusal names the plane or longeron: a plane that
+misses the cage or lies along its surface; a section that leaves a rib no room, closing in on itself nearer than
+the rib reaches everywhere (lower `standoff` or `depth`); a rib that cannot be stood `standoff` off the plate; a longeron that meets a plane's ribs twice, not at all, or in an opening;
+holes that overlap or leave the rib; a cage that is scaled or that Blender does not evaluate; more than 64 planes or
+16 longerons.
+
+The ribs object is a bake of the cage at the call: a child of the cage under identity matrices, with no modifier
+and no material. Its `kit_ribs` property is the request as JSON. After the cage or its cuts change, delete the
+object and run `ribs` again. The holes are cut with one Manifold Boolean a plane, on that plane's ribs alone
+(ribs of one plane never cross; ribs of two planes do), and each cut is checked: closed, and the volume gone is
+the holes' own. Manifold is used here and nowhere else because these shells are built closed and apart; a target's
+live Booleans stay Exact.
+
+On a pod (2560 faces subdivided, a wall of 0.06, a port, a panel break and a recess; one whole evaluation
+1.60 s), five ribs with 91 holes, 51 posts and four longerons took 2.26 s and the five ribs alone
+2.02 s, medians of 5 calls in each of 3 processes interleaved with that evaluation (Blender 5.3 on Starfire). The hole cut is the Manifold
+Boolean: 0.017 s a call for those holes against 0.44 s with Exact, 26 times.
+
+Each call costs one whole evaluation of the cage, which scales with the cage's Exact Booleans: the action's own
+work is the rest, 0.66 s and 0.42 s here: a second, light evaluation for the plate's two faces, three tree
+queries for each point of a section, and the measure of each rib's edge against the plate, which builds a rib
+again for each move (two to five on the pod). No cheaper route was found in Blender 5.3. The designed surface is read by hiding the cage's
+Solidify, Bevel and Boolean modifiers for the call, which tags the cage, and Blender evaluates it whole again
+afterwards. Reading the surface from a temporary copy without those modifiers costs 0.001 s to link and
+evaluate, but deleting the copy costs the same whole evaluation (1.44 to 1.54 s on the pod against 1.45 to
+1.52 s forced): Blender 5.3 evaluates the cage again after any datablock is deleted, a bare unlinked object
+included, and the hole cut's temporary objects must be deleted too. So a hull with twenty cutters pays their
+evaluation once for every `ribs` call; iterate planes on the cage before it is cut, or with its Booleans off.
 
 ## Expressions
 
@@ -379,10 +604,12 @@ vertices overflow.
 | `brokkr_kitbash.aim` | `object_name`, `axis` (`+x`, `-x`, `+y`, `-y`, `+z` or `-z`, the part's own), `direction_x`, `direction_y`, `direction_z` (world, any length) | Solves the roll that turns the axis as far toward the direction as the pin lets it, and turns the part to it. Refuses an axis or direction along the pin. Reports the part, `aimed: {roll, dot}` and `closures`. |
 | `brokkr_kitbash.reach` | `object_name`, `socket` (one of the part's), `height` (metres, -1000 to 1000), `direction_x`, `direction_y`, `direction_z` (world; default 0, 0, 1) | Solves the roll that brings the socket's origin to `height` along the direction, the nearer of the two, and turns the part to it. Refuses a height out of reach, naming the range. Reports the part, `reached: {roll, residual}` and `closures`. |
 | `brokkr_kitbash.close` | `object_name` (the closing part), `socket`, `other_name`, `other_socket` | States that the closing part's socket meets the other part's, closing a loop. Accepted only when they already meet; moves nothing. Reports the closing part. |
-| `brokkr_kitbash.boolean` | `object_name` (any mesh), `cutter`, `operation` (`DIFFERENCE`, `UNION` or `INTERSECT`; default `DIFFERENCE`) | Adds the cutter to the collection of the target's one live Exact Boolean for the operation, above the Bevel. Refuses a cutter that is the target, is not a mesh, or already cuts it, and a scaled target. Reports the part (or `object` for a mesh that is not one), `booleans: [{cutter, operation}]` (difference, union, intersect; each in the order added) and `evaluated`. |
-| `brokkr_kitbash.cut` | `object_name` (any mesh), `cutter_name`, `part` (`box`, `cyl`, `slot`, `slab`), `params`, `origin_x/y/z`, `direction_x/y/z`, `up_x/y/z` (default 0, 0, 1), `roll` (degrees, default 0), `axis_x/y/z` (default 0, 0, 0: the surface normal) | Places a `cutters` part where the ray meets the target, parented to it, and adds it to the target's difference Boolean. Refuses a ray that misses or has no direction, a name an object has, an `up` along the cutter's axis, an `axis` into the surface and a scaled target. Reports `object`, the `cutter` with its floor sockets, and `booleans`. |
-| `brokkr_kitbash.cut_many` | `object_name` (any mesh), `cuts` (a JSON array of 1 to 64 cutters) | `cut` for several cutters in one action: all placed or none, one evaluation of the target afterwards. Reports `object`, `cutters` (names) and `booleans`. |
-| `brokkr_kitbash.apply` | `object_name` | Bakes the evaluated mesh into the kit part and clears its modifiers and the collections its Booleans held. Refuses a part with no modifiers and a mesh another object shares. Reports the part, `faces`, `volume`, `nonManifoldEdges` and the `cutters` it no longer refers to. |
+| `brokkr_kitbash.boolean` | `object_name` (any mesh), `cutter`, `operation` (`DIFFERENCE`, `UNION` or `INTERSECT`; default `DIFFERENCE`) | Adds the cutter to the collection of the target's one live Exact Boolean for the operation, above the Bevel. Refuses a cutter that is the target, is not a mesh, or already cuts it, and a scaled target. Reports the part (or `object` for a mesh that is not one), `booleans: [{cutter, operation}]` (difference, union, intersect; each in the order added; `booleansOmitted` counts rows a receipt had no room for) and `evaluated`. |
+| `brokkr_kitbash.cut` | `object_name` (any mesh), `cutter_name`, `part` (`box`, `cyl`, `slot`, `slab`), `params`, `origin_x/y/z`, `direction_x/y/z`, `up_x/y/z` (default 0, 0, 1), `roll` (degrees, default 0), `axis_x/y/z` (default 0, 0, 0: the surface normal) | Places a `cutters` part where the ray meets the target, parented to it, and adds it to the target's difference Boolean. Refuses a ray that misses or has no direction, a name an object has, an `up` along the cutter's axis, an `axis` into the surface and a scaled target. Reports `object`, the `cutter` with its floor sockets, and `booleans` (with `booleansOmitted`, as `boolean`). |
+| `brokkr_kitbash.cut_many` | `object_name` (any mesh), `cuts` (a JSON array of 1 to 64 cutters) | `cut` for several cutters in one action: all placed or none, one evaluation of the target afterwards. Reports `object`, `cutters` (names) and `booleans` (with `booleansOmitted`, as `boolean`). |
+| `brokkr_kitbash.apply` | `object_name` | Bakes the evaluated mesh into the kit part and clears its modifiers and the collections its Booleans held. Refuses a part with no modifiers, a mesh another object shares and a part Blender does not evaluate. Reports the part, `faces`, `volume`, `nonManifoldEdges` and the `cutters` it no longer refers to. |
+| `brokkr_kitbash.ribs` | `object_name` (the cage), `ribs_name`, `planes` (a JSON array of 1 to 64 `{origin, normal}`, up to 16000 characters), `standoff`, `depth`, `thickness`, `step`, `holes`, `posts`, `post_r`, `bridge`, `clearance`, `longerons` (a JSON array of 0 to 16 `{origin, axis, toward}`, up to 8000 characters), `longeron`, `longeron_w`, `longeron_h`, `longeron_t` | Derives ribs, lightening holes, posts and longerons from the cage as it is cut, as one mesh object under it. Refuses before it writes anything, naming the plane or longeron. Reports `object`, `ribs`, `thickness`, `sections: [{plane, chains, pieces, length, open}]`, `posts`, `holes`, `longerons: [{index, stations}]` (trimmed to a receipt, with `longeronsOmitted`), `faces`, `volume` and `nonManifoldEdges`. |
+| `brokkr_kitbash.shell` | `object_name`, `sheet` (a JSON object `{rings, closed, mirror, creases, rim, flip}`, up to 32000 characters), `thickness`, `offset`, `levels`, `bevel`, `count_folds` | Makes a faceted, hollow armor shell from a loft of rings with crease runs, or rebuilds a shell's cage in place under its cutters and ribs. Refuses before it writes anything, naming the field and index. Reports `object`, `rebuilt`, `rings`, `points`, `cageFaces`, `creases`, `folded` (with `count_folds`, the number of the evaluated wall's inner faces that fold; else null), `corners`, `subdividedFaces`, `facing`, `thickness`, `offset`, `levels` and `children`. |
 
 `params` is `name=value; name=value`; a param left out takes the part's default (`place_part`) or keeps its stored
 value (`set_params`). A value outside its bounds is refused with the bounds in the message.
@@ -480,8 +707,9 @@ seated on a face that faces its `z`, and no build passes 20000 faces. Choose par
 builds: a `min` or `max` in an expression keeps a derived length positive where two params could cross. A new
 part of `mechanical` also joins the part and socket list in `test_the_kit_is_the_eleven_parts_and_three_socket_types`.
 `CuttersKitTests` holds `cutters` to the same, with each floor on its cutter's bottom, and `SurfaceFrameTests` the
-frame `cut` gives a cutter. `MateTests` covers the mate arithmetic and what may mate, within a kit and across two. The operators are exercised in a real Blender by
-`tests/live/kitbash.py` (placing and re-parameterising) and `tests/live/kitbash_assembly.py` (attach, detach,
-`set_params` on assemblies, a braced leg closed by `close`, boolean and apply) and `tests/live/kitbash_shell.py`
+frame `cut` gives a cutter. `MateTests` covers the mate arithmetic and what may mate, within a kit and across two,
+`PoseTests` the closed-form rolls. The operators are exercised in a real Blender by
+`tests/live/kitbash.py` (placing and re-parameterising), `tests/live/kitbash_assembly.py` (attach, detach,
+`set_params` on assemblies, a braced leg closed by `close`, boolean and apply), `tests/live/kitbash_shell.py`
 (`cut` and `cut_many` on a cage that is not a kit part, a part on a cutter's floor, the three Boolean modifiers, an object in no
-collection). `PoseTests` covers the closed-form rolls and `tests/live/kitbash_pose.py` roll, aim and reach.
+collection) and `tests/live/kitbash_pose.py` (roll, aim and reach).
