@@ -308,7 +308,11 @@ socket holds one part.
 
 `cut` reports `{object, cutter, booleans}`, the cutter as `report` would give it, with its `floor` in the world.
 It does not evaluate the Boolean (its own work is a few milliseconds), but Blender evaluates the changed target
-after the action as after any other: on the shell above each cut cost 1.4 to 1.9 s, one cutter to eight.
+after the action as after any other: on the shell above each cut cost 1.4 to 1.9 s, one cutter to eight. On a pod
+with a Bevel under the Boolean and 15 cutters (two of them slabs through the whole shell) one evaluation took
+5.4 s, and the 15 cuts took 113 s in a script that also hid each cutter before the next cut, which made Blender
+evaluate the pod twice an action; the same cuts as one joined cutter, evaluated once, took 4.7 s. Cutting a shell
+through actions costs an evaluation a cut.
 
 ## Expressions
 
