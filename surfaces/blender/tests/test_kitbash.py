@@ -5,8 +5,8 @@ Run: python3 -m unittest discover -s surfaces/blender/tests -v     (needs numpy;
 The operators are exercised in a real Blender by tests/live/kitbash.py, tests/live/kitbash_assembly.py and
 tests/live/kitbash_pose.py.
 
-Bounds follow lodur:ruling:deterministic-bound-margin: a deterministic reading is exact here, so each assertion is
-the built value, and each names the mutant it kills.
+Bounds follow lodur:ruling:deterministic-bound-margin: SEATED, VOLUME and PLACED, below, carry their shipped and
+mutant readings; a reading that is exact is asserted equal. Each check names the mutant it kills.
 """
 from __future__ import annotations
 
@@ -85,44 +85,52 @@ def frustum(r0, r1, h, n) -> float:
     return h / 3.0 * (a0 + a1 + math.sqrt(a0 * a1))
 
 
-def point_triangle(p, a, b, c) -> float:
-    """Distance from p to triangle abc (Ericson, Real-Time Collision Detection 5.1.5)."""
-    ab, ac, ap = b - a, c - a, p - a
-    d1, d2 = ab @ ap, ac @ ap
-    if d1 <= 0 and d2 <= 0:
-        return float(np.linalg.norm(ap))
-    bp = p - b
-    d3, d4 = ab @ bp, ac @ bp
-    if d3 >= 0 and d4 <= d3:
-        return float(np.linalg.norm(bp))
-    vc = d1 * d4 - d3 * d2
-    if vc <= 0 and d1 >= 0 and d3 <= 0:
-        return float(np.linalg.norm(ap - ab * (d1 / (d1 - d3))))
-    cp = p - c
-    d5, d6 = ab @ cp, ac @ cp
-    if d6 >= 0 and d5 <= d6:
-        return float(np.linalg.norm(cp))
-    vb = d5 * d2 - d1 * d6
-    if vb <= 0 and d2 >= 0 and d6 <= 0:
-        return float(np.linalg.norm(ap - ac * (d2 / (d2 - d6))))
-    va = d3 * d6 - d5 * d4
-    if va <= 0 and d4 - d3 >= 0 and d5 - d6 >= 0:
-        return float(np.linalg.norm(bp - (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)))))
-    normal = np.cross(ab, ac)
-    return float(abs(ap @ normal) / np.linalg.norm(normal))
+# Bounds of the extrude shape's and the frame kit's checks (ShapeTests, FrameKitTests), by
+# lodur:ruling:deterministic-bound-margin: each sits at the geometric mean of the shipped worst reading and the least
+# claimed mutant's. A mutant is one edit of core.py or kits/frame.v0.json; a reading is the worst of every check under
+# the bound, over every draw.
+# Metres from a frame part's socket origin to the face it sits on. Shipped worst 1.1e-15; least claimed mutant 0.04
+# (a portal foot one wall above its end cap); separation 6.0e6 each side. Also claimed: a truss end on its vertical's
+# axis 0.05, a channel's end off its web 0.15, a tee built as an L 0.16, a wedge not lifted onto its base 0.25.
+SEATED = 6.7e-9
+# Cubic metres between a swept shell's volume and its section's area times its path's length. Shipped worst 2.7e-15;
+# least claimed mutant 0.02 (E7, loop ignored: the ring an open path); separation 2.7e6 each side. A sweep with no
+# mitre reads 0.023.
+VOLUME = 7.3e-9
+# Metres between a built point, extent or centre and where the part's doc puts it. Shipped worst 8.9e-16; least claimed
+# mutant 0.01 (a portal foot one wall above its end cap, read against its cap's middle); separation 3.4e6 each side.
+# Also claimed: a truss's chords a web short 0.015, a sweep with no mitre 0.044, S14 (box_beam's w and h swapped)
+# 0.075, P1 (the portal on one up +y) 0.3, U1 (only the first of an extrude's ups used) 0.6, S9 (foot_b on foot_a) 1.2,
+# a truss's falling diagonals a bay late 1.6, E1 (an extrude ignores at and rot) 3.0.
+PLACED = 3.0e-9
 
 
 def socket_seat(b, socket) -> float:
-    """Distance from the socket's origin to the nearest face whose normal is the socket's z (inf when none faces it)."""
+    """Distance from the socket's origin to the nearest face whose normal is the socket's z (inf when none faces it).
+    The face's normal is Newell's sum; the origin is over the face by crossing count, and beside it the distance is
+    to the nearest edge: so a cap that is not convex (an I section's) reads as a convex one does."""
     origin, z = socket["matrix"][:3, 3], socket["matrix"][:3, 2]
     best = math.inf
     for face in faces_of(b):
         p = b.V[face]
-        normal = np.cross(p[1] - p[0], p[2] - p[0])
+        normal = np.cross(p, np.roll(p, -1, axis=0)).sum(axis=0)
         normal /= np.linalg.norm(normal)
         if np.abs(normal - z).max() > 1e-6:
             continue
-        best = min([best] + [point_triangle(origin, p[0], p[i], p[i + 1]) for i in range(1, len(face) - 1)])
+        u = np.cross(normal, [1.0, 0.0, 0.0] if abs(normal[0]) < 0.9 else [0.0, 1.0, 0.0])
+        u /= np.linalg.norm(u)
+        v = np.cross(normal, u)
+        a, o = np.stack([p @ u, p @ v], axis=1), np.array([origin @ u, origin @ v])
+        c = np.roll(a, -1, axis=0)
+        straddles = (a[:, 1] > o[1]) != (c[:, 1] > o[1])
+        with np.errstate(divide="ignore", invalid="ignore"):
+            crossing = a[:, 0] + (o[1] - a[:, 1]) * (c[:, 0] - a[:, 0]) / (c[:, 1] - a[:, 1])
+        off = float(abs((origin - p[0]) @ normal))
+        if not int((straddles & (crossing > o[0])).sum()) % 2:  # beside the face: to its nearest edge
+            edge = c - a
+            along = np.clip(np.einsum("ij,ij->i", o - a, edge) / np.einsum("ij,ij->i", edge, edge), 0.0, 1.0)
+            off = math.hypot(off, float(np.linalg.norm(a + along[:, None] * edge - o, axis=1).min()))
+        best = min(best, off)
     return best
 
 
@@ -187,6 +195,7 @@ class CheckKitTests(unittest.TestCase):
         """check-kit-refusals. Mutant M2 (skip the unknown-key check): the 'colour' and 'radius' documents are admitted."""
         socket = {"name": "s", "type": "mount", "size": 1, "at": [0, 0, 0], "z": "+z", "y": "+y"}
         box = {"shape": "box", "size": [1, 1, 1]}
+        beam = {"shape": "extrude", "section": "I", "w": 0.06, "h": 0.1, "t": 0.012, "path": [[0, 0, 0], [0, 0, 1]], "up": [0, 1, 0]}
         cases = [
             ({**document(), "schema": "brokkr.kit.v1"}, r"schema must be brokkr\.kit\.v0"),
             ({**document(), "colour": 1}, r"kit has no key 'colour'"),
@@ -209,7 +218,20 @@ class CheckKitTests(unittest.TestCase):
             (document(sockets=[{**socket, "z": {}}]), r"part 'p' socket 's': z must be one of"),
             (document([{"shape": ["box"], "size": [1, 1, 1]}]), r"part 'p' shape 0: unknown shape \['box'\]"),
             (document(sockets=[{**socket, "at": [0, 0, 10 ** 400]}]), r"part 'p' socket 's' at\[2\]: 1000\d+ is not a finite number"),
+            # extrude-refusals. Mutants E2 (the section checked only at build) and E9 (a 65-point path admitted)
+            (document([{**beam, "section": "Z"}]), r"part 'p' shape 0 \(extrude\) section: 'Z' is not one of I, C, T, L, box, wedge, gusset"),
+            (document([{**beam, "section": ["I"]}]), r"part 'p' shape 0 \(extrude\) section: \['I'\] is not one of"),
+            (document([{**beam, "path": [[0, 0, 0]]}]), r"part 'p' shape 0 \(extrude\) path must be an array of 2 to 64 \[x, y, z\] points$"),
+            (document([{**beam, "loop": True}]), r"part 'p' shape 0 \(extrude\) path must be an array of 3 to 64 \[x, y, z\] points \(it is a loop\)"),
+            (document([{**beam, "path": [[0, 0, k] for k in range(65)]}]), r"part 'p' shape 0 \(extrude\) path must be an array of 2 to 64"),
+            (document([{**beam, "path": [[0, 0, 0], [0, 1]]}]), r"part 'p' shape 0 \(extrude\) path\[1\] must be an array of three"),
+            (document([{**beam, "up": "+y"}]), r"part 'p' shape 0 \(extrude\) up must be an array of three"),
+            (document([{**beam, "loop": "yes"}]), r"part 'p' shape 0 \(extrude\) loop must be true or false"),
+            (document([{**beam, "w": "q"}]), r"part 'p' shape 0 \(extrude\) w: 'q' names 'q'"),
+            (document([{**beam, "smooth": True}]), r"part 'p' shape 0 \(extrude\) has no key 'smooth'"),
+            (document([{k: v for k, v in beam.items() if k != "t"}]), r"part 'p' shape 0 \(extrude\) lacks 't'"),
         ]
+        self.assertEqual(len(core.check_kit(document([{**beam, "path": [[0, 0, k] for k in range(64)]}]))["parts"]["p"]["shapes"][0]["path"]), 64)
         for doc, message in cases:
             with self.assertRaisesRegex(core.KitError, message):
                 core.check_kit(doc)
@@ -223,7 +245,7 @@ class CheckKitTests(unittest.TestCase):
         for name in ("../x", "mechanical.v0", "Mechanical", "", "a/b", "x" * 33, 3):
             with self.assertRaisesRegex(core.KitError, "must be 1 to 32 of"):
                 core.load_kit(name)
-        with self.assertRaisesRegex(core.KitError, "no kit named 'absent'; kits: cutters, mechanical"):
+        with self.assertRaisesRegex(core.KitError, "no kit named 'absent'; kits: cutters, frame, mechanical"):
             core.load_kit("absent")
         with self.assertRaisesRegex(core.KitError, "has no part 'wing'; its parts: nozzle, tank"):
             core.part(core.load_kit("mechanical"), "wing")
@@ -405,6 +427,97 @@ class ShapeTests(unittest.TestCase):
                    {"shape": "tube", "r0": 1, "r1": 1, "length": 1, "segments": 8}])
         self.assertEqual(b.shape.tolist(), [0] * 6 + [1] * 18 + [2] * 10)
         self.assertEqual((b.shape.dtype, b.shell_count), (np.int32, 5))
+
+    BEAM = {"shape": "extrude", "section": "I", "w": 0.06, "h": 0.1, "t": 0.012, "path": [[0, 0, 0], [0, 0, 0.3]], "up": [0, 1, 0]}
+
+    def test_an_extrude_is_a_section_swept_along_its_path(self):
+        """extrude-holds. Each of the seven sections along a straight path is one closed shell, wound outward, of the
+        section's area times the length, every face flat, the outline's x on up cross the tangent and its y on up.
+        Mutant E6 (up ignored, +z always): the path along z is refused, and the one along x stands its height on z
+        whatever up says."""
+        w, h, t = 0.06, 0.1, 0.012
+        self.assertEqual(list(core.PROFILES), ["I", "C", "T", "L", "box", "wedge", "gusset"])
+        for section in core.PROFILES:
+            outline = core.profile(section, w, h, t)
+            x, y = outline.T
+            area = float(0.5 * np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+            b = built([{**self.BEAM, "section": section, "w": "a", "path": [[0, 0, 0], [0, 0, "5*a"]]}], [param("a", 0.01, 1, w)])
+            self.assertTrue(closed_and_oriented(b), section)
+            self.assertLess(abs(signed_volume(b) - area * 0.3), VOLUME, section)
+            self.assertEqual((b.shell_count, b.counts.tolist(), bool(b.smooth.any()), b.sharp.shape), (1, [4] * len(outline) + [len(outline)] * 2, False, (0, 2)), section)
+            self.assertEqual(b.V[:len(outline)].tolist(), [[px, py, 0.0] for px, py in outline.tolist()], section)
+            self.assertEqual(b.V[len(outline):, 2].tolist(), [0.06 * 5] * len(outline))
+        extent = lambda up: np.round(np.ptp(built([{**self.BEAM, "path": [[0, 0, 0], [0.3, 0, 0]], "up": up}]).V, axis=0), 12).tolist()  # noqa: E731
+        self.assertEqual((extent([0, 0, 1]), extent([0, 1, 0]), extent([0, 5, 5])), ([0.3, w, h], [0.3, h, w], [0.3, round((w + h) / 2 ** 0.5, 12), round((w + h) / 2 ** 0.5, 12)]))
+
+    def test_an_extrude_is_placed_and_repeated_as_every_shape(self):
+        """extrude-holds, extrude-in-repeat-and-loop. Mutants E1 (an extrude ignores at and rot: the box section stands
+        at the origin, unturned), E5 (repeat refuses an extrude) and E7 (loop ignored: the ring is an open path with
+        two caps, 14 faces and three quarters of the volume)."""
+        rot, at, size = [30, 40, 50], [1, 2, 3], [0.06, 0.1, 0.3]
+        lifted = (np.array(at) + core._rotation(rot) @ [0, 0, 0.15]).tolist()
+        swept = built([{**self.BEAM, "section": "box", "rot": rot, "at": at}])
+        box = built([{"shape": "box", "size": size, "rot": rot, "at": lifted}])
+        order = lambda V: V[np.lexsort(np.round(V, 9).T)]  # noqa: E731
+        self.assertLess(float(np.abs(order(swept.V) - order(box.V)).max()), PLACED)
+        self.assertLess(abs(signed_volume(swept) - 0.06 * 0.1 * 0.3), VOLUME)
+        area = 2 * 0.06 * 0.012 + (0.1 - 2 * 0.012) * 0.012
+        for change, centres in (({"step": [0.5, 0, "a"]}, [[0, 0, 0.15], [0.5, 0, 1.15], [1.0, 0, 2.15]]),
+                                ({"around": "+y", "center": [1, 0, 0]}, [[0, 0, 0.15], [1.5 + 0.15 * 0.75 ** 0.5, 0, 0.75 ** 0.5 - 0.075], [1.5 - 0.15 * 0.75 ** 0.5, 0, -0.75 ** 0.5 - 0.075]])):
+            b = built([{"shape": "box", "size": [1, 1, 1]}, {"shape": "repeat", "count": 3, **change, "of": self.BEAM}], [param("a")])
+            self.assertEqual((b.shell_count, b.shape.tolist()), (4, [0] * 6 + [1] * 14 * 3))
+            self.assertTrue(closed_and_oriented(b))
+            self.assertLess(abs(signed_volume(b) - 1.0 - 3 * area * 0.3), VOLUME)
+            self.assertLess(float(np.abs(b.V[8:].reshape(3, 24, 3).mean(axis=1) - centres).max()), PLACED, change)
+        ring = built([{**self.BEAM, "section": "box", "w": 0.1, "h": 0.2, "loop": True, "path": [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], "up": [0, 0, 1]}])
+        self.assertEqual((ring.shell_count, ring.counts.tolist(), len(ring.V)), (1, [4] * 16, 16))
+        self.assertTrue(closed_and_oriented(ring))
+        self.assertLess(abs(signed_volume(ring) - 0.1 * 0.2 * 4.0), VOLUME)  # mitred: the area times the path's length
+
+    def test_what_a_sweep_refuses_an_extrude_refuses_by_name(self):
+        """extrude-refusals, at build. Mutant E8 (the where prefix dropped): each message starts at 'path point' or
+        'profile' and names no kit, part or shape."""
+        here = r"^kit 't' part 'p' shape 0 \(extrude\): "
+        for change, message in (
+                ({"path": [[0, 0, 0], [1, 0, 0], [0.015, 0.17, 0]], "up": [0, 0, 1]}, here + r"path point 1: the path turns 170\.2 degrees there, over 150$"),
+                ({"up": [0, 0, 2]}, here + r"path point 0: up \[0\.0, 0\.0, 2\.0\] runs along the path there"),
+                ({"up": [0, 0, 0]}, here + r"path point 0: up \[0\.0, 0\.0, 0\.0\] runs along the path there \(or is zero\)"),
+                ({"w": 0.4, "path": [[0, 0, 0], [1, 0, 0], [1, 0.05, 0]], "up": [0, 0, 1]}, here + r"path point 1: the section folds there"),
+                ({"path": [[0, 0, 0], [0, 0, 0]]}, here + r"path point 0: the segment from it is shorter than 1e-9"),
+                ({"t": "a"}, here + r"profile 'I' of width 0\.06, height 0\.1, wall 0\.05: every size must be above 0 and the wall under 0\.05$"),
+                ({"w": "a-0.05"}, here + r"profile 'I' of width 0\.0, ")):
+            with self.assertRaisesRegex(core.KitError, message):
+                built([{**self.BEAM, **change}], [param("a", 0, 1, 0.05)])
+        with self.assertRaisesRegex(core.KitError, r"^kit 't' part 'p' shape 1 \(repeat\) of \(extrude\): path point 0: up"):
+            built([{"shape": "box", "size": [1, 1, 1]}, {"shape": "repeat", "count": 2, "step": [1, 0, 0], "of": {**self.BEAM, "up": [0, 0, 1]}}])
+        self.assertEqual(len(built([{**self.BEAM, "t": "a"}], [param("a", 0, 1, 0.05)], {"a": 0.04}).counts), 14)
+
+    def test_an_extrude_takes_one_up_or_one_for_each_point(self):
+        """portal-web-across-plane, at its owner. An L of path in the xz plane: one up +y stands the I section's height
+        (0.1) across the plane; an up for each point, in the plane and across the path there, stands it in the plane,
+        at the same volume, mitred. The same up given three times is the one up, byte for byte. Mutants U1 (only the
+        first of the ups is used: the far leg's up runs along its path and the build is refused) and U2 (an array of
+        ups of another length than the path is admitted)."""
+        bent = {**self.BEAM, "path": [[0, 0, 0], [0, 0, 1], [1, 0, 1]]}
+        across, three, inplane = (built([{**bent, "up": up}]) for up in ([0, 1, 0], [[0, 1, 0]] * 3, [[1, 0, 0], [1, 0, -1], [0, 0, -1]]))
+        self.assertEqual((across.V.tobytes(), across.faces.tobytes()), (three.V.tobytes(), three.faces.tobytes()))
+        self.assertTrue(closed_and_oriented(inplane))
+        self.assertLess(abs(signed_volume(inplane) - signed_volume(across)), VOLUME)
+        for b, extents in ((across, [1.03, 0.1, 1.03]), (inplane, [1.05, 0.06, 1.05])):  # the path's 1 by 1 and half the section either end
+            self.assertLess(float(np.abs(np.ptp(b.V, axis=0) - extents).max()), PLACED)
+        ring = inplane.V.reshape(3, 12, 3)
+        self.assertLess(float(np.abs(ring[:, 1] - ring[:, 0] - [0.0, -0.06, 0.0]).max()), PLACED)  # the flange runs across y at every point
+        expression = built([{**bent, "up": [["a", 0, 0], ["a", 0, "-a"], [0, 0, "-a"]]}], [param("a")])
+        self.assertEqual(expression.V.tobytes(), inplane.V.tobytes())
+        for up, message in (([[0, 1, 0]] * 2, r"part 'p' shape 0 \(extrude\) up lists 2 vectors for a path of 3 points: give one \[x, y, z\] or one for each point$"),
+                            ([[0, 1, 0]], r"part 'p' shape 0 \(extrude\) up lists 1 vectors for a path of 3 points"),
+                            ([[0, 1, 0], [0, 1, 0], [0, 1]], r"part 'p' shape 0 \(extrude\) up\[2\] must be an array of three"),
+                            ([[0, 1, 0], [0, 1, 0], [0, "q", 0]], r"part 'p' shape 0 \(extrude\) up\[2\]\[1\]: 'q' names 'q'"),
+                            ([], r"part 'p' shape 0 \(extrude\) up must be an array of three")):
+            with self.assertRaisesRegex(core.KitError, message):
+                core.check_kit(document([{**bent, "up": up}]))
+        with self.assertRaisesRegex(core.KitError, r"^kit 't' part 'p' shape 0 \(extrude\): path point 2: up \[1\.0, 0\.0, 0\.0\] runs along the path there"):
+            built([{**bent, "up": [[1, 0, 0], [1, 0, -1], [1, 0, 0]]}])
 
     def test_sockets_are_right_handed_frames(self):
         socket = {"name": "s", "type": "mount", "size": "2*a", "at": ["a", 2, 3], "z": "+x", "y": "+z"}
@@ -672,6 +785,140 @@ class CuttersKitTests(unittest.TestCase):
         self.assertIn("it is larger", core.mate_refusal(self.kit["socketTypes"], floor, big.sockets[0], mechanical["socketTypes"], names))
         nozzle = core.build(mechanical["parts"]["nozzle"])
         self.assertIn("are of different types", core.mate_refusal(self.kit["socketTypes"], floor, nozzle.sockets[0], mechanical["socketTypes"], names))
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class FrameKitTests(unittest.TestCase):
+    """The frame kit: every shell an extrude, a PROFILES section along a path. Its mount and pivot are mechanical's, so a
+    frame part seats on a mechanical one."""
+    PARTS = ["beam_i", "channel", "tee", "angle", "box_beam", "truss", "portal", "gusset", "wedge"]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.kit = core.load_kit("frame")
+        cls.mechanical = core.load_kit("mechanical")
+
+    def draws(self, name):
+        part = self.kit["parts"][name]
+        rng = random.Random(f"frame.{name}")
+        draws = [{p["name"]: p[key] for p in part["params"]} for key in ("default", "min", "max")]
+        for _ in range(16):
+            draws.append({p["name"]: rng.randint(p["min"], p["max"]) if p["type"] == "integer" else rng.uniform(p["min"], p["max"])
+                          for p in part["params"]})
+        return part, draws
+
+    def test_the_kit_is_its_nine_parts_and_two_of_mechanicals_socket_types(self):
+        """frame-kit-holds. Mutant E10 (frame's mount declared 'equal'): the types differ from mechanical's."""
+        self.assertEqual(list(self.kit["parts"]), self.PARTS)
+        self.assertEqual(self.kit["socketTypes"], {name: self.mechanical["socketTypes"][name] for name in ("mount", "pivot")})
+        lines = lambda name: [line for line in (core.KITS / f"{name}.v0.json").read_text(encoding="utf-8").split("\n") if line.startswith(('  "mount"', '  "pivot"'))]  # noqa: E731
+        self.assertEqual((lines("frame"), len(lines("frame"))), (lines("mechanical"), 2))  # byte for byte
+        ends = [("end_a", "mount"), ("end_b", "mount")]
+        self.assertEqual({name: [(s["name"], s["type"]) for s in part["sockets"]] for name, part in self.kit["parts"].items()}, {
+            "beam_i": ends, "channel": ends, "tee": ends, "angle": ends, "box_beam": ends, "truss": ends,
+            "portal": [("foot_a", "mount"), ("foot_b", "mount")], "gusset": [("leg_a", "mount"), ("leg_b", "mount")],
+            "wedge": [("base", "mount"), ("back", "mount")]})
+        kinds = {s["of"]["shape"] if s["shape"] == "repeat" else s["shape"] for part in self.kit["parts"].values() for s in part["shapes"]}
+        self.assertEqual(kinds, {"extrude"})
+
+    def test_every_part_holds_everywhere(self):
+        """frame-kit-holds: at the default, every minimum, every maximum and 16 seeded draws each part is closed shells
+        wound outward, of positive volume and under 20000 faces, each socket a right-handed frame on a face that
+        faces its z and holds its origin."""
+        for name in self.PARTS:
+            part, draws = self.draws(name)
+            for given in draws:
+                b = core.build(part, given)
+                self.assertTrue(closed_and_oriented(b), f"{name} {given}")
+                self.assertLessEqual(len(b.counts), 20000)
+                self.assertGreater(signed_volume(b), 0.0)
+                self.assertFalse(bool(b.smooth.any()))
+                self.assertEqual(len(b.sockets), 2)
+                for socket in b.sockets:
+                    frame = socket["matrix"][:3, :3]
+                    # exact: a frame part's socket axes are named axes, so its frame is a signed permutation
+                    self.assertEqual((float(np.abs(frame.T @ frame - np.eye(3)).max()), float(np.linalg.det(frame))), (0.0, 1.0))
+                    self.assertLess(socket_seat(b, socket), SEATED, f"{name}.{socket['name']} {given}")
+                    self.assertGreater(socket["size"], 0.0)
+
+    def test_a_truss_is_two_chords_a_vertical_a_bay_and_a_diagonal_a_bay(self):
+        """frame-kit-holds: 2 + (2*pairs + 1) + 2*pairs shells; the diagonals rise then fall, bay by bay, each from
+        one chord's axis to the other's."""
+        part = self.kit["parts"]["truss"]
+        for pairs in (1, 4, 16):
+            b = core.build(part, {"pairs": pairs, "length": 3.2, "height": 0.4})
+            self.assertEqual((b.shell_count, len(b.counts)), (2 + (2 * pairs + 1) + 2 * pairs, 6 * (4 * pairs + 3)))
+            bay = 3.2 / (2 * pairs)
+            shells = b.V.reshape(-1, 8, 3)
+            self.assertLess(float(np.abs(np.array([shells[:2, :, 0].min(axis=1), shells[:2, :, 0].max(axis=1)]).T - [-0.015, 3.215]).max()), PLACED)  # each chord runs to the end verticals' outer faces
+            self.assertLess(float(np.abs(shells[2:2 * pairs + 3].mean(axis=1) - [[k * bay, 0, 0.2] for k in range(2 * pairs + 1)]).max()), PLACED)
+            self.assertLess(float(np.abs(shells[2 * pairs + 3:].mean(axis=1) - [[(k + 0.5) * bay, 0, 0.2] for k in list(range(0, 2 * pairs, 2)) + list(range(1, 2 * pairs, 2))]).max()), PLACED)
+            rising, falling = shells[2 * pairs + 3], shells[3 * pairs + 3]
+            self.assertLess(float(np.abs(np.array([rising[:4].mean(axis=0), rising[4:].mean(axis=0)]) - [[0, 0, 0], [bay, 0, 0.4]]).max()), PLACED)
+            self.assertLess(float(np.abs(np.array([falling[:4].mean(axis=0), falling[4:].mean(axis=0)]) - [[bay, 0, 0.4], [2 * bay, 0, 0]]).max()), PLACED)
+
+    def test_the_portals_corners_are_mitred(self):
+        """frame-kit-holds: at each corner every point of the section stands as far from the leg's axis as from the
+        beam's, which is its own height in the section (unmitred, 0.707 of it from each): the section's height lies in
+        the frame's plane. Mutant F1 (a sweep with no mitre)."""
+        part, draws = self.draws("portal")
+        for given in draws[:6]:
+            b = core.build(part, given)
+            env = b.params
+            across = np.abs(core.profile("I", env["w"], env["h"], min(env["t"], 0.45 * min(env["w"], env["h"])))[:, 1])
+            for ring, corner in ((1, [-env["width"] / 2, 0.0, env["height"]]), (2, [env["width"] / 2, 0.0, env["height"]])):
+                off = np.abs(b.V[12 * ring:12 * ring + 12] - corner)
+                self.assertLess(float(np.abs(off[:, [0, 2]] - across[:, None]).max()), PLACED, given)
+            self.assertEqual((b.shell_count, b.counts.tolist()), (1, [4] * 36 + [12, 12]))
+
+    def test_the_portal_stands_its_web_in_plane_and_its_feet_apart(self):
+        """portal-web-across-plane, frame-layout-unpinned. The I section's height h lies in the xz plane and its flanges
+        run w across y, at every point of the path: the frame is width + h wide, w deep and height + h / 2 tall, and
+        its web is the plate on y 0. foot_a stands under the leg at -width / 2 and foot_b under the one at +width / 2,
+        each on its own end cap. Mutants P1 (one up +y: the web across the plane, the frame h deep) and S9 (foot_b at
+        -width / 2, on foot_a)."""
+        part = self.kit["parts"]["portal"]
+        for given in ({"width": 1.2, "height": 0.9, "w": 0.06, "h": 0.2, "t": 0.01}, {"width": 0.8, "height": 1.5, "w": 0.3, "h": 0.05, "t": 0.004}):
+            b = core.build(part, given)
+            width, height, w, h, t = (given[key] for key in ("width", "height", "w", "h", "t"))
+            self.assertLess(float(np.abs(np.ptp(b.V, axis=0) - [width + h, w, height + h / 2]).max()), PLACED, given)
+            ring = b.V.reshape(4, 12, 3)
+            self.assertLess(float(np.abs(ring[:, 1] - ring[:, 0] - [0.0, -w, 0.0]).max()), PLACED, given)   # a flange's edge runs across y
+            self.assertLess(float(np.abs(np.abs(ring[:, [3, 4, 9, 10], 1]) - t / 2).max()), PLACED, given)  # the web's four corners, t / 2 off the plane
+            feet = {s["name"]: s["matrix"] for s in b.sockets}
+            self.assertEqual(list(feet), ["foot_a", "foot_b"])
+            for name, side, cap in (("foot_a", -1.0, ring[0]), ("foot_b", 1.0, ring[3])):
+                self.assertLess(float(np.abs(feet[name][:3, 3] - [side * width / 2, 0.0, 0.0]).max()), PLACED, name)
+                self.assertLess(float(np.abs(feet[name][:3, 3] - cap.mean(axis=0)).max()), PLACED, name)  # at the middle of its own cap
+                self.assertEqual((feet[name][:3, 2].tolist(), feet[name][:3, 1].tolist()), ([0.0, 0.0, -1.0], [0.0, 1.0, 0.0]))
+
+    def test_a_beam_is_w_across_x_and_h_along_y(self):
+        """frame-layout-unpinned. Each of the five beams runs length along +z from 0, w wide across x and h tall along
+        y, about its axis. Mutant S14 (box_beam's w and h swapped)."""
+        for name in ("beam_i", "channel", "tee", "angle", "box_beam"):
+            b = core.build(self.kit["parts"][name], {"length": 0.7, "w": 0.05, "h": 0.2})
+            self.assertLess(float(np.abs(np.array([b.V.min(axis=0), b.V.max(axis=0)]) - [[-0.025, -0.1, 0.0], [0.025, 0.1, 0.7]]).max()), PLACED, name)
+
+    def test_builds_are_deterministic(self):
+        for part in self.kit["parts"].values():
+            a, b = core.build(part), core.build(part)
+            self.assertEqual((a.V.tobytes(), a.faces.tobytes(), a.counts.tobytes(), a.smooth.tobytes()),
+                             (b.V.tobytes(), b.faces.tobytes(), b.counts.tobytes(), b.smooth.tobytes()))
+            self.assertEqual((a.V.dtype, a.faces.dtype, a.counts.dtype), (np.float64, np.int32, np.int32))
+
+    def test_a_beam_seats_on_a_mechanical_bracket(self):
+        """cross-kit-types. Mutant E10: kit 'frame' declares mount 'equal' and kit 'mechanical' 'fits', and nothing mates."""
+        names = ("mechanical", "frame")
+        bracket, beam = core.build(self.mechanical["parts"]["bracket"]), core.build(self.kit["parts"]["beam_i"])
+        mount, end = core.joint(self.mechanical["parts"]["bracket"], bracket, "mount", self.kit["parts"]["beam_i"], beam, "end_a")
+        self.assertEqual((mount["size"], end["size"]), (0.09, 0.08))
+        self.assertIsNone(core.mate_refusal(self.mechanical["socketTypes"], mount, end, self.kit["socketTypes"], names))
+        seated = core.mate(mount, end) @ end["matrix"]
+        self.assertLess(float(np.abs(seated[:3, 3]).max()), PLACED)
+        self.assertEqual(seated[:3, 2].tolist(), [0.0, 0.0, 1.0])  # the beam's end faces the bracket's foot and the beam runs on along -z
+        wide = core.build(self.kit["parts"]["box_beam"], {"w": 0.2, "h": 0.2})
+        self.assertIn("it is larger", core.mate_refusal(self.mechanical["socketTypes"], mount, wide.sockets[0], self.kit["socketTypes"], names))
+        self.assertIn("are of different types", core.mate_refusal(self.mechanical["socketTypes"], bracket.sockets[1], end, self.kit["socketTypes"], names))
 
 
 @unittest.skipIf(np is None, "numpy is not installed")
@@ -1178,7 +1425,8 @@ class StructureTests(unittest.TestCase):
 
     def test_the_profiles_are_counter_clockwise_sections(self):
         w, h, t = 0.06, 0.1, 0.012
-        areas = {"I": 2 * w * t + (h - 2 * t) * t, "C": 2 * w * t + (h - 2 * t) * t, "T": w * t + (h - t) * t, "L": w * t + (h - t) * t, "box": w * h}
+        areas = {"I": 2 * w * t + (h - 2 * t) * t, "C": 2 * w * t + (h - 2 * t) * t, "T": w * t + (h - t) * t, "L": w * t + (h - t) * t, "box": w * h,
+                 "wedge": w * (h + t) / 2, "gusset": 0.003888}  # the gusset's five corners by the shoelace: t*h + (w - t)*(h + t)/2
         self.assertEqual(sorted(core.PROFILES), sorted(areas))
         for kind, area in areas.items():
             outline = core.profile(kind, w, h, t)
@@ -1187,7 +1435,12 @@ class StructureTests(unittest.TestCase):
             self.assertAlmostEqual(float(outline[:, 1].max() - outline[:, 1].min()), h, places=15)
         self.assertAlmostEqual(self.area(core.circle(0.5, 16)), 0.5 * 16 * 0.25 * math.sin(2 * math.pi / 16), places=15)
         self.assertEqual(core.circle(0.5, 16)[0].tolist(), [0.5, 0.0])
-        for bad in (("Z", w, h, t), ("I", w, h, h / 2), ("T", w, h, w), ("L", 0.0, h, t), ("C", w, h, float("nan")), ("box", w, h, 0.0)):
+        # profiles-seven. Mutants E3 (a wedge admits t = h: a box) and E4 (a gusset ignores t: three corners, sharp tips)
+        self.assertEqual(core.profile("wedge", w, h, t).tolist(), [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, -h / 2 + t], [-w / 2, h / 2]])
+        self.assertEqual(core.profile("gusset", w, h, t).tolist(), [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, -h / 2 + t], [-w / 2 + t, h / 2], [-w / 2, h / 2]])
+        self.assertEqual((len(core.profile("wedge", w, h, 0.99 * h)), len(core.profile("gusset", w, h, 0.49 * w))), (4, 5))
+        for bad in (("Z", w, h, t), ("I", w, h, h / 2), ("T", w, h, w), ("L", 0.0, h, t), ("C", w, h, float("nan")), ("box", w, h, 0.0),
+                    ("wedge", w, h, h), ("gusset", w, h, min(w, h) / 2), ("gusset", h, w, min(w, h) / 2), ("wedge", w, h, 0.0)):
             with self.assertRaisesRegex(core.KitError, "profile"):
                 core.profile(*bad)
         for bad in ((0.0, 16), (0.5, 2), (0.5, 129)):
@@ -1690,7 +1943,7 @@ class OwnershipTests(unittest.TestCase):
         return {p.name: p.read_text(encoding="utf-8") for p in sorted((SURFACE / "brokkr_kitbash").rglob("*")) if p.suffix in (".py", ".json")}
 
     def test_no_pattern_matches(self):
-        self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "cutters.v0.json", "mechanical.v0.json"])
+        self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "cutters.v0.json", "frame.v0.json", "mechanical.v0.json"])
         for pattern in self.PACKAGE:
             for name, text in self.sources().items():
                 if pattern is self.PACKAGE[2] and name == "__init__.py":

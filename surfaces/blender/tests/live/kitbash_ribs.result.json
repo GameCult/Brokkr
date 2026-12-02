@@ -122,6 +122,16 @@
    "detail": null
   },
   {
+   "name": "a wedge longeron through each leg's ribs: the stations a T's has, closed shells, and the wedge's area along the run",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a gusset longeron through each leg's ribs: the stations a T's has, closed shells, and the gusset's area along the run",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "refused, scene unchanged: a longeron whose half-plane meets no rib",
    "ok": true,
    "detail": null
@@ -256,6 +266,7 @@
   "planar": 1.4e-07,
   "ring": 2.1e-06,
   "round": 9.7e-08,
+  "sectioned": 1.1e-06,
   "stationed": 5.2e-07,
   "stood": 6.4e-08,
   "sunk": 0.0047,

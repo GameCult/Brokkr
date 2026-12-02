@@ -392,6 +392,66 @@
    "detail": null
   },
   {
+   "name": "describe of the frame kit lists its nine parts, whole",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part frame beam_i: core's faces, shells and vertices, a valid mesh, every face flat, no Bevel, sockets in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part frame channel: core's faces, shells and vertices, a valid mesh, every face flat, no Bevel, sockets in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part frame tee: core's faces, shells and vertices, a valid mesh, every face flat, no Bevel, sockets in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part frame angle: core's faces, shells and vertices, a valid mesh, every face flat, no Bevel, sockets in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part frame box_beam: core's faces, shells and vertices, a valid mesh, every face flat, no Bevel, sockets in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part frame truss: core's faces, shells and vertices, a valid mesh, every face flat, no Bevel, sockets in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part frame portal: core's faces, shells and vertices, a valid mesh, every face flat, no Bevel, sockets in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part frame gusset: core's faces, shells and vertices, a valid mesh, every face flat, no Bevel, sockets in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part frame wedge: core's faces, shells and vertices, a valid mesh, every face flat, no Bevel, sockets in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params pairs=6 rebuilds the truss in place: 27 shells of core's faces on the same object and mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a frame box_beam's end_a seats on a mechanical bracket's mount across the two kits, and holds",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "exportGltf of all eleven parts succeeds",
    "ok": true,
    "detail": null
@@ -423,6 +483,80 @@
   "brokkr_kitbash.ribs",
   "brokkr_kitbash.shell"
  ],
+ "frame": {
+  "beam_i": {
+   "faces": 14,
+   "shells": 1,
+   "sockets": [
+    "end_a",
+    "end_b"
+   ]
+  },
+  "channel": {
+   "faces": 10,
+   "shells": 1,
+   "sockets": [
+    "end_a",
+    "end_b"
+   ]
+  },
+  "tee": {
+   "faces": 10,
+   "shells": 1,
+   "sockets": [
+    "end_a",
+    "end_b"
+   ]
+  },
+  "angle": {
+   "faces": 8,
+   "shells": 1,
+   "sockets": [
+    "end_a",
+    "end_b"
+   ]
+  },
+  "box_beam": {
+   "faces": 6,
+   "shells": 1,
+   "sockets": [
+    "end_a",
+    "end_b"
+   ]
+  },
+  "truss": {
+   "faces": 114,
+   "shells": 19,
+   "sockets": [
+    "end_a",
+    "end_b"
+   ]
+  },
+  "portal": {
+   "faces": 38,
+   "shells": 1,
+   "sockets": [
+    "foot_a",
+    "foot_b"
+   ]
+  },
+  "gusset": {
+   "faces": 7,
+   "shells": 1,
+   "sockets": [
+    "leg_a",
+    "leg_b"
+   ]
+  },
+  "wedge": {
+   "faces": 6,
+   "shells": 1,
+   "sockets": [
+    "base",
+    "back"
+   ]
+  }
+ },
  "placed": {
   "nozzle": {
    "faces": 994,
