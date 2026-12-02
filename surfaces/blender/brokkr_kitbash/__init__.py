@@ -10,15 +10,14 @@ WindowManager.brokkr_mesh_polish_result, as the polish operators do.
 What a placed part is lives on its object as three ID properties: kit_kit, kit_part and kit_params. The mesh is
 derived from them (set_params rebuilds it), and socket frames are derived again at every report: nothing else in
 the scene stores them. Two things would give a part a second owner and are refused: a mesh datablock shared with
-another object (set_params, apply), and a world transform that scales, mirrors or shears (a part's size is its
+another object (set_params), and a world transform that scales, mirrors or shears (a part's size is its
 params).
 
 A connection belongs to the child: its parent pointer (under an identity parent inverse) and three more ID
 properties, kit_socket, kit_parent_socket and kit_roll. Its matrix_basis is derived from them and both parts'
 params by core.mate; attach and set_params write it, and a report says how far the child stands from it.
 write_connection is the one writer of a connection. roll, aim and reach rewrite an attached part's roll through it,
-in place: roll states the roll, aim and reach solve it in closed form (core.aim_roll, core.reach_roll). kit_baked
-says apply replaced the mesh with the evaluated one: the params then only place the part's sockets. Placing a
+in place: roll states the roll, aim and reach solve it in closed form (core.aim_roll, core.reach_roll). Placing a
 loose part, hiding a cutter, materials and export are Brokkr's own rows (setObjectTransform, setObjectVisibility,
 assignMaterial, exportGltf).
 
@@ -33,7 +32,7 @@ identity parent inverse: its matrix_basis is the recess frame and its params the
 the cutter object moves the cut and its floor socket together, and nothing else stores either. Machinery attaches
 to a floor socket with the ordinary attach. Blender evaluates a changed target after every action, so each cut costs
 one Boolean evaluation; cut_many places many cutters for one. Every action that evaluates an object (boolean, cut,
-cut_many, apply) first refuses one Blender does not evaluate (evaluable). A report's list that would not fit a
+cut_many) first refuses one Blender does not evaluate (evaluable). A report's list that would not fit a
 receipt is trimmed by fitted, the rows left off counted beside it: the scene keeps what they would have said.
 
 ribs derives the frame under an armor cage from the cage: ribs behind the plate along plane sections, stopped where
@@ -86,7 +85,7 @@ except ImportError as error:  # register() says so; the classes below only need 
 from . import core, route
 
 KIT, PART, PARAMS = "kit_kit", "kit_part", "kit_params"
-SOCKET, PARENT_SOCKET, ROLL, BAKED = "kit_socket", "kit_parent_socket", "kit_roll", "kit_baked"
+SOCKET, PARENT_SOCKET, ROLL = "kit_socket", "kit_parent_socket", "kit_roll"
 CLOSE, CLOSE_TO, CLOSE_TO_SOCKET = "kit_close_socket", "kit_close_to", "kit_close_to_socket"
 HELD = 1e-5  # a connection or a closure holds when its residual is at most this (as RIGID)
 BEVEL = "Kit Bevel"
@@ -181,7 +180,7 @@ def kit_part_of(obj, kits=None):
 
 
 def built_part(obj, kits=None):
-    """(part, the part built at the object's stored params): where its sockets are, baked or not."""
+    """(part, the part built at the object's stored params): where its sockets are."""
     part, stored = kit_part_of(obj, kits)
     return part, core.build(part, stored)
 
@@ -353,8 +352,7 @@ def part_report(obj, part, built) -> dict:
     return {"object": obj.name, "kit": part["kit"], "part": part["name"], "params": built.params,
             "faces": len(obj.data.polygons), "shells": built.shell_count, "bevel": round(built.bevel, 6),
             "sockets": core.socket_rows(built.sockets, np.array(obj.matrix_world)),
-            "connection": connection_report(obj, part, built), "closure": closure_report(obj, part, built),
-            "baked": bool(obj.get(BAKED, False))}
+            "connection": connection_report(obj, part, built), "closure": closure_report(obj, part, built)}
 
 
 def own_mesh(obj, doing: str) -> None:
@@ -402,14 +400,14 @@ def uncut(target, cutter) -> None:
 
 def evaluated_of(context, obj):
     """(depsgraph, obj with its modifier stack evaluated). An Exact Boolean costs from a few tenths of a second (a
-    kit part) to a few seconds (a subdivided shell), so only cut, boolean and apply call this; no report does."""
+    kit part) to a few seconds (a subdivided shell), so only boolean and ribs call this; no report does."""
     depsgraph = context.evaluated_depsgraph_get()
     return depsgraph, obj.evaluated_get(depsgraph)
 
 
 def evaluable(context, obj):
     """evaluated_of, for an object Blender evaluates: refuses one the evaluated depsgraph does not hold, which has no
-    evaluated mesh to cast at, cut or bake. Membership of the depsgraph is the test, whatever keeps the object out
+    evaluated mesh to cast at or cut. Membership of the depsgraph is the test, whatever keeps the object out
     of it. Every action that evaluates calls this before its first write."""
     depsgraph, evaluated = evaluated_of(context, obj)
     if not evaluated.is_evaluated:
@@ -558,9 +556,6 @@ class BROKKR_KITBASH_OT_set_params(PolishOperator):
     def work(self, context):
         obj = mesh_object(self.object_name)
         part, stored = kit_part_of(obj)
-        if obj.get(BAKED):
-            raise Refused(f"{obj.name!r} is baked: apply replaced its mesh, and its params now only place its sockets. "
-                          "place_part a new part to change them; nothing changed.")
         own_mesh(obj, "rebuilding")
         built = core.build(part, core.resolve_params(part, core.parse_params(self.params), stored))
         closing = closure(obj)  # a closure this part is an end of must still be one its new sockets may make; where they stand is only reported
@@ -877,45 +872,6 @@ class BROKKR_KITBASH_OT_cut_many(PolishOperator):
         report = {"object": target.name, "cutters": [cutter.name for cutter, _, _ in place_cutters(context, target, specs)]}
         report["booleans"] = fitted(report, "booleans", booleans(target))
         return report
-
-
-class BROKKR_KITBASH_OT_apply(PolishOperator):
-    """Bake a kit part: its mesh becomes its evaluated mesh (Booleans and Bevel applied), every modifier goes with
-    the collections its Booleans held, its material slots stay, and it is marked baked; its sockets and connections
-    stay as they are, and so do the cutter objects"""
-    bl_idname = "brokkr_kitbash.apply"
-    bl_label = "Apply Kit Part"
-    object_name: bpy.props.StringProperty(name="Object")
-
-    @kit_work
-    def work(self, context):
-        obj = mesh_object(self.object_name)
-        evaluable(context, obj)
-        part, built = built_part(obj)
-        own_mesh(obj, "baking")
-        if not obj.modifiers:
-            raise Refused(f"{obj.name!r} has no modifiers to apply; nothing changed.")
-        cutters, slots = [row["cutter"] for row in booleans(obj)], len(obj.data.materials)
-        depsgraph, evaluated = evaluated_of(context, obj)
-        baked = bpy.data.meshes.new_from_object(evaluated, preserve_all_data_layers=True, depsgraph=depsgraph)
-        while len(baked.materials) > slots and baked.materials[len(baked.materials) - 1] is None:
-            baked.materials.pop()  # a Boolean gives a part that had no material slot one empty slot
-        index = np.zeros(len(baked.polygons), dtype=np.int32)
-        baked.polygons.foreach_get("material_index", index)
-        if (index < 0).any():  # faces from a cutter's empty slot: slot 0, as faces from a cutter with no material
-            baked.polygons.foreach_set("material_index", np.maximum(index, 0))
-        old, name = obj.data, obj.data.name
-        held = [found for found in (operation_collection(obj, operation) for operation in OPERATIONS) if found is not None]
-        obj.data = baked
-        obj.modifiers.clear()
-        for collection in held:  # a collection another object's modifier still reads (a copied part) stays
-            if collection.users == 0:
-                bpy.data.collections.remove(collection)
-        if old.users == 0:
-            bpy.data.meshes.remove(old)
-        baked.name = name
-        obj[BAKED] = True
-        return {**part_report(obj, part, built), **measured(baked), "cutters": cutters}
 
 
 RIBS = "kit_ribs"  # on a ribs object: the request that derived it, as JSON; nothing reads it to decide geometry
@@ -1833,7 +1789,7 @@ class BROKKR_KITBASH_OT_describe(PolishOperator):
 
 class BROKKR_KITBASH_OT_report(PolishOperator):
     """Report placed kit parts as the scene has them: kit, part, params, faces, shells, each socket's world frame,
-    the connection and the closure and whether each holds, and whether the part is baked"""
+    the connection and the closure and whether each holds"""
     bl_idname = "brokkr_kitbash.report"
     bl_label = "Report Kit Parts"
     bl_options = {"REGISTER"}
@@ -1848,7 +1804,7 @@ class BROKKR_KITBASH_OT_report(PolishOperator):
 
 classes = (BROKKR_KITBASH_OT_place_part, BROKKR_KITBASH_OT_set_params, BROKKR_KITBASH_OT_describe, BROKKR_KITBASH_OT_report,
            BROKKR_KITBASH_OT_attach, BROKKR_KITBASH_OT_detach, BROKKR_KITBASH_OT_roll, BROKKR_KITBASH_OT_aim, BROKKR_KITBASH_OT_reach,
-           BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_cut, BROKKR_KITBASH_OT_cut_many, BROKKR_KITBASH_OT_apply, BROKKR_KITBASH_OT_ribs,
+           BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_cut, BROKKR_KITBASH_OT_cut_many, BROKKR_KITBASH_OT_ribs,
            BROKKR_KITBASH_OT_shell, BROKKR_KITBASH_OT_hose)
 
 

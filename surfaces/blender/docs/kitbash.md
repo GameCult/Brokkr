@@ -30,8 +30,7 @@ Who owns what:
 - A closure, the joint that closes a loop, belongs to the closing part: its `kit_close_socket`, `kit_close_to`
   and `kit_close_to_socket` properties. Only `close` writes them and only `detach` clears them. A closure places
   nothing: whether it holds is derived at each report.
-- A boolean belongs to its Boolean modifier on the part that is cut. `kit_baked` says `apply` replaced the part's
-  mesh with the evaluated one.
+- A boolean belongs to its Boolean modifier on the part that is cut.
 
 ## A part, end to end
 
@@ -318,21 +317,11 @@ took 1.89 s through the collection modifier, 12.6 s with a Boolean modifier for 
 eight cutters joined into one mesh (medians of five interleaved evaluations, Blender 5.3 on Starfire; an earlier
 probe with raw cutters read 2.04, 14.7 and 1.94 s). All three give the same faces and volume. The cost is the
 target's, hardly the cutters': one cutter on that shell already costs 1.4 s. The target pays it each time it is
-evaluated, and Blender evaluates it after every action that changes it or a cutter. `apply` a kit part when its
-shape is settled; a mesh that is not a kit part is baked by `exportGltf` with `applyModifiers`. `boolean`
+evaluated, and Blender evaluates it after every action that changes it or a cutter. `boolean`
 evaluates the target once and reports `evaluated: {faces, volume, nonManifoldEdges}`; `report` never evaluates a
 modifier. The cutter is any other mesh object and is not changed: hide it with `setObjectVisibility`. A cutter
 with no material leaves the target's material slots as they are; a cutter that has materials brings them, after
 the target's own, on the faces it makes.
-
-**`apply`** bakes a kit part: its mesh becomes the evaluated mesh (booleans and bevel applied), every modifier
-goes with the collections its Booleans held, and `kit_baked` is set. The cutter objects stay: a cutter placed by
-`cut` keeps its floor socket and what is attached to it. The material slots are the part's own (an empty one it had included), followed by any
-a cutter brought; faces a cutter made from an empty slot of its own take the part's first slot. A baked part
-keeps `kit_kit`, `kit_part`, `kit_params` and its connections: its sockets are still derived from the params,
-so what is attached to it stays attached and new parts can attach to it, and it can be cut and baked again.
-`set_params` refuses it, since the params no longer make the mesh. `exportGltf` with `applyModifiers` already
-exports the evaluated mesh; `apply` is for a baked `.blend`.
 
 ## Making a shell
 
@@ -430,7 +419,7 @@ medians of three interleaved calls in the live suite (Blender 5.3 on Starfire). 
 are twisted, and the Boolean, which cuts quads into triangles, can read the wall as passing through itself and
 leave edges with four faces. On the Seraph's cap that began at 0.91 of the thickness at which the first face
 folds (0.0301 against 0.033), on the left cap and not on its mirror, the right; on its breast plate at 0.91 as
-well (0.032 against 0.035). Read `nonManifoldEdges` after cutting (`boolean`, `apply`, or a count on the evaluated
+well (0.032 against 0.035). Read `nonManifoldEdges` after cutting (`boolean`, or a count on the evaluated
 mesh), and keep `thickness` clear of the first folding one with a thinner wall, fewer `levels` or wider facets at
 the corner.
 
@@ -504,7 +493,7 @@ attaching a part to a floor) costs an evaluation again while the target is visib
 more cutters than fit (about 150 of long names), the rows left off the end are counted in `booleansOmitted`. The
 scene keeps every cutter; the target's `Kit` modifier collections list them.
 
-`cut`, `cut_many`, `boolean` and `apply` evaluate their object, and refuse one Blender does not evaluate in the
+`cut`, `cut_many` and `boolean` evaluate their object, and refuse one Blender does not evaluate in the
 view layer: an object disabled in viewports that nothing evaluated depends on, or one whose collections no view
 layer shows. A disabled object that an evaluated object needs (a parent of one, a cutter of one) is evaluated
 all the same, and is cut.
@@ -931,8 +920,8 @@ Python loop of BVH queries with three rays a sample, and the 13,824-candidate se
 | --- | --- | --- |
 | `brokkr_kitbash.describe` | `kit` (default `mechanical`), `part` (default: all) | Parts with their params (type, min, max, default, doc) and sockets in the part frame at default params. Changes nothing. |
 | `brokkr_kitbash.place_part` | `kit`, `part`, `object_name`, `params` | A new mesh object at the origin: the part's mesh, a `Kit Bevel` modifier when the part has a bevel, and the three ID properties. Refuses a name an object already has. |
-| `brokkr_kitbash.set_params` | `object_name`, `params` | Overlays `params` on the stored ones and rebuilds the mesh in the same datablock: modifiers and material slots stay, and the Bevel width follows. Per-face materials are carried by shape: each shape of the part keeps the material most of its faces had, whatever the new face count. Seats the part and the parts attached to it again; refuses a change that breaks a connection or a closure's mate, and a baked part. Reports the part and `closures`, every closure in the scene as `{part, to, holds}`: its own first, then the broken, then the rest; rows that would not fit a receipt are left off the end and counted in `closuresOmitted`. Each closure in the scene adds a few milliseconds (both its parts are built again to find their sockets). |
-| `brokkr_kitbash.report` | `object_name` (default: every kit part) | Each part as the scene has it: kit, part, params, faces, shells, each socket's world frame, `connection`, `closure` and `baked`. Changes nothing and evaluates no modifier. |
+| `brokkr_kitbash.set_params` | `object_name`, `params` | Overlays `params` on the stored ones and rebuilds the mesh in the same datablock: modifiers and material slots stay, and the Bevel width follows. Per-face materials are carried by shape: each shape of the part keeps the material most of its faces had, whatever the new face count. Seats the part and the parts attached to it again; refuses a change that breaks a connection or a closure's mate. Reports the part and `closures`, every closure in the scene as `{part, to, holds}`: its own first, then the broken, then the rest; rows that would not fit a receipt are left off the end and counted in `closuresOmitted`. Each closure in the scene adds a few milliseconds (both its parts are built again to find their sockets). |
+| `brokkr_kitbash.report` | `object_name` (default: every kit part) | Each part as the scene has it: kit, part, params, faces, shells, each socket's world frame, `connection` and `closure`. Changes nothing and evaluates no modifier. |
 | `brokkr_kitbash.attach` | `object_name` (the child), `socket`, `parent_name`, `parent_socket`, `roll` (degrees, -360 to 360, default 0) | Seats the child's socket on the parent's and parents it there; the two parts are of one kit or of two whose socket types agree. Reports the child. |
 | `brokkr_kitbash.detach` | `object_name` | Clears the part's connection and the closure it states; it stays where it stands. Refuses a part that has neither. |
 | `brokkr_kitbash.roll` | `object_name`, `roll` (degrees, -360 to 360) | Turns an attached part to that roll where it hangs. Refuses a part that is not attached. Reports the part and `closures` as `set_params` does. |
@@ -942,7 +931,6 @@ Python loop of BVH queries with three rays a sample, and the 13,824-candidate se
 | `brokkr_kitbash.boolean` | `object_name` (any mesh), `cutter`, `operation` (`DIFFERENCE`, `UNION` or `INTERSECT`; default `DIFFERENCE`) | Adds the cutter to the collection of the target's one live Exact Boolean for the operation, above the Bevel. Refuses a cutter that is the target, is not a mesh, or already cuts it, and a scaled target. Reports the part (or `object` for a mesh that is not one), `booleans: [{cutter, operation}]` (difference, union, intersect; each in the order added; `booleansOmitted` counts rows a receipt had no room for) and `evaluated`. |
 | `brokkr_kitbash.cut` | `object_name` (any mesh), `cutter_name`, `part` (`box`, `cyl`, `slot`, `slab`), `params`, `origin_x/y/z`, `direction_x/y/z`, `up_x/y/z` (default 0, 0, 1), `roll` (degrees, default 0), `axis_x/y/z` (default 0, 0, 0: the surface normal) | Places a `cutters` part where the ray meets the target, parented to it, and adds it to the target's difference Boolean. Refuses a ray that misses or has no direction, a name an object has, an `up` along the cutter's axis, an `axis` into the surface and a scaled target. Reports `object`, the `cutter` with its floor sockets, and `booleans` (with `booleansOmitted`, as `boolean`). |
 | `brokkr_kitbash.cut_many` | `object_name` (any mesh), `cuts` (a JSON array of 1 to 64 cutters) | `cut` for several cutters in one action: all placed or none, one evaluation of the target afterwards. Reports `object`, `cutters` (names) and `booleans` (with `booleansOmitted`, as `boolean`). |
-| `brokkr_kitbash.apply` | `object_name` | Bakes the evaluated mesh into the kit part and clears its modifiers and the collections its Booleans held. Refuses a part with no modifiers, a mesh another object shares and a part Blender does not evaluate. Reports the part, `faces`, `volume`, `nonManifoldEdges` and the `cutters` it no longer refers to. |
 | `brokkr_kitbash.ribs` | `object_name` (the cage), `ribs_name`, `planes` (a JSON array of 1 to 64 `{origin, normal}`, up to 16000 characters), `standoff`, `depth`, `thickness`, `step`, `holes`, `posts`, `post_r`, `bridge`, `clearance`, `longerons` (a JSON array of 0 to 16 `{origin, axis, toward}`, up to 8000 characters), `longeron`, `longeron_w`, `longeron_h`, `longeron_t` | Derives ribs, lightening holes, posts and longerons from the cage as it is cut, as one mesh object under it. Refuses before it writes anything, naming the plane or longeron. Reports `object`, `ribs`, `thickness`, `sections: [{plane, chains, pieces, length, open}]`, `posts`, `holes`, `longerons: [{index, stations}]` (trimmed to a receipt, with `longeronsOmitted`), `faces`, `volume` and `nonManifoldEdges`. |
 | `brokkr_kitbash.shell` | `object_name`, `sheet` (a JSON object `{rings, closed, mirror, creases, rim, flip}`, up to 32000 characters), `thickness`, `offset`, `levels`, `bevel`, `count_folds` | Makes a faceted, hollow armor shell from a loft of rings with crease runs, or rebuilds a shell's cage in place under its cutters and ribs. Refuses before it writes anything, naming the field and index. Reports `object`, `rebuilt`, `rings`, `points`, `cageFaces`, `creases`, `folded` (with `count_folds`, the number of the evaluated wall's inner faces that fold; else null), `corners`, `subdividedFaces`, `facing`, `thickness`, `offset`, `levels` and `children`. |
 | `brokkr_kitbash.hose` | `object_name`, `start`, `end`, `count`, `radius`, `spread`, `clearance`, `bend`, `step`, `sag`, `clamps` (a JSON array of up to 8 `{socket}`), `joint` (empty, or a JSON object `{socket, standoff, range}`) | Routes a bundle of hoses between two sockets around every other mesh, over clamps and through a pin's axis across its roll range; on a hose's name, rebuilds it in place. Reports `length`, `lengthChange`, `clearance`, `radii`, `sag`, `voxels`, `seed`, `rolls`, `worstRoll`, `faces`, `nonManifoldEdges`. |
@@ -979,7 +967,6 @@ assembly by its root: an attached part is placed by its connection.
   {"action": "createObject", "objectType": "MESH", "name": "Cutter", "location": [0.3, 0.6, 0], "size": 0.2},
   {"action": "brokkr_kitbash.boolean", "object_name": "Tank", "cutter": "Cutter"},
   {"action": "setObjectVisibility", "targetObjectName": "Cutter", "visible": false},
-  {"action": "brokkr_kitbash.apply", "object_name": "Tank"},
   {"action": "brokkr_kitbash.report", "object_name": "Nozzle"},
   {"action": "exportGltf", "filepath": "engine.glb", "selection": ["Tank", "Tee", "Nozzle"]}
  ]}
@@ -1070,6 +1057,6 @@ frame `cut` gives a cutter. `MateTests` covers the mate arithmetic and what may 
 `PoseTests` the closed-form rolls. The operators are exercised in a real Blender by
 `tests/live/kitbash.py` (placing and re-parameterising, and the frame kit: its nine parts placed, the truss
 re-parameterised, a beam seated on a bracket), `tests/live/kitbash_assembly.py` (attach, detach,
-`set_params` on assemblies, a braced leg closed by `close`, boolean and apply), `tests/live/kitbash_shell.py`
+`set_params` on assemblies, a braced leg closed by `close` and boolean), `tests/live/kitbash_shell.py`
 (`cut` and `cut_many` on a cage that is not a kit part, a part on a cutter's floor, the three Boolean modifiers, an object in no
 collection) and `tests/live/kitbash_pose.py` (roll, aim and reach).

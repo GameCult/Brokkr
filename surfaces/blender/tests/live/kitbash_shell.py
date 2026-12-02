@@ -259,7 +259,7 @@ try:
     check("the evaluated cage stays a closed wall and loses volume with each cut", all(falls) and len(falls) == 4, R["cage"])
     receipt, report = send("brokkr_kitbash.report", object_name="")
     check("report lists the cutters as kit parts and not the cage", report and [p["object"] for p in report["parts"]] == sorted(c[0] for c in CUTS)
-          and all(p["connection"] is None and p["baked"] is False for p in report["parts"]), report and [p["object"] for p in report["parts"]])
+          and all(p["connection"] is None for p in report["parts"]), report and [p["object"] for p in report["parts"]])
 
     # --- cut-casts-the-uncut-surface --------------------------------------------------------------------------------------------
     section('cut-casts-the-uncut-surface')
@@ -398,23 +398,6 @@ try:
           receipt["status"] == "accepted" and stack(plate) == ["Kit Difference", "Kit Union", "Kit Intersect", "Kit Bevel"]
           and report["booleans"] == [{"cutter": "Hole", "operation": "DIFFERENCE"}, {"cutter": "Boss", "operation": "UNION"}, {"cutter": "Keep", "operation": "INTERSECT"}]
           and report["evaluated"]["nonManifoldEdges"] == 0 and report["kit"] == "mechanical", [stack(plate), report and report["booleans"]])
-    collections = len(bpy.data.collections)
-    receipt, baked = send("brokkr_kitbash.apply", object_name="Plate")
-    check("apply removes the three collections its modifiers held and leaves every cutter in the scene", receipt["status"] == "accepted"
-          and baked["cutters"] == ["Hole", "Boss", "Keep"] and len(bpy.data.collections) == collections - 3 and len(plate.modifiers) == 0
-          and all(name in bpy.context.scene.objects for name in ("Hole", "Boss", "Keep")), [receipt["message"], [c.name for c in bpy.data.collections]])
-    refused("apply on the cage, which is not a kit part", "brokkr_kitbash.apply", {"object_name": "Cage"}, "'Cage' is not a kit part")
-    twin = place("Twin", "plate", location=[0.0, -15.0, 0.0])
-    send("createObject", objectType="MESH", name="TwinHole", location=[0.0, -15.0, 0.0], size=0.05)
-    send("brokkr_kitbash.boolean", object_name="Twin", cutter="TwinHole")
-    copied = twin.copy()  # a copied part: its own mesh, and a Kit Difference modifier that reads the same collection
-    copied.data = twin.data.copy()
-    bpy.context.scene.collection.objects.link(copied)
-    receipt, baked = send("brokkr_kitbash.apply", object_name="Twin")
-    kept = bpy.data.collections.get("Twin difference")
-    check("M6: apply keeps a collection a copied part's modifier still reads", receipt["status"] == "accepted" and len(twin.modifiers) == 0 and kept is not None
-          and copied.modifiers["Kit Difference"].collection == kept and [o.name for o in kept.objects] == ["TwinHole"], [receipt["message"], [c.name for c in bpy.data.collections]])
-
     # --- cut-refusals -----------------------------------------------------------------------------------------------------------
     section('cut-refusals')
     RAY = {"object_name": "Cage", "cutter_name": "New", "part": "box", "origin_x": 3.0, "origin_y": 0.0, "origin_z": 0.1, "direction_x": -1.0, "direction_y": 0.0, "direction_z": 0.0}
@@ -471,8 +454,6 @@ try:
         refused(f"cut_many on a target {why}", "brokkr_kitbash.cut_many",
                 {"object_name": name, "cuts": json.dumps([{"name": "Unseen", "part": "box", "origin": [0.1, 0.1, 3.0], "direction": [0.0, 0.0, -1.0], "up": [0.0, 1.0, 0.0]}])}, NOT)
         refused(f"boolean on a target {why}", "brokkr_kitbash.boolean", {"object_name": name, "cutter": "Sheet"}, NOT)
-    refused("apply on a part disabled in viewports", "brokkr_kitbash.apply", {"object_name": "Plate"}, "Blender does not evaluate 'Plate' in this view layer")
-    refused("apply on a part in a collection outside the view layer", "brokkr_kitbash.apply", {"object_name": "Loose"}, "Blender does not evaluate 'Loose' in this view layer")
     veil.hide_viewport = plate.hide_viewport = False
     bpy.context.view_layer.update()
 

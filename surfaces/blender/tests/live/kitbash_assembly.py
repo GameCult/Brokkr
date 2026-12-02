@@ -1,6 +1,6 @@
 """Live proof, in a background Blender, of brokkr_kitbash assembly through run_intent: attach and its refusals,
 set_params seating a part and the parts attached to it again, a braced leg closed by close and what set_params,
-attach and detach then do, drift and how it is cleared, a roll that is not a number, detach, boolean (one Exact Boolean modifier per operation over a collection of cutters, self-intersection on, above the Bevel), and apply with its material slots. Not part
+attach and detach then do, drift and how it is cleared, a roll that is not a number, detach, boolean (one Exact Boolean modifier per operation over a collection of cutters, self-intersection on, above the Bevel). Not part
 of the unittest run: it needs Blender.
 
   blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/kitbash_assembly.py -- <out>
@@ -199,8 +199,7 @@ try:
     radiator = place("Radiator", "radiator_stack", location=[0.0, 10.0, 0.0])
     send("createObject", objectType="MESH", name="Plain", location=[0.0, 12.0, 0.0], size=0.3)
     receipt, report = send("brokkr_kitbash.report", object_name="Tank")
-    check("a part nobody attached reports connection null and baked false", report and report["parts"][0]["connection"] is None
-          and report["parts"][0]["baked"] is False, report)
+    check("a part nobody attached reports connection null", report and report["parts"][0]["connection"] is None, report)
 
     receipt, report = send("brokkr_kitbash.attach", object_name="Nozzle", socket="mount", parent_name="Tee", parent_socket="c", roll=37.0)
     check("attach parents the nozzle to the tee under an identity parent inverse and stores the three properties", receipt["status"] == "accepted"
@@ -599,36 +598,6 @@ try:
           and len(tank.data.polygons) == len(core.build(kit["parts"]["tank"], report["params"]).counts) != raw["faces"]
           and CUT < resized["volume"] < measure(tank.data)["volume"] - 0.005 and holds("Tee", "Tank", "b", "port_a", 180.0)[0], [receipt["message"], resized])
 
-    # --- apply ------------------------------------------------------------------------------------------------------------------------
-    refused("apply on a mesh that is not a kit part", "brokkr_kitbash.apply", {"object_name": "Plain"}, "'Plain' is not a kit part")
-    slots = [s.material and s.material.name for s in tank.material_slots]
-    shown, shown_slots = evaluated(tank)
-    index = np.zeros(len(tank.data.polygons), dtype=np.int32)
-    tank.data.polygons.foreach_get("material_index", index)
-    mesh_name, meshes, collections = tank.data.name, len(bpy.data.meshes), len(bpy.data.collections)
-    sockets_before = send("brokkr_kitbash.report", object_name="Tank")[1]["parts"][0]["sockets"]
-    receipt, baked = send("brokkr_kitbash.apply", object_name="Tank")
-    after = np.zeros(len(tank.data.polygons), dtype=np.int32)
-    tank.data.polygons.foreach_get("material_index", after)
-    check("apply makes the evaluated mesh the tank's mesh: the same faces and volume, no modifiers, one mesh datablock of the old name",
-          receipt["status"] == "accepted" and baked and {k: baked[k] for k in ("faces", "volume", "nonManifoldEdges")} == shown == measure(tank.data)
-          and len(tank.modifiers) == 0 and tank.data.name == mesh_name and len(bpy.data.meshes) == meshes and baked["cutters"] == ["Box"]
-          and len(bpy.data.collections) == collections - 1 and "Tank difference" not in bpy.data.collections and "Box" in bpy.context.scene.objects, [receipt["message"], baked, shown])
-    check("apply keeps the material slots exactly, and faces of both materials", slots == shown_slots == ["Tank Paint", "Strap Steel"]
-          and [s.material and s.material.name for s in tank.material_slots] == slots and [m and m.name for m in tank.data.materials] == slots
-          and index.max() == 1 and sorted(set(after.tolist())) == [0, 1], [slots, [m and m.name for m in tank.data.materials], sorted(set(after.tolist()))])
-    check("apply marks the part baked and keeps what it is", tank.get("kit_baked") is True and baked and baked["baked"] is True and tank["kit_part"] == "tank"
-          and json.loads(tank["kit_params"])["segments"] == 16, dict(tank.items()))
-    refused("set_params on a baked part", "brokkr_kitbash.set_params", {"object_name": "Tank", "params": "length=1.0"}, "'Tank' is baked")
-    refused("apply on a baked part with no modifiers left", "brokkr_kitbash.apply", {"object_name": "Tank"}, "'Tank' has no modifiers to apply")
-    receipt, report = send("brokkr_kitbash.report", object_name="Tank")
-    check("a baked part still reports its sockets where its params put them, and what is attached to it still holds", report and report["parts"][0]["baked"] is True
-          and report["parts"][0]["sockets"] == sockets_before and report["parts"][0]["faces"] == baked["faces"] and holds("Tee", "Tank", "b", "port_a", 180.0)[0]
-          and holds("Nozzle", "Tee", "mount", "c", 37.0)[0], report)
-    receipt, report = send("brokkr_kitbash.attach", object_name="Radiator", socket="base", parent_name="Tank", parent_socket="saddle")
-    check("a new part attaches to a baked one", receipt["status"] == "accepted" and held(report)
-          and reading("seated", seated(radiator, "base", tank, "saddle", 0.0)) < SEATED, receipt["message"])
-
     # --- the second target: a plate with no material slot, cut twice ----------------------------------------------------------------------
     plate = place("Plate", "plate", location=[0.0, -3.0, 0.0])
     send("createObject", objectType="MESH", name="Slot", location=[0.1, -3.0, 0.0], size=0.1)
@@ -643,33 +612,9 @@ try:
           and all(m.use_self and m.solver == "EXACT" for m in plate.modifiers if m.type == "BOOLEAN"),
           [[m.name for m in plate.modifiers], first and first["evaluated"], second and second["evaluated"]])
     R["plate"] = {"raw": measure(plate.data), "slot": first and first["evaluated"], "slotAndHole": second and second["evaluated"]}
-    twin = plate.copy()
-    twin.name = "Plate_twin"
-    bpy.context.scene.collection.objects.link(twin)
-    refused("apply on a mesh a linked duplicate shares", "brokkr_kitbash.apply", {"object_name": "Plate"}, "shares its mesh 'Plate' with 1 other user(s): baking it")
-    bpy.data.objects.remove(twin)
-    shown, shown_slots = evaluated(plate)
-    receipt, baked = send("brokkr_kitbash.apply", object_name="Plate")
-    check("apply on a part with no material slot leaves it with none (Blender's Boolean shows it with one empty slot)", receipt["status"] == "accepted"
-          and shown_slots == [None] and len(plate.data.materials) == 0 and len(plate.material_slots) == 0 and baked["cutters"] == ["Slot", "Hole"]
-          and {k: baked[k] for k in ("faces", "volume", "nonManifoldEdges")} == shown, [shown_slots, len(plate.data.materials), len(plate.material_slots), baked])
-    send("assignMaterial", targetObjectName="Plate", materialName="Plate Paint", color=[0.35, 0.35, 0.35])
-    send("createObject", objectType="MESH", name="Boss", location=[0.0, -3.0, 0.1], size=0.06)
-    send("assignMaterial", targetObjectName="Boss", materialName="Boss Brass", color=[0.6, 0.5, 0.2])
-    send("setObjectTransform", targetObjectName="Boss", location=[0.0, -3.0, 0.02])
-    receipt, third = send("brokkr_kitbash.boolean", object_name="Plate", cutter="Boss", operation="UNION")
-    shown, shown_slots = evaluated(plate)
-    receipt, baked = send("brokkr_kitbash.apply", object_name="Plate")
-    used = np.zeros(len(plate.data.polygons), dtype=np.int32)
-    plate.data.polygons.foreach_get("material_index", used)
-    check("a baked part is cut and baked again; a cutter that has a material brings it after the part's own slots, on the faces it made",
-          receipt["status"] == "accepted" and third["booleans"] == [{"cutter": "Boss", "operation": "UNION"}] and third["baked"] is True
-          and third["evaluated"]["volume"] > R["plate"]["slotAndHole"]["volume"] and shown_slots == ["Plate Paint", "Boss Brass"]
-          and [m and m.name for m in plate.data.materials] == ["Plate Paint", "Boss Brass"] and sorted(set(used.tolist())) == [0, 1]
-          and len(plate.modifiers) == 0, [third and third["evaluated"], shown_slots, [m and m.name for m in plate.data.materials], sorted(set(used.tolist()))])
     vent = place("Vent", "vent", "width=0.2; height=0.15")
     receipt, report = send("brokkr_kitbash.attach", object_name="Vent", socket="back", parent_name="Plate", parent_socket="front")
-    check("a vent that fits attaches to the baked plate's front", receipt["status"] == "accepted" and held(report)
+    check("a vent that fits attaches to the cut plate's front", receipt["status"] == "accepted" and held(report)
           and reading("seated", seated(vent, "back", plate, "front", 0.0)) < SEATED, receipt["message"])
     refused("a loop of two", "brokkr_kitbash.attach", {"object_name": "Plate", "socket": "back", "parent_name": "Vent", "parent_socket": "back"},
             "'Vent' is below 'Plate'")
@@ -686,36 +631,6 @@ try:
     check("a tee with a box cut from it has no non-manifold edge: its branch hub is narrower than its run hub", receipt["status"] == "accepted" and cut
           and cut["evaluated"]["nonManifoldEdges"] == 0 and 0.004 < cut["evaluated"]["volume"] < 0.008, [receipt["message"], cut and cut["evaluated"]])
 
-    # --- apply and empty material slots -----------------------------------------------------------------------------------------------
-    keeper = place("Keeper", "plate", location=[0.0, -9.0, 0.0])
-    send("assignMaterial", targetObjectName="Keeper", materialName="Plate Paint", color=[0.35, 0.35, 0.35])
-    keeper.data.materials.append(None)                                                                 # an empty last slot the part was given
-    send("createObject", objectType="MESH", name="Bare", location=[0.1, -9.0, 0.0], size=0.1)
-    send("brokkr_kitbash.boolean", object_name="Keeper", cutter="Bare")
-    receipt, baked = send("brokkr_kitbash.apply", object_name="Keeper")
-    check("apply keeps a part's own empty last slot when the cutter has no material", receipt["status"] == "accepted"
-          and [m and m.name for m in keeper.data.materials] == ["Plate Paint", None] and len(keeper.material_slots) == 2,
-          [receipt["message"], [m and m.name for m in keeper.data.materials]])
-    gapped = place("Gapped", "plate", location=[0.0, -12.0, 0.0])
-    send("assignMaterial", targetObjectName="Gapped", materialName="Plate Paint", color=[0.35, 0.35, 0.35])
-    send("createObject", objectType="MESH", name="Gap", location=[0.1, -12.0, 0.0], size=0.1)
-    gap = bpy.data.objects["Gap"]
-    gap.data.materials.append(None)                                                                    # the cutter's faces are in an empty first slot
-    gap.data.materials.append(bpy.data.materials["Boss Brass"])
-    gap.data.polygons[0].material_index = gap.data.polygons[1].material_index = 1                      # two of its faces are brass; the rest stay in the empty slot
-    send("brokkr_kitbash.boolean", object_name="Gapped", cutter="Gap")
-    receipt, baked = send("brokkr_kitbash.apply", object_name="Gapped")
-    used = np.zeros(len(gapped.data.polygons), dtype=np.int32)
-    gapped.data.polygons.foreach_get("material_index", used)
-    check("apply leaves no face outside the material slots when a cutter's first slot is empty", receipt["status"] == "accepted" and len(used) > 44
-          and used.min() >= 0 and used.max() < len(gapped.data.materials) and not gapped.data.validate_material_indices() and not gapped.data.validate(verbose=False),
-          [receipt["message"], int(used.min()), int(used.max()), [m and m.name for m in gapped.data.materials]])
-    names = [m and m.name for m in gapped.data.materials]
-    brass = [p.index for p in gapped.data.polygons if "Boss Brass" in names and p.material_index == names.index("Boss Brass")]
-    far = [p.index for p in gapped.data.polygons if (gapped.matrix_world @ p.center).x < -0.05]         # the plate's half the cutter does not reach
-    check("and each face keeps its own slot: the cutter's brass faces are brass, the faces from its empty slot and the plate's own are the plate's paint",
-          names[0] == "Plate Paint" and 0 < len(brass) < len(used) and far and all(used[i] == 0 for i in far)
-          and all(abs((gapped.matrix_world @ gapped.data.polygons[i].center).x - 0.1) < 0.051 for i in brass), [names, len(brass), len(far), sorted(set(used.tolist()))])
 except Exception:  # noqa: BLE001  whatever it was, it is a failed check with a name, printed and written, not a missing result file
     check(f"no uncaught error after: {R['checks'][-1]['name'] if R['checks'] else 'the start'}", False, traceback.format_exc().splitlines()[-6:])
 

@@ -45,7 +45,7 @@
     },
     {
       "name": "brokkr_kitbash.set_params",
-      "doc": "Change params of a placed kit part and rebuild its mesh in place; modifiers and materials stay, and its connection and the parts attached to it are seated again. Refuses a change that breaks a connection, a baked part, a mesh another object shares and a scaled part. Reports as place_part.",
+      "doc": "Change params of a placed kit part and rebuild its mesh in place; modifiers and materials stay, and its connection and the parts attached to it are seated again. Refuses a change that breaks a connection, a mesh another object shares and a scaled part. Reports as place_part.",
       "changesScene": true,
       "editModeSafe": false,
       "result": "brokkr_mesh_polish_result",
@@ -93,7 +93,7 @@
     },
     {
       "name": "brokkr_kitbash.report",
-      "doc": "Placed kit parts as the scene has them: kit, part, params, faces, shells, each socket's world 4x4, the connection (parent, sockets, roll, residual, holds) and baked. Evaluates no modifier. Refuses a part scaled in the world: resize with set_params.",
+      "doc": "Placed kit parts as the scene has them: kit, part, params, faces, shells, each socket's world 4x4, the connection (parent, sockets, roll, residual, holds). Evaluates no modifier. Refuses a part scaled in the world: resize with set_params.",
       "changesScene": false,
       "editModeSafe": true,
       "result": "brokkr_mesh_polish_result",
@@ -548,22 +548,6 @@
           "minLength": 2,
           "maxLength": 16000,
           "doc": "a JSON array of 1 to 64 cutters, each {\"name\", \"part\", \"origin\": [x, y, z], \"direction\": [x, y, z]} and optionally \"params\" (name=value; ...), \"up\": [x, y, z] (default 0, 0, 1), \"roll\" (degrees) and \"axis\": [x, y, z], with the meanings of brokkr_kitbash.cut's fields"
-        }
-      ]
-    },
-    {
-      "name": "brokkr_kitbash.apply",
-      "doc": "Bake a kit part: its mesh becomes its evaluated mesh, every modifier goes, material slots stay, and it is marked baked (set_params then refuses it). Sockets and connections stay. Refuses a part with no modifiers, a mesh another object shares and a part Blender does not evaluate.",
-      "changesScene": true,
-      "editModeSafe": false,
-      "result": "brokkr_mesh_polish_result",
-      "fields": [
-        {
-          "name": "object_name",
-          "type": "string",
-          "required": true,
-          "minLength": 1,
-          "maxLength": 63
         }
       ]
     },
