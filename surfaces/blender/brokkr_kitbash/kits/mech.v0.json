@@ -413,6 +413,102 @@
      ],
      "z": "+x",
      "y": "+z"
+    },
+    {
+     "name": "front_a_l",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "-0.27*width",
+      "0.5*depth",
+      "0.35*length"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "front_a_r",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "0.27*width",
+      "0.5*depth",
+      "0.35*length"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "front_b_l",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "-0.27*width",
+      "0.5*depth",
+      "0.65*length"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "front_b_r",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "0.27*width",
+      "0.5*depth",
+      "0.65*length"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "back_a_l",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "-0.27*width",
+      "-0.5*depth",
+      "0.35*length"
+     ],
+     "z": "-y",
+     "y": "+z"
+    },
+    {
+     "name": "back_a_r",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "0.27*width",
+      "-0.5*depth",
+      "0.35*length"
+     ],
+     "z": "-y",
+     "y": "+z"
+    },
+    {
+     "name": "back_b_l",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "-0.27*width",
+      "-0.5*depth",
+      "0.65*length"
+     ],
+     "z": "-y",
+     "y": "+z"
+    },
+    {
+     "name": "back_b_r",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "0.27*width",
+      "-0.5*depth",
+      "0.65*length"
+     ],
+     "z": "-y",
+     "y": "+z"
     }
    ]
   },
@@ -1477,6 +1573,66 @@
      ],
      "z": "-z",
      "y": "+y"
+    },
+    {
+     "name": "instep_l",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "-0.27*width",
+      "0.22*length",
+      "0.7*drop"
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "instep_r",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "0.27*width",
+      "0.22*length",
+      "0.7*drop"
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "heel_l",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "-0.27*width",
+      "-0.3*length",
+      "0.72*drop"
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "heel_r",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "0.27*width",
+      "-0.3*length",
+      "0.72*drop"
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "tongue_roll",
+     "type": "pivot",
+     "size": "2*pin_r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "+y",
+     "y": "+z"
     }
    ]
   },
@@ -3009,6 +3165,66 @@
      ],
      "z": "-z",
      "y": "+y"
+    },
+    {
+     "name": "instep_l",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "-0.27*width",
+      "0.22*length",
+      "0.7*drop"
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "instep_r",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "0.27*width",
+      "0.22*length",
+      "0.7*drop"
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "heel_l",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "-0.27*width",
+      "-0.3*length",
+      "0.72*drop"
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "heel_r",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "0.27*width",
+      "-0.3*length",
+      "0.72*drop"
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "tongue_roll",
+     "type": "pivot",
+     "size": "2*pin_r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "+y",
+     "y": "+z"
     }
    ]
   },
@@ -3784,6 +4000,1170 @@
    ]
   },
   {
+   "name": "saddle",
+   "doc": "Hip block for legs that swing on side bearings: a box on the hip axis (x, through the origin) whose two ends are flanges facing outward for hip slew rings, a boss with an upward flange for the waist. The pelvis mass sits between the legs, at hip height.",
+   "params": [
+    {
+     "name": "span",
+     "type": "number",
+     "min": 0.3,
+     "max": 4.0,
+     "default": 1.2,
+     "doc": "between the two hip faces"
+    },
+    {
+     "name": "ring_r",
+     "type": "number",
+     "min": 0.05,
+     "max": 1.0,
+     "default": 0.3,
+     "doc": "ring_r"
+    },
+    {
+     "name": "top_r",
+     "type": "number",
+     "min": 0.05,
+     "max": 1.5,
+     "default": 0.3,
+     "doc": "top_r"
+    },
+    {
+     "name": "depth",
+     "type": "number",
+     "min": 0.1,
+     "max": 2.5,
+     "default": 0.8,
+     "doc": "depth"
+    },
+    {
+     "name": "height",
+     "type": "number",
+     "min": 0.1,
+     "max": 2.0,
+     "default": 0.7,
+     "doc": "height"
+    }
+   ],
+   "bevel": "0.02*height",
+   "shapes": [
+    {
+     "shape": "box",
+     "size": [
+      "0.9*span",
+      "depth",
+      "height"
+     ],
+     "at": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "shape": "tube",
+     "r0": "1.3*ring_r",
+     "r1": "1.3*ring_r",
+     "length": "span",
+     "segments": 48,
+     "smooth": true,
+     "rot": [
+      0,
+      90,
+      0
+     ],
+     "at": [
+      "-0.5*span",
+      0,
+      0
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "0.96*span",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "1.45*ring_r",
+      "r1": "1.45*ring_r",
+      "length": "0.04*span",
+      "segments": 48,
+      "smooth": true,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-0.5*span",
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "shape": "lathe",
+     "segments": 48,
+     "smooth": true,
+     "profile": [
+      [
+       "1.4*top_r",
+       "0.3*height"
+      ],
+      [
+       "1.4*top_r",
+       "0.44*height"
+      ],
+      [
+       "1.2*top_r",
+       "0.44*height"
+      ],
+      [
+       "1.2*top_r",
+       "0.5*height"
+      ]
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 4,
+     "step": [
+      "0.22*span",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.03*span",
+       "1.04*depth",
+       "1.04*height"
+      ],
+      "at": [
+       "-0.33*span",
+       0,
+       0
+      ]
+     }
+    }
+   ],
+   "sockets": [
+    {
+     "name": "hip_l",
+     "type": "flange",
+     "size": "2*ring_r",
+     "at": [
+      "-0.5*span",
+      0,
+      0
+     ],
+     "z": "-x",
+     "y": "+z"
+    },
+    {
+     "name": "hip_r",
+     "type": "flange",
+     "size": "2*ring_r",
+     "at": [
+      "0.5*span",
+      0,
+      0
+     ],
+     "z": "+x",
+     "y": "+z"
+    },
+    {
+     "name": "top",
+     "type": "flange",
+     "size": "2*top_r",
+     "at": [
+      0,
+      0,
+      "0.5*height"
+     ],
+     "z": "+z",
+     "y": "+y"
+    },
+    {
+     "name": "front",
+     "type": "mount",
+     "size": "height",
+     "at": [
+      0,
+      "0.5*depth",
+      0
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "back",
+     "type": "mount",
+     "size": "height",
+     "at": [
+      0,
+      "-0.5*depth",
+      0
+     ],
+     "z": "-y",
+     "y": "+z"
+    },
+    {
+     "name": "under",
+     "type": "mount",
+     "size": "depth",
+     "at": [
+      0,
+      0,
+      "-0.5*height"
+     ],
+     "z": "-z",
+     "y": "+y"
+    }
+   ]
+  },
+  {
+   "name": "thigh",
+   "doc": "A limb girder that swings on a side bearing: a drum on the hip axis (x) at z=0 with a flange on each end face, then the link's girder to a clevis at z=length. The roll on the flange is the hip's pitch.",
+   "params": [
+    {
+     "name": "length",
+     "type": "number",
+     "min": 0.3,
+     "max": 5.0,
+     "default": 1.2,
+     "doc": "length"
+    },
+    {
+     "name": "width",
+     "type": "number",
+     "min": 0.08,
+     "max": 1.0,
+     "default": 0.3,
+     "doc": "x extent"
+    },
+    {
+     "name": "depth",
+     "type": "number",
+     "min": 0.08,
+     "max": 1.0,
+     "default": 0.3,
+     "doc": "y extent"
+    },
+    {
+     "name": "pin_r",
+     "type": "number",
+     "min": 0.015,
+     "max": 0.2,
+     "default": 0.05,
+     "doc": "pin_r"
+    },
+    {
+     "name": "ring_r",
+     "type": "number",
+     "min": 0.05,
+     "max": 1.0,
+     "default": 0.3,
+     "doc": "hip flange bore radius"
+    }
+   ],
+   "bevel": "0.02*min(width,depth)",
+   "shapes": [
+    {
+     "shape": "tube",
+     "r0": "1.3*ring_r",
+     "r1": "1.3*ring_r",
+     "length": "width",
+     "segments": 48,
+     "smooth": true,
+     "rot": [
+      0,
+      90,
+      0
+     ],
+     "at": [
+      "-0.5*width",
+      0,
+      0
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "0.94*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "1.45*ring_r",
+      "r1": "1.45*ring_r",
+      "length": "0.06*width",
+      "segments": 48,
+      "smooth": true,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-0.5*width",
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "shape": "box",
+     "size": [
+      "0.6*width",
+      "min(depth,3.2*pin_r)",
+      "0.3*length"
+     ],
+     "at": [
+      0,
+      0,
+      "0.15*length"
+     ]
+    },
+    {
+     "shape": "box",
+     "size": [
+      "0.56*width",
+      "0.72*depth",
+      "max(0.85*length-2.2*pin_r,0.02)"
+     ],
+     "at": [
+      0,
+      0,
+      "0.15*length+0.5*max(0.85*length-2.2*pin_r,0.02)"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "0.86*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.14*width",
+       "depth",
+       "0.8*length"
+      ],
+      "at": [
+       "-0.43*width",
+       0,
+       "0.6*length"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "0.86*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "0.5*depth",
+      "r1": "0.5*depth",
+      "length": "0.14*width",
+      "segments": 32,
+      "smooth": true,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-0.5*width",
+       0,
+       "length"
+      ]
+     }
+    },
+    {
+     "shape": "tube",
+     "r0": "pin_r",
+     "r1": "pin_r",
+     "length": "1.2*width",
+     "segments": 24,
+     "smooth": true,
+     "rot": [
+      0,
+      90,
+      0
+     ],
+     "at": [
+      "-0.6*width",
+      0,
+      "length"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "1.24*width",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "1.5*pin_r",
+      "r1": "1.5*pin_r",
+      "length": "0.08*width",
+      "segments": 6,
+      "smooth": false,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-0.66*width",
+       0,
+       "length"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      0,
+      "0.92*depth",
+      0
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.72*width",
+       "0.08*depth",
+       "0.5*length"
+      ],
+      "at": [
+       0,
+       "-0.46*depth",
+       "0.5*length"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 4,
+     "step": [
+      0,
+      0,
+      "0.12*length"
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "0.74*width",
+       "0.9*depth",
+       "0.02*length"
+      ],
+      "at": [
+       0,
+       0,
+       "0.32*length"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 5,
+     "step": [
+      0,
+      0,
+      "0.13*length"
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "0.03*depth+0.004",
+      "r1": "0.03*depth+0.004",
+      "length": "1.04*width",
+      "segments": 6,
+      "smooth": false,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-0.52*width",
+       "0.32*depth",
+       "0.28*length"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 5,
+     "step": [
+      0,
+      0,
+      "0.13*length"
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "0.03*depth+0.004",
+      "r1": "0.03*depth+0.004",
+      "length": "1.04*width",
+      "segments": 6,
+      "smooth": false,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-0.52*width",
+       "-0.32*depth",
+       "0.28*length"
+      ]
+     }
+    }
+   ],
+   "sockets": [
+    {
+     "name": "clevis",
+     "type": "pivot",
+     "size": "2*pin_r",
+     "at": [
+      0,
+      0,
+      "length"
+     ],
+     "z": "-x",
+     "y": "+z"
+    },
+    {
+     "name": "front_a",
+     "type": "mount",
+     "size": "0.7*width",
+     "at": [
+      0,
+      "0.5*depth",
+      "0.35*length"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "front_b",
+     "type": "mount",
+     "size": "0.7*width",
+     "at": [
+      0,
+      "0.5*depth",
+      "0.65*length"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "back_a",
+     "type": "mount",
+     "size": "0.7*width",
+     "at": [
+      0,
+      "-0.5*depth",
+      "0.35*length"
+     ],
+     "z": "-y",
+     "y": "+z"
+    },
+    {
+     "name": "back_b",
+     "type": "mount",
+     "size": "0.7*width",
+     "at": [
+      0,
+      "-0.5*depth",
+      "0.65*length"
+     ],
+     "z": "-y",
+     "y": "+z"
+    },
+    {
+     "name": "side_l",
+     "type": "mount",
+     "size": "depth",
+     "at": [
+      "-0.5*width",
+      0,
+      "0.5*length"
+     ],
+     "z": "-x",
+     "y": "+z"
+    },
+    {
+     "name": "side_r",
+     "type": "mount",
+     "size": "depth",
+     "at": [
+      "0.5*width",
+      0,
+      "0.5*length"
+     ],
+     "z": "+x",
+     "y": "+z"
+    },
+    {
+     "name": "hub_l",
+     "type": "mount",
+     "size": "depth",
+     "at": [
+      "-0.66*width",
+      0,
+      "length"
+     ],
+     "z": "-x",
+     "y": "+z"
+    },
+    {
+     "name": "hub_r",
+     "type": "mount",
+     "size": "depth",
+     "at": [
+      "0.66*width",
+      0,
+      "length"
+     ],
+     "z": "+x",
+     "y": "+z"
+    },
+    {
+     "name": "hip_l",
+     "type": "flange",
+     "size": "2*ring_r",
+     "at": [
+      "-0.5*width",
+      0,
+      0
+     ],
+     "z": "-x",
+     "y": "+z"
+    },
+    {
+     "name": "hip_r",
+     "type": "flange",
+     "size": "2*ring_r",
+     "at": [
+      "0.5*width",
+      0,
+      0
+     ],
+     "z": "+x",
+     "y": "+z"
+    },
+    {
+     "name": "front_a_l",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "-0.27*width",
+      "0.5*depth",
+      "0.35*length"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "front_a_r",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "0.27*width",
+      "0.5*depth",
+      "0.35*length"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "front_b_l",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "-0.27*width",
+      "0.5*depth",
+      "0.65*length"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "front_b_r",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "0.27*width",
+      "0.5*depth",
+      "0.65*length"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "back_a_l",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "-0.27*width",
+      "-0.5*depth",
+      "0.35*length"
+     ],
+     "z": "-y",
+     "y": "+z"
+    },
+    {
+     "name": "back_a_r",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "0.27*width",
+      "-0.5*depth",
+      "0.35*length"
+     ],
+     "z": "-y",
+     "y": "+z"
+    },
+    {
+     "name": "back_b_l",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "-0.27*width",
+      "-0.5*depth",
+      "0.65*length"
+     ],
+     "z": "-y",
+     "y": "+z"
+    },
+    {
+     "name": "back_b_r",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "0.27*width",
+      "-0.5*depth",
+      "0.65*length"
+     ],
+     "z": "-y",
+     "y": "+z"
+    }
+   ]
+  },
+  {
+   "name": "cross",
+   "doc": "The spider of a two-axis joint, one axis at a time: a tongue on a pin along x at z=0 and, `drop` further, a clevis whose pin runs along y. What hangs in the clevis swings sideways; the cross itself swings fore and aft.",
+   "params": [
+    {
+     "name": "drop",
+     "type": "number",
+     "min": 0.1,
+     "max": 1.0,
+     "default": 0.3,
+     "doc": "drop"
+    },
+    {
+     "name": "width",
+     "type": "number",
+     "min": 0.08,
+     "max": 1.2,
+     "default": 0.4,
+     "doc": "width"
+    },
+    {
+     "name": "pin_r",
+     "type": "number",
+     "min": 0.015,
+     "max": 0.2,
+     "default": 0.05,
+     "doc": "pin_r"
+    }
+   ],
+   "bevel": "0.02*width",
+   "shapes": [
+    {
+     "shape": "tube",
+     "r0": "1.6*pin_r",
+     "r1": "1.6*pin_r",
+     "length": "0.6*width",
+     "segments": 32,
+     "smooth": true,
+     "rot": [
+      0,
+      90,
+      0
+     ],
+     "at": [
+      "-0.3*width",
+      0,
+      0
+     ]
+    },
+    {
+     "shape": "box",
+     "size": [
+      "0.6*width",
+      "0.9*width",
+      "drop"
+     ],
+     "at": [
+      0,
+      0,
+      "0.5*drop"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      0,
+      "0.86*width",
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "1.9*pin_r",
+      "r1": "1.9*pin_r",
+      "length": "0.14*width",
+      "segments": 32,
+      "smooth": true,
+      "rot": [
+       -90,
+       0,
+       0
+      ],
+      "at": [
+       0,
+       "-0.5*width",
+       "drop"
+      ]
+     }
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      0,
+      "0.86*width",
+      0
+     ],
+     "of": {
+      "shape": "box",
+      "size": [
+       "3.8*pin_r",
+       "0.14*width",
+       "0.6*drop"
+      ],
+      "at": [
+       0,
+       "-0.43*width",
+       "0.7*drop"
+      ]
+     }
+    },
+    {
+     "shape": "tube",
+     "r0": "pin_r",
+     "r1": "pin_r",
+     "length": "1.2*width",
+     "segments": 24,
+     "smooth": true,
+     "rot": [
+      -90,
+      0,
+      0
+     ],
+     "at": [
+      0,
+      "-0.6*width",
+      "drop"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      0,
+      "1.24*width",
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "1.5*pin_r",
+      "r1": "1.5*pin_r",
+      "length": "0.08*width",
+      "segments": 6,
+      "smooth": false,
+      "rot": [
+       -90,
+       0,
+       0
+      ],
+      "at": [
+       0,
+       "-0.66*width",
+       "drop"
+      ]
+     }
+    }
+   ],
+   "sockets": [
+    {
+     "name": "tongue",
+     "type": "pivot",
+     "size": "2*pin_r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "+x",
+     "y": "+z"
+    },
+    {
+     "name": "clevis",
+     "type": "pivot",
+     "size": "2*pin_r",
+     "at": [
+      0,
+      0,
+      "drop"
+     ],
+     "z": "-y",
+     "y": "+z"
+    },
+    {
+     "name": "side_l",
+     "type": "mount",
+     "size": "drop",
+     "at": [
+      "-0.3*width",
+      0,
+      "0.5*drop"
+     ],
+     "z": "-x",
+     "y": "+z"
+    },
+    {
+     "name": "side_r",
+     "type": "mount",
+     "size": "drop",
+     "at": [
+      "0.3*width",
+      0,
+      "0.5*drop"
+     ],
+     "z": "+x",
+     "y": "+z"
+    }
+   ]
+  },
+  {
+   "name": "drive",
+   "doc": "A rotary actuator housing on a seat: a gearbox drum (axis +z, off the seat), a motor can beside it along +y, a finned band, a cable gland. Set on a hinge's hub it is what turns the pin; set beside a slew ring it is the pinion drive.",
+   "params": [
+    {
+     "name": "r",
+     "type": "number",
+     "min": 0.04,
+     "max": 1.0,
+     "default": 0.2,
+     "doc": "gearbox radius"
+    },
+    {
+     "name": "t",
+     "type": "number",
+     "min": 0.04,
+     "max": 1.0,
+     "default": 0.2,
+     "doc": "gearbox height"
+    },
+    {
+     "name": "motor",
+     "type": "number",
+     "min": 0.2,
+     "max": 3.0,
+     "default": 1.0,
+     "doc": "motor length as a multiple of r"
+    }
+   ],
+   "bevel": "0.03*r",
+   "shapes": [
+    {
+     "shape": "lathe",
+     "segments": 40,
+     "smooth": true,
+     "profile": [
+      [
+       "r",
+       0
+      ],
+      [
+       "r",
+       "0.7*t"
+      ],
+      [
+       "0.86*r",
+       "0.7*t"
+      ],
+      [
+       "0.86*r",
+       "t"
+      ],
+      [
+       "0.3*r",
+       "t"
+      ],
+      [
+       "0.3*r",
+       "1.15*t"
+      ],
+      [
+       0,
+       "1.15*t"
+      ]
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 10,
+     "around": "+z",
+     "of": {
+      "shape": "tube",
+      "r0": "0.05*r",
+      "r1": "0.05*r",
+      "length": "0.1*t",
+      "segments": 6,
+      "smooth": false,
+      "at": [
+       "0.92*r",
+       0,
+       "0.7*t"
+      ]
+     }
+    },
+    {
+     "shape": "tube",
+     "r0": "0.42*r",
+     "r1": "0.42*r",
+     "length": "motor*r",
+     "segments": 24,
+     "smooth": true,
+     "rot": [
+      -90,
+      0,
+      0
+     ],
+     "at": [
+      0,
+      "0.75*r",
+      "0.5*t"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 5,
+     "step": [
+      0,
+      "0.14*motor*r",
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "0.5*r",
+      "r1": "0.5*r",
+      "length": "0.05*motor*r",
+      "segments": 24,
+      "smooth": true,
+      "rot": [
+       -90,
+       0,
+       0
+      ],
+      "at": [
+       0,
+       "0.95*r",
+       "0.5*t"
+      ]
+     }
+    },
+    {
+     "shape": "tube",
+     "r0": "0.2*r",
+     "r1": "0.2*r",
+     "length": "0.2*r",
+     "segments": 12,
+     "smooth": true,
+     "rot": [
+      -90,
+      0,
+      0
+     ],
+     "at": [
+      0,
+      "0.75*r+motor*r",
+      "0.5*t"
+     ]
+    },
+    {
+     "shape": "box",
+     "size": [
+      "0.9*r",
+      "0.5*r",
+      "0.8*t"
+     ],
+     "at": [
+      0,
+      "0.8*r",
+      "0.4*t"
+     ]
+    }
+   ],
+   "sockets": [
+    {
+     "name": "mount",
+     "type": "mount",
+     "size": "0.8*r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "cap",
+     "type": "mount",
+     "size": "0.6*r",
+     "at": [
+      0,
+      0,
+      "t"
+     ],
+     "z": "+z",
+     "y": "+y"
+    }
+   ]
+  },
+  {
    "name": "trident",
    "doc": "A three-toed foot on an ankle pin (x) at z=0: the talon with a middle toe and a short heel.",
    "params": [
@@ -4094,6 +5474,66 @@
      ],
      "z": "-z",
      "y": "+y"
+    },
+    {
+     "name": "instep_l",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "-0.27*width",
+      "0.22*length",
+      "0.7*drop"
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "instep_r",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "0.27*width",
+      "0.22*length",
+      "0.7*drop"
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "heel_l",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "-0.27*width",
+      "-0.3*length",
+      "0.72*drop"
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "heel_r",
+     "type": "mount",
+     "size": "0.4*width",
+     "at": [
+      "0.27*width",
+      "-0.3*length",
+      "0.72*drop"
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "tongue_roll",
+     "type": "pivot",
+     "size": "2*pin_r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "+y",
+     "y": "+z"
     }
    ]
   }

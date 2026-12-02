@@ -24,6 +24,19 @@ Helpers that have held up across six mechs, and what Brokkr would need to make e
   stage / shot / turntable / gpu       a cyclorama, a light rig that turns with the camera, a camera distance
       fitted to the bounding sphere. Needs: turntable_recipe.py to fit its radius the same way, and a GPU choice
       made per session (it lives in preferences, not in the .blend).
+
+Round 4 (massing first, then attachment, then layering), none of it a Brokkr action yet:
+
+  Plates.block / Plates.clad / pod     closed armor masses (a chamfered frustum; a capped subdivision loft) and
+      applique plates split over a block's face. Needs: a mass as a kit part or action; clad on a curved pod.
+  biped                                a skeleton whose pelvis (kit part saddle) sits between the legs, each leg
+      (kit part thigh) on a slew ring on the pelvis's side. Needs: nothing new from attach, aim and reach.
+  hip_bearing / twin_rams / geared_hinge / hinge_drive / ankle_cross / waist_drives / gaiter   joint designs,
+      one axis each. Needs: twin seats declared as pairs in the kit (TWIN is a Python table), a ram search that
+      reports why no seat pair fits (shoulder and elbow rams found none), loose seats (seat_loose) made attaches.
+  foot_blocks                          a layered, splayed foot over a kit foot. Needs: the mass action above.
+  silhouette / closeup / field_views, compare.py   masks, joint close-ups and the comparison sheets. Needs: a
+      concept outline that is not traced by hand (concepts.json).
 """
 import json
 import math
@@ -538,7 +551,7 @@ def arc(rx, ry, a0, a1, n, z=0.0, y=0.0, x=0.0, power=2.0):
 
 
 def shell(name, rings, host, closed=True, thickness=0.05, levels=2, mat="plate_white", ring_crease=None, col_crease=None,
-          rim_crease=1.0, inside=None, to_host=None):
+          rim_crease=1.0, inside=None, to_host=None, capped=False):
     """A subdivision-surface armor plate from a sparse quad cage: a loft of rings of equal count, authored in the
     host part's frame (or in to_host @ those coordinates). Rim creased, patch corners kept. Not yet solid: cut it,
     derive ribs from it, then finish() it."""
@@ -552,6 +565,9 @@ def shell(name, rings, host, closed=True, thickness=0.05, levels=2, mat="plate_w
     for i in range(len(rings) - 1):
         for j in range(n if closed else n - 1):
             bm.faces.new((verts[i][j], verts[i][(j + 1) % n], verts[i + 1][(j + 1) % n], verts[i + 1][j]))
+    if capped:
+        bm.faces.new(verts[0])
+        bm.faces.new(list(reversed(verts[-1])))
     centre = sum((v.co for v in bm.verts), Vector()) / len(bm.verts)
     inside = Vector(inside) if inside is not None else centre
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
@@ -1048,7 +1064,7 @@ def turntable(rig, cam, radius, out_dir, prefix, views=8, size=(1100, 1100), ele
 
 # --- limbs -------------------------------------------------------------------------------------------------------
 
-SIDE_SOCKETS = {"link": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "yoke": {"front": ("front",), "back": ("back",)},
+SIDE_SOCKETS = {"link": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "thigh": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "yoke": {"front": ("front",), "back": ("back",)},
                 "wrist": {"front": ("front",), "back": ("back",)}, "foot": {"front": ("instep",), "back": ("heel",)}, "talon": {"front": ("instep",), "back": ("heel",)}, "trident": {"front": ("instep",), "back": ("heel",)}}
 
 
@@ -1056,7 +1072,7 @@ def occupied(part, socket):
     return part.get("kit_socket") == socket or any(c.get("kit_parent_socket") == socket for c in part.children)
 
 
-def joint_ram(tag, a, b, bore, hub=None):
+def joint_ram(tag, a, b, bore, hub=None, table=None):
     """A ram across the hinge that pins b's tongue in a's clevis, with a lug on each part.
     Contract: tries every pair of free seats on one side of the two parts (front with front, back with back), two
     lug heights and three bores (bore, 0.75, 0.55 of it), keeps those where the lug fits its seat, the pins stand
@@ -1079,8 +1095,8 @@ def joint_ram(tag, a, b, bore, hub=None):
             continue
         options = []
         for side in ("front", "back"):
-            for sa in SIDE_SOCKETS[pa_kind][side]:
-                for sb in SIDE_SOCKETS[pb_kind][side]:
+            for sa in (table or SIDE_SOCKETS)[pa_kind][side]:
+                for sb in (table or SIDE_SOCKETS)[pb_kind][side]:
                     if occupied(a, sa) or occupied(b, sb) or 2.6 * r > min(sizes_a[sa], sizes_b[sb]):
                         continue
                     for lift in (2.6, 4.4):
@@ -1197,7 +1213,8 @@ class Plates:
 
     def plate(self, frame, size, corner=0.0, taper=0.0, thickness=None, bolts=True, posts=True, standoff=None):
         frame, (w, h) = Matrix(frame), size
-        t, c = thickness or self.thickness, min(self.chamfer, 0.3 * min(size))
+        t = thickness or self.thickness
+        c = min(self.chamfer, 0.3 * min(size), 0.6 * t)
         cs = [corner] * 4 if isinstance(corner, (int, float)) else list(corner)
         cs = [min(k, 0.45 * min(w, h)) for k in cs]
         top = 0.5 * w * (1.0 - taper)
@@ -1235,6 +1252,75 @@ class Plates:
                     self.fit.rod(a, frame @ Vector((sx * 0.28 * w, sy * 0.28 * h, -t - so)), max(0.006, 0.28 * t), 8)
         self.count += 1
         return frame
+
+    def block(self, frame, size, depth, corner=0.0, top=(1.0, 1.0), shift=(0.0, 0.0), chamfer=None):
+        """A closed armor mass, where plate() is a slab: the outline (a rectangle `size`, corners clipped by `corner`)
+        on the frame's xy plane, drawn out `depth` along the frame's +z to the same outline scaled by `top` and moved
+        by `shift`, the far rim chamfered. Returns its faces for clad(): {"top", "+x", "-x", "+y", "-y"} each a
+        (frame in the host's frame, (across, up)) with z outward."""
+        frame, (w, h) = Matrix(frame), size
+        c = min(1.6 * self.chamfer if chamfer is None else chamfer, 0.2 * min(w * top[0], h * top[1]), 0.3 * depth)
+        cs = [corner] * 4 if isinstance(corner, (int, float)) else list(corner)
+        cs = [min(k, 0.45 * min(w, h)) for k in cs]
+        base = [(-0.5 * w, -0.5 * h), (0.5 * w, -0.5 * h), (0.5 * w, 0.5 * h), (-0.5 * w, 0.5 * h)]
+        outline = []
+        for i, k in enumerate(cs):
+            q, a, b = Vector(base[i]), Vector(base[i - 1]), Vector(base[(i + 1) % 4])
+            outline += [q + (a - q).normalized() * k, q + (b - q).normalized() * k] if k > 1e-6 else [q]
+        lift = lambda q, k: Vector((q[0] * (1 + (top[0] - 1) * k) + shift[0] * k, q[1] * (1 + (top[1] - 1) * k) + shift[1] * k))
+        k1 = 1.0 - c / depth
+        rings = (([lift(q, 0.0) for q in outline], 0.0), ([lift(q, k1) for q in outline], depth - c), (_inset([lift(q, 1.0) for q in outline], c), depth))
+        bm = self.geo.bm
+        loops = [[bm.verts.new(frame @ Vector((q[0], q[1], z))) for q in ring] for ring, z in rings]
+        n = len(outline)
+        bm.faces.new(list(reversed(loops[0])))
+        bm.faces.new(loops[2])
+        for lower, upper in ((loops[0], loops[1]), (loops[1], loops[2])):
+            for i in range(n):
+                bm.faces.new((lower[i], lower[(i + 1) % n], upper[(i + 1) % n], upper[i]))
+        self.count += 1
+        faces = {"top": (frame @ Matrix.Translation((shift[0], shift[1], depth)), (w * top[0], h * top[1]))}
+        for name, (i, j) in {"-y": (0, 1), "+x": (1, 2), "+y": (2, 3), "-x": (3, 0)}.items():
+            b0, b1 = Vector((*base[i], 0.0)), Vector((*base[j], 0.0))
+            t0, t1 = Vector((*lift(base[i], 1.0), depth)), Vector((*lift(base[j], 1.0), depth))
+            up = (t0 + t1) / 2 - (b0 + b1) / 2
+            normal = (b1 - b0).cross(up)
+            faces[name] = (frame @ frame_at((b0 + b1 + t0 + t1) / 4, normal, up), (min((b1 - b0).length, (t1 - t0).length), up.length))
+        return faces
+
+    def clad(self, face, seed=0, cell=0.55, margin=0.05, gap=0.03, t=(0.03, 0.06), over=0.35, corner=0.05, bolts=True):
+        """Applique armor over one face of a block: the face split again and again across its longer side at an
+        uneven fraction until its cells are near `cell`, a plate of its own thickness on each cell, then a second
+        tier (`over` of the cell count) of plates that sit over the seams where cells meet. Deterministic for a
+        name, face and seed. Returns how many plates it set."""
+        import random
+        frame, (w, h) = face
+        rng = random.Random(f"{self.name}:{seed}:{w:.3f}:{h:.3f}")
+        todo, cells = [(-0.5 * w + margin, -0.5 * h + margin, 0.5 * w - margin, 0.5 * h - margin)], []
+        while todo:
+            x0, y0, x1, y1 = todo.pop()
+            ww, hh = x1 - x0, y1 - y0
+            if max(ww, hh) > cell * rng.uniform(0.9, 2.0) and max(ww, hh) > 0.3:
+                f = rng.uniform(0.34, 0.66)
+                todo += [(x0, y0, x0 + ww * f, y1), (x0 + ww * f, y0, x1, y1)] if ww >= hh else [(x0, y0, x1, y0 + hh * f), (x0, y0 + hh * f, x1, y1)]
+            else:
+                cells.append((x0, y0, x1, y1))
+        before = self.count
+        for x0, y0, x1, y1 in cells:
+            ww, hh, th = x1 - x0 - gap, y1 - y0 - gap, rng.uniform(*t)
+            if min(ww, hh) < 0.06:
+                continue
+            clip = tuple(corner * rng.choice((0.0, 0.0, 0.0, 0.0, 1.0, 2.2)) for _ in range(4))
+            self.plate(frame @ Matrix.Translation(((x0 + x1) / 2, (y0 + y1) / 2, th)), (ww, hh), corner=clip, thickness=th, posts=False, bolts=bolts and min(ww, hh) > 0.2)
+        for x0, y0, x1, y1 in rng.sample(cells, int(round(over * len(cells)))):
+            ww, hh = (x1 - x0) * rng.uniform(0.5, 0.85), (y1 - y0) * rng.uniform(0.5, 0.85)
+            cx = min(max(rng.choice((x0, x1)), -0.5 * w + margin + 0.5 * ww), 0.5 * w - margin - 0.5 * ww)
+            cy = min(max(rng.choice((y0, y1)), -0.5 * h + margin + 0.5 * hh), 0.5 * h - margin - 0.5 * hh)
+            if min(ww, hh) < 0.12:
+                continue
+            th = t[1] + 0.04
+            self.plate(frame @ Matrix.Translation((cx, cy, th)), (ww, hh), corner=2.0 * corner, thickness=th, posts=False, bolts=bolts and min(ww, hh) > 0.2)
+        return self.count - before
 
     def panels(self, frame, size, nx=1, ny=1, gap=0.03, **kw):
         """A face broken into nx by ny plates with `gap` between them: panel seams by construction."""
@@ -1438,7 +1524,13 @@ def humanoid(cfg):
     ring, ch = cfg["pelvis"]["top_r"], cfg["chassis"]
     waist = attach(place("slew_ring", "Waist", mat="machine", r=ring, height=cfg["waist_h"], bolts=30, teeth=90), "base", pel, "top")
     core = attach(place("chassis", "Core", ring_r=ring, **ch), "bottom", waist, "top", cfg.get("twist", 0.0))
-    a, sr, arms = cfg["arm"], ch["side_r"], {}
+    return dict(pelvis=pel, legs=legs, waist=waist, core=core, arms=arms_on(core, cfg))
+
+
+def arms_on(core, cfg):
+    """Per arm, on the chassis's side faces: a shoulder slew, an abduction hinge, an upper arm, a twist slew, an
+    elbow hinge, a forearm and optionally a barrel on its flange. cfg: arm, chassis.side_r, aims, guns."""
+    a, sr, arms = cfg["arm"], cfg["chassis"]["side_r"], {}
     for side, sock, sx in (("L", "left", -1), ("R", "right", 1)):
         pin_dir, upper_dir, fore_dir = cfg["aims"][side]
         sl = attach(place("slew_ring", f"Shoulder{side}", mat="machine", r=sr, height=0.47 * sr, bolts=18, teeth=60), "base", core, sock, 90)
@@ -1452,7 +1544,243 @@ def humanoid(cfg):
         gun = cfg["guns"].get(side)
         fore = attach(place("wrist", f"Forearm{side}", ring_r=gun[0] if gun else a["twist_r"] * 0.9, drop=a["fore"], width=a["elbow"][1], pin_r=0.9 * a["pin_r"]), "tongue", ey, "clevis")
         aim_roll(fore, (0, 0, 1), fore_dir)
-        ram = joint_ram(f"Elbow{side}", ey, fore, 0.8 * a["pin_r"])
+        ram = hinge_drive(f"Elbow{side}", ey, fore, 0.8 * a["pin_r"], cfg.get("elbow", "ram"), sx)
+        if cfg.get("shoulder_ram"):
+            joint_ram(f"Shoulder{side}", yk, up, 0.8 * a["pin_r"])
         cannon = attach(place("barrel", f"Cannon{side}", mat="machine", r=gun[0], length=gun[1], fins=12), "mount", fore, "face") if gun else None
         arms[side] = dict(slew=sl, yoke=yk, upper=up, twist=tw, elbow=ey, fore=fore, cannon=cannon, ram=ram, sx=sx)
-    return dict(pelvis=pel, legs=legs, waist=waist, core=core, arms=arms)
+    return arms
+
+
+# --- massing first -----------------------------------------------------------------------------------------------
+
+def local_dir(host, world):
+    """A world direction in a host's own frame."""
+    update()
+    return (host.matrix_world.to_3x3().inverted() @ Vector(world)).normalized()
+
+
+def biped(cfg):
+    """A two-legged, two-armed skeleton whose pelvis is a mass at hip height: a saddle between the legs, each leg
+    swinging on a slew ring on the saddle's side face (its roll is the hip's pitch; there is no hip yaw), a thigh,
+    a shin and a levelled foot with rams across knee and ankle, then waist slew, chassis and arms as humanoid().
+    cfg: pelvis (saddle params), hip_h, links [(length, width, depth) thigh, shin], leg_aims {side: (thigh dir,
+    shin dir)} in the world, pin_r, bore, foot (width, length, drop), foot_part, waist_h, chassis, twist, arm,
+    aims, guns. The right leg's knee is re-solved (brokkr_kitbash.reach) so both soles stand on one plane."""
+    sad = place("saddle", "Pelvis", **cfg["pelvis"])
+    r, pin, legs = cfg["pelvis"]["ring_r"], cfg["pin_r"], {}
+    (l1, w1, d1), (l2, w2, d2) = cfg["links"]
+    fw, fl, fd = cfg["foot"]
+    for side in ("L", "R"):
+        tag, sock = f"Leg{side}", "hip_l" if side == "L" else "hip_r"
+        slew = attach(place("slew_ring", f"{tag}.HipSlew", mat="machine", r=r, height=cfg["hip_h"], bolts=20, teeth=64), "base", sad, sock, 0 if side == "L" else 180)
+        th = attach(place("thigh", f"{tag}.Thigh", length=l1, width=w1, depth=d1, pin_r=pin, ring_r=r), sock, slew, "top")
+        aim_roll(th, (0, 0, 1), cfg["leg_aims"][side][0])
+        sh = attach(place("link", f"{tag}.Shin", length=l2, width=w2, depth=d2, pin_r=pin), "tongue", th, "clevis")
+        aim_roll(sh, (0, 0, 1), cfg["leg_aims"][side][1])
+        if legs:
+            want = legs["L"]["sole_z"] + fd + (cfg.get("cross_drop", 0.3) if cfg.get("ankle", "pin") == "cross" else 0.0)
+            bpy.ops.brokkr_kitbash.reach(object_name=sh.name, socket="clevis", height=want, direction_x=0.0, direction_y=0.0, direction_z=1.0)
+            update()
+            print(f"PLANT {tag}: knee {float(sh['kit_roll']):.1f}, miss {abs(sockets(sh)['clevis'].translation.z - want):.5f}")
+        ft = place(cfg.get("foot_part", "talon"), f"{tag}.Foot", width=fw, length=fl, drop=fd, pin_r=pin)
+        sx, cross = (-1 if side == "L" else 1), None
+        if cfg.get("ankle", "pin") == "cross":
+            cross = ankle_cross(tag, sh, ft, cfg.get("cross_drop", 0.3), pin, sx)
+        else:
+            attach(ft, "tongue", sh, "clevis")
+            level_foot(ft)
+        update()
+        rams = hinge_drive(f"{tag}.Knee", th, sh, cfg["bore"], cfg.get("knee", "ram"), sx)
+        if cross is None:
+            rams += hinge_drive(f"{tag}.Ankle", sh, ft, 0.7 * cfg["bore"], cfg.get("ankle_drive", "ram"), sx)
+        legs[side] = {"slew": slew, "links": [th, sh], "foot": ft, "cross": cross, "sole_z": (ft.matrix_world @ Vector((0, 0, fd))).z, "rams": rams}
+    ring = cfg["pelvis"]["top_r"]
+    waist = attach(place("slew_ring", "Waist", mat="machine", r=ring, height=cfg["waist_h"], bolts=30, teeth=90), "base", sad, "top")
+    core = attach(place("chassis", "Core", ring_r=ring, **cfg["chassis"]), "bottom", waist, "top", cfg.get("twist", 0.0))
+    return dict(pelvis=sad, legs=legs, waist=waist, core=core, arms=arms_on(core, cfg))
+
+
+# --- joint designs: one axis each, each a helper -------------------------------------------------------------------
+
+TWIN = {sfx: {kind: {"front": tuple(n + sfx for n in v["front"]), "back": tuple(n + sfx for n in v["back"])} for kind, v in SIDE_SOCKETS.items() if kind in ("link", "thigh", "talon", "foot", "trident")}
+        for sfx in ("_l", "_r")}
+
+
+def twin_rams(tag, a, b, bore, hub=None):
+    """RAM HINGE, TWIN: two rams side by side across the hinge that pins b in a's clevis, each on its own pair of
+    the parts' twin seats (front_a_l with front_a_l and so on), as a walker's lower leg carries them. Each is
+    joint_ram()'s search on one side's seats. Returns the rams that fitted."""
+    return [r for r in (joint_ram(f"{tag}.L", a, b, bore, hub, TWIN["_l"]), joint_ram(f"{tag}.R", a, b, bore, hub, TWIN["_r"])) if r is not None]
+
+
+def geared_hinge(tag, a, r, sx=1, t=None, motor=1.0, roll=0.0):
+    """GEARED HINGE: no ram. A rotary actuator (kit part `drive`) on the outer hub of a's clevis turns the pin, a
+    bearing cover closes the inner hub. `sx` is the world side (+1 is +x) the drive faces. Returns [drive, cover]."""
+    t = t or 0.6 * r
+    out_s, in_s = outer(a, "hub_l", "hub_r", (sx, 0, 0)), outer(a, "hub_l", "hub_r", (-sx, 0, 0))
+    drive = seat_on(place("drive", f"{tag}.Drive", mat="machine", r=r, t=t, motor=motor), "mount", a, out_s, roll)
+    cover = seat_on(place("bearing", f"{tag}.Cover", mat="machine", r=0.85 * r, t=0.4 * t, bolts=10), "mount", a, in_s)
+    return [drive, cover]
+
+
+def hinge_drive(tag, a, b, bore, design, sx=1):
+    """What moves a pin hinge, by design name: "ram" (one ram on the side that clears), "twin" (two side by side),
+    "geared" (a rotary drive on the hub), "none"."""
+    if design == "ram":
+        return [r for r in (joint_ram(tag, a, b, bore),) if r is not None]
+    if design == "twin":
+        return twin_rams(tag, a, b, bore)
+    if design == "geared":
+        return geared_hinge(tag, a, 4.2 * bore, sx)
+    return []
+
+
+def ankle_cross(tag, shin, foot, drop, pin_r, sx=1):
+    """CROSS ANKLE: two axes, one at a time. A spider (kit part `cross`) swings fore and aft on the shin's pin and
+    carries the foot on a second pin along the foot's length, so the sole can roll to a side slope. Both are aimed
+    level (brokkr_kitbash.aim). A drive on the cross's outer side turns the pitch. Returns the cross."""
+    width = float(json.loads(shin["kit_params"])["width"])
+    cross = attach(place("cross", f"{tag}.Cross", mat="machine", drop=drop, width=0.8 * width, pin_r=pin_r), "tongue", shin, "clevis")
+    aim_roll(cross, (0, 0, 1), (0, 0, -1))
+    attach(foot, "tongue_roll", cross, "clevis")
+    aim_roll(foot, (0, 0, 1), (0, 0, -1))
+    seat_on(place("drive", f"{tag}.AnkleDrive", mat="machine", r=0.55 * drop, t=0.5 * drop, motor=0.8), "mount", cross, outer(cross, "side_l", "side_r", (sx, 0, 0)), 180)
+    return cross
+
+
+def hip_bearing(tag, saddle, thigh, sx, r, drives=2, proud=0.0):
+    """SIDE-BEARING HIP: the leg hangs on a slew ring on the pelvis's side (biped() builds that); this dresses it as
+    the concepts do: a large stepped bearing cover on the thigh drum's outer face and `drives` actuator housings on
+    the pelvis beside the ring, front and back, their motors pointing in. Returns the cover and drives."""
+    face = local_sockets(thigh)["hip_r" if sx < 0 else "hip_l"]
+    cover = seat_loose(place("bearing", f"{tag}.HipCover", mat="machine", r=1.25 * r, t=0.36 * r, bolts=16), "mount", thigh, face @ Matrix.Translation((0, 0, proud)))
+    if proud:
+        Geo().cylinder(face @ Matrix.Translation((0, 0, 0.5 * proud)), 1.1 * r, proud, 48).to_object(f"{tag}.HipSpacer", "machine", thigh)
+    params = json.loads(saddle["kit_params"])
+    span, depth = float(params["span"]), float(params["depth"])
+    out = [cover]
+    for k, sy in enumerate((1, -1)[:drives]):
+        frame = frame_at((sx * (0.5 * span - 0.6 * r), sy * 0.5 * depth, 0.0), (0, sy, 0), (-sx, 0, 0))
+        out.append(seat_loose(place("drive", f"{tag}.HipDrive{k}", mat="machine", r=0.5 * r, t=0.45 * r, motor=1.2), "mount", saddle, frame))
+    return out
+
+
+def waist_drives(waist, saddle, top_r, count=2):
+    """SLEW WAIST: the torso turns on the waist slew ring; `count` pinion drives stand on the pelvis round it, behind."""
+    params = json.loads(saddle["kit_params"])
+    z, out = 0.5 * float(params["height"]), []
+    for k in range(count):
+        ang = math.radians(-90 + (k - (count - 1) / 2) * 50)
+        frame = frame_at((1.72 * top_r * math.cos(ang), 1.72 * top_r * math.sin(ang), z - 0.05), (0, 0, 1), (-math.cos(ang), -math.sin(ang), 0))
+        out.append(seat_loose(place("drive", f"WaistDrive{k}", mat="machine", r=0.3 * top_r, t=0.3 * top_r, motor=0.9), "mount", saddle, frame))
+    return out
+
+
+def gaiter(name, host, a, b, r, rings=6, swell=0.14, mat="rubber"):
+    """A bellows over a joint: `rings` convolutions between two points of the host's frame, radius r swelling by
+    `swell`. A ribbed protector over an elbow, a neck or a waist; rigid here, it does not follow a pose."""
+    a, b = Vector(a), Vector(b)
+    axis = (b - a).normalized()
+    frame = frame_at(a, axis)
+    geo, n = Geo(), rings * 2
+    prev = None
+    for k in range(n + 1):
+        rr = r * (1.0 + (swell if k % 2 else 0.0))
+        ring = [geo.bm.verts.new(frame @ Vector((rr * math.cos(2 * math.pi * j / 28), rr * math.sin(2 * math.pi * j / 28), (b - a).length * k / n))) for j in range(28)]
+        if prev:
+            for j in range(28):
+                geo.bm.faces.new((prev[j], prev[(j + 1) % 28], ring[(j + 1) % 28], ring[j]))
+        else:
+            geo.bm.faces.new(list(reversed(ring)))
+        prev = ring
+    geo.bm.faces.new(prev)
+    return geo.to_object(name, mat, host, 50.0)
+
+
+def pod(name, rings, host, cap=0.45, levels=2, mat="khaki", **kw):
+    """A closed armor mass for organic hulls, where shell() is an open plate: a loft of closed rings whose two ends
+    are drawn in to `cap` of the end ring and filled, so no edge is open and nothing shows hollow. Cut and finish
+    it as a shell; it has no thickness, so a recess states its depth."""
+    def drawn(ring, toward):
+        c = sum((Vector(q) for q in ring), Vector()) / len(ring)
+        t = sum((Vector(q) for q in toward), Vector()) / len(toward)
+        return [c + (Vector(q) - c) * cap + (c - t) * 0.12 for q in ring]
+    rings = [drawn(rings[0], rings[1])] + [list(r) for r in rings] + [drawn(rings[-1], rings[-2])]
+    kw["ring_crease"] = {k + 1: v for k, v in (kw.get("ring_crease") or {}).items()}
+    return shell(name, rings, host, closed=True, thickness=0.0, levels=levels, mat=mat, capped=True, **kw)
+
+
+def silhouette(rig, cam, radius, azimuth, elevation, path, size, margin=0.95, lens=70.0):
+    """The same view as shot(), as a mask: the mech's alpha on a transparent film, the stage hidden, one sample."""
+    scene = bpy.context.scene
+    hidden = [o for o in scene.objects if o.get("stage") and not o.hide_render]
+    keep = scene.cycles.samples, scene.cycles.use_denoising, scene.render.film_transparent, scene.render.image_settings.color_mode
+    for o in hidden:
+        o.hide_render = True
+    scene.cycles.samples, scene.cycles.use_denoising, scene.render.film_transparent = 1, False, True
+    scene.render.image_settings.color_mode = "RGBA"
+    shot(rig, cam, radius, azimuth, elevation, path, size, margin, lens)
+    scene.cycles.samples, scene.cycles.use_denoising, scene.render.film_transparent, scene.render.image_settings.color_mode = keep
+    for o in hidden:
+        o.hide_render = False
+
+
+def closeup(rig, cam, target, span, azimuth, elevation, path, size=(1000, 1000), lens=70.0):
+    """shot() at one place: the rig moved to a world point, the frame fitted to a sphere of radius `span` round it."""
+    keep = rig.location.copy()
+    rig.location = Vector(target)
+    shot(rig, cam, span, azimuth, elevation, path, size, margin=1.0, lens=lens)
+    rig.location = keep
+
+
+def field_views(name, t0, hero=(30.0, 3.0), rear=(180.0, 6.0), hero_size=(2000, 2400), samples=96, turns=(), closeups=()):
+    """Round 4's finale. Under MECH_QUICK: hero and rear at 24 samples and 1000 px. Else the .blend, hero and rear
+    at `samples`, and any `turns` azimuths. `closeups` are (tag, object, point in its frame, span, azimuth,
+    elevation): joint close-ups, <name>_joint_<tag>.png. Always: silhouette masks of the hero, rear and straight-front views
+    (<name>_sil_hero.png, _sil_rear.png, _sil_front.png), for compare.py."""
+    quick = os.environ.get("MECH_QUICK")
+    out = Path(os.environ["MECH_OUT"]) / name
+    assert out.is_absolute()
+    out.mkdir(parents=True, exist_ok=True)
+    print("build s", round(time.time() - t0, 1), "objects", len(bpy.data.objects), "faces", sum(len(o.data.polygons) for o in bpy.data.objects if o.type == "MESH"))
+    rig, cam, centre, radius = stage_field(24 if quick else samples)
+    size = (1000, 1200) if quick else hero_size
+    for tag, (az, el) in (("hero", hero), ("rear", rear), ("front", (0.0, 3.0))):
+        silhouette(rig, cam, radius, az, el, out / f"{name}_sil_{tag}.png", (1000, 1200), margin=0.86, lens=60.0)
+    if not quick:
+        bpy.ops.wm.save_as_mainfile(filepath=str(out / f"{name}.blend"))
+    stem = "q" if quick else name
+    shot(rig, cam, radius, hero[0], hero[1], out / f"{stem}_hero.png", size, margin=0.86, lens=60.0)
+    shot(rig, cam, radius, rear[0], rear[1], out / f"{stem}_hero_rear.png", size, margin=0.86, lens=60.0)
+    update()
+    for tag, obj, local, span, az, el in closeups:
+        closeup(rig, cam, obj.matrix_world @ Vector(local), span, az, el, out / f"{stem}_joint_{tag}.png")
+    for az in (() if quick else turns):
+        shot(rig, cam, radius, az, 10.0, out / f"{name}_turn_{int(az) % 360:03d}.png", (1100, 1100))
+    print("total s", round(time.time() - t0, 1))
+
+
+def foot_blocks(name, foot, dims, toes=((-0.5, -15, 0.0), (0.0, 0, 0.14), (0.5, 15, 0.0)), heels=(-160, 160), scale=1.0, **plates):
+    """A wide, layered, splayed foot over a kit foot: a tapered ankle mass on the sole, per toe (x, yaw degrees,
+    extra reach) a wedge and a lower tip set along its own splay, two heel wedges splayed back, a roller on each
+    side. dims is the kit foot's (width, length, drop); `scale` sizes the masses against 1.3 m of foot width.
+    Returns (plates, faces to clad: the ankle mass's front and each toe's top); the caller clads and finishes."""
+    fw, fl, fd = dims
+    k = scale * fw / 1.3
+    ft = Plates(name, foot, **plates)
+    down, faces = (0, 0, -1), []
+    base = ft.block(frame_at((0, 0.0, fd), down, (0, 1, 0)), (1.5 * k, 1.15 * k), min(0.56 * k, 0.8 * fd), corner=0.16 * k, top=(0.78, 0.72))
+    faces.append(base["+y"])
+    for x, yaw, reach in toes:
+        a = math.radians(yaw)
+        along, root = Vector((math.sin(a), math.cos(a), 0)), Vector((x * k, 0.3 * k, fd))
+        toe = ft.block(frame_at(root + along * (0.58 + reach) * k, down, along), (0.54 * k, 0.96 * k), 0.5 * k, corner=0.08 * k, top=(0.84, 0.72), shift=(0, -0.1 * k))
+        ft.block(frame_at(root + along * (1.2 + reach) * k, down, along), (0.46 * k, 0.4 * k), 0.3 * k, corner=0.06 * k, top=(0.82, 0.6), shift=(0, -0.04 * k))
+        faces.append(toe["top"])
+    for j, yaw in enumerate(heels):
+        a, s = math.radians(yaw), (-1 if yaw < 0 else 1)
+        along = Vector((math.sin(a), math.cos(a), 0))
+        ft.block(frame_at(Vector((0.4 * s * k, -0.25 * k, fd)) + along * 0.45 * k, down, along), (0.52 * k, 0.7 * k), 0.42 * k, corner=0.08 * k, top=(0.82, 0.62), shift=(0, -0.06 * k))
+        seat_loose(place("bearing", f"{name}.Roller{j}", mat="machine", r=0.28 * k, t=0.12 * k, bolts=8), "mount", foot, frame_at((0.78 * s * k, 0.02, fd - 0.35 * k), (s, 0, 0), (0, 1, 0)))
+    return ft, faces

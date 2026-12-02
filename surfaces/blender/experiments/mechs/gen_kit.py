@@ -321,6 +321,70 @@ parts.append({
     ],
     "sockets": [S("mount", "mount", "0.8*r", [0, 0, 0], "-z", "+y")]})
 
+parts.append({
+    "name": "saddle", "doc": "Hip block for legs that swing on side bearings: a box on the hip axis (x, through the origin) whose two ends are flanges facing outward for hip slew rings, a boss with an upward flange for the waist. The pelvis mass sits between the legs, at hip height.",
+    "params": [P("span", 0.3, 4.0, 1.2, "between the two hip faces"), P("ring_r", 0.05, 1.0, 0.3), P("top_r", 0.05, 1.5, 0.3), P("depth", 0.1, 2.5, 0.8), P("height", 0.1, 2.0, 0.7)],
+    "bevel": "0.02*height",
+    "shapes": [
+        box(["0.9*span", "depth", "height"], [0, 0, 0]),
+        xtube("1.3*ring_r", "span", "-0.5*span", 0, 0, 48),
+        rep(2, ["0.96*span", 0, 0], xtube("1.45*ring_r", "0.04*span", "-0.5*span", 0, 0, 48)),
+        {"shape": "lathe", "segments": 48, "smooth": True, "profile": [["1.4*top_r", "0.3*height"], ["1.4*top_r", "0.44*height"], ["1.2*top_r", "0.44*height"], ["1.2*top_r", "0.5*height"]]},
+        rep(4, ["0.22*span", 0, 0], box(["0.03*span", "1.04*depth", "1.04*height"], ["-0.33*span", 0, 0])),
+    ],
+    "sockets": [S("hip_l", "flange", "2*ring_r", ["-0.5*span", 0, 0], "-x", "+z"), S("hip_r", "flange", "2*ring_r", ["0.5*span", 0, 0], "+x", "+z"),
+                S("top", "flange", "2*top_r", [0, 0, "0.5*height"], "+z", "+y"),
+                S("front", "mount", "height", [0, "0.5*depth", 0], "+y", "+z"), S("back", "mount", "height", [0, "-0.5*depth", 0], "-y", "+z"),
+                S("under", "mount", "depth", [0, 0, "-0.5*height"], "-z", "+y")]})
+
+link = parts[0]
+thigh = json.loads(json.dumps(link))
+thigh["name"], thigh["doc"] = "thigh", "A limb girder that swings on a side bearing: a drum on the hip axis (x) at z=0 with a flange on each end face, then the link's girder to a clevis at z=length. The roll on the flange is the hip's pitch."
+thigh["params"].append(P("ring_r", 0.05, 1.0, 0.3, "hip flange bore radius"))
+thigh["shapes"][0] = xtube("1.3*ring_r", "width", "-0.5*width", 0, 0, 48)
+thigh["shapes"].insert(1, rep(2, ["0.94*width", 0, 0], xtube("1.45*ring_r", "0.06*width", "-0.5*width", 0, 0, 48)))
+thigh["sockets"] = [s for s in thigh["sockets"] if s["name"] != "tongue"] + [S("hip_l", "flange", "2*ring_r", ["-0.5*width", 0, 0], "-x", "+z"), S("hip_r", "flange", "2*ring_r", ["0.5*width", 0, 0], "+x", "+z")]
+parts.append(thigh)
+
+# twin seats: two rams side by side across one hinge, as the concepts' lower legs carry them
+for part in parts:
+    if part["name"] in ("link", "thigh"):
+        for name, y, z, face in (("front_a", "0.5*depth", "0.35*length", "+y"), ("front_b", "0.5*depth", "0.65*length", "+y"), ("back_a", "-0.5*depth", "0.35*length", "-y"), ("back_b", "-0.5*depth", "0.65*length", "-y")):
+            part["sockets"] += [S(f"{name}_l", "mount", "0.4*width", ["-0.27*width", y, z], face, "+z"), S(f"{name}_r", "mount", "0.4*width", ["0.27*width", y, z], face, "+z")]
+    if part["name"] in ("talon", "foot"):
+        for name, y, z in (("instep", "0.22*length", "0.7*drop"), ("heel", "-0.3*length", "0.72*drop")):
+            part["sockets"] += [S(f"{name}_l", "mount", "0.4*width", ["-0.27*width", y, z], "-z", "+y"), S(f"{name}_r", "mount", "0.4*width", ["0.27*width", y, z], "-z", "+y")]
+        part["sockets"].append(S("tongue_roll", "pivot", "2*pin_r", [0, 0, 0], "+y", "+z"))
+
+parts.append({
+    "name": "cross", "doc": "The spider of a two-axis joint, one axis at a time: a tongue on a pin along x at z=0 and, `drop` further, a clevis whose pin runs along y. What hangs in the clevis swings sideways; the cross itself swings fore and aft.",
+    "params": [P("drop", 0.1, 1.0, 0.3), P("width", 0.08, 1.2, 0.4), P("pin_r", 0.015, 0.2, 0.05)],
+    "bevel": "0.02*width",
+    "shapes": [
+        xtube("1.6*pin_r", "0.6*width", "-0.3*width", 0, 0, 32),
+        box(["0.6*width", "0.9*width", "drop"], [0, 0, "0.5*drop"]),
+        rep(2, [0, "0.86*width", 0], ytube("1.9*pin_r", "0.14*width", 0, "-0.5*width", "drop", 32)),
+        rep(2, [0, "0.86*width", 0], box(["3.8*pin_r", "0.14*width", "0.6*drop"], [0, "-0.43*width", "0.7*drop"])),
+        ytube("pin_r", "1.2*width", 0, "-0.6*width", "drop"),
+        rep(2, [0, "1.24*width", 0], ytube("1.5*pin_r", "0.08*width", 0, "-0.66*width", "drop", 6, False)),
+    ],
+    "sockets": [S("tongue", "pivot", "2*pin_r", [0, 0, 0], "+x", "+z"), S("clevis", "pivot", "2*pin_r", [0, 0, "drop"], "-y", "+z"),
+                S("side_l", "mount", "drop", ["-0.3*width", 0, "0.5*drop"], "-x", "+z"), S("side_r", "mount", "drop", ["0.3*width", 0, "0.5*drop"], "+x", "+z")]})
+
+parts.append({
+    "name": "drive", "doc": "A rotary actuator housing on a seat: a gearbox drum (axis +z, off the seat), a motor can beside it along +y, a finned band, a cable gland. Set on a hinge's hub it is what turns the pin; set beside a slew ring it is the pinion drive.",
+    "params": [P("r", 0.04, 1.0, 0.2, "gearbox radius"), P("t", 0.04, 1.0, 0.2, "gearbox height"), P("motor", 0.2, 3.0, 1.0, "motor length as a multiple of r")],
+    "bevel": "0.03*r",
+    "shapes": [
+        {"shape": "lathe", "segments": 40, "smooth": True, "profile": [["r", 0], ["r", "0.7*t"], ["0.86*r", "0.7*t"], ["0.86*r", "t"], ["0.3*r", "t"], ["0.3*r", "1.15*t"], [0, "1.15*t"]]},
+        around(10, ztube("0.05*r", "0.1*t", "0.92*r", 0, "0.7*t", 6, False)),
+        ytube("0.42*r", "motor*r", 0, "0.75*r", "0.5*t", 24),
+        rep(5, [0, "0.14*motor*r", 0], ytube("0.5*r", "0.05*motor*r", 0, "0.95*r", "0.5*t", 24)),
+        ytube("0.2*r", "0.2*r", 0, "0.75*r+motor*r", "0.5*t", 12),
+        box(["0.9*r", "0.5*r", "0.8*t"], [0, "0.8*r", "0.4*t"]),
+    ],
+    "sockets": [S("mount", "mount", "0.8*r", [0, 0, 0], "-z", "+y"), S("cap", "mount", "0.6*r", [0, 0, "t"], "+z", "+y")]})
+
 talon = next(p for p in parts if p["name"] == "talon")
 trident = json.loads(json.dumps(talon))
 trident["name"], trident["doc"] = "trident", "A three-toed foot on an ankle pin (x) at z=0: the talon with a middle toe and a short heel."
