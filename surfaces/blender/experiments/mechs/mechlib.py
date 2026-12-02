@@ -162,11 +162,11 @@ def weathered(name, color, metallic=0.0, rough=0.62, wear=1.0, mud_top=2.2):
     blotch, grain, streak = noise(1.3), noise(34.0, 3.0), noise(7.0, 8.0, 0.7)
     paint = _mix(nodes, links, "c", tuple(c * 0.5 for c in color), tuple(min(1.0, c * 1.4) for c in color), ramp(blotch, 0.32, 0.68))
     ao = nodes.new("ShaderNodeAmbientOcclusion")
-    ao.samples, ao.inputs["Distance"].default_value = 8, 0.3
+    ao.samples, ao.inputs["Distance"].default_value = 4, 0.3
     cavity = _math(nodes, links, "MULTIPLY", ramp(ao.outputs["AO"], 0.92, 0.45), ramp(streak, 0.1, 0.6), clamp=True)
     dirty = _mix(nodes, links, "c", paint, (0.035, 0.03, 0.022), _math(nodes, links, "MULTIPLY", cavity, 0.9))
     bevel = nodes.new("ShaderNodeBevel")
-    bevel.samples, bevel.inputs["Radius"].default_value = 6, 0.04
+    bevel.samples, bevel.inputs["Radius"].default_value = 4, 0.04
     dot = nodes.new("ShaderNodeVectorMath")
     dot.operation = "DOT_PRODUCT"
     links.new(bevel.outputs["Normal"], dot.inputs[0])
@@ -1385,7 +1385,7 @@ def field_finale(name, t0, hero=(30.0, 4.0), hero_size=(2000, 2400), rear=(-150.
     out = Path(os.environ["MECH_OUT"]) / name
     out.mkdir(parents=True, exist_ok=True)
     print("build s", round(time.time() - t0, 1), "objects", len(bpy.data.objects), "faces", sum(len(o.data.polygons) for o in bpy.data.objects if o.type == "MESH"))
-    rig, cam, centre, radius = stage_field(24 if quick else 192)
+    rig, cam, centre, radius = stage_field(24 if quick else 96)
     if quick:
         shot(rig, cam, radius, hero[0], hero[1], out / "q_0.png", (1000, 1000))
         shot(rig, cam, radius, rear[0], rear[1], out / "q_1.png", (1000, 1000))
