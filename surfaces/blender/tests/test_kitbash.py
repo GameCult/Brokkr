@@ -1006,6 +1006,7 @@ class PoseTests(unittest.TestCase):
         self.assertEqual((round(roll, 9), round(dot, 12)), (-90.0, 1.0))
         roll, dot = core.aim_roll(np.eye(4), ident, ident, (1.0, 0.0, 0.0), (1.0, 1.0, 5.0))    # its x at (-cos, -sin, 0): the pin lets it reach 0.272 of the way
         self.assertEqual((round(roll, 9), round(dot, 12)), (-135.0, round(math.sqrt(2.0 / 27.0), 12)))
+        self.assertEqual(core.aim_roll(np.eye(4), ident, ident, (0.0, 1.0, 0.0), (0.0, -1.0, 0.0)), (180.0, 1.0))  # half a turn is 180, never -180 (S6)
         worst = self.aim_readings()
         self.assertEqual(worst["cases"], 80)
         self.assertLess(worst["aimed"], self.AIMED)
@@ -1030,7 +1031,7 @@ class PoseTests(unittest.TestCase):
                     worst["nearer"] = max(worst["nearer"], apart(roll) - apart(2.0 * middle - roll))  # the other root mirrors it about the middle
                     worst["cases"] += 1
                 for beyond in (-1.01, 1.01):
-                    with self.assertRaisesRegex(core.KitError, re.escape(f"it reaches {C - swing:.6g} m to {C + swing:.6g} m")):
+                    with self.assertRaisesRegex(core.KitError, re.escape(f"it reaches {C - swing:.6f} m to {C + swing:.6f} m")):
                         core.reach_roll(world, sp, sc, point, d, C + beyond * swing, 0.0)
         return worst
 
@@ -1044,7 +1045,10 @@ class PoseTests(unittest.TestCase):
         self.assertEqual(reach(0.5, -90.0), (-150.0, 0.0))   # a tie
         self.assertEqual(reach(0.5, 90.0), (-150.0, 0.0))    # and the tie across the circle
         self.assertEqual(reach(0.5, 330.0), (-30.0, 0.0))    # the current roll is read round the circle
-        with self.assertRaisesRegex(core.KitError, r"no roll brings the point to 1\.5 m along \(1\.0, 0\.0, 0\.0\); it reaches -1 m to 1 m"):
+        self.assertEqual(reach(0.0, 170.0), (180.0, 0.0))    # rolls 0 and 180: half a turn is 180, never -180 (mutant S6, the wrap's other end)
+        self.assertEqual(reach(0.0, -170.0), (180.0, 0.0))
+        self.assertEqual([core._wrapped(v) for v in (-180.0, 180.0, 540.0, -179.0, 0.0, 359.0)], [180.0, 180.0, 180.0, -179.0, 0.0, -1.0])
+        with self.assertRaisesRegex(core.KitError, r"no roll brings the point to 1\.500000 m along \(1\.0, 0\.0, 0\.0\); it reaches -1\.000000 m to 1\.000000 m"):
             reach(1.5, 0.0)
         worst = self.reach_readings()
         self.assertEqual(worst["cases"], 300)
@@ -1053,35 +1057,103 @@ class PoseTests(unittest.TestCase):
         self.assertLess(worst["nearer"], self.NEARER)
 
     def floor_readings(self):
-        """(the largest hypot(A, B) of an axis or a direction along the pin, the least of an axis 1 degree off it)."""
-        along, least = 0.0, math.inf
+        """(the largest hypot(A, B) of an axis along the pin or a direction along it in doubles; the largest for the pin's
+        direction as a scene gives it: through a float32 world, as float32, at 6 and at 4 decimals; the least of a
+        direction 1 degree off the pin, through the same float32 world)."""
+        along, scene, least = 0.0, 0.0, math.inf
         for world, sp, sc, rng in self.joints("floor"):
             pin_local, pin_world = sc["matrix"][:3, 2], (world @ sp["matrix"])[:3, 2]
-            side = (world @ sp["matrix"])[:3, 0]
-            near = math.cos(math.radians(1.0)) * pin_world + math.sin(math.radians(1.0)) * side
-            for axis, d, refused in ((pin_local, self.direction(rng), True), ((1.0, 0.0, 0.0) if abs(pin_local[0]) < 0.5 else (0.0, 1.0, 0.0), pin_world, True),
-                                     ((1.0, 0.0, 0.0) if abs(pin_local[0]) < 0.5 else (0.0, 1.0, 0.0), near, False)):
-                A, B, _ = core.roll_terms(world, sp, sc, axis, 0.0, d)
-                if refused:
-                    along = max(along, math.hypot(A, B))
-                    with self.assertRaisesRegex(core.KitError, "lies along the pin, so no roll turns one toward the other"):
-                        core.aim_roll(world, sp, sc, axis, d)
-                else:
+            other = (1.0, 0.0, 0.0) if abs(pin_local[0]) < 0.5 else (0.0, 1.0, 0.0)  # an axis of the child across its pin
+            single = world.astype(np.float32).astype(np.float64)                    # the parent's matrix_world as Blender holds it
+            near = math.cos(math.radians(1.0)) * pin_world + math.sin(math.radians(1.0)) * (world @ sp["matrix"])[:3, 0]
+            for frame, axis, d, kind in ((world, pin_local, self.direction(rng), "along"), (world, other, pin_world, "along"),
+                                         (single, other, pin_world.astype(np.float32).astype(np.float64), "scene"),
+                                         (single, other, np.round(pin_world, 6).astype(np.float32).astype(np.float64), "scene"),
+                                         (single, other, np.round(pin_world, 4).astype(np.float32).astype(np.float64), "scene"),
+                                         (single, other, near.astype(np.float32).astype(np.float64), "near")):
+                A, B, _ = core.roll_terms(frame, sp, sc, axis, 0.0, d / np.linalg.norm(d))
+                if kind == "near":
                     least = min(least, math.hypot(A, B))
-                    core.aim_roll(world, sp, sc, axis, d)
-        return along, least
+                    core.aim_roll(frame, sp, sc, axis, d)
+                    continue
+                along, scene = (max(along, math.hypot(A, B)), scene) if kind == "along" else (along, max(scene, math.hypot(A, B)))
+                with self.assertRaisesRegex(core.KitError, "lies along the pin, so no roll turns one toward the other", msg=f"{kind} {d}"):
+                    core.aim_roll(frame, sp, sc, axis, d)
+        return along, scene, least
 
     def test_aim_along_the_pin_is_refused(self):
-        """aim-floor. An axis along the pin, or a direction along it, is refused; a direction 1 degree off it is solved.
-        AIM_FLOOR sits between the two readings by the margin rule. Mutant R5 (no floor: aim along the pin returns a roll)."""
-        along, least = self.floor_readings()
-        self.assertLess(along * 1.2, core.AIM_FLOOR)
+        """aim-floor. An axis along the pin, or a direction along it as a scene can give it (a float32 world, the pin as
+        float32, at 6 and at 4 decimals), is refused; a direction 1 degree off it is solved. AIM_FLOOR sits between the
+        two readings by the margin rule. Mutants R5 (no floor) and E4 (the floor at float64 rounding, 1.5e-9)."""
+        along, scene, least = self.floor_readings()
+        self.assertLess(along, 1e-15)
+        self.assertGreater(scene, 2e-5)  # the 4 decimal pin: far above float64 rounding, so the floor is set against it
+        self.assertLess(scene * 1.2, core.AIM_FLOOR)
         self.assertGreater(least, core.AIM_FLOOR * 1.2)
-        self.assertLess(least, 0.0175)  # sin(1 degree): the least case the floor is set against
+        self.assertLess(least, 0.0175)   # sin(1 degree): the least case the floor is set against
         self.assertGreater(min(self.aim_readings()["least"], least), core.AIM_FLOOR * 1.2)
         ident = {"name": "s", "matrix": np.eye(4)}
         with self.assertRaisesRegex(core.KitError, r"socket 's' on parent socket 's': the axis \(0\.0, 0\.0, 1\.0\) of the part or the direction \(1\.0, 0\.0, 0\.0\) lies along the pin"):
             core.aim_roll(np.eye(4), ident, ident, (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))
+
+    def edge_readings(self):
+        """Reach asked for the top and bottom of its circle: exactly, as typed back from a refusal (6 decimals through
+        float32), 0.32 of REACH_EDGE past and 3.2 of it past (the two sit sqrt(10) either side of the rule)."""
+        worst = {"exact": 0.0, "typed": 0.0, "typed past": 0.0, "inside": 0.0, "cases": 0}
+        for world, sp, sc, rng in self.joints("edge"):
+            for _ in range(3):
+                point, d = [rng.uniform(-1, 1) for _ in range(3)], self.direction(rng)
+                A, B, C = core.roll_terms(world, sp, sc, point, 1.0, d)
+                swing, middle = math.hypot(A, B), math.degrees(math.atan2(B, A))
+                for sign in (1.0, -1.0):
+                    end = core._wrapped(middle if sign > 0 else middle + 180.0)  # the one roll at the top, or at the bottom
+                    roll, residual = core.reach_roll(world, sp, sc, point, d, C + sign * swing, rng.uniform(-360, 360))
+                    worst["exact"] = max(worst["exact"], residual, abs(core._wrapped(roll - end)) * 1e-9)
+                    typed = float(np.float32(f"{C + sign * swing:.6f}"))
+                    roll, residual = core.reach_roll(world, sp, sc, point, d, typed, 0.0)
+                    worst["typed"] = max(worst["typed"], residual)
+                    worst["typed past"] = max(worst["typed past"], sign * (typed - C) - swing)
+                    roll, residual = core.reach_roll(world, sp, sc, point, d, C + sign * (swing + 0.32 * core.REACH_EDGE), 0.0)
+                    worst["inside"] = max(worst["inside"], abs(residual - 0.32 * core.REACH_EDGE), abs(core._wrapped(roll - end)) * 1e-9)
+                    with self.assertRaisesRegex(core.KitError, re.escape(f"it reaches {C - swing:.6f} m to {C + swing:.6f} m")):
+                        core.reach_roll(world, sp, sc, point, d, C + sign * (swing + 3.2 * core.REACH_EDGE), 0.0)
+                    worst["cases"] += 1
+        return worst
+
+    def test_reach_takes_the_edge_of_its_circle(self):
+        """reach-edge. A height at the top or bottom of the circle is reached, exactly and as typed back from the range a
+        refusal names; one within REACH_EDGE past it is taken as the edge and the residual says how far off the point
+        stands; one farther is refused. Mutants E1 (no tolerance: the edge refused a quarter of the time), E2 (the
+        ratio not clamped into acos) and S7 (Soul's >= at the edge)."""
+        worst = self.edge_readings()
+        self.assertEqual(worst["cases"], 120)
+        self.assertLess(worst["exact"], 6.6e-8)                           # PoseTests.REACHED: the edge is on the plane as any other height is
+        self.assertLess(worst["typed"], core.REACH_EDGE / 1.2)
+        self.assertLess(worst["typed past"], core.REACH_EDGE / 1.2)       # a typed edge overshoots by at most a rounding: inside the rule
+        self.assertGreater(worst["typed past"], 1e-7)                     # and it does overshoot: without the tolerance these are refused
+        self.assertLess(worst["inside"], 1e-12)
+        ident = {"name": "s", "matrix": np.eye(4)}
+        reach = lambda height, current: tuple(round(v, 9) for v in core.reach_roll(np.eye(4), ident, ident, (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), height, current))  # noqa: E731
+        self.assertEqual((reach(1.0, 0.0), reach(-1.0, 0.0)), ((-90.0, 0.0), (90.0, 0.0)))  # the point stands at x = -sin(roll)
+        self.assertEqual(reach(1.000003, 0.0), (-90.0, 3e-06))
+
+    def test_reach_refuses_a_point_no_roll_moves(self):
+        """reach-on-the-pin. A point on the pin's axis, or a direction along the pin, is refused whatever the height: no
+        roll moves the point along the direction, and solving would divide by its swing. Mutant E3 (the guard dropped:
+        Soul's S8, zero swing with the point on the pin)."""
+        ident = {"name": "s", "matrix": np.eye(4)}
+        for point, d, height in (((0.0, 0.0, 2.0), (1.0, 0.0, 0.0), 0.0), ((0.0, 0.0, 2.0), (1.0, 0.0, 0.0), 0.5), ((0.3, 0.4, 2.0), (0.0, 0.0, 1.0), -2.0),
+                                 ((0.3, 0.4, 2.0), (0.0, 0.0, 1.0), 1.0), ((0.0, 3e-6, 2.0), (1.0, 0.0, 0.0), 0.0)):
+            with self.assertRaisesRegex(core.KitError, r"socket 's' on parent socket 's': no roll moves the point along .*: it lies on the pin, or the direction runs along it; it stays at -?\d+\.\d{6} m"):
+                core.reach_roll(np.eye(4), ident, ident, point, d, height, 0.0)
+        self.assertEqual(round(core.reach_roll(np.eye(4), ident, ident, (0.0, 3.2e-5, 2.0), (1.0, 0.0, 0.0), 0.0, 10.0)[0], 9), 0.0)  # sqrt(10) past REACH_EDGE off the pin: solved
+        for world, sp, sc, rng in self.joints("pin"):
+            on_pin = sc["matrix"] @ np.array([0.0, 0.0, rng.uniform(-1, 1), 1.0])  # on the child socket's own normal
+            _, _, C = core.roll_terms(world, sp, sc, on_pin[:3], 1.0, self.direction(rng))
+            with self.assertRaisesRegex(core.KitError, "no roll moves the point"):
+                core.reach_roll(world, sp, sc, on_pin[:3], self.direction(rng), C, 0.0)
+            with self.assertRaisesRegex(core.KitError, "no roll moves the point"):
+                core.reach_roll(world, sp, sc, [rng.uniform(-1, 1) for _ in range(3)], (world @ sp["matrix"])[:3, 2], 0.0, 0.0)
 
 
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",

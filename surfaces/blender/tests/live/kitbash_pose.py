@@ -78,6 +78,9 @@ REACHED = 3.0e-4
 # Degrees the other root stands farther from the roll the part had than the root reach took. A rule, the sign: shipped
 # least 74; R2 (the farther root) reads -74.
 NEARER = 0.0
+# Metres past the top of its circle a reach may ask (core.REACH_EDGE, a rule: HELD). A height typed back from a
+# refusal's range overshoots by at most 3.2e-07 here and is taken; PAST is refused. The two sit sqrt(10) either side.
+EDGE, PAST = 1e-5, 3.2e-5
 
 
 def check(name, ok, detail=None):
@@ -276,9 +279,23 @@ refused("aim of the axis along the pin", "brokkr_kitbash.aim", {"object_name": "
 refused("aim at no direction", "brokkr_kitbash.aim", {"object_name": "Strut", "axis": "+z", "direction_x": 0.0, "direction_y": 0.0, "direction_z": 0.0}, "The direction is zero")
 refused("reach past the circle the socket turns on, naming what it reaches", "brokkr_kitbash.reach",
         {"object_name": "Strut", "socket": "end_b", "height": 900.0, "direction_x": direction[0], "direction_y": direction[1], "direction_z": direction[2]},
-        f"no roll brings the point to 900 m along ({unit[0]:.6f}".rstrip("0"))
+        f"no roll brings the point to 900.000000 m along ({unit[0]:.6f}".rstrip("0"))
 receipt, _ = send("brokkr_kitbash.reach", object_name="Strut", socket="end_b", height=900.0, direction_x=direction[0], direction_y=direction[1], direction_z=direction[2])
-check("and the range it names is the one core solves", f"it reaches {low:.6g} m to {high:.6g} m" in str(receipt["message"]) and high - low > 1.0, [receipt["message"], low, high])
+check("and the range it names is the one core solves", f"it reaches {low:.6f} m to {high:.6f} m" in str(receipt["message"]) and high - low > 1.0, [receipt["message"], low, high])
+skew = {"direction_x": direction[0], "direction_y": direction[1], "direction_z": direction[2]}
+refused("reach a little past the top it names", "brokkr_kitbash.reach", {"object_name": "Strut", "socket": "end_b", "height": float(f"{high:.6f}") + PAST, **skew}, "no roll brings the point to")
+receipt, report = send("brokkr_kitbash.reach", object_name="Strut", socket="end_b", height=float(f"{high:.6f}"), **skew)
+reached = (report or {}).get("reached") or {"roll": 1e9, "residual": 1e9}
+over, stands = reading("edge typed past", max(float(np.float32(f"{high:.6f}")) - high, 0.0)), reading("edge reached", abs(float(frame(strut, "end_b")[:3, 3] @ unit) - high))
+check("reach to the top of the circle, typed back from the range the refusal named, is taken: the socket stands at the top", receipt["status"] == "accepted"
+      and reached["residual"] <= EDGE and over <= EDGE and stands < REACHED and holds(report["connection"], "Mount", "end_a", "pivot", reached["roll"]),
+      [receipt["message"], reached, over, stands, high])
+refused("reach with the socket the part hangs by: it lies on the pin", "brokkr_kitbash.reach", {"object_name": "Strut", "socket": "end_a", "height": 0.0},
+        "'Strut' on 'Mount': socket 'end_a' on parent socket 'pivot': no roll moves the point along (0.0, 0.0, 1.0): it lies on the pin")
+pin = np.array(mount.matrix_world, dtype=np.float64) @ socket(mount, "pivot")["matrix"]
+for label, along in (("as the scene holds it", pin[:3, 2]), ("to 6 decimals", np.round(pin[:3, 2], 6)), ("to 4 decimals", np.round(pin[:3, 2], 4)), ("reversed, to 4 decimals", -np.round(pin[:3, 2], 4))):
+    refused(f"aim at the pin's own direction {label}", "brokkr_kitbash.aim",
+            {"object_name": "Strut", "axis": "+z", "direction_x": float(along[0]), "direction_y": float(along[1]), "direction_z": float(along[2])}, "lies along the pin, so no roll turns one toward the other")
 refused("reach with a socket the part does not have", "brokkr_kitbash.reach", {"object_name": "Strut", "socket": "end_c", "height": 0.0},
         "'Strut' has no socket 'end_c'; its sockets: end_a, end_a_back, end_b, end_b_back")
 refused("reach along no direction", "brokkr_kitbash.reach", {"object_name": "Strut", "socket": "end_b", "height": 0.0, "direction_z": 0.0}, "The direction is zero")

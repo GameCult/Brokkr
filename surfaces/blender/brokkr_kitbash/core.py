@@ -655,10 +655,19 @@ def roll_terms(parent_world, parent_socket: dict, child_socket: dict, local, w: 
     return (float(e[0] * q[0] + e[1] * q[1]), float(e[1] * q[0] - e[0] * q[1]), float(e[2] * q[2] + w * (direction @ M[:3, 3])))
 
 
-# The least hypot(A, B) aim_roll solves for: below it the axis or the direction lies along the pin and no roll turns
-# one toward the other. Least aimable case of the tests 0.0175 (a direction 1 degree off the pin); a degenerate case
-# reads at most 1.2e-16 (float rounding of an axis along the pin); the geometric mean, separation 1.2e7 each side.
-AIM_FLOOR = 1.5e-9
+# The least hypot(A, B) aim_roll solves for: at or below it the axis or the direction lies along the pin, as nearly as
+# the scene can say, and no roll turns one toward the other. A scene's matrices and an action's fields are float32
+# and a direction read from a report has 6 decimals or fewer, so "along the pin" is never exact: the worst reading
+# of the tests for a pin direction through a float32 world, as float32, at 6 and at 4 decimals is 6.2e-05 (the 4
+# decimal case); the least aimable case is 0.0175 (a direction 1 degree off the pin). The geometric mean,
+# separation 17 each side: a direction within about 0.06 degrees of the pin is refused.
+AIM_FLOOR = 1e-3
+# How far past the top or bottom of its circle a reach may ask, in metres: such a height is taken as the top or
+# bottom, and the residual says how far off the socket stands. A rule, the add-on's HELD: a height typed back from
+# the range a refusal names (6 decimals, through a float32 field) is within 6.5e-07 of it in the tests, and float32
+# steps 1e-06 for parts within 16 m of the origin. A socket whose circle is this small lies on the pin: no roll
+# moves it.
+REACH_EDGE = 1e-5
 
 
 def _wrapped(degrees: float) -> float:
@@ -669,7 +678,7 @@ def _wrapped(degrees: float) -> float:
 def aim_roll(parent_world, parent_socket: dict, child_socket: dict, axis, direction) -> tuple[float, float]:
     """(roll in degrees in (-180, 180], the dot it achieves) that turns the child's own `axis` as far toward the
     world `direction` as its pin lets it: roll = atan2(B, A), dot = C + hypot(A, B), for unit vectors. Refuses an
-    axis or a direction along the pin, which no roll turns."""
+    axis or a direction along the pin (hypot(A, B) at most AIM_FLOOR), which no roll turns."""
     direction = np.asarray(direction, dtype=np.float64)
     direction = direction / np.linalg.norm(direction)
     A, B, C = roll_terms(parent_world, parent_socket, child_socket, axis, 0.0, direction)
@@ -682,16 +691,21 @@ def aim_roll(parent_world, parent_socket: dict, child_socket: dict, axis, direct
 def reach_roll(parent_world, parent_socket: dict, child_socket: dict, point, direction, height: float, current_roll: float) -> tuple[float, float]:
     """(roll in degrees in (-180, 180], residual |direction . p - height| in metres) that brings the child's own
     `point` to the plane direction . x = height, for a unit direction: atan2(B, A) +- acos((height - C) / hypot(A, B)),
-    of the two the one nearer current_roll round the circle (a tie takes the smaller roll). Refuses a height the
-    point cannot reach, naming the range it can."""
+    of the two the one nearer current_roll round the circle (a tie takes the smaller roll). A height up to REACH_EDGE
+    past the top or bottom of the circle is taken as the top or bottom. Refuses a height farther out, naming the
+    range the point reaches, and a point no roll moves along the direction (it lies on the pin, or the direction
+    does)."""
     direction = np.asarray(direction, dtype=np.float64)
     direction = direction / np.linalg.norm(direction)
     A, B, C = roll_terms(parent_world, parent_socket, child_socket, point, 1.0, direction)
-    swing = math.hypot(A, B)
-    if abs(height - C) > swing:
-        raise KitError(f"socket {child_socket['name']!r} on parent socket {parent_socket['name']!r}: no roll brings the point to {height:.6g} m along "
-                       f"{tuple(round(float(v), 6) for v in direction)}; it reaches {C - swing:.6g} m to {C + swing:.6g} m")
-    middle, spread = math.degrees(math.atan2(B, A)), math.degrees(math.acos((height - C) / swing)) if swing > 0 else 0.0
+    swing, here = math.hypot(A, B), f"socket {child_socket['name']!r} on parent socket {parent_socket['name']!r}"
+    if swing <= REACH_EDGE:
+        raise KitError(f"{here}: no roll moves the point along {tuple(round(float(v), 6) for v in direction)}: it lies on the pin, or the direction "
+                       f"runs along it; it stays at {C:.6f} m")
+    if abs(height - C) > swing + REACH_EDGE:
+        raise KitError(f"{here}: no roll brings the point to {height:.6f} m along {tuple(round(float(v), 6) for v in direction)}; "
+                       f"it reaches {C - swing:.6f} m to {C + swing:.6f} m")
+    middle, spread = math.degrees(math.atan2(B, A)), math.degrees(math.acos(max(-1.0, min(1.0, (height - C) / swing))))
     roots = sorted({_wrapped(middle - spread), _wrapped(middle + spread)})
     roll = min(roots, key=lambda root: (round(abs(_wrapped(root - current_roll)), 9), root))
     return roll, abs(A * math.cos(math.radians(roll)) + B * math.sin(math.radians(roll)) + C - height)

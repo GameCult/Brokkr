@@ -207,8 +207,17 @@ re-aims it.
 
 They refuse, changing nothing: a part that states no connection (`attach` it first), one whose parent was
 cleared, a connection `attach` would refuse now (sockets that no longer mate), a zero direction, an `aim` whose
-axis or direction lies along the pin (no roll turns one toward the other), and a `reach` to a height the socket's
-circle does not cross, naming the range it does. A leg is posed with them from the hip down: `aim` the yoke's
+axis or direction lies along the pin (no roll turns one toward the other), a `reach` with a socket that lies on
+the pin or a direction along it (no roll moves it), and a `reach` to a height the socket's circle does not cross,
+naming the range it does.
+
+A scene's matrices and an action's fields are float32, and a direction read from a report has 6 decimals, so
+neither test is exact. "Along the pin" is `hypot(A, B)` at most 1e-3 (`core.AIM_FLOOR`): a direction within about
+0.06 degrees of the pin, which covers the pin's own direction read from a report and typed at 4 decimals. A
+`reach` to a height up to 1e-5 m past the top or bottom of the circle (`core.REACH_EDGE`) is taken as the top or
+bottom, so the range a refusal names can be typed back; `residual` then says how far short the socket stands.
+
+A leg is posed with them from the hip down: `aim` the yoke's
 front at where the leg should point, `reach` the last link's clevis to the ground plus the foot's drop, `aim`
 the foot's sole at the ground. Each reports `closures` as `set_params` does, the part's own first: a roll moves
 everything below the part, can open a closure anywhere there, and never seats one.
