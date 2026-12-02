@@ -481,7 +481,8 @@
   "brokkr_kitbash.cut_many",
   "brokkr_kitbash.apply",
   "brokkr_kitbash.ribs",
-  "brokkr_kitbash.shell"
+  "brokkr_kitbash.shell",
+  "brokkr_kitbash.hose"
  ],
  "frame": {
   "beam_i": {
@@ -608,7 +609,9 @@
     "base",
     "base_back",
     "rod_end",
-    "rod_end_back"
+    "rod_end_back",
+    "port_cap",
+    "port_rod"
    ]
   },
   "pipe_fitting": {
