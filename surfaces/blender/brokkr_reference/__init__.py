@@ -98,13 +98,20 @@ def record(context, name, box):
                           core.numbers(box, 4, "box") if box.strip() else None)
 
 
+HIDE = 1e-3  # of the diagonal of the meshes read: a sight line stops this short of an edge, so that the edge's own faces do not hide it; a surface nearer the edge than this does not either
+
+
 def built_edges(context, cam, objects, angle):
     """The edges a camera record sees on the build as it stands, modifiers evaluated: creases (two faces meeting at
     more than `angle` degrees, one of them toward the camera), contours (one face toward the camera, the other
-    away) and open borders, each kept where two of three points along it are hidden behind nothing. `objects` are
-    the meshes read; anything the scene renders hides. Returns {kind: [[u0, v0, u1, v1], ...]} in the record's pixels."""
+    away) and open borders, each kept where two of three points along it are hidden behind nothing: a ray from the
+    camera toward the point meets no surface before it stops HIDE of the build's diagonal short of it, the same
+    share at any scale. `objects` are the meshes read, and the build whose diagonal that is; anything the scene
+    renders hides. Returns {kind: [[u0, v0, u1, v1], ...]} in the record's pixels."""
     scene, dg = context.scene, context.evaluated_depsgraph_get()
     eye, out, cos_a = np.array(cam["C"]), {"crease": [], "contour": [], "border": []}, math.cos(math.radians(angle))
+    corners = np.array([obj.matrix_world @ Vector(corner) for obj in objects for corner in obj.evaluated_get(dg).bound_box]).reshape(-1, 3)
+    short = HIDE * float(np.linalg.norm(np.ptp(corners, axis=0))) if len(corners) else 0.0
     for obj in objects:
         ev = obj.evaluated_get(dg)
         me = ev.to_mesh()
@@ -139,7 +146,7 @@ def built_edges(context, cam, objects, angle):
             for t in (0.2, 0.5, 0.8):
                 p = a + t * (b - a)
                 d = float(np.linalg.norm(p - eye))
-                clear += not scene.ray_cast(dg, Vector(eye), Vector((p - eye) / d), distance=d - 0.03)[0]
+                clear += not scene.ray_cast(dg, Vector(eye), Vector((p - eye) / d), distance=d - short)[0]
             if clear >= 2:
                 (u0, v0), (u1, v1) = core.project(cam, [a, b])
                 out["contour" if contour[k] else "crease" if crease[k] else "border"].append([float(u0), float(v0), float(u1), float(v1)])

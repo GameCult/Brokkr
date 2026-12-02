@@ -5,9 +5,14 @@ core.crease_run against Blender's own subdivision.
                is where core.crease_run says (the numbers printed as BUILT are test_reference.py's fixture)
   lift_pair    a crease of a turned frame and its mirror image, drawn by Blender's own projection through a known
                camera, lifted back; again with the lines in an image's pixels through `box`; the curve it draws
-  flow_score   a box and, beside it, a folded sheet seen from behind: the box's front edge scores 1, its hidden back
-               edge 0, and the sheet's fold 0, since neither of its faces is toward the camera (mutant N5, which
-               counts such creases, reads 1 and four creases)
+  flow_score   a box and, beside it, a folded sheet seen from behind: the box's front edge scores 1, its back edge 0
+               (it faces away, so it is never read), and the sheet's fold 0, since neither of its faces is toward
+               the camera (mutant N5, which counts such creases, reads 1 and four creases). Then the box alone at
+               scales 0.01, 1 and 100, its front edge seen, and hidden by a strip standing in front of it by
+               0.316% of the box's diagonal (mutants O1, nothing hides; O2, a margin of 0.03 units; O3, HIDE ten
+               times over: each reads the hidden edge as seen. O4, no margin at all, loses seen edges to their
+               own faces here and at the first box. O5, HIDE at 1e-6, passes every check: unclaimed, the margin's
+               floor is the ray's own rounding, which this fixture does not reach)
 
   blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/reference_lift.py -- <out>
 
@@ -16,6 +21,7 @@ without them). <out> is an absolute path: it writes <out>.result.json and exits 
 of the unittest run: it needs Blender.
 """
 import json
+import math
 import os
 import sys
 import tempfile
@@ -160,7 +166,8 @@ try:
     check("a second run updates the one curve: 24 points, one spline", receipt["status"] == "accepted" and [o.name for o in bpy.data.objects if o.type == "CURVE"] == ["Crease"]
           and len(curve.data.splines) == 1 and len(curve.data.splines[0].points) == 24, receipt["message"])
     for fields, said in (({"frame_name": "Nobody"}, "no object is named"), ({"camera_name": "Hull"}, "not a camera"), ({"line_a": "1,2"}, "no length"),
-                         ({"curve_name": "Truth"}, "not a curve"), ({"line_b": "5000,5000 5010,5000"}, "no mirror")):
+                         ({"curve_name": "Truth"}, "not a curve"), ({"line_b": "5000,5000 5010,5000"}, "no mirror"),
+                         ({"line_b": " ".join(traced(truth, world(-1)).split()[:1] * 2 + traced(truth, world(-1)).split()[1:])}, "repeats its first point")):
         receipt, _ = send("brokkr_reference.lift_pair", **{"camera_name": "Truth", "frame_name": "Hull", "line_a": traced(truth, world(1)), "line_b": traced(truth, world(-1)), **fields})
         check(f"lift_pair refuses {next(iter(fields))}: failed, saying '{said}'", receipt["status"] == "failed" and said in receipt["message"], receipt["message"])
 
@@ -191,7 +198,7 @@ try:
           and flow["edges"] == {"crease": 3, "contour": 6, "border": 6} and flow["objects"] == ["Box", "Sheet"] and flow["height"] == HEIGHT, [receipt["message"], flow and flow["edges"]])
     check("the box's front edge and the top's two edges score on 1, run 1", flow and flow["lines"]["front"]["on"] == 1.0 and flow["lines"]["front"]["run"] == 1.0
           and flow["lines"]["top"]["on"] > 0.95, flow and flow["lines"])
-    check("the box's hidden back edge scores on 0", flow and flow["lines"]["back"] == {"on": 0.0, "off": 5.0, "run": 0.0}, flow and flow["lines"]["back"])
+    check("the box's back edge, both its faces turned away, is not read: on 0", flow and flow["lines"]["back"] == {"on": 0.0, "off": 5.0, "run": 0.0}, flow and flow["lines"]["back"])
     check("the sheet's fold, both faces turned away, scores on 0 (N5 reads 1)", flow and flow["lines"]["fold"]["on"] == 0.0, flow and flow["lines"]["fold"])
     receipt, only = send("brokkr_reference.flow_score", camera_name="Truth", lines=lines, objects="Box", box=box, height=600)
     check("objects names the meshes read: the box alone has no border; lines in the frame's pixels miss a box twice its size",
@@ -199,6 +206,39 @@ try:
     for fields, said in (({"objects": "Nobody"}, "not a mesh object"), ({"objects": "Truth"}, "not a mesh object"), ({"lines": "1,2 3,4"}, "no tag"), ({"camera_name": "Box"}, "not a camera")):
         receipt, _ = send("brokkr_reference.flow_score", **{"camera_name": "Truth", "lines": lines, **fields})
         check(f"flow_score refuses {next(iter(fields))}: failed, saying '{said}'", receipt["status"] == "failed" and said in receipt["message"], receipt["message"])
+
+    # --- flow_score: an edge the camera would see, hidden by a nearer surface, at three scales ------------------------
+    for s in (0.01, 1.0, 100.0):
+        for obj in [o for o in bpy.data.objects if o.type in ("MESH", "CURVE")]:
+            bpy.data.objects.remove(obj)
+        scaled = bpy.data.objects.new(f"Scaled {s:g}", bpy.data.cameras.new(f"Scaled {s:g}"))
+        scene.collection.objects.link(scaled)
+        scaled.data.lens, scaled.data.sensor_width, scaled.data.sensor_fit, scaled.data.clip_start, scaled.data.clip_end = 50.0, 36.0, "HORIZONTAL", 0.01 * s, 1000.0 * s
+        scaled.matrix_world = Matrix.Translation(truth.matrix_world.translation * s) @ truth.matrix_world.to_3x3().to_4x4()
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=2.0 * s, matrix=Matrix.Translation((0.0, 0.0, s)))
+        mesh = bpy.data.meshes.new("Box")
+        bm.to_mesh(mesh)
+        bm.free()
+        scene.collection.objects.link(bpy.data.objects.new("Box", mesh))
+        bpy.context.view_layer.update()
+        edge = np.array([(-1.0, -1.0, 0.0), (-1.0, -1.0, 2.0)]) * s
+        line = f"front: {traced(scaled, edge)}"
+        receipt, bare = send("brokkr_reference.flow_score", camera_name=scaled.name, lines=line, objects="Box")
+        # a strip standing along the edge, toward the camera from it: every sight line to the edge meets it `gap` before the edge
+        toward = np.array(scaled.matrix_world.translation) - edge.mean(0)
+        toward /= np.linalg.norm(toward)
+        level = np.array([toward[0], toward[1], 0.0]) / np.hypot(toward[0], toward[1])
+        side = np.cross([0.0, 0.0, 1.0], level)
+        gap = 3.16e-3 * 2.0 * s * math.sqrt(3.0)  # of the box's diagonal: the geometric mean of the shipped HIDE, 1e-3, and one ten times it (mutant O3), 3.16 from each
+        at = edge.mean(0) + level * gap * float(toward @ level)
+        mesh_object("Wall", [tuple(at + side * a * 0.2 * s + np.array([0.0, 0.0, b * 1.5 * s])) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [(0, 1, 2, 3)])
+        bpy.context.view_layer.update()
+        receipt2, walled = send("brokkr_reference.flow_score", camera_name=scaled.name, lines=line, objects="Box")
+        check(f"at scale {s:g} the box's front edge is a crease the camera sees (on 1); a strip 0.316% of the box's diagonal in front of it hides it (on 0, one crease fewer): O1 (nothing hides), "
+              "O2 (the ray stops 0.03 units short) and O3 (ten times HIDE) read on 1",
+              receipt["status"] == "accepted" and receipt2["status"] == "accepted" and bare["lines"]["front"]["on"] == 1.0 and bare["edges"]["crease"] == 3
+              and walled["lines"]["front"]["on"] == 0.0 and walled["edges"]["crease"] == 2, [bare and bare["lines"], bare and bare["edges"], walled and walled["lines"], walled and walled["edges"], gap])
 except Exception:  # noqa: BLE001  whatever it was, it is a failed check with a name, printed and written, not a missing result file
     check(f"no uncaught error after: {R['checks'][-1]['name'] if R['checks'] else 'the start'}", False, traceback.format_exc().splitlines()[-6:])
 

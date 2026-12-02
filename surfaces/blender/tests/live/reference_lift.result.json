@@ -80,6 +80,11 @@
    "detail": "Error: 24 of 24 points of line A have no mirror on line B: the lines are not a mirrored pair in this frame through this camera."
   },
   {
+   "name": "lift_pair refuses line_b: failed, saying 'repeats its first point'",
+   "ok": true,
+   "detail": "Error: a line to run on past its ends repeats its first point, so that end has no direction (line b of a pair is run on): drop the repeated point"
+  },
+  {
    "name": "fixture: both of the sheet's faces look away from the camera, and their fold is 90 degrees or so",
    "ok": true,
    "detail": [
@@ -134,7 +139,7 @@
    }
   },
   {
-   "name": "the box's hidden back edge scores on 0",
+   "name": "the box's back edge, both its faces turned away, is not read: on 0",
    "ok": true,
    "detail": {
     "on": 0.0,
@@ -210,6 +215,99 @@
    "name": "flow_score refuses camera_name: failed, saying 'not a camera'",
    "ok": true,
    "detail": "Error: 'Box' is not a camera object."
+  },
+  {
+   "name": "at scale 0.01 the box's front edge is a crease the camera sees (on 1); a strip 0.316% of the box's diagonal in front of it hides it (on 0, one crease fewer): O1 (nothing hides), O2 (the ray stops 0.03 units short) and O3 (ten times HIDE) read on 1",
+   "ok": true,
+   "detail": [
+    {
+     "front": {
+      "on": 1.0,
+      "off": 0.0,
+      "run": 1.0
+     }
+    },
+    {
+     "crease": 3,
+     "contour": 6,
+     "border": 0
+    },
+    {
+     "front": {
+      "on": 0.0,
+      "off": 5.0,
+      "run": 0.0
+     }
+    },
+    {
+     "crease": 2,
+     "contour": 6,
+     "border": 0
+    },
+    0.00010946561103835305
+   ]
+  },
+  {
+   "name": "at scale 1 the box's front edge is a crease the camera sees (on 1); a strip 0.316% of the box's diagonal in front of it hides it (on 0, one crease fewer): O1 (nothing hides), O2 (the ray stops 0.03 units short) and O3 (ten times HIDE) read on 1",
+   "ok": true,
+   "detail": [
+    {
+     "front": {
+      "on": 1.0,
+      "off": 0.0,
+      "run": 1.0
+     }
+    },
+    {
+     "crease": 3,
+     "contour": 6,
+     "border": 0
+    },
+    {
+     "front": {
+      "on": 0.0,
+      "off": 5.0,
+      "run": 0.0
+     }
+    },
+    {
+     "crease": 2,
+     "contour": 6,
+     "border": 0
+    },
+    0.010946561103835304
+   ]
+  },
+  {
+   "name": "at scale 100 the box's front edge is a crease the camera sees (on 1); a strip 0.316% of the box's diagonal in front of it hides it (on 0, one crease fewer): O1 (nothing hides), O2 (the ray stops 0.03 units short) and O3 (ten times HIDE) read on 1",
+   "ok": true,
+   "detail": [
+    {
+     "front": {
+      "on": 1.0,
+      "off": 0.0,
+      "run": 1.0
+     }
+    },
+    {
+     "crease": 3,
+     "contour": 6,
+     "border": 0
+    },
+    {
+     "front": {
+      "on": 0.0,
+      "off": 5.0,
+      "run": 0.0
+     }
+    },
+    {
+     "crease": 2,
+     "contour": 6,
+     "border": 0
+    },
+    1.0946561103835304
+   ]
   }
  ],
  "hostErrors": [],

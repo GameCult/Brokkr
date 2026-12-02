@@ -63,7 +63,7 @@ proportion. It does not make it the scene's active camera and does not touch `re
 render through it at 100% is then the image's pixel less the box's corner, times `width` over the box's width
 (`core.in_frame`; the frame's height is a whole number of pixels, so it can stand half a pixel off the box's).
 
-The report is the camera record: `C`, `R`, `f`, `c`, `box`, `lens`, `lens_band`, `lens_at_bound`, `rms`, `median`
+The report is the camera record: `C`, `R`, `f`, `c`, `box`, `lens`, `lens_band`, `lens_at_bound`, `lens_determined`, `planarity`, `plane`, `rms`, `median`
 and `worst` (`[name, pixels]`), `left_out` (the leave-one-out rms), `model`, `tried` (each model's `rms`,
 `left_out` and `lens`), `azimuth`, `elevation` and `distance` (where the camera stands round the points' middle),
 `roll`, `twist`, and `residuals` (`{name: [du, dv]}`, to a hundredth of a pixel in a receipt); plus `camera` (the
@@ -72,18 +72,33 @@ object's name or null) and, when a camera was stood, `blender` (what `core.blend
 Refusals name their cause: fewer than six shared names, a point that is not finite numbers, a name given twice, a
 box of no width or height, a lens outside 4 to 4000 mm. Marks that cannot decide a camera are refused before any
 solve: fewer than six different world points or six different pixels among the shared names (the message names two
-that share one), pixels all on one line, world points all on one line, world points all in one plane with the
-model `free`, and world points all in one plane seen exactly square-on with no `lens` held. These are exact cases,
-to a billionth of the marks' extent (`core.EXACT`); points nearly in a line or a plane are solved, and the band
-says what they leave open. A report never holds a number that is not finite.
+that share one), pixels all on one line, world points all on one line, and world points all in one plane with the
+model `free`. These are exact cases, to a billionth of the marks' extent (`core.EXACT`); points nearly in a line or
+a plane are solved, and `lens_determined` and the band say what they leave open. A report never holds a number
+that is not finite.
 
-World points all in one plane (a deck, a wall, a flat sheet of marks) are solved, and `plane` in the report is then
-the degrees between the line of sight and square-on to that plane (it is null otherwise). A plane may not decide
-the lens. Seen obliquely it does, by its foreshortening: at 20 to 70 degrees off square-on with a pixel of marking
-noise a 50 mm view came back at 48.7 to 49.9 mm. The nearer square-on, the less: at 10 degrees the band was 42 to
-51 mm, and within a pixel's noise of square-on every lens fits, the band is 4 to 4000 and the headline lens sits at
-an end of it. Read `plane` and the band together, and hold `lens` when the view is near square-on. A plane never
-decides the centre, so `auto` tries `upright` and `rolled` only.
+`planarity` is how flat the marked world points are: their least extent over their greatest, 0 for a plane, 0.3
+for points spread through a box. World points all in one plane (a deck, a wall, a flat sheet of marks) are solved,
+and `plane` is then the degrees between the line of sight and square-on to that plane (it is null otherwise). A
+plane never decides the centre, so `auto` tries `upright` and `rolled` only.
+
+Flat marks may not decide the lens, and `lens_determined` says whether these did. Seen obliquely a plane does, by
+its foreshortening. Seen square-on it does not: every lens draws it the same from its own distance, and a small
+tilt of the plane seen through a long lens draws what a short lens draws square-on, so the marks' error picks the
+headline lens. Measured on a plane of thirteen marks through a 50 mm lens, each mark a pixel off, six seeds a tilt:
+
+| degrees off square-on | headline lens, mm | band, mm | `lens_determined` |
+| --- | --- | --- | --- |
+| 0 | 4 to 4000 | 4 to 4000 | false, all six |
+| 3 | 4 to 90 | 4 to 4000 (one 45 to 134) | false, all six |
+| 6 | 42 to 62 | from 13 to 84, one 4 to 4000 | false, all six |
+| 9 | 46 to 57 | from 35 to 69 | true in five |
+| 15 | 48 to 53 | from 44 to 59 | true, all six |
+| 30 | 49 to 51 | from 45 to 57 | true, all six |
+
+The band held 50 mm in all 36. With marks 3 px off, one band of nine at 5 degrees did not (68 to 152, not
+determined). When `lens_determined` is false, do not read `lens` as the lens: hold `lens` from another view, or mark
+a point off the plane.
 
 ## How far to trust the lens
 
@@ -94,13 +109,21 @@ and focal length trade against each other (a dolly zoom) and the picture barely 
 - The focal length is held inside 4 to 4000 mm. Without a bound the solve ran the focal length to overflow on long
   views; past 4000 mm a view is orthographic to any marking. `lens_at_bound` is `"long"` or `"short"` when the
   answer sits at an end: read that as "at least this long", not as a lens.
-- `lens_band` is `[low, high]`: the lenses that, held and refitted, come within 1.1 times the best rms, walked out
-  from the best in steps of a tenth in log f until one misses or the bound is reached. It is an **equal-error
-  band, not a confidence interval**: it says which lenses the marks cannot tell apart, not where the true lens
-  lies, and on a probe one such band excluded the true lens. A band that ends at 4000 was stopped by the bound.
-  The walk's step is the band's resolution: each end is the last step that still fitted, so the true end lies up
-  to one step (about 10%) further out, and a band of `[x, x]` means the first step each way already missed, that
-  is, a band narrower than one 10% step each way, not a lens known exactly.
+- `lens_band` is `[low, high]`, walked out from the best lens in steps of a tenth in log f (about 10%) to the first
+  lens each way that, held and refitted, misses 1.1 times the best rms. Every lens outside the band misses; each
+  end is the first step that did, so the lenses that fit end somewhere in the step before it, and a band is never
+  narrower than a step each way. The rms the walk is judged against is never taken under 1 pixel (`core.FINE`):
+  marks placed truer than a hand places them fit every lens of a flat view to a millionth of a pixel, and one of
+  those would be called best. It is an **equal-error band, not a confidence interval**: it says which lenses the
+  marks cannot tell apart, and on probes a few such bands excluded the true lens. A band that ends at 4000 or at 4
+  was stopped by the bound.
+- For flat marks (`planarity` under 0.1, `core.PLANAR`) a band that reaches one end of the range is reported as
+  the whole range, 4 to 4000. What closes the other end of such a band is a tilt of the plane traded against the
+  lens, and the marks' error sets that either way: a square-on plane's band read 309 to 4000 mm on one seed with
+  the true lens at 50. This gives up the one-sided reading ("at least 300 mm") for flat marks; marks with depth
+  keep it.
+- `lens_determined` is true when the band lies inside 4 to 4000 mm and spans no more than 1.5 times
+  (`core.DECIDED`), false otherwise, and null when `lens` was held.
 - There is no prior. Where the data cannot decide, the answer is a wide band rather than a plausible-looking 50 mm.
 - Hold `lens` only when views must agree: two views of one subject solved alone may each sit anywhere in their
   bands, and a fit rendered from elsewhere than the reference view depends on the lens the band does not fix.
@@ -141,8 +164,12 @@ fit. The curve is for the eye; the report is the truth.
 
 Every lifted point draws back onto both traced lines exactly, so the drawing cannot tell two crossings apart. Where
 a line folds back, the crease can: an ambiguous point takes the crossing whose lift stands nearest where its two
-lifted neighbours run on to, the points with one crossing first. A high `ambiguous` count says a line is jagged or
-folded and deserves a look.
+lifted neighbours run on to, the points with one crossing first, along the line and then back along it. A high
+`ambiguous` count says a line is jagged or folded and deserves a look: the rule is a heuristic. On 189 strokes of
+`line_b` doubled back beside themselves (a tenth to nine tenths of the crease, three views) it lifted 174 exactly
+and 15 off by 1 to 10% of the crease's length, all 15 on the view 10 degrees above the crease, each with 9 to 20
+ambiguous points and no other sign. A line whose first or last point is given twice is refused: that end of
+`line_b` has no direction to run on in.
 
 `cage` is the column of cage points whose hard crease, as Blender's Subdivision modifier builds it at one level,
 passes through the lifted crease at the cage's own points (`core.cage_through`, `core.crease_run`). The built
@@ -183,8 +210,10 @@ The report: `lines` (`{tag: {on, off, run}}`), `edges` (the count of seen edges 
 direction; `off` the mean distance to such an edge in % of the height, capped at 5; `run` the longest unbroken
 share that is on. The edges themselves are not returned and not kept: they are computed on each call.
 
-The hiding test stops 0.03 scene units short of each point, a tolerance sized for builds metres across; on a
-subject one unit long it is 3% of the subject. The action writes nothing to the scene (its row says `changesScene`
+The hiding test's sight line stops short of each point by a thousandth of the diagonal of the meshes read
+(`HIDE`), so that the edge's own faces do not hide it; a surface nearer an edge than that does not hide it either.
+It is the same share at any scale: a strip 0.3% of a box's diagonal in front of an edge hides it at scales 0.01,
+1 and 100. The action writes nothing to the scene (its row says `changesScene`
 because the operator base pushes an undo step).
 
 ## What it cannot do
