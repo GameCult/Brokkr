@@ -495,24 +495,51 @@ def kneecap_bisector(rig, angle, r=0.3, cap=(0.62, 0.7), disc=0.18):
 # --- bellows and dust boots --------------------------------------------------------------------------------------
 
 @mech("bellows and dust boots", "spectre_hip", -18.0, 28.0, rom=(0, 6), concept=(6.0, 18.0, 4.0), spacing=2.6, sheet="SPECTRE")
-def bellows_hip(rig, angle, r=0.28, pleats=7, reach=0.32):
+def bellows_hip(rig, angle, r=0.28, pleats=7, reach=0.32, stand_in=True):
     """SPECTRE, the hip of the hero view (and PALADIN's, CHIMERA's): a black pleated boot between the pelvis and
     the head of the thigh. Under it is a plain fore-and-aft pin that lets the leg splay; the boot's pleats close
-    on the inside of the splay and open on the outside, and its two end rings are clamped with bands."""
+    on the inside of the splay and open on the outside, and its two end rings are clamped with bands.
+    `stand_in=False` leaves out the pelvis block and the thigh's head and plate, for a mech that builds its own:
+    the two clamp rings, the pin and its knuckles, and the boot."""
     pelvis, thigh = rig.root, rig.link("thigh", axis=Y, angle=angle)
-    pelvis.box("olive", (-reach - 0.4, 0, 0.1), (0.7, 0.9, 0.8), 0.1)
+    if stand_in:
+        pelvis.box("olive", (-reach - 0.4, 0, 0.1), (0.7, 0.9, 0.8), 0.1)
     pelvis.cyl("gunmetal", (-reach - 0.02, 0, 0), r + 0.05, 0.08)
     pelvis.box("gunmetal", (-0.15, 0, 0), (0.34, 0.2, 0.16), tag="trim")
     thigh.cyl("steel", (0, 0, 0), 0.06, 0.3, Y, 16, tag="trim")
     thigh.box("gunmetal", (0.18, 0, 0), (0.36, 0.3, 0.3), tag="trim")
     thigh.cyl("gunmetal", (reach + 0.02, 0, 0), r + 0.05, 0.08)
-    thigh.box("gunmetal", (reach + 0.3, 0, -0.1), (0.5, 0.5, 0.6))
-    thigh.hull("olive", [(reach + 0.1, 0.34, 0.3), (reach + 0.1, -0.34, 0.3), (reach + 0.62, 0.3, 0.2), (reach + 0.62, -0.3, 0.2), (reach + 0.66, 0.36, -1.0), (reach + 0.66, -0.36, -1.0),
-                           (reach + 0.2, 0.42, -1.0), (reach + 0.2, -0.42, -1.0), (reach + 0.1, 0.4, -0.3), (reach + 0.1, -0.4, -0.3)])
+    if stand_in:
+        thigh.box("gunmetal", (reach + 0.3, 0, -0.1), (0.5, 0.5, 0.6))
+        thigh.hull("olive", [(reach + 0.1, 0.34, 0.3), (reach + 0.1, -0.34, 0.3), (reach + 0.62, 0.3, 0.2), (reach + 0.62, -0.3, 0.2), (reach + 0.66, 0.36, -1.0), (reach + 0.66, -0.36, -1.0),
+                               (reach + 0.2, 0.42, -1.0), (reach + 0.2, -0.42, -1.0), (reach + 0.1, 0.4, -0.3), (reach + 0.1, -0.4, -0.3)])
     end = pelvis.see(thigh, (reach, 0, 0))
     out = pelvis.see(thigh, (reach + 1, 0, 0)) - end
     J.boot(pelvis, "rubber", (-reach, 0, 0), X, end, out, r, r, pleats, 0.2, ref=Y)
     rig.note(f"{pleats} pleats at every angle; splay pin fore-and-aft under the boot")
+
+
+@mech("ram-driven hinges", "spectre_leg", -30.0, 25.0, rom=(90, 4), concept=(0.0, 60.0, 4.0), spacing=2.4, sheet="SPECTRE")
+def heel_rams_ankle(rig, angle, r=0.2, span=0.36, bore=0.045, twin=0.3, shank=1.5, stand_in=True):
+    """SPECTRE, LEG ASSEMBLY (hydraulic actuators) and the hero's near leg: the shank's foot is a fork over a drum
+    on the foot, a bolted disc cap on each cheek, and behind the shank two rams side by side, `twin` apart, from
+    clevises high on the shank's back down to a heel horn on the foot: the bright rods the hero shows beside the
+    shin. The rig's z runs up the shank, y forward; `angle` is the foot's. `stand_in=False` leaves out the shank
+    and foot stubs (a mech builds its own) and keeps the drum, caps, rams, clevises and the heel horn."""
+    shin, foot = rig.root, rig.link("foot", angle=angle)
+    if stand_in:
+        limb(shin, 0.35, shank, 0.24, 0.28, sides=0.0)
+        foot.box("olive", (0, 0.2, -0.3), (span + 0.2, 0.9, 0.22), 0.05)
+    outline = [(1.15 * r * math.cos(math.radians(a)), 1.15 * r * math.sin(math.radians(a))) for a in range(180, 361, 15)] + [(0.8 * r, 0.42), (-0.8 * r, 0.42)]
+    for s in (-1, 1):
+        shin.xplate("gunmetal", outline, s * span / 2, s * (span / 2 + 0.06))
+        shin.cap("machine", (s * (span / 2 + 0.06), 0, 0), 0.95 * r, X * s, bolts=8)
+    foot.cyl("machine", (0, 0, 0), r, span - 0.03)
+    foot.box("gunmetal", (0, -0.2, -0.16), (twin + 0.16, 0.5, 0.14), tag="trim")       # the heel horn
+    seats_a = ramfit.grid((0, -0.34, 0.75 * shank), (0, -0.22, 0.95 * shank), (1, 2, 4))
+    seats_b = ramfit.grid((0, -0.46, -0.16), (0, -0.34, -0.06), (1, 2, 2))
+    rig.drive("ankle", foot, seats_a, seats_b, bore, [("box", (-0.12, -0.14, 0.3), (0.12, 0.14, shank))], [hub(r, span)], twin=twin, toward_a=Y, toward_b=Y)
+    rig.note("twin rams behind the shank to a heel horn")
 
 
 @mech("bellows and dust boots", "chimera_pelvis", -14.0, 24.0, rom=(90, 6), concept=(4.0, 150.0, 6.0), spacing=2.6, sheet="CHIMERA")

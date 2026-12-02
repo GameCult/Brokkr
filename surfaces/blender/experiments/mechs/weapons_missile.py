@@ -74,6 +74,17 @@ def paladin_battery(b, size="M", cols=None, rows=None, cover=None, elevation=12.
     return H.mount(b, size, BELOW(-0.15, -0.5 * h - 0.72), 0.32, muzzle=P @ Y(0.85))
 
 
+def spectre_pod_face(cols, rows, p=0.3):
+    """SPECTRE's shoulder pod in section: (face, mouth, w, h). `face` is the housing's six-sided outline and `mouth`
+    the rack's opening in it, (x, z) points at size M with +x outboard; w, h are the mouth's size. The rack draws
+    its housing from it, and a mech draws the pod behind the rack and the pod without one from the same outline."""
+    w, h = cols * p + 0.06, rows * p + 0.06
+    # every margin between the face's outline and the mouth is a length, not a share: a share made a sliver facet on the 4 x 5 grid, which folds at any wall
+    mouth = [(-0.5 * w, -0.5 * h + 0.25 * w), (-0.5 * w, 0.5 * h), (0.5 * w, 0.5 * h), (0.5 * w, 0.0), (0.5 * w, -0.5 * h), (-0.5 * w + 0.25 * w, -0.5 * h)]
+    face = [(-0.5 * w - 0.42, -0.15 * h), (-0.5 * w - 0.16, 0.5 * h + 0.35), (0.5 * w + 0.25, 0.5 * h + 0.35), (0.5 * w + 0.4, 0.1 * h), (0.5 * w + 0.3, -0.5 * h - 0.35), (-0.5 * w - 0.14, -0.5 * h - 0.35)]
+    return face, mouth, w, h
+
+
 @weapon("Launcher", "SPECTRE, RIGHT SHOULDER (recessed missile installation, 12 x multi-role missiles)", "31.webp", (415, 722, 610, 925), view=(-24, 2, 0.84), sweeps=GRIDS)
 def spectre_recessed_rack(b, size="M", cols=None, rows=None):
     """SPECTRE, RIGHT SHOULDER inset. A faceted shoulder housing, one brokkr_kitbash.shell sleeve lofted round the
@@ -83,11 +94,8 @@ def spectre_recessed_rack(b, size="M", cols=None, rows=None):
     H.begin(b, size)
     cols, rows = cols or pick(size, 2, 3, 4), rows or pick(size, 2, 4, 5)
     p, r = 0.3, 0.125
-    w, h = cols * p + 0.06, rows * p + 0.06
-    ow, oh = w + 0.8, h + 0.7   # every margin between the face's outline and the mouth is a length, not a share: a share made a sliver facet on the 4 x 5 grid, which folds at any wall
-    mouth = [(-0.5 * w, -0.5 * h + 0.25 * w), (-0.5 * w, 0.5 * h), (0.5 * w, 0.5 * h), (0.5 * w, -0.5 * h + 0.0), (0.5 * w, -0.5 * h), (-0.5 * w + 0.25 * w, -0.5 * h)]
-    face = [(-0.5 * w - 0.42, -0.15 * h), (-0.5 * w - 0.16, 0.5 * h + 0.35), (0.5 * w + 0.25, 0.5 * h + 0.35), (0.5 * w + 0.4, 0.1 * h), (0.5 * w + 0.3, -0.5 * h - 0.35), (-0.5 * w - 0.14, -0.5 * h - 0.35)]
-    mouth[3] = (0.5 * w, 0.0)
+    face, mouth, w, h = spectre_pod_face(cols, rows)
+    ow, oh = w + 0.8, h + 0.7
 
     def ring(points, y, grow=1.0):
         return [[x * grow, y, z * grow] for x, z in points]

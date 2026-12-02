@@ -2458,6 +2458,8 @@ class Build:
         for mat, geo in self.geos.items():
             if self.to_host is not None:
                 bmesh.ops.transform(geo.bm, matrix=Matrix(self.to_host), verts=geo.bm.verts[:])
+                if Matrix(self.to_host).to_3x3().determinant() < 0:      # a mirrored to_host: a part drawn for one side built for the other
+                    bmesh.ops.reverse_faces(geo.bm, faces=geo.bm.faces[:])
             tag, mat = mat.split(":")[-1], mat.split(":")[0]           # b["khaki:collar"]: khaki, an object of its own named <part>.collar
             obj = geo.to_object(f"{self.name}.{tag}", mat, self.host, 22.0 if mat in self.ARMOR else 38.0)
             if mat in self.ARMOR and bevel:
