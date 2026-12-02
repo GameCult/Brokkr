@@ -197,7 +197,9 @@ parts.append({
     ],
     "sockets": [S("bottom", "flange", "2*ring_r", [0, 0, 0], "-z", "+y"), S("top", "flange", "2*top_r", [0, 0, "height"], "+z", "+y"),
                 S("left", "flange", "2*side_r", ["-0.5*width", 0, "shoulder*height"], "-x", "+z"), S("right", "flange", "2*side_r", ["0.5*width", 0, "shoulder*height"], "+x", "+z"),
-                S("front", "mount", "min(width,height)", [0, "0.5*depth", "0.5*height"], "+y", "+z"), S("back", "mount", "min(width,height)", [0, "-0.5*depth", "0.5*height"], "-y", "+z")]})
+                S("front", "mount", "min(width,height)", [0, "0.5*depth", "0.5*height"], "+y", "+z"), S("back", "mount", "min(width,height)", [0, "-0.5*depth", "0.5*height"], "-y", "+z"),
+                S("deck_l", "mount", "0.3*width", ["-0.3*width", 0, "height"], "+z", "+y"), S("deck_r", "mount", "0.3*width", ["0.3*width", 0, "height"], "+z", "+y"),
+                S("rear_l", "mount", "0.3*width", ["-0.3*width", "-0.5*depth", "0.14*height"], "-y", "+z"), S("rear_r", "mount", "0.3*width", ["0.3*width", "-0.5*depth", "0.14*height"], "-y", "+z")]})
 
 parts.append({
     "name": "wrist", "doc": "A tongue on a pin (x) at z=0 carrying a bolted flange at z=drop: the end of an arm, for a weapon or a tool.",
@@ -229,6 +231,81 @@ parts.append({
     "params": [P("r", 0.01, 0.5, 0.06)],
     "bevel": "0.04*r",
     "shapes": [{"shape": "lathe", "segments": 32, "smooth": True, "profile": [["1.1*r", 0], ["1.1*r", "0.9*r"], ["r", "1.4*r"], ["0.85*r", "1.4*r"], ["0.85*r", "0.9*r"], [0, "1.05*r"]]}],
+    "sockets": [S("mount", "mount", "2*r", [0, 0, 0], "-z", "+y")]})
+
+parts.append({
+    "name": "talon", "doc": "A walker's foot on an ankle pin (x) at z=0: ankle block and drum, a sole pad, two splayed toes with claws forward (+y), a heel spur, tread bars. The ground is z=drop.",
+    "params": [P("width", 0.1, 2.0, 0.6), P("length", 0.2, 3.0, 1.0), P("drop", 0.1, 1.2, 0.36), P("pin_r", 0.015, 0.2, 0.05)],
+    "bevel": "0.02*width",
+    "shapes": [
+        xtube("1.6*pin_r", "0.6*width", "-0.3*width", 0, 0, 32),
+        box(["0.6*width", "3.4*pin_r", "0.66*drop"], [0, 0, "0.33*drop"]),
+        xtube("0.36*drop", "0.86*width", "-0.43*width", 0, "0.62*drop", 32),
+        box(["0.8*width", "0.5*length", "0.3*drop"], [0, "0.04*length", "0.85*drop"]),
+        {"shape": "box", "size": ["0.34*width", "0.5*length", "0.52*drop"], "rot": [0, 0, 11], "at": ["-0.3*width", "0.4*length", "0.74*drop"]},
+        {"shape": "box", "size": ["0.34*width", "0.5*length", "0.52*drop"], "rot": [0, 0, -11], "at": ["0.3*width", "0.4*length", "0.74*drop"]},
+        {"shape": "box", "size": ["0.26*width", "0.2*length", "0.32*drop"], "rot": [0, 0, 11], "at": ["-0.36*width", "0.72*length", "0.84*drop"]},
+        {"shape": "box", "size": ["0.26*width", "0.2*length", "0.32*drop"], "rot": [0, 0, -11], "at": ["0.36*width", "0.72*length", "0.84*drop"]},
+        rep(2, ["0.6*width", 0, 0], xtube("0.26*drop", "0.36*width", "-0.48*width", "0.15*length", "0.5*drop", 24)),
+        box(["0.3*width", "0.46*length", "0.28*drop"], [0, "-0.36*length", "0.86*drop"]),
+        box(["0.2*width", "0.16*length", "0.18*drop"], [0, "-0.62*length", "0.91*drop"]),
+        rep(4, [0, "0.14*length", 0], box(["0.84*width", "0.05*length", "0.05*drop"], [0, "-0.17*length", "0.995*drop"])),
+    ],
+    "sockets": [S("tongue", "pivot", "2*pin_r", [0, 0, 0], "+x", "+z"),
+                S("instep", "mount", "0.3*width", [0, "0.22*length", "0.7*drop"], "-z", "+y"), S("heel", "mount", "0.3*width", [0, "-0.36*length", "0.72*drop"], "-z", "+y")]})
+
+parts.append({
+    "name": "rack", "doc": "Missile rack: an open box frame of launch tubes, three rows by `cols`, firing along +z. Bolts on by a flange at the back or a seat underneath.",
+    "params": [P("width", 0.2, 3.0, 0.8), P("height", 0.2, 2.0, 0.6), P("depth", 0.2, 3.0, 0.9), P("cols", 2, 10, 4, integer=True), P("ring_r", 0.04, 1.0, 0.15)],
+    "bevel": "0.012*min(width,height)",
+    "shapes": [
+        rep(2, [0, "0.94*height", 0], box(["width", "0.06*height", "depth"], [0, "-0.47*height", "0.5*depth"])),
+        rep(2, ["width-0.06*height", 0, 0], box(["0.06*height", "height", "depth"], ["-0.5*width+0.03*height", 0, "0.5*depth"])),
+        box(["width", "height", "0.08*depth"], [0, 0, "0.04*depth"]),
+        *[rep("cols", ["0.86*width/cols", 0, 0], {"shape": "tube", "r0": "0.4*min(0.86*width/cols,0.29*height)", "r1": "0.4*min(0.86*width/cols,0.29*height)",
+                                                 "inner0": "0.33*min(0.86*width/cols,0.29*height)", "inner1": "0.33*min(0.86*width/cols,0.29*height)", "length": "0.93*depth", "segments": 20, "smooth": True,
+                                                 "at": ["-0.43*width+0.43*width/cols", row, "0.05*depth"]}) for row in ("-0.29*height", 0, "0.29*height")],
+        rep(2, [0, 0, "0.6*depth"], box(["1.03*width", "1.03*height", "0.05*depth"], [0, 0, "0.2*depth"])),
+    ],
+    "sockets": [S("back", "flange", "2*ring_r", [0, 0, 0], "-z", "+y"), S("base", "mount", "0.3*min(width,depth)", [0, "-0.5*height", "0.5*depth"], "-y", "+z"),
+                S("seat", "mount", "0.3*min(width,height)", [0, 0, 0], "-z", "+y")]})
+
+parts.append({
+    "name": "jet", "doc": "Jump-jet nozzle on a wall seat: a base block, a gimbal ring, and a bell canted `cant` degrees down from the seat's normal (toward the seat's -y).",
+    "params": [P("r", 0.05, 0.8, 0.2, "bell exit radius"), P("cant", 0, 70, 40)],
+    "bevel": "0.02*r",
+    "shapes": [
+        box(["1.5*r", "1.5*r", "0.5*r"], [0, 0, "0.25*r"]),
+        {"shape": "lathe", "segments": 32, "smooth": True, "rot": ["cant", 0, 0], "at": [0, 0, "0.5*r"],
+         "profile": [["0.6*r", "-0.2*r"], ["0.6*r", "0.5*r"], ["0.42*r", "0.8*r"], ["r", "2.3*r"], ["0.93*r", "2.3*r"], ["0.34*r", "0.86*r"], ["0.34*r", "0.5*r"]]},
+        {"shape": "lathe", "segments": 32, "smooth": True, "loop": True, "rot": ["cant", 0, 0], "at": [0, 0, "0.5*r"],
+         "profile": [["0.74*r", "1.3*r"], ["0.86*r", "1.3*r"], ["0.86*r", "1.42*r"], ["0.74*r", "1.42*r"]]},
+        rep(2, ["1.1*r", 0, 0], ztube("0.09*r", "1.1*r", "-0.55*r", "0.5*r", "0.3*r", 10)),
+    ],
+    "sockets": [S("mount", "mount", "1.5*r", [0, 0, 0], "-z", "+y")]})
+
+parts.append({
+    "name": "heatsink", "doc": "Heat sink: a base plate carrying `fins` plates across x, two header pipes through them.",
+    "params": [P("width", 0.1, 3.0, 0.6), P("height", 0.1, 2.0, 0.4), P("depth", 0.04, 0.8, 0.16), P("fins", 3, 60, 16, integer=True)],
+    "bevel": "0.004*width",
+    "shapes": [
+        box(["width", "height", "0.15*depth"], [0, 0, "0.075*depth"]),
+        rep("fins", ["width/fins", 0, 0], box(["0.35*width/fins", "0.94*height", "0.9*depth"], ["-0.5*width+0.5*width/fins", 0, "0.55*depth"])),
+        rep(2, [0, "0.5*height", 0], xtube("0.12*depth", "1.06*width", "-0.53*width", "-0.25*height", "0.5*depth", 12)),
+    ],
+    "sockets": [S("back", "mount", "0.5*min(width,height)", [0, 0, 0], "-z", "+y")]})
+
+parts.append({
+    "name": "hatch", "doc": "A round hatch on a seat: rim, dished cover, a hinge block and a pull handle.",
+    "params": [P("r", 0.05, 1.0, 0.25)],
+    "bevel": "0.02*r",
+    "shapes": [
+        {"shape": "lathe", "segments": 40, "smooth": True, "profile": [["r", 0], ["r", "0.12*r"], ["0.86*r", "0.12*r"], ["0.86*r", "0.2*r"], ["0.4*r", "0.26*r"], [0, "0.26*r"]]},
+        box(["0.5*r", "0.2*r", "0.2*r"], [0, "-0.95*r", "0.1*r"]),
+        rep(2, ["0.4*r", 0, 0], ztube("0.03*r", "0.16*r", "-0.2*r", "0.5*r", "0.2*r", 8)),
+        xtube("0.03*r", "0.46*r", "-0.23*r", "0.5*r", "0.36*r", 8),
+        around(8, ztube("0.035*r", "0.04*r", "0.93*r", 0, "0.12*r", 6, False)),
+    ],
     "sockets": [S("mount", "mount", "2*r", [0, 0, 0], "-z", "+y")]})
 
 kit = {"schema": "brokkr.kit.v0", "kit": "mech", "doc": "Mech-scale structure for the armor-shell experiment: girders, yokes, slew rings, rams, lugs, feet, hull frames, guns.",

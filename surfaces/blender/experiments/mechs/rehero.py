@@ -7,6 +7,7 @@ import mechlib as M
 name = os.environ["MECH_NAME"]
 out = Path(os.environ["MECH_OUT"]) / name
 bpy.ops.wm.open_mainfile(filepath=str(out / f"{name}.blend"))
+M.gpu(bpy.context.scene)
 lo, hi = M.bounds()
 radius = (hi - lo).length / 2
 for view in os.environ["MECH_VIEW"].split(";"):
