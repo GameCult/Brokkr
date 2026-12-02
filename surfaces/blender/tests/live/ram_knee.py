@@ -339,8 +339,8 @@ try:
     # and y), geometric mean 1.7: the check asks 2
     within = np.array(fixture["inside"])
 
-    def outside(count=3, rays=None):
-        oracle = Signed(plates, rays=count)
+    def outside(count=None, rays=None):
+        oracle = Signed(plates) if count is None else Signed(plates, rays=count)      # as made: the count is Signed's own
         if rays is not None:
             oracle.rays = [Vector(ray).normalized() for ray in rays]
         return int((oracle("plates", within) >= 0).sum())
