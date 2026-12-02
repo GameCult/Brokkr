@@ -1,0 +1,172 @@
+{
+ "schema": "brokkr.kit.v0",
+ "kit": "frame",
+ "doc": "Chassis structure: sectioned beams, a truss, a portal, a gusset and a wedge, each a section swept along a path. Metres.",
+ "socketTypes": {
+  "mount": {"match": "fits", "doc": "flat seat; size is the free diameter around the socket"},
+  "pivot": {"match": "equal", "doc": "pin joint; size is the pin diameter"}
+ },
+ "parts": [
+  {
+   "name": "beam_i",
+   "doc": "I beam along +z: two flanges across x joined by a web along y.",
+   "params": [
+    {"name": "length", "type": "number", "min": 0.1, "max": 6.0, "default": 1.0, "doc": "end face to end face (z)"},
+    {"name": "w", "type": "number", "min": 0.03, "max": 0.4, "default": 0.08, "doc": "width (x)"},
+    {"name": "h", "type": "number", "min": 0.03, "max": 0.4, "default": 0.12, "doc": "height (y)"},
+    {"name": "t", "type": "number", "min": 0.003, "max": 0.05, "default": 0.01, "doc": "wall thickness; held under 0.45 of the smaller of w and h"}
+   ],
+   "shapes": [
+    {"shape": "extrude", "section": "I", "w": "w", "h": "h", "t": "min(t,0.45*min(w,h))", "path": [[0, 0, 0], [0, 0, "length"]], "up": [0, 1, 0]}
+   ],
+   "sockets": [
+    {"name": "end_a", "type": "mount", "size": "min(w,h)", "at": [0, 0, 0], "z": "-z", "y": "+y"},
+    {"name": "end_b", "type": "mount", "size": "min(w,h)", "at": [0, 0, "length"], "z": "+z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "channel",
+   "doc": "Channel (C section) along +z: the web on -x, the flanges opening toward +x. Its end sockets sit on the web.",
+   "params": [
+    {"name": "length", "type": "number", "min": 0.1, "max": 6.0, "default": 1.0, "doc": "end face to end face (z)"},
+    {"name": "w", "type": "number", "min": 0.03, "max": 0.4, "default": 0.08, "doc": "width (x)"},
+    {"name": "h", "type": "number", "min": 0.03, "max": 0.4, "default": 0.12, "doc": "height (y)"},
+    {"name": "t", "type": "number", "min": 0.003, "max": 0.05, "default": 0.01, "doc": "wall thickness; held under 0.45 of the smaller of w and h"}
+   ],
+   "shapes": [
+    {"shape": "extrude", "section": "C", "w": "w", "h": "h", "t": "min(t,0.45*min(w,h))", "path": [[0, 0, 0], [0, 0, "length"]], "up": [0, 1, 0]}
+   ],
+   "sockets": [
+    {"name": "end_a", "type": "mount", "size": "min(w,h)", "at": ["min(t,0.45*min(w,h))/2-w/2", 0, 0], "z": "-z", "y": "+y"},
+    {"name": "end_b", "type": "mount", "size": "min(w,h)", "at": ["min(t,0.45*min(w,h))/2-w/2", 0, "length"], "z": "+z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "tee",
+   "doc": "Tee along +z: the flange across x at +y, the stem down the middle.",
+   "params": [
+    {"name": "length", "type": "number", "min": 0.1, "max": 6.0, "default": 1.0, "doc": "end face to end face (z)"},
+    {"name": "w", "type": "number", "min": 0.03, "max": 0.4, "default": 0.08, "doc": "width (x)"},
+    {"name": "h", "type": "number", "min": 0.03, "max": 0.4, "default": 0.12, "doc": "height (y)"},
+    {"name": "t", "type": "number", "min": 0.003, "max": 0.05, "default": 0.01, "doc": "wall thickness; held under 0.45 of the smaller of w and h"}
+   ],
+   "shapes": [
+    {"shape": "extrude", "section": "T", "w": "w", "h": "h", "t": "min(t,0.45*min(w,h))", "path": [[0, 0, 0], [0, 0, "length"]], "up": [0, 1, 0]}
+   ],
+   "sockets": [
+    {"name": "end_a", "type": "mount", "size": "min(w,h)", "at": [0, 0, 0], "z": "-z", "y": "+y"},
+    {"name": "end_b", "type": "mount", "size": "min(w,h)", "at": [0, 0, "length"], "z": "+z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "angle",
+   "doc": "Angle (L section) along +z: one leg along x at -y, one along y at -x. Its end sockets sit on the upright leg.",
+   "params": [
+    {"name": "length", "type": "number", "min": 0.1, "max": 6.0, "default": 1.0, "doc": "end face to end face (z)"},
+    {"name": "w", "type": "number", "min": 0.03, "max": 0.4, "default": 0.08, "doc": "width (x)"},
+    {"name": "h", "type": "number", "min": 0.03, "max": 0.4, "default": 0.12, "doc": "height (y)"},
+    {"name": "t", "type": "number", "min": 0.003, "max": 0.05, "default": 0.01, "doc": "wall thickness; held under 0.45 of the smaller of w and h"}
+   ],
+   "shapes": [
+    {"shape": "extrude", "section": "L", "w": "w", "h": "h", "t": "min(t,0.45*min(w,h))", "path": [[0, 0, 0], [0, 0, "length"]], "up": [0, 1, 0]}
+   ],
+   "sockets": [
+    {"name": "end_a", "type": "mount", "size": "min(w,h)", "at": ["min(t,0.45*min(w,h))/2-w/2", 0, 0], "z": "-z", "y": "+y"},
+    {"name": "end_b", "type": "mount", "size": "min(w,h)", "at": ["min(t,0.45*min(w,h))/2-w/2", 0, "length"], "z": "+z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "box_beam",
+   "doc": "Solid rectangular bar along +z.",
+   "params": [
+    {"name": "length", "type": "number", "min": 0.1, "max": 6.0, "default": 1.0, "doc": "end face to end face (z)"},
+    {"name": "w", "type": "number", "min": 0.03, "max": 0.4, "default": 0.08, "doc": "width (x)"},
+    {"name": "h", "type": "number", "min": 0.03, "max": 0.4, "default": 0.12, "doc": "height (y)"}
+   ],
+   "shapes": [
+    {"shape": "extrude", "section": "box", "w": "w", "h": "h", "t": "w", "path": [[0, 0, 0], [0, 0, "length"]], "up": [0, 1, 0]}
+   ],
+   "sockets": [
+    {"name": "end_a", "type": "mount", "size": "min(w,h)", "at": [0, 0, 0], "z": "-z", "y": "+y"},
+    {"name": "end_b", "type": "mount", "size": "min(w,h)", "at": [0, 0, "length"], "z": "+z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "truss",
+   "doc": "Plane truss along +x in the xz plane: two square chords at z 0 and z height, a vertical at every bay and one diagonal per bay, rising then falling. Bays come in pairs.",
+   "params": [
+    {"name": "length", "type": "number", "min": 0.5, "max": 8.0, "default": 2.0, "doc": "first vertical's axis to the last's (x)"},
+    {"name": "height", "type": "number", "min": 0.1, "max": 1.5, "default": 0.3, "doc": "chord axis to chord axis (z)"},
+    {"name": "pairs", "type": "integer", "min": 1, "max": 16, "default": 4, "doc": "pairs of bays: a rising diagonal and a falling one"},
+    {"name": "chord", "type": "number", "min": 0.02, "max": 0.15, "default": 0.05, "doc": "side of the square chords"},
+    {"name": "web", "type": "number", "min": 0.01, "max": 0.1, "default": 0.03, "doc": "side of the square verticals and diagonals"}
+   ],
+   "shapes": [
+    {"shape": "repeat", "count": 2, "step": [0, 0, "height"], "of":
+     {"shape": "extrude", "section": "box", "w": "chord", "h": "chord", "t": "chord", "path": [["-web/2", 0, 0], ["length+web/2", 0, 0]], "up": [0, 0, 1]}},
+    {"shape": "repeat", "count": "2*pairs+1", "step": ["length/(2*pairs)", 0, 0], "of":
+     {"shape": "extrude", "section": "box", "w": "web", "h": "web", "t": "web", "path": [[0, 0, 0], [0, 0, "height"]], "up": [0, 1, 0]}},
+    {"shape": "repeat", "count": "pairs", "step": ["length/pairs", 0, 0], "of":
+     {"shape": "extrude", "section": "box", "w": "web", "h": "web", "t": "web", "path": [[0, 0, 0], ["length/(2*pairs)", 0, "height"]], "up": [0, 1, 0]}},
+    {"shape": "repeat", "count": "pairs", "step": ["length/pairs", 0, 0], "of":
+     {"shape": "extrude", "section": "box", "w": "web", "h": "web", "t": "web", "path": [["length/(2*pairs)", 0, "height"], ["length/pairs", 0, 0]], "up": [0, 1, 0]}}
+   ],
+   "sockets": [
+    {"name": "end_a", "type": "mount", "size": "height", "at": ["-web/2", 0, "height/2"], "z": "-x", "y": "+z"},
+    {"name": "end_b", "type": "mount", "size": "height", "at": ["length+web/2", 0, "height/2"], "z": "+x", "y": "+z"}
+   ]
+  },
+  {
+   "name": "portal",
+   "doc": "Portal frame in the xz plane: one I section up a leg, across and down the other, mitred at both corners. Its flanges face +y and -y.",
+   "params": [
+    {"name": "width", "type": "number", "min": 0.5, "max": 4.0, "default": 1.2, "doc": "leg axis to leg axis (x)"},
+    {"name": "height", "type": "number", "min": 0.4, "max": 3.0, "default": 0.9, "doc": "feet to the beam's axis (z)"},
+    {"name": "w", "type": "number", "min": 0.04, "max": 0.3, "default": 0.1, "doc": "section width, in the frame's plane"},
+    {"name": "h", "type": "number", "min": 0.04, "max": 0.3, "default": 0.1, "doc": "section height (y)"},
+    {"name": "t", "type": "number", "min": 0.004, "max": 0.04, "default": 0.01, "doc": "wall thickness; held under 0.45 of the smaller of w and h"}
+   ],
+   "shapes": [
+    {"shape": "extrude", "section": "I", "w": "w", "h": "h", "t": "min(t,0.45*min(w,h))", "path": [["-width/2", 0, 0], ["-width/2", 0, "height"], ["width/2", 0, "height"], ["width/2", 0, 0]], "up": [0, 1, 0]}
+   ],
+   "sockets": [
+    {"name": "foot_a", "type": "mount", "size": "min(w,h)", "at": ["-width/2", 0, 0], "z": "-z", "y": "+y"},
+    {"name": "foot_b", "type": "mount", "size": "min(w,h)", "at": ["width/2", 0, 0], "z": "-z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "gusset",
+   "doc": "Corner plate: a right triangle with its legs along +x and +y from the origin, each acute tip cut square, thickness along +z.",
+   "params": [
+    {"name": "w", "type": "number", "min": 0.04, "max": 0.5, "default": 0.15, "doc": "leg along x"},
+    {"name": "h", "type": "number", "min": 0.04, "max": 0.5, "default": 0.15, "doc": "leg along y"},
+    {"name": "t", "type": "number", "min": 0.003, "max": 0.05, "default": 0.015, "doc": "flat that cuts each tip; held under 0.45 of the shorter leg"},
+    {"name": "thickness", "type": "number", "min": 0.003, "max": 0.05, "default": 0.01, "doc": "plate thickness (z)"}
+   ],
+   "shapes": [
+    {"shape": "extrude", "section": "gusset", "w": "w", "h": "h", "t": "min(t,0.45*min(w,h))", "path": [[0, 0, 0], [0, 0, "thickness"]], "up": [0, 1, 0], "at": ["w/2", "h/2", 0]}
+   ],
+   "sockets": [
+    {"name": "leg_a", "type": "mount", "size": "thickness", "at": ["w/2", 0, "thickness/2"], "z": "-y", "y": "+z"},
+    {"name": "leg_b", "type": "mount", "size": "thickness", "at": [0, "h/2", "thickness/2"], "z": "-x", "y": "+z"}
+   ]
+  },
+  {
+   "name": "wedge",
+   "doc": "Wedge (a toe cap, a ramp, a chock) along +x: its base on z 0, its tall back at -y, sloping down to a front lip at +y.",
+   "params": [
+    {"name": "length", "type": "number", "min": 0.05, "max": 2.0, "default": 0.3, "doc": "x size"},
+    {"name": "w", "type": "number", "min": 0.05, "max": 1.0, "default": 0.25, "doc": "base, back to front (y)"},
+    {"name": "h", "type": "number", "min": 0.03, "max": 0.5, "default": 0.12, "doc": "back height (z)"},
+    {"name": "t", "type": "number", "min": 0.005, "max": 0.3, "default": 0.03, "doc": "front height; held under 0.9 of h"}
+   ],
+   "shapes": [
+    {"shape": "extrude", "section": "wedge", "w": "w", "h": "h", "t": "min(t,0.9*h)", "path": [[0, 0, 0], ["length", 0, 0]], "up": [0, 0, 1], "at": [0, 0, "h/2"]}
+   ],
+   "sockets": [
+    {"name": "base", "type": "mount", "size": "min(length,w)", "at": ["length/2", 0, 0], "z": "-z", "y": "+y"},
+    {"name": "back", "type": "mount", "size": "min(length,h)", "at": ["length/2", "-w/2", "h/2"], "z": "-y", "y": "+z"}
+   ]
+  }
+ ]
+}

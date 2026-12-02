@@ -237,7 +237,7 @@ class CheckKitTests(unittest.TestCase):
         for name in ("../x", "mechanical.v0", "Mechanical", "", "a/b", "x" * 33, 3):
             with self.assertRaisesRegex(core.KitError, "must be 1 to 32 of"):
                 core.load_kit(name)
-        with self.assertRaisesRegex(core.KitError, "no kit named 'absent'; kits: cutters, mechanical"):
+        with self.assertRaisesRegex(core.KitError, "no kit named 'absent'; kits: cutters, frame, mechanical"):
             core.load_kit("absent")
         with self.assertRaisesRegex(core.KitError, "has no part 'wing'; its parts: nozzle, tank"):
             core.part(core.load_kit("mechanical"), "wing")
@@ -750,6 +750,133 @@ class CuttersKitTests(unittest.TestCase):
         self.assertIn("it is larger", core.mate_refusal(self.kit["socketTypes"], floor, big.sockets[0], mechanical["socketTypes"], names))
         nozzle = core.build(mechanical["parts"]["nozzle"])
         self.assertIn("are of different types", core.mate_refusal(self.kit["socketTypes"], floor, nozzle.sockets[0], mechanical["socketTypes"], names))
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class FrameKitTests(unittest.TestCase):
+    """The frame kit: every shell an extrude, a PROFILES section along a path. Its mount and pivot are mechanical's, so a
+    frame part seats on a mechanical one."""
+    PARTS = ["beam_i", "channel", "tee", "angle", "box_beam", "truss", "portal", "gusset", "wedge"]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.kit = core.load_kit("frame")
+        cls.mechanical = core.load_kit("mechanical")
+
+    @staticmethod
+    def seat(b, socket) -> float:
+        """How far the socket's origin stands off the nearest face that faces its z and holds it: the face's normal by
+        Newell's sum and the origin inside its outline by crossing count, since a section's cap is not convex (inf
+        when no face holds it)."""
+        origin, z = socket["matrix"][:3, 3], socket["matrix"][:3, 2]
+        best = math.inf
+        for face in faces_of(b):
+            p = b.V[face]
+            normal = np.cross(p, np.roll(p, -1, axis=0)).sum(axis=0)
+            normal /= np.linalg.norm(normal)
+            if np.abs(normal - z).max() > 1e-6:
+                continue
+            u = np.cross(normal, [1.0, 0.0, 0.0] if abs(normal[0]) < 0.9 else [0.0, 1.0, 0.0])
+            q, o = np.stack([p @ u, p @ np.cross(normal, u)], axis=1), np.array([origin @ u, origin @ np.cross(normal, u)])
+            a, c = q, np.roll(q, -1, axis=0)
+            straddles = (a[:, 1] > o[1]) != (c[:, 1] > o[1])
+            with np.errstate(divide="ignore", invalid="ignore"):
+                crossing = a[:, 0] + (o[1] - a[:, 1]) * (c[:, 0] - a[:, 0]) / (c[:, 1] - a[:, 1])
+            if int((straddles & (crossing > o[0])).sum()) % 2:
+                best = min(best, float(abs((origin - p[0]) @ normal)))
+        return best
+
+    def draws(self, name):
+        part = self.kit["parts"][name]
+        rng = random.Random(f"frame.{name}")
+        draws = [{p["name"]: p[key] for p in part["params"]} for key in ("default", "min", "max")]
+        for _ in range(16):
+            draws.append({p["name"]: rng.randint(p["min"], p["max"]) if p["type"] == "integer" else rng.uniform(p["min"], p["max"])
+                          for p in part["params"]})
+        return part, draws
+
+    def test_the_kit_is_its_nine_parts_and_two_of_mechanicals_socket_types(self):
+        """frame-kit-holds. Mutant E10 (frame's mount declared 'equal'): the types differ from mechanical's."""
+        self.assertEqual(list(self.kit["parts"]), self.PARTS)
+        self.assertEqual(self.kit["socketTypes"], {name: self.mechanical["socketTypes"][name] for name in ("mount", "pivot")})
+        lines = lambda name: [line for line in (core.KITS / f"{name}.v0.json").read_text(encoding="utf-8").split("\n") if line.startswith(('  "mount"', '  "pivot"'))]  # noqa: E731
+        self.assertEqual((lines("frame"), len(lines("frame"))), (lines("mechanical"), 2))  # byte for byte
+        ends = [("end_a", "mount"), ("end_b", "mount")]
+        self.assertEqual({name: [(s["name"], s["type"]) for s in part["sockets"]] for name, part in self.kit["parts"].items()}, {
+            "beam_i": ends, "channel": ends, "tee": ends, "angle": ends, "box_beam": ends, "truss": ends,
+            "portal": [("foot_a", "mount"), ("foot_b", "mount")], "gusset": [("leg_a", "mount"), ("leg_b", "mount")],
+            "wedge": [("base", "mount"), ("back", "mount")]})
+        kinds = {s["of"]["shape"] if s["shape"] == "repeat" else s["shape"] for part in self.kit["parts"].values() for s in part["shapes"]}
+        self.assertEqual(kinds, {"extrude"})
+
+    def test_every_part_holds_everywhere(self):
+        """frame-kit-holds: at the default, every minimum, every maximum and 16 seeded draws each part is closed shells
+        wound outward, of positive volume and under 20000 faces, each socket a right-handed frame on a face that
+        faces its z and holds its origin."""
+        for name in self.PARTS:
+            part, draws = self.draws(name)
+            for given in draws:
+                b = core.build(part, given)
+                self.assertTrue(closed_and_oriented(b), f"{name} {given}")
+                self.assertLessEqual(len(b.counts), 20000)
+                self.assertGreater(signed_volume(b), 0.0)
+                self.assertFalse(bool(b.smooth.any()))
+                self.assertEqual(len(b.sockets), 2)
+                for socket in b.sockets:
+                    frame = socket["matrix"][:3, :3]
+                    self.assertLess(np.abs(frame.T @ frame - np.eye(3)).max(), 1e-9)
+                    self.assertLess(abs(np.linalg.det(frame) - 1.0), 1e-9)
+                    self.assertLess(self.seat(b, socket), 1e-9, f"{name}.{socket['name']} {given}")
+                    self.assertGreater(socket["size"], 0.0)
+
+    def test_a_truss_is_two_chords_a_vertical_a_bay_and_a_diagonal_a_bay(self):
+        """frame-kit-holds: 2 + (2*pairs + 1) + 2*pairs shells; the diagonals rise then fall, bay by bay, each from
+        one chord's axis to the other's."""
+        part = self.kit["parts"]["truss"]
+        for pairs in (1, 4, 16):
+            b = core.build(part, {"pairs": pairs, "length": 3.2, "height": 0.4})
+            self.assertEqual((b.shell_count, len(b.counts)), (2 + (2 * pairs + 1) + 2 * pairs, 6 * (4 * pairs + 3)))
+            bay = 3.2 / (2 * pairs)
+            shells = b.V.reshape(-1, 8, 3)
+            self.assertTrue(np.allclose(shells[2:2 * pairs + 3].mean(axis=1), [[k * bay, 0, 0.2] for k in range(2 * pairs + 1)], atol=1e-12))
+            self.assertTrue(np.allclose(shells[2 * pairs + 3:].mean(axis=1), [[(k + 0.5) * bay, 0, 0.2] for k in list(range(0, 2 * pairs, 2)) + list(range(1, 2 * pairs, 2))], atol=1e-12))
+            rising, falling = shells[2 * pairs + 3], shells[3 * pairs + 3]
+            self.assertTrue(np.allclose([rising[:4].mean(axis=0), rising[4:].mean(axis=0)], [[0, 0, 0], [bay, 0, 0.4]], atol=1e-12))
+            self.assertTrue(np.allclose([falling[:4].mean(axis=0), falling[4:].mean(axis=0)], [[bay, 0, 0.4], [2 * bay, 0, 0]], atol=1e-12))
+
+    def test_the_portals_corners_are_mitred(self):
+        """frame-kit-holds: at each corner every point of the section stands as far from the leg's axis as from the
+        beam's, which is its own distance across the section (unmitred, 0.707 of it from each)."""
+        part, draws = self.draws("portal")
+        for given in draws[:6]:
+            b = core.build(part, given)
+            env = b.params
+            across = np.abs(core.profile("I", env["w"], env["h"], min(env["t"], 0.45 * min(env["w"], env["h"])))[:, 0])
+            for ring, corner in ((1, [-env["width"] / 2, 0.0, env["height"]]), (2, [env["width"] / 2, 0.0, env["height"]])):
+                off = np.abs(b.V[12 * ring:12 * ring + 12] - corner)
+                self.assertLess(float(np.abs(off[:, [0, 2]] - across[:, None]).max()), 1e-12, given)
+            self.assertEqual((b.shell_count, b.counts.tolist()), (1, [4] * 36 + [12, 12]))
+
+    def test_builds_are_deterministic(self):
+        for part in self.kit["parts"].values():
+            a, b = core.build(part), core.build(part)
+            self.assertEqual((a.V.tobytes(), a.faces.tobytes(), a.counts.tobytes(), a.smooth.tobytes()),
+                             (b.V.tobytes(), b.faces.tobytes(), b.counts.tobytes(), b.smooth.tobytes()))
+            self.assertEqual((a.V.dtype, a.faces.dtype, a.counts.dtype), (np.float64, np.int32, np.int32))
+
+    def test_a_beam_seats_on_a_mechanical_bracket(self):
+        """cross-kit-types. Mutant E10: kit 'frame' declares mount 'equal' and kit 'mechanical' 'fits', and nothing mates."""
+        names = ("mechanical", "frame")
+        bracket, beam = core.build(self.mechanical["parts"]["bracket"]), core.build(self.kit["parts"]["beam_i"])
+        mount, end = core.joint(self.mechanical["parts"]["bracket"], bracket, "mount", self.kit["parts"]["beam_i"], beam, "end_a")
+        self.assertEqual((mount["size"], end["size"]), (0.09, 0.08))
+        self.assertIsNone(core.mate_refusal(self.mechanical["socketTypes"], mount, end, self.kit["socketTypes"], names))
+        seated = core.mate(mount, end) @ end["matrix"]
+        self.assertLess(float(np.abs(seated[:3, 3]).max()), 1e-12)
+        self.assertLess(float(np.abs(seated[:3, 2] - [0.0, 0.0, 1.0]).max()), 1e-12)  # the beam's end faces the bracket's foot and the beam runs on along -z
+        wide = core.build(self.kit["parts"]["box_beam"], {"w": 0.2, "h": 0.2})
+        self.assertIn("it is larger", core.mate_refusal(self.mechanical["socketTypes"], mount, wide.sockets[0], self.kit["socketTypes"], names))
+        self.assertIn("are of different types", core.mate_refusal(self.mechanical["socketTypes"], bracket.sockets[1], end, self.kit["socketTypes"], names))
 
 
 @unittest.skipIf(np is None, "numpy is not installed")
@@ -1774,7 +1901,7 @@ class OwnershipTests(unittest.TestCase):
         return {p.name: p.read_text(encoding="utf-8") for p in sorted((SURFACE / "brokkr_kitbash").rglob("*")) if p.suffix in (".py", ".json")}
 
     def test_no_pattern_matches(self):
-        self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "cutters.v0.json", "mechanical.v0.json"])
+        self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "cutters.v0.json", "frame.v0.json", "mechanical.v0.json"])
         for pattern in self.PACKAGE:
             for name, text in self.sources().items():
                 if pattern is self.PACKAGE[2] and name == "__init__.py":
