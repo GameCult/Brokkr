@@ -1,0 +1,318 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "host file admitted",
+   "ok": true,
+   "detail": [
+    "brokkr_mesh_polish.audit",
+    "brokkr_mesh_polish.repair",
+    "brokkr_mesh_polish.orient",
+    "brokkr_mesh_polish.delight",
+    "brokkr_mesh_polish.scrub_markings",
+    "brokkr_mesh_polish.cut_parts",
+    "brokkr_mesh_polish.pick",
+    "brokkr_reference.solve_camera",
+    "brokkr_reference.lift_pair",
+    "brokkr_reference.flow_score"
+   ]
+  },
+  {
+   "name": "crease_run stands where Blender builds the creased column, within 1e-4 m",
+   "ok": true,
+   "detail": 4.76837158203125e-07
+  },
+  {
+   "name": "lift_pair: accepted, 24 points on the crease within 1 mm, on the frame's -x side, none ambiguous or unmatched, no object made",
+   "ok": true,
+   "detail": [
+    "Operator brokkr_reference.lift_pair finished.",
+    9.701819854982612e-06
+   ]
+  },
+  {
+   "name": "the cage column's built crease passes through the lifted crease, and draws within 1 px of both lines",
+   "ok": true,
+   "detail": [
+    8.333333333387927e-06,
+    {
+     "line_a": 0.004,
+     "line_b": 0.001
+    }
+   ]
+  },
+  {
+   "name": "lift_pair through a box, with curve_name: 12 points on the +x side, a poly curve parented to the frame that the camera draws on line A",
+   "ok": true,
+   "detail": [
+    "Operator brokkr_reference.lift_pair finished.",
+    0.000585166962680123
+   ]
+  },
+  {
+   "name": "a second run updates the one curve: 24 points, one spline",
+   "ok": true,
+   "detail": "Operator brokkr_reference.lift_pair finished."
+  },
+  {
+   "name": "lift_pair refuses frame_name: failed, saying 'no object is named'",
+   "ok": true,
+   "detail": "Error: no object is named 'Nobody'."
+  },
+  {
+   "name": "lift_pair refuses camera_name: failed, saying 'not a camera'",
+   "ok": true,
+   "detail": "Error: 'Hull' is not a camera object."
+  },
+  {
+   "name": "lift_pair refuses line_a: failed, saying 'no length'",
+   "ok": true,
+   "detail": "Error: line_a is 1 points of no length; a traced line is two or more, 'u,v u,v ...'"
+  },
+  {
+   "name": "lift_pair refuses curve_name: failed, saying 'not a curve'",
+   "ok": true,
+   "detail": "Error: 'Truth' is an object that is not a curve."
+  },
+  {
+   "name": "lift_pair refuses line_b: failed, saying 'no mirror'",
+   "ok": true,
+   "detail": "Error: 24 of 24 points of line A have no mirror on line B: the lines are not a mirrored pair in this frame through this camera."
+  },
+  {
+   "name": "fixture: both of the sheet's faces look away from the camera, and their fold is 90 degrees or so",
+   "ok": true,
+   "detail": [
+    [
+     -0.4140099287033081,
+     0.5732445120811462,
+     -0.7070971727371216
+    ],
+    [
+     0.4140099287033081,
+     -0.5732445120811462,
+     -0.7070971727371216
+    ]
+   ]
+  },
+  {
+   "name": "flow_score: accepted; the box shows 3 creases and 6 contours, the sheet 6 borders and no crease",
+   "ok": true,
+   "detail": [
+    "Operator brokkr_reference.flow_score finished.",
+    {
+     "crease": 3,
+     "contour": 6,
+     "border": 6
+    }
+   ]
+  },
+  {
+   "name": "the box's front edge and the top's two edges score on 1, run 1",
+   "ok": true,
+   "detail": {
+    "front": {
+     "on": 1.0,
+     "off": 0.0,
+     "run": 1.0
+    },
+    "back": {
+     "on": 0.0,
+     "off": 5.0,
+     "run": 0.0
+    },
+    "fold": {
+     "on": 0.0,
+     "off": 5.0,
+     "run": 0.0
+    },
+    "top": {
+     "on": 0.988,
+     "off": 0.06,
+     "run": 0.537
+    }
+   }
+  },
+  {
+   "name": "the box's hidden back edge scores on 0",
+   "ok": true,
+   "detail": {
+    "on": 0.0,
+    "off": 5.0,
+    "run": 0.0
+   }
+  },
+  {
+   "name": "the sheet's fold, both faces turned away, scores on 0 (N5 reads 1)",
+   "ok": true,
+   "detail": {
+    "on": 0.0,
+    "off": 5.0,
+    "run": 0.0
+   }
+  },
+  {
+   "name": "objects names the meshes read: the box alone has no border; lines in the frame's pixels miss a box twice its size",
+   "ok": true,
+   "detail": [
+    "Operator brokkr_reference.flow_score finished.",
+    {
+     "lines": {
+      "front": {
+       "on": 0.0,
+       "off": 5.0,
+       "run": 0.0
+      },
+      "back": {
+       "on": 0.0,
+       "off": 5.0,
+       "run": 0.0
+      },
+      "fold": {
+       "on": 0.0,
+       "off": 5.0,
+       "run": 0.0
+      },
+      "top": {
+       "on": 0.0,
+       "off": 5.0,
+       "run": 0.0
+      }
+     },
+     "edges": {
+      "crease": 3,
+      "contour": 6,
+      "border": 0
+     },
+     "objects": [
+      "Box"
+     ],
+     "height": 600.0
+    }
+   ]
+  },
+  {
+   "name": "flow_score refuses objects: failed, saying 'not a mesh object'",
+   "ok": true,
+   "detail": "Error: 'Nobody' is not a mesh object of this scene."
+  },
+  {
+   "name": "flow_score refuses objects: failed, saying 'not a mesh object'",
+   "ok": true,
+   "detail": "Error: 'Truth' is not a mesh object of this scene."
+  },
+  {
+   "name": "flow_score refuses lines: failed, saying 'no tag'",
+   "ok": true,
+   "detail": "Error: lines entry '1,2 3,4' has no tag; it is 'tag: u,v u,v ...'"
+  },
+  {
+   "name": "flow_score refuses camera_name: failed, saying 'not a camera'",
+   "ok": true,
+   "detail": "Error: 'Box' is not a camera object."
+  }
+ ],
+ "hostErrors": [],
+ "hostRows": [
+  "brokkr_mesh_polish.audit",
+  "brokkr_mesh_polish.repair",
+  "brokkr_mesh_polish.orient",
+  "brokkr_mesh_polish.delight",
+  "brokkr_mesh_polish.scrub_markings",
+  "brokkr_mesh_polish.cut_parts",
+  "brokkr_mesh_polish.pick",
+  "brokkr_reference.solve_camera",
+  "brokkr_reference.lift_pair",
+  "brokkr_reference.flow_score"
+ ],
+ "BUILT": [
+  [
+   0.5,
+   0.0,
+   0.0
+  ],
+  [
+   0.54375,
+   0.09375,
+   0.5
+  ],
+  [
+   0.55,
+   0.15,
+   1.0
+  ],
+  [
+   0.504167,
+   0.139583,
+   1.5
+  ],
+  [
+   0.483333,
+   0.066667,
+   2.0
+  ],
+  [
+   0.55,
+   -0.04375,
+   2.5
+  ],
+  [
+   0.616667,
+   -0.116667,
+   3.0
+  ],
+  [
+   0.589583,
+   -0.089583,
+   3.5
+  ],
+  [
+   0.5,
+   0.0,
+   4.0
+  ]
+ ],
+ "lift": {
+  "off": 9.701819854982612e-06,
+  "through": 8.333333333387927e-06,
+  "miss": {
+   "line_a": 0.004,
+   "line_b": 0.001
+  }
+ },
+ "flow": {
+  "lines": {
+   "front": {
+    "on": 1.0,
+    "off": 0.0,
+    "run": 1.0
+   },
+   "back": {
+    "on": 0.0,
+    "off": 5.0,
+    "run": 0.0
+   },
+   "fold": {
+    "on": 0.0,
+    "off": 5.0,
+    "run": 0.0
+   },
+   "top": {
+    "on": 0.988,
+    "off": 0.06,
+    "run": 0.537
+   }
+  },
+  "edges": {
+   "crease": 3,
+   "contour": 6,
+   "border": 6
+  },
+  "objects": [
+   "Box",
+   "Sheet"
+  ],
+  "height": 600.0
+ },
+ "ok": true
+}
