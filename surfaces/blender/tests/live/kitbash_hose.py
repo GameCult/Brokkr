@@ -68,10 +68,10 @@ LEAD = 8.0 * RADIUS
 FLOOR = 4.0 * 2.0 * RADIUS + SPREAD       # of the centre line: the innermost hose keeps 4 outside diameters
 BUNDLE = {"count": COUNT_HOSES, "radius": RADIUS, "clearance": CLEARANCE}
 # Metres between a hose's surface and the nearest other mesh, read on the hose's own vertices further than the lead
-# from both its ports (the least is the worst), over every hose this suite makes. Shipped worst 0.032. Least claimed
+# from both its ports (the least is the worst), over every hose this suite makes. Shipped worst 0.031. Least claimed
 # mutant 0.0089: H4b (route.verify measures and refuses nothing) accepts the hose past the plate beside a port's
 # straight, section "verify", and the ring of it nearest the plate reads that; shipped refuses it and makes no hose.
-# The geometric mean, separation 1.9 each side.
+# The geometric mean, separation 1.8 and 1.9.
 CLEAR = 0.017
 # Metres a clamped hose's ring vertices stand off the radius about its own line over a clamp (the line through the
 # clamp point along the socket's y, offset across the bundle), over the 24 nearest; 1 when a hose has no 24 vertices
@@ -261,8 +261,8 @@ try:
     check("a rebuild at the same pose reports what the first call did", {**again, "rebuilt": False} == report and len(bpy.data.meshes) == len(state[1]) + 1, again)
     check("hose-through-range: the range passes and reports the length's change", report["lengthChange"] is not None and report["lengthChange"] >= 0 and report["worstRoll"] is not None, report)
     refused("a range that swings the shin's hose into the thigh's parts, naming the sagged attempt and the taut one", {**FEED, "joint": json.dumps({**JOINT, "range": [-20, 90]})},
-            "sagged: roll 49.22: the hose's child's side reads 0.02653 m from the parts about the pin at [-0.2107, -0.2043, 0.7271], counting the 0.0005832 m it can move against the other side's "
-            "through the 0.156 degrees either side of it: under the 0.0266 m the bundle needs; taut: roll 50.78: the hose's child's side reads 0.0264 m")
+            "sagged: roll 48.59: the hose's child's side reads 0.0269 m from the parts about the pin at [-0.2144, -0.2042, 0.7271], counting the 0.0005933 m it can move against the other side's "
+            "through the 0.156 degrees either side of it: too near the 0.0266 m the bundle needs to prove it of what stands between two readings; taut: roll 50.78: the hose's child's side reads 0.0264 m")
     receipt, _ = send("brokkr_kitbash.hose", **{**FEED, "joint": json.dumps({**JOINT, "range": [-20, 90]})})
     check("the refusal names both attempts, each by its roll and its side", "sagged: roll " in str(receipt["message"]) and "; taut: roll " in str(receipt["message"])
           and str(receipt["message"]).count("the hose's child's side reads") == 2, receipt["message"])
@@ -333,11 +333,38 @@ try:
     for step in (0.0125, 0.03, 0.04):  # feasibility does not turn on the step: a leg is searched with room for its bends
         receipt, _ = send("brokkr_kitbash.hose", **{**FEED, "step": step})
         check(f"the first hose's route also stands at step {step}, beside the second", receipt["status"] == "accepted", receipt["message"])
+    # bend-room-not-monotone-in-step: a search's polyline is a seed. These are steps whose seeds were refused before
+    # seeds were refined and searched on other grid origins (0.1275 of the first bundle, the rest of the second).
+    seeds = []
+    for base, step in [(FEED, 0.1275)] + [(RETURN, step) for step in (0.0225, 0.04, 0.115, 0.1425, 0.155, 0.2)]:
+        receipt, swept = send("brokkr_kitbash.hose", **{**base, "step": step})
+        ok = receipt["status"] == "accepted"
+        check(f"{base['object_name']} routes at step {step}: no bend under the floor, the clearance kept", ok and swept["radii"]["least"] >= FLOOR * (1 - 1e-6) and swept["clearance"] >= CLEARANCE
+              and swept["worstClearance"] >= CLEARANCE and reading("clear", surface_clearance(bpy.data.objects[base["object_name"]], [frame(ram, "port_cap" if base is FEED else "port_rod")[:3, 3] for ram in (upper, lower)]), least=True) >= CLEAR,
+              [receipt["message"], swept, R["readings"]])
+        seeds.append(swept["seed"] if ok else None)
+    R["reports"]["seeds"] = seeds
+    check("some of those routes come from a refined seed and some from another grid origin, and the report says which",
+          any(seed and seed["refined"] for seed in seeds) and any(seed and seed["offset"] != [0.0, 0.0, 0.0] for seed in seeds), seeds)
     send("brokkr_kitbash.hose", **FEED)
-    refused("a bundle too stiff for the knee, by what limits its bend", {**FEED, "bend": 16.0}, "under the floor 0.2076: ")
+    send("brokkr_kitbash.hose", **RETURN)
+    refused("a bend the search finds no route for on the knee, by what its first seed lacked", {**FEED, "bend": 16.0}, "under the floor 0.2076: ")
     rod_ports = [frame(upper, "port_rod")[:3, 3], frame(lower, "port_rod")[:3, 3]]
     check("hose-behind-armour: the second hose keeps the clearance from the first", reading("clear", surface_clearance(bpy.data.objects["Return"], rod_ports), least=True) >= CLEAR, R["readings"])
     refused("a pin point another hose already passes", {**RETURN, "object_name": "Third"}, "from an obstacle")
+    section("too stiff")
+    # too stiff is said where it is proven: a wall 0.08 above a port leaves the centre line 0.021 beyond its lead to
+    # turn aside in, and a curve of the floor radius 0.048 cannot; one of 0.012 can, and routes.
+    for name, x in (("Nozzle", 10.0), ("Drain", 10.6)):
+        empty = bpy.data.objects.new(name, None)
+        empty.location = (x, 0.0, 0.0)
+        bpy.context.scene.collection.objects.link(empty)
+    box("Lid", (9.0, -1.0, 0.08), (11.6, 1.0, 0.1))
+    bpy.context.view_layer.update()
+    LOOP = {"object_name": "Loop", "start": "Nozzle", "end": "Drain", "count": 1, "radius": RADIUS, "clearance": CLEARANCE}
+    refused("a bundle proven too stiff to leave its port under a wall", LOOP, "the bundle is too stiff to leave its start: from the end of its lead at [10, 0, 0.048] no curve that bends at the floor radius 0.048 m or wider")
+    receipt, loop = send("brokkr_kitbash.hose", **{**LOOP, "bend": 1.0})
+    check("the same hose at bend 1 routes under the wall", receipt["status"] == "accepted" and loop["radii"]["least"] >= 0.012 * (1 - 1e-6) and loop["clearance"] >= CLEARANCE, [receipt["message"], loop])
     section("clamps")
     tank = place("Tank", "tank", "radius=0.22;length=0.9", [3.0, 0.0, 0.0])
     seats = [place(name, "plate", "width=0.1;height=0.1", [x, 0.0, 1.25], [0.0, 0.0, math.pi / 2]) for name, x in (("SeatA", 3.45), ("SeatB", 4.05))]

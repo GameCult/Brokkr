@@ -137,7 +137,47 @@
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: a bundle too stiff for the knee, by what limits its bend",
+   "name": "Feed routes at step 0.1275: no bend under the floor, the clearance kept",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "Return routes at step 0.0225: no bend under the floor, the clearance kept",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "Return routes at step 0.04: no bend under the floor, the clearance kept",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "Return routes at step 0.115: no bend under the floor, the clearance kept",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "Return routes at step 0.1425: no bend under the floor, the clearance kept",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "Return routes at step 0.155: no bend under the floor, the clearance kept",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "Return routes at step 0.2: no bend under the floor, the clearance kept",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "some of those routes come from a refined seed and some from another grid origin, and the report says which",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a bend the search finds no route for on the knee, by what its first seed lacked",
    "ok": true,
    "detail": null
   },
@@ -148,6 +188,16 @@
   },
   {
    "name": "refused, scene unchanged: a pin point another hose already passes",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a bundle proven too stiff to leave its port under a wall",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the same hose at bend 1 routes under the wall",
    "ok": true,
    "detail": null
   },
@@ -290,17 +340,17 @@
  "hostErrors": [],
  "readings": {
   "clamped": 4.6e-08,
-  "clear": 0.032,
+  "clear": 0.031,
   "kept": 0.028,
-  "slack": 0.021
+  "slack": 0.017
  },
  "reports": {
   "feed": {
    "object": "Feed",
    "rebuilt": false,
    "hoses": 3,
-   "length": 1.646929,
-   "lengthChange": 0.029095,
+   "length": 1.642855,
+   "lengthChange": 0.034539,
    "floor": 0.0636,
    "clearance": 0.024995,
    "capped": 0.1522,
@@ -308,25 +358,34 @@
     79488,
     53406
    ],
+   "seed": {
+    "step": 0.02,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": false
+   },
    "sag": [
     0.001879,
     0.009076
    ],
    "rolls": 9,
    "worstRoll": -20.0,
-   "worstClearance": 0.025029,
+   "worstClearance": 0.025166,
    "faces": 3378,
-   "volume": 0.000578788,
+   "volume": 0.000577468,
    "nonManifoldEdges": 0,
    "radii": {
-    "least": 0.122563,
+    "least": 0.134032,
     "corners": [
      0.297307,
-     0.122563,
-     31.156603,
-     0.207446,
-     3.895369,
-     0.129781
+     0.134032,
+     28.760693,
+     0.232497,
+     3.487729,
+     0.140588
     ]
    }
   },
@@ -334,52 +393,135 @@
    "object": "Return",
    "rebuilt": false,
    "hoses": 3,
-   "length": 1.691847,
-   "lengthChange": 0.024737,
+   "length": 1.679265,
+   "lengthChange": 0.032203,
    "floor": 0.0636,
-   "clearance": 0.026695,
+   "clearance": 0.026679,
    "capped": 0.1522,
    "voxels": [
     82110,
     92820
    ],
+   "seed": {
+    "step": 0.02,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": false
+   },
    "sag": [
     0.008745,
     0.00844
    ],
    "rolls": 9,
    "worstRoll": -20.0,
-   "worstClearance": 0.027636,
-   "faces": 5430,
-   "volume": 0.000593342,
+   "worstClearance": 0.027159,
+   "faces": 5466,
+   "volume": 0.000589265,
    "nonManifoldEdges": 0,
    "radii": {
-    "least": 0.070247,
+    "least": 0.082543,
     "corners": [
-     0.070247,
-     4.795067,
-     0.124489,
-     0.24111,
-     0.07885,
-     10.851944,
-     0.095513
+     0.082543,
+     4.587721,
+     0.136709,
+     0.183407,
+     0.094636,
+     9.943722,
+     0.104249
     ]
    }
   },
+  "seeds": [
+   {
+    "step": 0.1275,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": false
+   },
+   {
+    "step": 0.0225,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": false
+   },
+   {
+    "step": 0.04,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": true
+   },
+   {
+    "step": 0.115,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": true
+   },
+   {
+    "step": 0.1425,
+    "offset": [
+     0.31,
+     0.67,
+     0.13
+    ],
+    "refined": false
+   },
+   {
+    "step": 0.155,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": true
+   },
+   {
+    "step": 0.1,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": false
+   }
+  ],
   "line": {
    "object": "Line",
    "rebuilt": false,
    "hoses": 3,
-   "length": 2.10125,
+   "length": 2.100069,
    "lengthChange": null,
    "floor": 0.0636,
-   "clearance": 0.010962,
+   "clearance": 0.010959,
    "capped": 0.1522,
    "voxels": [
     49815,
     34992,
     43011
    ],
+   "seed": {
+    "step": 0.02,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": false
+   },
    "sag": [
     0.00942,
     0.012,
@@ -389,20 +531,20 @@
    "worstRoll": null,
    "worstClearance": null,
    "faces": 2510,
-   "volume": 0.000777488,
+   "volume": 0.000777105,
    "nonManifoldEdges": 0,
    "radii": {
-    "least": 0.091455,
+    "least": 0.100091,
     "corners": [
-     0.097757,
-     4.439012,
-     0.091455,
-     1.734649,
-     2.898844,
-     1.734649,
-     1.665625,
-     7.39548,
-     10.86245
+     0.109706,
+     4.289628,
+     0.100091,
+     1.739264,
+     2.896538,
+     1.739264,
+     1.672436,
+     7.389576,
+     10.858347
     ]
    }
   }
