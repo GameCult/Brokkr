@@ -53,6 +53,7 @@ from mathutils.bvhtree import BVHTree
 SURFACE = Path(os.environ["BROKKR_SURFACE"]) if os.environ.get("BROKKR_SURFACE") else Path(__file__).resolve().parents[2]  # the add-on tree: a cut's worktree when set
 FLIP = Matrix.Diagonal((-1.0, 1.0, -1.0, 1.0))
 SHELLS = {}
+FOLD_MARGIN = 1.4  # a shell whose fold estimate stands under this much of its thickness is printed (docs/kitbash.md, Thickness at a crease)
 MATS = {}
 KB = None
 
@@ -665,25 +666,61 @@ def shell(name, rings, host, closed=True, thickness=0.05, levels=2, mat="plate_w
     return obj
 
 
+STRETCH = {}  # shell name -> the diagonal part of its Build's to_host, which shell_action wrote into the sheet's points
+
+
+def _turn_and_stretch(name, to_host):
+    """to_host as (turn, stretch): a 4x4 that only turns and moves, and a diagonal 3x3 (a size along each of the
+    sheet's own axes, x negative for a mirror), with to_host = turn @ stretch. A to_host whose axes are not square to
+    each other is a shear, which no stretch along the sheet's axes makes: refused, naming the axes and their angle."""
+    linear = to_host.to_3x3()
+    axes = [linear.col[k].copy() for k in range(3)]
+    if min(axis.length for axis in axes) < 1e-9:
+        raise SystemExit(f"shell {name}: the build's to_host flattens the component (an axis of length 0).")
+    for a, b in ((0, 1), (0, 2), (1, 2)):
+        cosine = axes[a].normalized().dot(axes[b].normalized())
+        if abs(cosine) > 1e-6:
+            raise SystemExit(f"shell {name}: the build's to_host shears: it carries the component's {'xyz'[a]} and {'xyz'[b]} axes to {math.degrees(math.acos(cosine)):.4f} degrees "
+                             "apart, not 90. A shell takes a to_host that turns, moves, mirrors and sizes it along its own axes; write the slant into the sheet's points.")
+    sizes = [axis.length for axis in axes]
+    if linear.determinant() < 0:
+        sizes[0] = -sizes[0]  # a mirror, kept as the sheet's x reversed: what is left only turns
+    turn = Matrix([axes[k] / sizes[k] for k in range(3)]).transposed().to_4x4()
+    turn.translation = to_host.translation
+    return turn, Matrix.Diagonal(sizes)
+
+
 def shell_action(name, sheet, build, mat, thickness=0.05, offset=-1.0, levels=3, bevel=0.0):
     """A faceted, hollow plate by brokkr_kitbash.shell on a Build's host: `sheet` is its document ({rings, closed,
-    mirror, creases, rim, flip}) in the component's frame. The shell is parented to build.host and stands at
-    build.to_host, as Build.done puts a Geo. A to_host that scales or mirrors is refused: the kitbash actions cut and
-    rib only an unscaled object. Cut it with cuts_action, frame it with ribs_action. The action owns the cage:
-    nothing here builds geometry."""
-    to_host = Matrix.Identity(4) if build.to_host is None else Matrix(build.to_host)
-    turn = to_host.to_3x3()
-    if max(abs(v) for row in (turn @ turn.transposed() - Matrix.Identity(3)) for v in row) > 1e-6 or turn.determinant() < 0:
-        raise SystemExit(f"shell {name}: the build's to_host scales or mirrors (determinant {turn.determinant():.4g}); brokkr_kitbash cuts and ribs only an "
-                         "unscaled shell. Write the sheet at its size and on its side, and give the Build a to_host that only turns and moves.")
+    mirror, creases, rim, flip}) in the component's frame. The shell is parented to build.host and stands where
+    Build.done puts a Geo: the turn and move of build.to_host are the object's matrix, and its sizes and mirror are
+    written into the ring points, since the kitbash actions cut and rib only an unscaled object. A mirror reverses
+    `flip`, so the wall stays on the plate's inside; on a sheet that is itself mirrored about x it changes nothing. A
+    to_host that shears is refused. thickness, bevel, and the sizes of cutters and ribs are metres as stated, at
+    any to_host. Cut it with cuts_action, frame it with ribs_action: both take rays and planes in the component's
+    frame. The action owns the cage: nothing here builds geometry. Prints the action's fold estimate when the wall
+    is expected to fold (docs/kitbash.md, Thickness at a crease)."""
+    turn, stretch = _turn_and_stretch(name, Matrix.Identity(4) if build.to_host is None else Matrix(build.to_host))
+    sx, sy, sz = (stretch[k][k] for k in range(3))
+    sheet = dict(sheet)
+    if sheet.get("mirror"):
+        sheet["rings"] = [[[abs(sx) * p[0], sy * p[1], sz * p[2]] for p in ring] for ring in sheet["rings"]]  # the cage is its own mirror image about x
+    else:
+        sheet["rings"] = [[[sx * p[0], sy * p[1], sz * p[2]] for p in ring] for ring in sheet["rings"]]
+        if sx < 0:
+            sheet["flip"] = not sheet.get("flip", False)
     result = bpy.ops.brokkr_kitbash.shell(object_name=name, sheet=json.dumps(sheet), thickness=thickness, offset=offset, levels=levels, bevel=bevel)
     if "FINISHED" not in result:
         raise SystemExit(f"shell {name}: {result}")
+    fold = json.loads(getattr(bpy.context.window_manager, KB.RESULT))["fold"]
+    if fold is not None and fold["margin"] < FOLD_MARGIN:
+        print(f"FOLD {name}: thickness {thickness:g} at levels {levels} is {1 / fold['margin']:.2f} of the fold onset {fold['onset']:.4g} at cage edge {fold['edge']} (crease {fold['weight']:g})", flush=True)
     obj = bpy.data.objects[name]
     if build.host is not None:
         obj.parent = build.host
     obj.matrix_parent_inverse = Matrix.Identity(4)
-    obj.matrix_local = to_host
+    obj.matrix_local = turn
+    STRETCH[name] = stretch
     assign(obj, mat)
     update()
     return obj
@@ -691,7 +728,10 @@ def shell_action(name, sheet, build, mat, thickness=0.05, offset=-1.0, levels=3,
 
 def cuts_action(name, cuts):
     """Panel lines, insets and rim notches on a shell by brokkr_kitbash.cut_many: `cuts` is its list, rays in the
-    shell's frame. The cutters stay as the shell's children, hidden from the render."""
+    component's frame (carried into the shell's by the stretch shell_action wrote into it; cutter sizes are metres
+    as stated). The cutters stay as the shell's children, hidden from the render."""
+    stretch = STRETCH[name]
+    cuts = [{**cut, **{key: list(stretch @ Vector(cut[key])) for key in ("origin", "direction", "up") if key in cut}} for cut in cuts]
     result = bpy.ops.brokkr_kitbash.cut_many(object_name=name, cuts=json.dumps(cuts))
     if "FINISHED" not in result:
         raise SystemExit(f"cuts on {name}: {result}")
@@ -701,7 +741,10 @@ def cuts_action(name, cuts):
 
 
 def ribs_action(name, planes, mat="gunmetal", **sizes):
-    """The frame under a shell by brokkr_kitbash.ribs: planes [{origin, normal}] in the shell's frame."""
+    """The frame under a shell by brokkr_kitbash.ribs: planes [{origin, normal}] in the component's frame (a plane's
+    normal is carried by the stretch's inverse, as a plane's is)."""
+    stretch = STRETCH[name]
+    planes = [{**plane, "origin": list(stretch @ Vector(plane["origin"])), "normal": list((stretch.inverted() @ Vector(plane["normal"])).normalized())} for plane in planes]
     result = bpy.ops.brokkr_kitbash.ribs(object_name=name, ribs_name=name + ".ribs", planes=json.dumps(planes), **sizes)
     if "FINISHED" not in result:
         raise SystemExit(f"ribs on {name}: {result}")
