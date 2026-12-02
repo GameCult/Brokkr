@@ -2,9 +2,10 @@
 
 numpy and the standard library only, no Blender: tests/test_kitbash.py runs this file as it is. A kit is data
 (kits/<name>.v0.json beside this file: mechanical, the machine parts, and cutters, the parts brokkr_kitbash.cut
-places to cut a mesh, each with its recess floor as a socket). A part is a list of shapes (tube, box, lathe, and a repeat of one of
-them, a step apart or turned about an axis) whose numbers may be expressions over the part's params, and a list of
-sockets, each a frame on one of the part's flat faces. A lathe profile point may be marked sharp: its ring of edges
+places to cut a mesh, each with its recess floor as a socket; and frame, the beams, truss, portal, gusset and wedge
+of a chassis). A part is a list of shapes (tube, box, lathe, extrude: a PROFILES section along a polyline through
+sweep; and a repeat of one of them, a step apart or turned about an axis) whose numbers may be expressions over the
+part's params, and a list of sockets, each a frame on one of the part's flat faces. A lathe profile point may be marked sharp: its ring of edges
 is then a crease (Built.sharp). An expression is parsed with ast.parse and walked against a
 whitelist; nothing in a kit is ever run as Python.
 
@@ -17,8 +18,9 @@ both kits declare the socket's type with the same match rule. surface_frame is t
 met a surface. closure_residual is how far two sockets stand from meeting as a pin,
 whatever the roll: what closes a loop the tree of connections cannot state.
 
-The structure under an armor cage is built, not kit parts: PROFILES are the sections (I, C, T, L, box), sweep takes
-an outline along a polyline with mitred joints (a longeron, a post), band is the rib beside a section in its plane,
+PROFILES are the seven sections (I, C, T, L, box, wedge, gusset) and sweep takes an outline along a polyline with
+mitred joints: an extrude shape is the two together, and so is a longeron or a post of the structure under an armor
+cage, which is built, not kit parts: band is the rib beside a section in its plane,
 offset and clipped so that it follows a crease instead of folding in it (away, the distance to a polyline, is what
 clips it), inset is the step that offsets a mesh inward by its own faces (the surface a rib's edge is cut from), crossings
 finds where a section line meets a half-plane, resample fills a section's points in, and spans
@@ -57,8 +59,10 @@ PLACED = ("at", "rot")
 SHAPES = {"tube": (("r0", "r1", "length", "segments"), ("inner0", "inner1", "smooth") + PLACED),
           "box": (("size",), PLACED),
           "lathe": (("profile", "segments"), ("loop", "smooth") + PLACED),
+          "extrude": (("section", "w", "h", "t", "path", "up"), ("loop",) + PLACED),
           "repeat": (("count", "of"), ("step", "around", "center"))}
 SEGMENTS = (3, 128)
+PATH = 64  # the most points an extrude's path may list
 COPIES = (1, 256)
 
 
@@ -232,6 +236,21 @@ def _shape(shape: Any, names, where: str, inside_repeat: bool = False) -> dict:
             "rot": _vector(shape["rot"], names, f"{where} rot") if "rot" in shape else ZERO}
     if kind == "box":
         made["size"] = _vector(shape["size"], names, f"{where} size")
+        return made
+    if kind == "extrude":
+        section, path = shape["section"], shape["path"]
+        if not isinstance(section, str) or section not in PROFILES:
+            raise KitError(f"{where} section: {section!r} is not one of {', '.join(PROFILES)}")
+        if not isinstance(shape.get("loop", False), bool):
+            raise KitError(f"{where} loop must be true or false")
+        made["section"], made["loop"] = section, shape.get("loop", False)
+        for key in ("w", "h", "t"):
+            made[key] = parse(shape[key], names, f"{where} {key}")
+        least = 3 if made["loop"] else 2
+        if not isinstance(path, list) or not least <= len(path) <= PATH:
+            raise KitError(f"{where} path must be an array of {least} to {PATH} [x, y, z] points{' (it is a loop)' if made['loop'] else ''}")
+        made["path"] = [_vector(point, names, f"{where} path[{i}]") for i, point in enumerate(path)]
+        made["up"] = _vector(shape["up"], names, f"{where} up")
         return made
     for key in ("loop", "smooth"):
         if not isinstance(shape.get(key, False), bool):
@@ -550,8 +569,22 @@ def _box(shape: dict, env):
     return BOX_SIGNS * size, BOX_FACES.ravel(), np.full(6, 4), np.zeros(6, dtype=bool), NO_SHARP
 
 
+def _extrude(shape: dict, env):
+    """A PROFILES section swept along the path: profile and sweep own the geometry (the outline's x is up cross the
+    path's tangent, its y is up taken off the tangent, the joints are mitred), and what either refuses is refused
+    here under the shape's name. Every face is flat."""
+    size = [shape[key].value(env) for key in ("w", "h", "t")]
+    path = [[e.value(env) for e in point] for point in shape["path"]]
+    up = [e.value(env) for e in shape["up"]]
+    try:
+        swept = sweep(path, profile(shape["section"], *size), up, shape["loop"])
+    except KitError as error:
+        raise KitError(f"{shape['where']}: {error}") from None
+    return swept.V, swept.faces, swept.counts, swept.smooth, NO_SHARP
+
+
 def _placed(shape: dict, env):
-    V, faces, counts, smooth, sharp = {"tube": _tube, "box": _box, "lathe": _lathe}[shape["shape"]](shape, env)
+    V, faces, counts, smooth, sharp = {"tube": _tube, "box": _box, "lathe": _lathe, "extrude": _extrude}[shape["shape"]](shape, env)
     rotation = _rotation([e.value(env) for e in shape["rot"]])
     return V @ rotation.T + np.array([e.value(env) for e in shape["at"]]), faces, counts, smooth, sharp
 
@@ -606,6 +639,7 @@ def build(part: dict, params: dict | None = None) -> Built:
 # --- structure: sections swept along paths --------------------------------------------------------------------
 
 PROFILES = {  # (w, h, t) -> the outline, counter-clockwise in (x across, y along up): flange width, height, wall
+    # (a wedge's t is its front height and a gusset's the flat that cuts each acute tip square)
     "I": lambda w, h, t: [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, -h / 2 + t), (t / 2, -h / 2 + t), (t / 2, h / 2 - t), (w / 2, h / 2 - t),
                           (w / 2, h / 2), (-w / 2, h / 2), (-w / 2, h / 2 - t), (-t / 2, h / 2 - t), (-t / 2, -h / 2 + t), (-w / 2, -h / 2 + t)],
     "C": lambda w, h, t: [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, -h / 2 + t), (-w / 2 + t, -h / 2 + t), (-w / 2 + t, h / 2 - t), (w / 2, h / 2 - t),
@@ -613,6 +647,8 @@ PROFILES = {  # (w, h, t) -> the outline, counter-clockwise in (x across, y alon
     "T": lambda w, h, t: [(-t / 2, -h / 2), (t / 2, -h / 2), (t / 2, h / 2 - t), (w / 2, h / 2 - t), (w / 2, h / 2), (-w / 2, h / 2), (-w / 2, h / 2 - t), (-t / 2, h / 2 - t)],
     "L": lambda w, h, t: [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, -h / 2 + t), (-w / 2 + t, -h / 2 + t), (-w / 2 + t, h / 2), (-w / 2, h / 2)],
     "box": lambda w, h, t: [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)],
+    "wedge": lambda w, h, t: [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, -h / 2 + t), (-w / 2, h / 2)],
+    "gusset": lambda w, h, t: [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, -h / 2 + t), (-w / 2 + t, h / 2), (-w / 2, h / 2)],
 }
 TURN_LIMIT = 150.0  # degrees a swept path may turn at one point: past it a mitre runs 3.9 times the section's width
 
@@ -620,10 +656,12 @@ TURN_LIMIT = 150.0  # degrees a swept path may turn at one point: past it a mitr
 def profile(kind: str, w: float, h: float, t: float) -> np.ndarray:
     """PROFILES[kind] at a width, height and wall, as an (M, 2) array. Refuses a kind PROFILES does not have, a size
     that is not above 0, and a wall that leaves no section: as wide as the flange, or as thick as the height its
-    flanges share (two on an I and a C, one on a T and an L). A box has no wall."""
+    flanges share (two on an I and a C, one on a T and an L). A box has no wall. A wedge is a right trapezoid, base w,
+    back height h and front height t, under h; a gusset a right triangle on legs w and h whose two acute tips are cut
+    square by a flat t long, under half the shorter leg."""
     if kind not in PROFILES:
         raise KitError(f"profile {kind!r} is not one of {', '.join(PROFILES)}")
-    limit = min(w, h / 2 if kind in ("I", "C") else h)
+    limit = h if kind == "wedge" else min(w, h) / 2 if kind == "gusset" else min(w, h / 2 if kind in ("I", "C") else h)
     if not all(finite(v) and v > 0 for v in (w, h, t)) or (kind != "box" and not t < limit):
         raise KitError(f"profile {kind!r} of width {w}, height {h}, wall {t}: every size must be above 0 and the wall under {limit:.6g}")
     return np.array(PROFILES[kind](w, h, t), dtype=np.float64)
