@@ -1033,14 +1033,14 @@ collars at the eye and a base clevis whose foot runs 0.01 into the thigh; 12 par
 oracle, `ram.Signed(shells, cap)`: the nearest face for the depth, the crossing parity of three rays, by majority,
 for the side. One ray that runs through an edge or a vertex miscounts and signs a sample inside a plate it stands
 clear of. `tests/fixtures/ram_rays.json` holds the ray count: the rocker plates as the joint library builds them
-and 24 points between the plates, each on the first ray short of an edge or a vertex. One ray signs all 24
+and 14 points beside their bars, each on the first ray short of an edge or a vertex. One ray signs all 14
 inside; three sign none. Three rays are not a proof: of 146 such points one ray missigned, two rays missigned 16.
-The same file holds 29 points inside the plates, where the gate's proof between samples needs the sign: the oracle
-as it is made reads each inside; two rays read 16 outside, one ray 10, the second ray set to the first 10, the
-second and third along x and y 6. Most stand where a side's two bars overlap, and the fixture gives the four bars
-as one shell: there the parity of a ray counts two skins, and three rays read 1,906 of 38,448 inside grid points
-outside. With each bar its own shell, as `Signed` takes a part's shells and as the live knee builds them, they
-read none outside: a part whose closed pieces overlap is given piece by piece.
+Two rays, or a second and third along x and y, read those 14 as three do: the fixture holds the count above one.
+A mesh is read piece by piece: `Signed` splits it into the pieces its faces join, each closed, and a point is
+inside the part where it is inside any piece. The joint library's plates are one mesh of four bars, a side's two
+overlapping about the pivot; parity over the whole mesh reads the overlap as outside (1,906 of 38,448 grid
+points inside the bars, the direction the proof between samples cannot bear), and piece by piece none of them
+reads outside, which the live check holds.
 
 | drive | reading |
 | --- | --- |
