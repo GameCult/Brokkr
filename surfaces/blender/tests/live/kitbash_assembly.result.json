@@ -612,7 +612,17 @@
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: set_params on a dirty frozen part",
+   "name": "refused, scene unchanged: set_params on a dirty frozen part, named dirty as its report names it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a frozen part with a modifier shown in renders only reports dirty",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: exportGltf applying modifiers over a frozen part dirty in renders only",
    "ok": true,
    "detail": null
   },
@@ -648,6 +658,56 @@
   },
   {
    "name": "refused, scene unchanged: thaw on a frozen part whose held mesh was removed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "thaw after an export that applied modifiers leaves no frozen mesh behind",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "freeze gives the live mesh a fake user and kit_kept, a pointer to the frozen mesh; a save writes both",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "deleteObject on a frozen object releases its live mesh: a purge takes it and the frozen mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "importGltf drops the kit_* properties a file's extras carry, and says so: the imported object is not frozen and not a part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: thaw on the imported object",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a frozen object deleted in Blender, by no action: a save writes neither mesh, and a purge takes both",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a kept mesh whose kit_kept was cleared by hand still gives its fake user back at thaw",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a live mesh whose kit_frozen was deleted by hand stays kept through a purge and a save",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: thaw on a frozen part whose kit_frozen was deleted names the kept mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and with kit_frozen pointed back it thaws and the mesh is released",
    "ok": true,
    "detail": null
   },
