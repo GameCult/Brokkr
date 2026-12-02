@@ -323,7 +323,7 @@ def chest(b):
         "creases": [{"column": 1, "from": 0, "to": 3, "weight": 1.0}, {"column": 3, "from": 0, "to": 3, "weight": 1.0}, {"ring": 2, "from": 0, "to": 4, "weight": 1.0},
                     {"ring": 3, "from": 0, "to": 4, "weight": 0.8}, {"column": 2, "from": 0, "to": 3, "weight": 0.6}, {"ring": 1, "from": 0, "to": 1, "weight": 0.6}]}
     name = b.name + ".breast"
-    M.shell_action(name, breast, b, "khaki", thickness=0.033, levels=2, bevel=0.012)
+    M.shell_action(name, breast, b, "khaki", thickness=0.026, levels=2, bevel=0.012)  # its first face folds at 0.035, and the cuts leave open edges from 0.032
     upper = {"direction": [0, -1.0, -1.0]}
     M.cuts_action(name, [
         {"name": name + ".slot_a", "part": "box", "params": "width=0.2; height=0.3; depth=0.018", "origin": [-0.34, 2.9, 2.55], **upper},
@@ -377,7 +377,7 @@ def pauldron(b, arm=True):
            "creases": [{"column": 2, "from": 0, "to": 5, "weight": 1.0}, {"ring": 1, "from": 0, "to": 4, "weight": 1.0}, {"ring": 4, "from": 0, "to": 4, "weight": 0.8},
                        {"column": 1, "from": 1, "to": 4, "weight": 0.5}, {"column": 3, "from": 1, "to": 3, "weight": 0.4}]}
     name = b.name + ".cap"
-    M.shell_action(name, cap, b, "khaki", thickness=0.032, levels=2, bevel=0.012)
+    M.shell_action(name, cap, b, "khaki", thickness=0.025, levels=2, bevel=0.012)  # its first face folds at 0.033, and the cuts leave open edges from 0.0301
     side = {"direction": [1, 0, 0], "up": [0, 0, 1]}
     M.cuts_action(name, [
         {"name": name + ".line_a", "part": "slab", "params": "gap=0.024; length=0.95; depth=0.016", "origin": [-3, 0.32, 0.42], **side},
