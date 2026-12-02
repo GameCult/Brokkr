@@ -48,8 +48,9 @@ LENS_MM = (4.0, 4000.0)  # the focal length never leaves this: past 4000 mm a vi
 BAND = 1.1  # lens_band: the lenses whose refitted rms is within this multiple of the best
 STEP = 0.1  # the band is walked in steps of this in log f
 FINE = 1.0  # pixels: no mark is placed truer than this, so the band is never judged against a smaller error (exact marks fit every lens of a flat view to 1e-6 px and would call one of them best)
-PLANAR = 0.1  # marks thinner than this share of their spread (their planarity) are near a plane: a band of theirs that is open at one end of LENS_MM is reported open at both
-DECIDED = 1.5  # a lens is determined when its band is inside LENS_MM and spans no more than this factor
+PLANAR = 0.057  # marks thinner than this share of their spread (their planarity) are near a plane: a band of theirs that is open at one end of LENS_MM is reported open at both. The geometric mean of 0.009, a panel with relief whose band does open at one end, and 0.36, marks with depth (tests/test_reference.py)
+KINK = 3.1  # pair refuses a lift whose worst turn at a chosen crossing is more than this many times the crease's median turn (tests/test_reference.py holds the readings either side)
+DECIDED = 1.57  # a lens is determined when its band is inside LENS_MM and spans no more than this factor. A band's span is a whole number of STEPs: this is the geometric mean of four steps (1.49, the widest that marks with depth 3 px off read) and five (1.65)
 MODELS = {"upright": (), "rolled": ("roll",), "free": ("roll", "centre"), "square": ("square",)}  # what a model solves beyond place, yaw, pitch and focal length; "square" holds the yaw at a quarter turn instead
 QUARTER = math.pi / 2
 
@@ -402,6 +403,40 @@ def extended(points, by):
     return np.vstack([p[0] + head / np.linalg.norm(head) * by * length, p, p[-1] + tail / np.linalg.norm(tail) * by * length])
 
 
+def _bend(X0, X1, X2):
+    """The turn, in radians, of a crease that runs X0, X1, X2; a half turn where it stands still."""
+    u, v = X1 - X0, X2 - X1
+    along = np.linalg.norm(u) * np.linalg.norm(v)
+    return float(np.arccos(np.clip(u @ v / along, -1, 1))) if along > 1e-24 else math.pi
+
+
+def _smoothest(candidates):
+    """One candidate per point, chosen together: the choice whose curve turns least in all (the sum of _bend over
+    every three points in a row), found by dynamic programming over pairs of neighbouring choices, so no point is
+    settled before the points after it are read. Returns the index taken at each point; ties go to the earlier
+    candidate."""
+    m = len(candidates)
+    if m < 3:
+        return [0] * m
+    cost = {(j, k): 0.0 for j in range(len(candidates[0])) for k in range(len(candidates[1]))}
+    back = []
+    for t in range(2, m):
+        new, via = {}, {}
+        for (h, j), c in cost.items():
+            for k, X in enumerate(candidates[t]):
+                total = c + _bend(candidates[t - 2][h], candidates[t - 1][j], X)
+                if (j, k) not in new or total < new[j, k]:
+                    new[j, k], via[j, k] = total, h
+        cost = new
+        back.append(via)
+    j, k = min(cost, key=lambda s: (cost[s], s))
+    taken = [k, j]
+    for via in reversed(back):
+        j, k = via[j, k], j
+        taken.append(j)
+    return taken[::-1]
+
+
 def pair(cam, frame, a, b, n=24, extend=0.2):
     """The crease that traced lines `a` and `b` (pixels) are the two mirror images of, on a part symmetric about its
     frame's x = 0. A point of `a` and its mirror on `b` lie on a line through the vanishing point of the frame's x
@@ -411,10 +446,13 @@ def pair(cam, frame, a, b, n=24, extend=0.2):
 
     Returns {"crease": [[x, y, z], ...] in the frame, x >= 0, in the order of `a`; "side": the side of the frame
     `a` is on, +1 or -1; "unmatched": points of `a` whose line to the vanishing point never meets `b`, left out;
-    "ambiguous": points whose line meets `b` more than once}. Every crossing of such a line triangulates to a
-    point that draws back onto both lines, so the drawing cannot say which is meant; the crease can: an ambiguous
-    point takes the crossing whose lift stands nearest where its two lifted neighbours along `a` run on to, the
-    points with one crossing first. With no such point anywhere, the first ambiguous point takes its first crossing along `b`.
+    "ambiguous": points whose line meets `b` more than once; "kink": the worst turn (_bend) at a point that had
+    a crossing to choose, over the crease's median turn}. Every crossing of such a line triangulates to a point
+    that draws back onto both lines, so the drawing cannot say which is meant; the crease can: the crossings are
+    chosen together, as the choice whose crease turns least in all (_smoothest). That is the true crease wherever
+    every point's true crossing is among its crossings. Where one is not (the end of `a` mirrors the very end of
+    `b`, and only the doubled strokes are met) the smoothest crease still kinks there, and a kink over KINK is
+    refused.
 
     The lift is as sure as the frame's turn to the camera: seen nearly along the mirror plane the two sight lines
     are nearly parallel, and a degree of turn moves the crease a long way in depth."""
@@ -434,23 +472,15 @@ def pair(cam, frame, a, b, n=24, extend=0.2):
             X = np.linalg.svd(M)[2][-1]
             lifts.append(X[:3] / X[3])
         found.append(lifts)
-    chosen = [lifts[0] if len(lifts) == 1 else None for lifts in found]
-    open_ = [i for i, lifts in enumerate(found) if len(lifts) > 1]
-    if open_ and len(open_) == sum(1 for lifts in found if lifts):
-        chosen[open_[0]] = found[open_[0]][0]
     fold = lambda X: np.array([abs(X[0]), X[1], X[2]])  # noqa: E731
-    for order in (range(n), range(n - 1, -1, -1)):
-        last = []  # the two lifted points before this one, as (index, point): the crease runs on from them
-        for i in order:
-            if chosen[i] is None and found[i] and last:
-                (j, X1), (k, X0) = last[-1], last[-2] if len(last) > 1 else last[-1]
-                ahead = X1 + (X1 - X0) * ((i - j) / (j - k) if j != k else 0.0)
-                chosen[i] = min(found[i], key=lambda X: np.linalg.norm(fold(X) - ahead))
-            if chosen[i] is not None:
-                last = (last + [(i, fold(chosen[i]))])[-2:]
-    lifted = [X for X in chosen if X is not None]
+    at = [i for i, lifts in enumerate(found) if lifts]
+    lifted = [found[i][k] for i, k in zip(at, _smoothest([[fold(X) for X in found[i]] for i in at]))]
+    bends = [(_bend(fold(lifted[t - 2]), fold(lifted[t - 1]), fold(lifted[t])), any(len(found[i]) > 1 for i in at[t - 2:t + 1])) for t in range(2, len(at))]
+    kink = max((bend for bend, chose in bends if chose), default=0.0) / max(float(np.median([bend for bend, _ in bends])), 1e-12) if bends else 0.0
+    if kink > KINK:
+        raise ReferenceFitError(f"line b doubles back and the smoothest crease through its crossings still turns {kink:.1f} times its usual turn where a crossing was chosen (over {KINK} is refused): a point of line a has no true mirror among its crossings, most often at an end. Draw line b as one stroke that does not run beside itself")
     return {"crease": [[float(v) for v in fold(X)] for X in lifted], "side": 1 if sum(np.sign(X[0]) for X in lifted) >= 0 else -1,
-            "ambiguous": len(open_), "unmatched": sum(1 for lifts in found if not lifts)}
+            "ambiguous": sum(1 for lifts in found if len(lifts) > 1), "kink": float(kink), "unmatched": sum(1 for lifts in found if not lifts)}
 
 
 def on_plane(cam, frame, line, point, normal, n=24):

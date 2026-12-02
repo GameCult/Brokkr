@@ -117,12 +117,12 @@ and focal length trade against each other (a dolly zoom) and the picture barely 
   those would be called best. It is an **equal-error band, not a confidence interval**: it says which lenses the
   marks cannot tell apart, and on probes a few such bands excluded the true lens. A band that ends at 4000 or at 4
   was stopped by the bound.
-- For flat marks (`planarity` under 0.1, `core.PLANAR`) a band that reaches one end of the range is reported as
+- For flat marks (`planarity` under 0.057, `core.PLANAR`) a band that reaches one end of the range is reported as
   the whole range, 4 to 4000. What closes the other end of such a band is a tilt of the plane traded against the
   lens, and the marks' error sets that either way: a square-on plane's band read 309 to 4000 mm on one seed with
   the true lens at 50. This gives up the one-sided reading ("at least 300 mm") for flat marks; marks with depth
   keep it.
-- `lens_determined` is true when the band lies inside 4 to 4000 mm and spans no more than 1.5 times
+- `lens_determined` is true when the band lies inside 4 to 4000 mm and spans no more than 1.57 times
   (`core.DECIDED`), false otherwise, and null when `lens` was held.
 - There is no prior. Where the data cannot decide, the answer is a wide band rather than a plausible-looking 50 mm.
 - Hold `lens` only when views must agree: two views of one subject solved alone may each sit anywhere in their
@@ -158,17 +158,26 @@ x axis; the pair is triangulated as one point seen by the camera and by the came
 
 The report: `crease` (`[[x, y, z], ...]` in the frame, x >= 0, in the order of `line_a`), `side` (+1 or -1: the side
 of the frame `line_a` is on), `unmatched` (points of `line_a` whose line to the vanishing point never meets
-`line_b`; they are left out), `ambiguous` (points whose line meets `line_b` more than once), `cage`, `miss` and
+`line_b`; they are left out), `ambiguous` (points whose line meets `line_b` more than once), `kink`, `cage`, `miss` and
 `curve`. The camera is read back from the object (`core.camera_of`): a perspective camera with a horizontal sensor
 fit. The curve is for the eye; the report is the truth.
 
 Every lifted point draws back onto both traced lines exactly, so the drawing cannot tell two crossings apart. Where
-a line folds back, the crease can: an ambiguous point takes the crossing whose lift stands nearest where its two
-lifted neighbours run on to, the points with one crossing first, along the line and then back along it. A high
-`ambiguous` count says a line is jagged or folded and deserves a look: the rule is a heuristic. On 189 strokes of
-`line_b` doubled back beside themselves (a tenth to nine tenths of the crease, three views) it lifted 174 exactly
-and 15 off by 1 to 10% of the crease's length, all 15 on the view 10 degrees above the crease, each with 9 to 20
-ambiguous points and no other sign. A line whose first or last point is given twice is refused: that end of
+a line folds back, the crease can: the crossings of all the points are chosen together, as the choice whose lifted
+crease turns least in all (the sum of its turns at each point, by dynamic programming), so no point is settled
+before the points after it are read. Wherever each point's true crossing is among its crossings, that is the true
+crease. Where it is not (most often the last point of `line_a`, whose mirror is the very end of `line_b`, meeting
+only the doubled strokes) the smoothest crease still kinks at that point. `kink` is the worst turn at a point that
+had a choice, over the crease's median turn, and a lift whose `kink` is over 3.1 (`core.KINK`) is refused: draw
+`line_b` as one stroke.
+
+On 189 exact strokes of `line_b` doubled back beside themselves (a tenth to nine tenths of the crease, three
+views) 174 lift exactly, with `kink` at most 1.25, and 15 are refused, `kink` 7.7 to 66, all on the view 10 degrees
+above the crease; none lifts wrong. On hand-traced lines the refusal is blunt: with the same folds drawn on
+twelve-point traces 0.5 and 1.5 px off, it refuses 20% and 50% of the lifts the fold did not harm (108 of 540, 264
+of 533), and passes none of 27 and 3 of 34 that it did, the three within 1.8 cm of the unfolded lift. A trace's own wobble turns the crease as
+much as a wrong crossing does, and no reading of the lift tells them apart. A lift with no ambiguous
+point has no choice anywhere and is never refused. A line whose first or last point is given twice is refused: that end of
 `line_b` has no direction to run on in.
 
 `cage` is the column of cage points whose hard crease, as Blender's Subdivision modifier builds it at one level,
@@ -210,10 +219,13 @@ The report: `lines` (`{tag: {on, off, run}}`), `edges` (the count of seen edges 
 direction; `off` the mean distance to such an edge in % of the height, capped at 5; `run` the longest unbroken
 share that is on. The edges themselves are not returned and not kept: they are computed on each call.
 
-The hiding test's sight line stops short of each point by a thousandth of the diagonal of the meshes read
-(`HIDE`), so that the edge's own faces do not hide it; a surface nearer an edge than that does not hide it either.
-It is the same share at any scale: a strip 0.3% of a box's diagonal in front of an edge hides it at scales 0.01,
-1 and 100. The action writes nothing to the scene (its row says `changesScene`
+The hiding test's sight line stops short of each point by a thousandth (`HIDE`) of the diagonal of the edge's own
+object, so that the edge's own faces do not hide it. A surface of another object nearer the edge than that hides
+it when it stands further off than a thousandth of its own diagonal: the margin is the smaller of the two objects',
+whatever else the scene holds. A strip 0.3% of a box's diagonal in front of an edge hides it at scales 0.01, 1 and
+100, and with a ground 20 or 40 times the box among the meshes read; chips a fortieth of a box hide its edge from
+0.05% of its diagonal. Past the own object's margin the first surface met decides. Edges read true from cameras to
+about 20000 diagonals off, where the ray's own rounding reaches the margin. The action writes nothing to the scene (its row says `changesScene`
 because the operator base pushes an undo step).
 
 ## What it cannot do
@@ -231,7 +243,7 @@ cam = core.solve(world, pixels, box, model="auto")          # dicts by name; the
 u_v = core.project(cam, points)                             # where it draws world points
 origin, direction = core.ray(cam, (u, v))                   # a pixel's line of sight
 point = core.lift(cam, (u, v), plane_point, plane_normal)   # a traced pixel on a plane
-out = core.pair(cam, frame, line_a, line_b)                 # crease, side, ambiguous, unmatched
+out = core.pair(cam, frame, line_a, line_b)                 # crease, side, ambiguous, unmatched, kink
 cage = core.cage_through(out["crease"])                     # the column whose built crease passes through it
 score = core.along(line, segments, height)                  # on, off, run against [u0, v0, u1, v1] segments
 params = core.blender(cam, 1000)                            # matrix_world, lens, shifts, resolution
