@@ -11,7 +11,8 @@ whitelist; nothing in a kit is ever run as Python.
     built = build(part(kit, "tank"), {"length": 1.2})     # Built: V, faces, counts, smooth, sharp, shell_count, sockets
 
 Two sockets mate through mate (the child's matrix under its parent), mate_refusal (what may mate) and residual
-(how far a placed child stands from its mate). closure_residual is how far two sockets stand from meeting as a pin,
+(how far a placed child stands from its mate). Socket types are a vocabulary kits share: parts of two kits mate when
+both kits declare the socket's type with the same match rule. closure_residual is how far two sockets stand from meeting as a pin,
 whatever the roll: what closes a loop the tree of connections cannot state.
 
 Every refusal is a KitError whose message names the kit, part and field.
@@ -633,13 +634,20 @@ def closure_residual(world_a, socket_a: dict, world_b, socket_b: dict) -> float:
 EQUAL, SLACK = 0.01, 1e-9  # 'equal' sizes may differ by 1 percent of the larger; SLACK keeps a size at the limit inside it
 
 
-def mate_refusal(kit_types: dict, parent_socket: dict, child_socket: dict) -> str | None:
+def mate_refusal(kit_types: dict, parent_socket: dict, child_socket: dict, child_types: dict | None = None, kits=("the parent's", "the child's")) -> str | None:
     """None when the two sockets may mate, else a sentence naming both: they are of one type, and their sizes
-    agree as that type's match says ('equal': within 1 percent of the larger; 'fits': the child at most the parent)."""
+    agree as that type's match says ('equal': within 1 percent of the larger; 'fits': the child at most the parent).
+    kit_types is the socketTypes of the parent's kit. For parts of two kits, child_types is the socketTypes of the
+    child's and `kits` the two kits' names: socket types are a vocabulary kits share, and the two sockets mate only
+    when the child's kit declares the type with the same match."""
     p, c = parent_socket, child_socket
     both = f"socket {c['name']!r} ({c['type']}, size {c['size']:.6g}) and parent socket {p['name']!r} ({p['type']}, size {p['size']:.6g})"
     if p["type"] != c["type"]:
         return f"{both} are of different types"
+    if child_types is not None and child_types.get(c["type"], {}).get("match") != kit_types[p["type"]]["match"]:
+        theirs = child_types.get(c["type"], {}).get("match")
+        return (f"{both}: kit {kits[0]!r} declares socket type {p['type']!r} with match {kit_types[p['type']]['match']!r} and kit {kits[1]!r} "
+                f"{'with match ' + repr(theirs) if theirs else 'does not declare it'}; parts of two kits mate by socket types both declare alike")
     if kit_types[p["type"]]["match"] == "equal":
         if abs(p["size"] - c["size"]) > EQUAL * max(p["size"], c["size"]) * (1 + SLACK):
             return f"{both} are {p['type']} sockets, which mate at equal sizes (within 1 percent)"
@@ -649,11 +657,8 @@ def mate_refusal(kit_types: dict, parent_socket: dict, child_socket: dict) -> st
 
 
 def joint(parent_part: dict, parent_built: Built, parent_socket: str, child_part: dict, child_built: Built, child_socket: str):
-    """(parent socket, child socket) of a connection between two built parts, by socket name. Refuses parts of
-    different kits (socket types belong to a kit) and a name the part has no socket for."""
-    if parent_part["kit"] != child_part["kit"]:
-        raise KitError(f"part {child_part['name']!r} is of kit {child_part['kit']!r} and part {parent_part['name']!r} of kit "
-                       f"{parent_part['kit']!r}: socket types belong to a kit, so parts of different kits do not mate")
+    """(parent socket, child socket) of a connection between two built parts, of one kit or of two, by socket name.
+    Refuses a name the part has no socket for. Whether the two may mate is mate_refusal's: their socket types decide."""
     found = []
     for part, built, name in ((parent_part, parent_built, parent_socket), (child_part, child_built, child_socket)):
         match = [s for s in built.sockets if s["name"] == name]

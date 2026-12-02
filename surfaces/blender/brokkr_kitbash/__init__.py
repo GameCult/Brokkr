@@ -199,14 +199,16 @@ def free(part, socket: str) -> None:
 
 def mated(parent, parent_part, parent_built, child, child_part, child_built, stated, how="on"):
     """(parent socket, child socket) of the connection `stated` between two built parts, or a refusal that names
-    it: a roll that is not a number, parts of two kits, a socket name a part does not have, or sockets
-    core.mate_refusal will not mate. A closure is checked here too (how "closing on"), the part it names as the
-    parent."""
+    it: a roll that is not a number, a socket name a part does not have, or sockets core.mate_refusal will not
+    mate. The parts may be of two kits: they mate when both kits declare the socket's type alike. A closure is
+    checked here too (how "closing on"), the part it names as the parent."""
     if stated[2] is None:
         raise Refused(f"{child.name!r} on {parent.name!r}: its {ROLL} is not a number: detach it and attach it again; nothing changed.")
     try:
         sockets = core.joint(parent_part, parent_built, stated[1], child_part, child_built, stated[0])
-        refusal = core.mate_refusal(core.load_kit(parent_part["kit"])["socketTypes"], *sockets)
+        kits = (parent_part["kit"], child_part["kit"])
+        refusal = core.mate_refusal(core.load_kit(kits[0])["socketTypes"], *sockets,
+                                    None if kits[0] == kits[1] else core.load_kit(kits[1])["socketTypes"], kits)
     except core.KitError as error:
         refusal = str(error)
     if refusal:
@@ -221,8 +223,8 @@ def seat(child, basis) -> None:
 
 
 def connection_report(obj, part, built):
-    """None for a part that states no connection, else what it states and whether it holds: the parent is a part
-    of the same kit, both sockets exist, the roll is a number, the parent inverse is the identity and the child
+    """None for a part that states no connection, else what it states and whether it holds: the parent is a kit
+    part, both sockets exist, the roll is a number, the parent inverse is the identity and the child
     stands within HELD of core.mate. A child moved or re-parented by another action reads holds false until
     set_params seats it again."""
     stated = link(obj)
@@ -244,8 +246,8 @@ def connection_report(obj, part, built):
 
 def closure_report(obj, part, built, held=None, kits=None):
     """None for a part that states no closure, else what it states, whether it holds and, when it does not, why
-    not: the other part is gone (`to` null); it is not a part this one can be read against (not a kit part, of
-    another kit, scaled, or without that socket); another part's closure names the same socket (a duplicated
+    not: the other part is gone (`to` null); it is not a part this one can be read against (not a kit part,
+    scaled, or without that socket); another part's closure names the same socket (a duplicated
     closing part); or the two sockets stand more than HELD from meeting (core.closure_residual). Derived at each
     report; stored nowhere. `held` is closers() and `kits` kit_part_of's, for a caller that reports many."""
     stated = closure(obj)
@@ -464,8 +466,8 @@ class BROKKR_KITBASH_OT_set_params(PolishOperator):
 
 
 class BROKKR_KITBASH_OT_attach(PolishOperator):
-    """Seat a socket of a kit part on a socket of another part of its kit and parent it there: origins together,
-    normals opposed, turned by roll about the parent socket's normal"""
+    """Seat a socket of a kit part on a socket of another part, of its kit or of any kit whose socket types agree,
+    and parent it there: origins together, normals opposed, turned by roll about the parent socket's normal"""
     bl_idname = "brokkr_kitbash.attach"
     bl_label = "Attach Kit Part"
     object_name: bpy.props.StringProperty(name="Object", description="The child: the part that moves")
@@ -525,8 +527,8 @@ class BROKKR_KITBASH_OT_detach(PolishOperator):
 
 
 class BROKKR_KITBASH_OT_close(PolishOperator):
-    """State that a socket of a kit part meets a socket of another part of its kit, closing a loop the tree of
-    connections cannot: accepted only when the two already meet, origins together and normals opposed, and it
+    """State that a socket of a kit part meets a socket of another part, of its kit or of any kit whose socket types
+    agree, closing a loop the tree of connections cannot: accepted only when the two already meet, origins together and normals opposed, and it
     moves nothing"""
     bl_idname = "brokkr_kitbash.close"
     bl_label = "Close Kit Loop"

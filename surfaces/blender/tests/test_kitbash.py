@@ -724,6 +724,24 @@ class MateTests(unittest.TestCase):
         self.assertIn("it is larger", core.mate_refusal(types, socket("p", "mount", 0.1), socket("c", "mount", 0.3)))
         self.assertIn("it is larger", core.mate_refusal(types, socket("p", "mount", 0.3), socket("c", "mount", 0.3 * (1 + 2.2e-6))))
 
+    def test_kits_mate_by_the_socket_types_they_share(self):
+        """cross-kit-types. Mutant S5 (mate_refusal ignores the child kit's match): a mount another kit declares 'equal' mates."""
+        types = self.kit["socketTypes"]
+        socket = lambda name, kind, size: {"name": name, "type": kind, "size": size, "matrix": np.eye(4)}  # noqa: E731
+        hydraulic = copy.deepcopy(types)
+        for kind, big, small in (("flange", 100.0, 99.0), ("pivot", 0.2, 0.198), ("mount", 0.3, 0.1)):
+            self.assertIsNone(core.mate_refusal(types, socket("p", kind, big), socket("c", kind, small), hydraulic, ("mechanical", "hydraulic")))
+        self.assertIn("mate at equal sizes", core.mate_refusal(types, socket("p", "flange", 100.0), socket("c", "flange", 98.0), hydraulic, ("mechanical", "hydraulic")))
+        odd = {**hydraulic, "mount": {"match": "equal", "doc": ""}}
+        self.assertRegex(core.mate_refusal(types, socket("p", "mount", 0.3), socket("c", "mount", 0.3), odd, ("mechanical", "odd")),
+                         r"kit 'mechanical' declares socket type 'mount' with match 'fits' and kit 'odd' with match 'equal'; parts of two kits mate by socket types both declare alike")
+        self.assertRegex(core.mate_refusal(odd, socket("p", "mount", 0.3), socket("c", "mount", 0.3), types, ("odd", "mechanical")),
+                         r"kit 'odd' declares socket type 'mount' with match 'equal' and kit 'mechanical' with match 'fits'")
+        self.assertRegex(core.mate_refusal(types, socket("p", "pivot", 0.2), socket("c", "pivot", 0.2), {"mount": types["mount"]}, ("mechanical", "bare")),
+                         r"kit 'mechanical' declares socket type 'pivot' with match 'equal' and kit 'bare' does not declare it")
+        self.assertIn("are of different types", core.mate_refusal(types, socket("p", "flange", 0.1), socket("c", "mount", 0.1), odd, ("mechanical", "odd")))
+        self.assertIsNone(core.mate_refusal(types, socket("p", "mount", 0.3), socket("c", "mount", 0.3), None))  # one kit: as before
+
     def test_the_kit_s_own_flanges_do_not_meet_everywhere(self):
         """A chamber flange (ribbed_cylinder, 0.16 and up) and the plumbing (pipe_fitting, 0.14 and down) never mate
         face to face."""
@@ -757,14 +775,16 @@ class MateTests(unittest.TestCase):
         self.assertEqual([s["matrix"][:3, 2].tolist() for s in reducer.sockets], [[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]])
 
     def test_a_joint_is_two_named_sockets_of_one_kit(self):
-        """The cross-kit refusal (one kit ships, so no scene can show it) and the unknown-socket refusals."""
+        """A joint of one kit or of two (what may mate is mate_refusal's), and the unknown-socket refusals."""
         parts = self.kit["parts"]
         tank, fitting = core.build(parts["tank"]), core.build(parts["pipe_fitting"])
         sp, sc = core.joint(parts["tank"], tank, "port_b", parts["pipe_fitting"], fitting, "a")
         self.assertEqual((sp["name"], sc["name"]), ("port_b", "a"))
         other = {**parts["pipe_fitting"], "kit": "hydraulic"}
-        with self.assertRaisesRegex(core.KitError, "part 'pipe_fitting' is of kit 'hydraulic' and part 'tank' of kit 'mechanical'.*do not mate"):
-            core.joint(parts["tank"], tank, "port_b", other, fitting, "a")
+        sp, sc = core.joint(parts["tank"], tank, "port_b", other, fitting, "a")
+        self.assertEqual((sp["name"], sp["size"], sc["name"], sc["size"]), ("port_b", tank.sockets[1]["size"], "a", fitting.sockets[0]["size"]))
+        with self.assertRaisesRegex(core.KitError, "kit 'hydraulic' part 'pipe_fitting' has no socket 'd'; its sockets: a, b, c"):
+            core.joint(parts["tank"], tank, "port_b", other, fitting, "d")
         with self.assertRaisesRegex(core.KitError, "part 'tank' has no socket 'port_c'; its sockets: port_a, port_b, saddle, lug_a, lug_b, lug_a_back, lug_b_back"):
             core.joint(parts["tank"], tank, "port_c", parts["pipe_fitting"], fitting, "a")
         with self.assertRaisesRegex(core.KitError, "part 'pipe_fitting' has no socket 'd'; its sockets: a, b, c"):
