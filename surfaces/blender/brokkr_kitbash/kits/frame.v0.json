@@ -4,7 +4,7 @@
  "doc": "Chassis structure: sectioned beams, a truss, a portal, a gusset and a wedge, each a section swept along a path. Metres.",
  "socketTypes": {
   "mount": {"match": "fits", "doc": "flat seat; size is the free diameter around the socket"},
-  "pivot": {"match": "equal", "doc": "pin joint; size is the pin diameter"}
+  "pivot": {"match": "equal", "dof": "revolute", "doc": "pin joint; size is the pin diameter"}
  },
  "parts": [
   {
