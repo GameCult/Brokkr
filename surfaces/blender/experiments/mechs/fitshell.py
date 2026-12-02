@@ -385,7 +385,7 @@ def fit_chest(spec, cams, frames):
         if best is None or after[0] > best[0] + 0.01:
             best = (after[0], yaw, neck, head, dome_column, make_dome(knots), knots, before, rough)
     _, yaw, neck, head, dome_column, dome, knots, before, rough = best
-    out["dome"] = {"rings": rounded(dome), "knots": knots, "outline_overlap": [round(before[0], 3), round(best[0], 3)], "roughness": round(rough, 4), "yaw": yaw, "seat": rounded([neck])[0]}
+    out["dome"] = {"rings": rounded(dome), "knots": knots, "outline_overlap": [round(before[0], 3), round(best[0], 3)], "roughness": round(rough, 4), "yaw": yaw, "seat": neck.tolist()}   # a turn, kept whole: rounded, it is no longer square
     F, inv = np.asarray(frame, float), np.linalg.inv(np.asarray(frame, float))
     rear = cams["rear"]                                 # the sensor box the rear view draws beside the cooling units, on a plane across the torso: square-on, so its place across and up is sure
     box = inv[:3, :3] @ camsolve.lift(rear, recipe["sensor"], F[:3, :3] @ np.array([0, recipe["sensor_y"], 0]) + F[:3, 3], F[:3, 1]) + inv[:3, 3]

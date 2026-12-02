@@ -19,7 +19,7 @@ RY = lambda deg: Matrix.Rotation(math.radians(deg), 4, "Y")
 RZ = lambda deg: Matrix.Rotation(math.radians(deg), 4, "Z")
 ALONG_Y = F((0, 0, 0), (0, 1, 0), (0, 0, 1))                # a frame whose z is the host's y: lathes and prisms that run forward
 
-VIEWS = {"cockpit": (0, 20, 0.7, 0), "head": (20, -15, 0.8, 0), "battery": (-24, 2, 0.78, 0), "cannon": (-20, 2, 0.6, -20), "emitter": (-32, 0, 0.66, -32),
+VIEWS = {"cockpit": (0, 20, 0.7, 0), "head": (20, -25, 0.8, 0), "battery": (-24, 2, 0.78, 0), "cannon": (-20, 2, 0.6, -20), "emitter": (-32, 0, 0.66, -32),
          "cooling": (174, 3, 0.8, 0), "hip": (15, -11, 0.8, 0), "knee": (90, 0, 0.8, 0), "foot": (-40, 9, 0.85, 0),
          "chest": (30, -19, 0.8, 0), "upper_arm": (20, -10, 0.85, 0), "torso_flanks": (150, 5, 0.85, 0), "pauldron": (8, -21, 0.85, 0), "thigh": (14, -7, 0.85, 14), "shin": (14, 2, 0.9, -15)}
 # The last four are crops of the hero view, so their camera is the hero camera's direction onto that part of the
@@ -33,7 +33,7 @@ MASKS = {"pauldron": ARMOR, "chest": lambda name: name.endswith((".breast", ".pl
          "knee": lambda name: True, "foot": lambda name: True}
 MIRROR = Matrix.Diagonal((-1.0, 1.0, 1.0, 1.0))
 SECOND = {"pauldron": {"pauldron_rear": (180, -12, 0.85, 200.0)}}   # a part's second scored view: {mask tag: (azimuth, elevation, margin, lens)}; the rear view's camera stands far off
-SOLVED = {"chest": ("Chest", "chest"), "head": ("Head", "chest"), "pauldron": ("PauldronL", "pauldron"), "battery": ("Chest", "battery_hero")}   # parts benched where they stand in the build and seen by the solved hero camera: {part: (component of seraph.py, crop of concepts.json "components")}
+SOLVED = {"chest": ("Chest", "chest"), "pauldron": ("PauldronL", "pauldron"), "battery": ("Chest", "battery_hero")}   # parts benched where they stand in the build and seen by the solved hero camera: {part: (component of seraph.py, crop of concepts.json "components")}
 FRAMES = {"pauldron": (-118, -14, 0.6, ("pauldron.gunmetal", "pauldron.shield"))}   # (azimuth, elevation, margin, objects hidden): a second bench view, from inboard and below, of the frame a plate stands on
 
 
