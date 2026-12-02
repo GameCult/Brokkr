@@ -32,6 +32,8 @@ def mesh_object(name: str):
     obj = bpy.data.objects.get(name)
     if obj is None or obj.type != "MESH":
         raise Refused(f"No mesh object named {name!r}.")
+    if not obj.users_collection:
+        raise Refused(f"{name!r} is in no collection (a deleted object something still points to); nothing changed.")
     return obj
 
 

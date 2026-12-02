@@ -498,9 +498,6 @@ class BROKKR_KITBASH_OT_close(PolishOperator):
         other_part, other_built = built_part(other)
         if obj == other:
             raise Refused(f"{obj.name!r} cannot close on itself; nothing changed.")
-        for gone in (obj, other):
-            if not gone.users_collection:
-                raise Refused(f"{gone.name!r} is in no collection (a deleted object something still points to): a closure is between parts in the scene; nothing changed.")
         if closure(obj) is not None:
             raise Refused(f"{obj.name!r} already states a closure (its socket {closure(obj)[0]!r}): a part states one, and detach clears it; nothing changed.")
         there, here = mated(other, other_part, other_built, obj, part, built, (self.socket, self.other_socket, 0.0), "closing on")
