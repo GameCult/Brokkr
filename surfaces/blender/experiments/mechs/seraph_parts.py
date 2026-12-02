@@ -6,7 +6,9 @@ VIEWS: per component (azimuth, elevation, margin, pitch of the part in degrees) 
 The pauldron, chest and thigh plates are brokkr_kitbash.shell sheets (M.shell_action), cut by cut_many and framed by ribs:
 they are objects on the host, not geometry in the Build. Their rings are placed by fit.py from outlines traced on the
 sheet (concepts.json "outlines"), and compare.py scores each against its crop's traced mask (MASKS below)."""
+import json
 import math
+from pathlib import Path
 from mathutils import Matrix, Vector
 import fit
 import mechlib as M
@@ -31,6 +33,7 @@ MASKS = {"pauldron": ARMOR, "chest": lambda name: name.endswith(".breast"), "thi
          "knee": lambda name: True, "foot": lambda name: True}
 MIRROR = Matrix.Diagonal((-1.0, 1.0, 1.0, 1.0))
 SECOND = {"pauldron": {"pauldron_rear": (180, -12, 0.85, 200.0)}}   # a part's second scored view: {mask tag: (azimuth, elevation, margin, lens)}; the rear view's camera stands far off
+SOLVED = {"chest": ("Chest", "chest")}   # parts benched where they stand in the build and seen by the solved hero camera: {part: (component of seraph.py, crop of concepts.json "components")}
 FRAMES = {"pauldron": (-118, -14, 0.6, ("pauldron.gunmetal", "pauldron.shield"))}   # (azimuth, elevation, margin, objects hidden): a second bench view, from inboard and below, of the frame a plate stands on
 
 
@@ -297,84 +300,65 @@ def block_sheet(front, back):
                         *({"point": [i, j], "weight": 1.0} for i in (1, 2) for j in (1, 2))]}  # a closed loop of creases rounds into a disc unless its corners are pinned
 
 
-LINES = {}   # per component, the flow lines it carries as built: {line: [[x, y, z], ...]} in the component's frame (part_bench and seraph.py project them)
+LINES = {}   # per component, flow lines given as points of its frame, for part_bench to project. The chest no longer exports any: its lines are measured on the built edges (mechlib.built_edges)
+FITS = json.loads((Path(__file__).resolve().parent / "fits.json").read_text(encoding="utf-8"))["seraph"]   # shells fitted by fitshell.py through the solved hero camera
 
 
 def chest(b, torso=True):
-    """CHEST AND HEAD, one hunched shell. Origin 0.09 m above the shoulders' axis, on the centre plane; the breast's
-    lower edge is z = -0.7, the cowl's crown z = 1.78. One brokkr_kitbash.shell, mirrored: rings from the sternum up
-    the breast's front (placed by fit.wrap from the crop's traced outline), back up the upper slope to the rim of the
-    cockpit's recess, across a shelf, up the cowl's face, which overhangs it, and over a low dome to the back of the
-    head. The centre panel's two creases run the whole way, sternum to crown, and stand on the operator's two chest
-    lines (fit.band, images/33.webp): LINES["chest"] holds them as built. Every facet is planar. Cut into it: the
-    cockpit's slit through the cowl's face, a hatch on the upper slope, a break under the number, a ring mark. In
-    the slit a dark face with two slanted amber eyes. Either side a collar plate rising to the shoulder with a
-    sensor box on it (objects of their own: the crop's traced mask is the shell). On the mech's left a boxed
-    pectoral block standing proud; five vent teeth under the front edge; a sternum block; the dark abdomen column
-    with three lames and a ribbed hose each side. `torso` False: the cowl, shelf and face alone (the cockpit inset)."""
+    """CHEST AND HEAD, one hunched shell. Origin 0.09 m above the shoulders' axis, on the centre plane. One
+    brokkr_kitbash.shell, mirrored, whose rings fitshell.py placed (fits.json "chest"): the centre plate's edge is
+    the operator's two chest lines (images/33.webp) lifted as a mirrored pair through the solved hero camera, a
+    long arc from the low sternum (z -1.5, 1.34 m forward) back and up to the cowl (z 1.2, behind the shoulders'
+    axis), then over the crown to the nape; the plate stands 0.08 m proud of the facets beside it, so its edge is
+    a ridge from sternum to crown; the breast's facets run out and back to a corner and a flank. Cut into it: the
+    head's recess under the cowl, a hatch, a break under the number, a ring mark. In the recess a dark head with
+    two slanted amber eyes. Either side a collar plate rising to the shoulder with a sensor box on it (objects of
+    their own: the crop's traced mask is the shell). On the mech's left breast a boxed pectoral block standing
+    proud; five vent teeth under the front edge; a sternum block; the dark abdomen column with a ribbed hose each
+    side. `torso` False: the cowl and the head alone (the cockpit inset)."""
     k, d = b["khaki"], b["gunmetal"]
-    front, side, az, el = fit.load("seraph", "chest.breast")
-    rings = fit.wrap(front, side, az, el, [(-0.7, 1.25, -0.4), (-0.3, 1.15), 0.1, 0.45, (0.75, 0.94), (0.95, 0.8, 0.88)], flat=0.42, chamfer=0.3, flare=0.06)
+    rings = [[list(p) for p in ring] for ring in FITS["chest"]["rings"]]
     if not torso:
-        rings = rings[4:]
-    # the cowl: (z, the centre's y, the corner's x and y, the side's rear x and y)
-    for z, yc, cx, cy, fx, fy in ((1.2, 0.47, 0.7, 0.47, 0.84, -0.4), (1.6, 0.1, 0.56, 0.02, 0.7, -0.5), (1.76, -0.4, 0.46, -0.45, 0.58, -0.75), (1.68, -0.95, 0.44, -0.98, 0.57, -1.05)):
-        rings.append([[0.0, yc, z], [0.3, yc, z], [cx, cy, z], [fx, fy, z]])
-    half = fit.band("seraph", "chest_r", "chest_l", "chest.breast")
-    v = [fit.seen(ring[0], az, el)[1] for ring in rings]
-    crown = max(range(len(v)), key=lambda i: v[i])
-    for i, ring in enumerate(rings):   # the crease column stands on the two lines, which run from 0.2 to 0.92 of the shell's height in the view; the panel stands 0.07 m proud of the facet beside it
-        t = (v[min(i, crown)] - v[0]) / (v[crown] - v[0]) if torso else 0.6 + 0.4 * min(i, crown) / max(crown, 1)
-        ring[1][0] = half((t - 0.2) / 0.72)
-        out = Vector(ring[2]) - Vector(ring[1])
-        proud = 0.09 * min(1.0, (len(rings) - 5 - i) / 2)                                                                      # the panel's step dies out at the recess's rim
-        ring.insert(2, list(Vector(ring[1]) + out.normalized() * 0.14 + Vector((0, -proud, 0)) if proud > 0 else Vector(ring[1]) + out * (0.3 if proud == 0 else 0.5)))
-    LINES[b.name.lower() if b.name.lower() in ("chest", "cockpit") else "chest"] = {"chest_r": [list(r[1]) for r in rings[:-2]], "chest_l": [[-r[1][0], r[1][1], r[1][2]] for r in rings[:-2]]}
+        rings = rings[5:]
     shell = {"mirror": True, "flip": True, "rings": rings, "creases": fit.creased(rings, skip_rings=(len(rings) - 2,))}   # the crown is left round: a hard ring there folds the wall
     name = b.name + ".breast"
     M.shell_action(name, shell, b, "khaki", thickness=0.07, levels=1, bevel=0.014)
-    cuts = [{"name": name + ".slit", "part": "box", "params": "width=1.04; height=0.16; depth=0.05", "origin": [0, 3, 1.08], "direction": [0, -1, 0]}]   # a recess in the cowl's face; the visor stands in it
+    slope = Vector((0, 0.79, 0.62))                                                                                         # the plate's normal under the cowl
+    cuts = [{"name": name + ".recess", "part": "box", "params": "width=1.0; height=0.4; depth=0.05", "origin": list(Vector((0, 0.2, 0.8)) + 2 * slope), "direction": list(-slope)}]   # the head's recess, through the wall: the dark gap the sheet draws between breast and cowl
     if torso:
-        cuts += [{"name": name + ".hatch", "part": "box", "params": "width=0.3; height=0.22; depth=0.03", "origin": [0, 3, 0.7], "direction": [0, -1, 0]},
-                 {"name": name + ".break", "part": "slab", "params": "gap=0.025; length=0.36; depth=0.03", "origin": [0, 3, -0.4], "direction": [0, -1, 0], "up": [1, 0, 0]},
-                 {"name": name + ".mark", "part": "cyl", "params": "r=0.075; depth=0.025", "origin": [0.62, 3, 0.05], "direction": [0, -1, 0]}]
+        cuts += [{"name": name + ".hatch", "part": "box", "params": "width=0.3; height=0.22; depth=0.03", "origin": [0, 3, -0.1], "direction": [0, -1, -0.3]},
+                 {"name": name + ".break", "part": "slab", "params": "gap=0.025; length=0.36; depth=0.03", "origin": [0, 3, -1.1], "direction": [0, -1, 0], "up": [1, 0, 0]}]
     M.cuts_action(name, cuts)
-    visor = F((0, 0.5, 1.08), (0, 1, 0.32), (0, 0, 1))                                                                    # the dark visor in the recess, two slanted amber eyes on it
-    d.box(visor @ T((0, 0, -0.03)), (1.0, 0.2, 0.06))
+    head = F((0, 0.02, 0.74), tuple(slope), (0, 0, 1))                                                                      # the dark head in the recess, two slanted amber eyes on it
+    d.box(head @ T((0, 0, -0.14)), (1.6, 0.46, 0.2))
     for s in (-1, 1):
-        b[amber()].box(visor @ T((s * 0.26, 0, 0.0)) @ RZ(-10 * s), (0.3, 0.05, 0.02))
+        b[amber()].box(head @ T((s * 0.3, 0, -0.03)) @ RZ(-10 * s), (0.34, 0.06, 0.02))
     if not torso:
         return
     collar = b["khaki:collar"]
-    collar.hull([(0.52, -0.9, 0.7), (0.4, -1.25, 0.7), (0.5, -0.9, 1.62), (0.36, -1.2, 1.5)], mirror=True)                       # the nape: the cowl is open behind
+    collar.hull([(0.8, -1.2, 0.7), (0.5, -1.7, 0.7), (0.8, -1.3, 1.5), (0.5, -1.85, 1.45)], mirror=True)                          # the nape: the cowl is open behind
     for s in (-1, 1):                                                                                                       # a collar plate rising to each shoulder, a sensor box on it
-        collar.hull([(s * 0.84, 0.4, 1.02), (s * 1.75, 0.3, 1.18), (s * 1.75, -0.7, 1.26), (s * 0.84, -0.72, 1.12),
-                     (s * 0.84, 0.62, 0.6), (s * 1.9, 0.42, 0.62), (s * 1.9, -0.75, 0.62), (s * 0.84, -0.75, 0.6)])
-        collar.hull([(s * (1.42 + dx), -0.3 + dy, 1.2 + dz) for dx, dy, dz in ((-0.22, -0.26, -0.15), (0.22, -0.26, -0.15), (-0.22, 0.26, -0.15), (0.22, 0.26, -0.15), (-0.2, -0.24, 0.6), (0.2, -0.24, 0.6), (-0.2, 0.2, 0.55), (0.2, 0.2, 0.55))])
-        d.box(T((s * 1.42, -0.07, 1.52)), (0.26, 0.06, 0.26))
-    yf = rings[1][0][1]
-    hw = rings[1][3][0]
-    block = b.name + ".pectoral"                                                                                           # the left pectoral block
-    M.shell_action(block, block_sheet([[(-hw - 0.08, yf + 0.16, -0.3), (-hw - 0.7, yf - 0.2, -0.32)], [(-hw - 0.1, yf + 0.1, 0.26), (-hw - 0.7, yf - 0.26, 0.24)]],
-                                      [[(-hw, yf - 0.2, -0.42), (-hw - 0.86, yf - 0.7, -0.44)], [(-hw - 0.02, yf - 0.3, 0.38), (-hw - 0.86, yf - 0.8, 0.36)]]), b, "khaki", thickness=0.08, levels=1, bevel=0.012)
-    y0 = rings[0][0][1]
+        collar.hull([(s * 0.9, -0.1, 0.62), (s * 1.8, -0.2, 0.7), (s * 1.8, -0.95, 0.78), (s * 0.9, -0.95, 0.7),
+                     (s * 0.9, 0.1, 0.3), (s * 1.9, 0.0, 0.32), (s * 1.9, -1.0, 0.32), (s * 0.9, -1.0, 0.3)])                    # low and behind the breast's top edge: the sheet shows the shoulder ring past it
+        collar.hull([(s * (1.5 + dx), -0.65 + dy, 0.75 + dz) for dx, dy, dz in ((-0.2, -0.24, -0.1), (0.2, -0.24, -0.1), (-0.2, 0.24, -0.1), (0.2, 0.24, -0.1), (-0.18, -0.22, 0.75), (0.18, -0.22, 0.75), (-0.18, 0.18, 0.7), (0.18, 0.18, 0.7))])
+        d.box(T((s * 1.5, -0.44, 1.2)), (0.24, 0.06, 0.24))
+    left = lambda i, t: Vector((-1, 1, 1)) * Vector(rings[i][2]).lerp(Vector(rings[i][3]), t)  # noqa: E731  a point of the left breast's facet: ring i, t from the step (0) to the corner (1)
+    out = (left(1, 0.5) - left(3, 0.5)).cross(left(1, 1.0) - left(1, 0.0)).normalized()
+    out = out if out.y > 0 else -out
+    block = b.name + ".pectoral"                                                                                           # the left pectoral block, on the facet's outer half
+    M.shell_action(block, block_sheet([[left(1, 0.5) + out * 0.2, left(1, 0.98) + out * 0.2], [left(3, 0.5) + out * 0.2, left(3, 0.92) + out * 0.2]],
+                                      [[left(1, 0.38) - out * 0.02, left(1, 1.1) - out * 0.12], [left(3, 0.38) - out * 0.02, left(3, 1.04) - out * 0.12]]), b, "khaki", thickness=0.05, levels=1, bevel=0.012)
+    (_, y0, z0), w0 = rings[0][0], rings[0][1][0]
     for j in range(5):
-        k.box(T((-0.44 + 0.22 * j, y0 - 0.1, -0.78)), (0.13, 0.12, 0.14))
-    d.box(T((0, y0 - 0.18, -0.78)), (1.1, 0.1, 0.12))
-    sternum = lambda x0, y_0, z0, x1, y1, z1: {"mirror": True, "flip": True, "rings": [  # noqa: E731  a hung block: a front face and a flank each side
-        [[0, y1, z1], [x1, y1, z1], [x1, 0.5, z1]], [[0, y_0, z0], [x0, y_0, z0], [x0, 0.5, z0]]], "creases": [{"column": 1, "from": 0, "to": 1, "weight": 1.0}]}
-    w0 = rings[0][1][0]
-    M.shell_action(b.name + ".sternum", sternum(w0 + 0.2, y0 - 0.1, -0.7, w0 + 0.12, y0 - 0.2, -1.12), b, "khaki", thickness=0.12, levels=1, bevel=0.012)   # its edges carry the centre panel's creases on down
+        k.box(T((-0.44 + 0.22 * j, y0 - 0.1, z0 - 0.08)), (0.13, 0.12, 0.14))
+    d.box(T((0, y0 - 0.18, z0 - 0.08)), (1.1, 0.1, 0.12))
+    sternum = lambda x0, y_0, z_0, x1, y1, z1: {"mirror": True, "flip": True, "rings": [  # noqa: E731  a hung block: a front face and a flank each side
+        [[0, y1, z1], [x1, y1, z1], [x1, 0.5, z1]], [[0, y_0, z_0], [x0, y_0, z_0], [x0, 0.5, z_0]]], "creases": [{"column": 1, "from": 0, "to": 1, "weight": 1.0}]}
+    M.shell_action(b.name + ".sternum", sternum(w0 + 0.14, y0 - 0.1, z0, w0 + 0.08, y0 - 0.22, z0 - 0.42), b, "khaki", thickness=0.12, levels=1, bevel=0.012)   # its edges carry the centre plate's edges on down
     d.hull([(0.6, -0.5, -0.4), (0.6, 0.75, -0.4), (0.45, -0.4, -2.3), (0.45, 0.6, -2.3)], mirror=True)                                      # the abdomen column
-    for j in range(3):
-        z = -1.36 - 0.3 * j
-        lame = {"mirror": True, "flip": True, "rings": [[[0, 0.86 - 0.05 * j, z - 0.24], [0.32 - 0.03 * j, 0.86 - 0.05 * j, z - 0.24], [0.32 - 0.03 * j, 0.5, z - 0.26]],
-                                                        [[0, 0.92 - 0.05 * j, z + 0.02], [0.36 - 0.03 * j, 0.92 - 0.05 * j, z + 0.02], [0.36 - 0.03 * j, 0.5, z]]],
-                "creases": [{"column": 1, "from": 0, "to": 1, "weight": 1.0}]}
-        M.shell_action(f"{b.name}.lame{j}", lame, b, "khaki", thickness=0.06, levels=1, bevel=0.01)
     for s in (-1, 1):
-        corrugated(d, [(s * 0.95, 0.7, -0.5), (s * 0.85, 0.9, -0.95), (s * 0.62, 0.86, -1.5), (s * 0.5, 0.66, -2.0)], 0.13)
-        corrugated(d, [(s * 1.25, 0.5, -0.5), (s * 1.1, 0.62, -1.1), (s * 0.7, 0.5, -1.9)], 0.09)
+        corrugated(d, [(s * 0.9, 0.6, z0 + 0.1), (s * 0.85, 0.88, z0 - 0.25), (s * 0.62, 0.84, z0 - 0.5), (s * 0.5, 0.64, z0 - 0.72)], 0.13)
+        corrugated(d, [(s * 1.15, 0.4, z0 + 0.1), (s * 1.0, 0.6, z0 - 0.3), (s * 0.7, 0.5, z0 - 0.6)], 0.09)
 
 
 def pauldron(b, arm=False):

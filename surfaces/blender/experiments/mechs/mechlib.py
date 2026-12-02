@@ -45,6 +45,18 @@ Round 8:
   recessed_rams(on=)                   heel lugs on a cross ankle's spider, so the rams stay in plane on a splayed leg.
   Build["khaki:tag"]                   a second object of one material in a component, named for what it is, so a
       scored mask can leave it out.
+
+Round 9:
+
+  solved_view / shot(solved=) / field_views(solve=True)   a concept view's camera solved from its marked joints
+      (camsolve.py) and stood in the scene: renders and masks in the sheet's own pixels. Needs: a camera-match
+      action (points in, camera out), and marks that are not placed by hand.
+  built_edges                          the creases and contours a camera sees on the evaluated build, in the sheet's
+      pixels: what a flow-line score reads. Needs: the same from a perception action; hidden-line removal per edge
+      piece (an edge is kept or dropped whole, by three samples).
+  fitshell.py                          traced lines lifted to 3D through the solved camera (a mirrored pair
+      triangulated against its own mirror image), a cage column whose built crease passes through the lifted run,
+      a silhouette descent. Needs: the torso's turn solved, not taken from the build (see its doc).
 """
 import json
 import math
@@ -745,10 +757,11 @@ def shells_sound():
     for name in sorted(FOLDED):
         mesh = bmesh.new()
         mesh.from_mesh(bpy.data.objects[name].evaluated_get(depsgraph).data)
-        loose = sum(1 for edge in mesh.edges if not edge.is_manifold)
+        where = [tuple(round(c, 2) for c in (edge.verts[0].co + edge.verts[1].co) / 2) for edge in mesh.edges if not edge.is_manifold]
+        loose = len(where)
         mesh.free()
         folded, unsound = folded + FOLDED[name], unsound + loose
-        print(f"SHELL {name} folded {FOLDED[name]} openEdges {loose}", flush=True)
+        print(f"SHELL {name} folded {FOLDED[name]} openEdges {loose}" + (f" at {where[:12]} (the shell's own frame)" if where else ""), flush=True)
     print(f"SHELLS {len(FOLDED)} folded {folded} openEdges {unsound}", flush=True)
     if folded or unsound:
         raise SystemExit(f"shells: {folded} folded inner faces and {unsound} open edges after cuts; thin the wall where it folds, or move the cut")
@@ -1212,23 +1225,45 @@ def stage(samples=96):
     return rig, cam, centre, radius
 
 
-def shot(rig, cam, radius, azimuth, elevation, path, size, margin=0.95, lens=70.0, lift=0.0, eye=None):
+def solved_view(rig, cam, solved, width, box=None):
+    """Stand the camera where camsolve solved a concept view: its place, turn, lens and centre, the frame being the
+    view's box on the sheet (or `box`, a crop of it in the same pixels) at `width` pixels across. The rig, which
+    carries the lights, turns to the camera's azimuth. A pixel of the render is then the same pixel of the sheet,
+    less the box's corner, times width over the box's width. Returns the frame's (width, height)."""
+    import camsolve
+    rows, lens, shift_x, shift_y, size = camsolve.blender(dict(solved, box=list(box or solved["box"])), width)
+    rig.rotation_euler = (0, 0, math.radians(180 + solved["azimuth"]))
+    update()
+    cam.data.sensor_fit, cam.data.sensor_width, cam.data.lens, cam.data.shift_x, cam.data.shift_y = "HORIZONTAL", 36.0, lens, shift_x, shift_y
+    cam.data.clip_end = max(5000.0, 4 * solved["distance"])
+    cam.matrix_world = Matrix(rows)
+    bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y = size
+    update()
+    return size
+
+
+def shot(rig, cam, radius, azimuth, elevation, path, size, margin=0.95, lens=70.0, lift=0.0, eye=None, solved=None, box=None):
     """azimuth 0 looks at the mech's front (+y) from in front; positive goes round to its left side. The distance
     fits the scene's bounding sphere, times `margin`, in the narrower of the frame's two angles. `eye` puts the
     camera at that height above the ground instead of at `elevation`: a short lens and a low eye are how the
-    concept sheets draw their hero views."""
+    concept sheets draw their hero views. `solved` (a camsolve camera) overrides all of that: solved_view(), the
+    frame size[0] pixels across and as tall as the view's box (or `box`) makes it."""
     scene = bpy.context.scene
-    cam.data.lens = lens
-    el = math.radians(elevation)
-    narrow = min(size) / max(size) * cam.data.sensor_width / 2
-    d = radius * margin / math.sin(math.atan(narrow / lens))
-    cam.location = Vector((0.0, -d * math.cos(el), d * math.sin(el) + lift * radius))
-    if eye is not None:
-        z = eye - rig.location.z
-        cam.location = Vector((0.0, -math.sqrt(max(d * d - z * z, 0.01)), z))
-    cam.rotation_euler = (Vector((0, 0, lift * radius * 0.5)) - cam.location).to_track_quat("-Z", "Y").to_euler()
-    rig.rotation_euler = (0, 0, math.radians(180 + azimuth))
-    scene.render.resolution_x, scene.render.resolution_y = size
+    if solved:
+        solved_view(rig, cam, solved, size[0], box)
+    else:
+        cam.data.sensor_fit, cam.data.shift_x, cam.data.shift_y = "AUTO", 0.0, 0.0
+        cam.data.lens = lens
+        el = math.radians(elevation)
+        narrow = min(size) / max(size) * cam.data.sensor_width / 2
+        d = radius * margin / math.sin(math.atan(narrow / lens))
+        cam.location = Vector((0.0, -d * math.cos(el), d * math.sin(el) + lift * radius))
+        if eye is not None:
+            z = eye - rig.location.z
+            cam.location = Vector((0.0, -math.sqrt(max(d * d - z * z, 0.01)), z))
+        cam.rotation_euler = (Vector((0, 0, lift * radius * 0.5)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+        rig.rotation_euler = (0, 0, math.radians(180 + azimuth))
+        scene.render.resolution_x, scene.render.resolution_y = size
     scene.render.filepath = str(path)
     scene.render.image_settings.file_format = "PNG"
     bpy.ops.render.render(write_still=True)
@@ -1919,7 +1954,7 @@ def pod(name, rings, host, cap=0.45, levels=2, mat="khaki", **kw):
     return shell(name, rings, host, closed=True, thickness=0.0, levels=levels, mat=mat, capped=True, **kw)
 
 
-def silhouette(rig, cam, radius, azimuth, elevation, path, size, margin=0.95, lens=70.0, eye=None):
+def silhouette(rig, cam, radius, azimuth, elevation, path, size, margin=0.95, lens=70.0, eye=None, solved=None, box=None):
     """The same view as shot(), as a mask: the mech's alpha on a transparent film, the stage hidden, one sample."""
     scene = bpy.context.scene
     hidden = [o for o in scene.objects if o.get("stage") and not o.hide_render]
@@ -1928,7 +1963,7 @@ def silhouette(rig, cam, radius, azimuth, elevation, path, size, margin=0.95, le
         o.hide_render = True
     scene.cycles.samples, scene.cycles.use_denoising, scene.render.film_transparent = 1, False, True
     scene.render.image_settings.color_mode = "RGBA"
-    shot(rig, cam, radius, azimuth, elevation, path, size, margin, lens, eye=eye)
+    shot(rig, cam, radius, azimuth, elevation, path, size, margin, lens, eye=eye, solved=solved, box=box)
     scene.cycles.samples, scene.cycles.use_denoising, scene.render.film_transparent, scene.render.image_settings.color_mode = keep
     for o in hidden:
         o.hide_render = False
@@ -1971,7 +2006,63 @@ def project(cam, points, size):
     return out
 
 
-def field_views(name, t0, hero=(30.0, 3.0), rear=(180.0, 6.0), hero_size=(2000, 2400), samples=96, turns=(), closeups=(), joints=None, hero_cam=None, rear_cam=None, masks=None):
+def built_edges(solved, keep=None, angle=18.0):
+    """The edges a solved camera (camsolve) sees on the build as it stands, evaluated modifiers and all: creases
+    (two faces meeting at more than `angle` degrees, one of them toward the camera), contours (one face toward the
+    camera, the other away) and open borders, each kept where two of three points along it are not hidden behind
+    anything. Returns [{"object", "kind", "seg": [u0, v0, u1, v1]}] in the sheet's pixels, the camera's unit: the
+    same pixels a line traced on the concept is in. `keep` is a test on an object's name. This is what a flow-line
+    score reads: the built geometry, not a line carried over from the concept."""
+    import camsolve
+    import numpy as np
+    scene, dg = bpy.context.scene, bpy.context.evaluated_depsgraph_get()
+    eye, out, cos_a = np.array(solved["C"]), [], math.cos(math.radians(angle))
+    for obj in scene.objects:
+        if obj.type != "MESH" or obj.get("stage") or obj.hide_render or (keep and not keep(obj.name)):
+            continue
+        ev = obj.evaluated_get(dg)
+        me = ev.to_mesh()
+        nv, ne, nl, nf = len(me.vertices), len(me.edges), len(me.loops), len(me.polygons)
+        if not nf:
+            ev.to_mesh_clear()
+            continue
+        co, ends, loop_edge, totals, normal, centre = np.empty(nv * 3), np.empty(ne * 2, np.int32), np.empty(nl, np.int32), np.empty(nf, np.int32), np.empty(nf * 3), np.empty(nf * 3)
+        me.vertices.foreach_get("co", co)
+        me.edges.foreach_get("vertices", ends)
+        me.loops.foreach_get("edge_index", loop_edge)
+        me.polygons.foreach_get("loop_total", totals)
+        me.polygons.foreach_get("normal", normal)
+        me.polygons.foreach_get("center", centre)
+        ev.to_mesh_clear()
+        world = np.array(obj.matrix_world)
+        turn = np.linalg.inv(world[:3, :3]).T
+        co, centre = co.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3], centre.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3]
+        normal = normal.reshape(-1, 3) @ turn.T
+        normal /= np.maximum(np.linalg.norm(normal, axis=1), 1e-12)[:, None]
+        loop_face = np.repeat(np.arange(nf), totals)
+        order = np.argsort(loop_edge, kind="stable")
+        faces, count = loop_face[order], np.bincount(loop_edge, minlength=ne)
+        first = np.searchsorted(loop_edge[order], np.arange(ne))
+        two = count == 2
+        f0, f1 = faces[np.minimum(first, nl - 1)], faces[np.minimum(first + 1, nl - 1)]
+        toward = ((eye - centre) * normal).sum(1) > 0
+        crease = two & ((normal[f0] * normal[f1]).sum(1) < cos_a) & (toward[f0] | toward[f1])
+        contour = two & (toward[f0] != toward[f1])
+        ends = ends.reshape(-1, 2)
+        for k in np.nonzero(crease | contour | (count == 1))[0]:
+            a, b = co[ends[k, 0]], co[ends[k, 1]]
+            seen = 0
+            for t in (0.2, 0.5, 0.8):
+                p = a + t * (b - a)
+                d = float(np.linalg.norm(p - eye))
+                seen += not scene.ray_cast(dg, Vector(eye), Vector((p - eye) / d), distance=d - 0.03)[0]
+            if seen >= 2:
+                (u0, v0), (u1, v1) = camsolve.project(solved, [a, b])
+                out.append({"object": obj.name, "kind": "contour" if contour[k] else "crease" if crease[k] else "border", "seg": [round(float(v), 2) for v in (u0, v0, u1, v1)]})
+    return out
+
+
+def field_views(name, t0, hero=(30.0, 3.0), rear=(180.0, 6.0), hero_size=(2000, 2400), samples=96, turns=(), closeups=(), joints=None, hero_cam=None, rear_cam=None, masks=None, solve=False, frames=None):
     """The finale. Under MECH_QUICK: hero and rear at 24 samples and 1000 px. Else the .blend, hero and rear
     at `samples`, and any `turns` azimuths. `closeups` are (tag, object, point in its frame, span, azimuth,
     elevation): joint close-ups, <name>_joint_<tag>.png. Always: silhouette masks of the hero, rear and straight-front views
@@ -1979,6 +2070,11 @@ def field_views(name, t0, hero=(30.0, 3.0), rear=(180.0, 6.0), hero_size=(2000, 
     lens, eye and margin for those views. `joints` (joint_points()) are written, projected into the hero and rear masks' pixels, to
     <name>_skeleton.json for the proportions sheet. `masks` is {tag: a test on an object's name}: part_mask() of those
     objects in the hero view, at the hero render's size, occluded by the rest.
+    With `solve` (and `joints`) the hero and rear cameras are solved from the concept's marked joints against the
+    build's (camsolve.views) and written to <name>_cameras.json: masks and renders of those two views then stand at
+    the solved cameras, their frames the views' boxes on the sheet, hero_size[0] wide; and <name>_edges_hero.json,
+    <name>_edges_rear.json hold built_edges() at each. `frames` is {component: its frame in the world}, written to
+    <name>_frames.json for part_bench (a part alone, where it stands, at the solved camera) and fitshell.
     MECH_SKELETON_ONLY stops after the masks; MECH_HERO_ONLY after the hero render."""
     quick = os.environ.get("MECH_QUICK")
     out = Path(os.environ["MECH_OUT"]) / name
@@ -1990,10 +2086,22 @@ def field_views(name, t0, hero=(30.0, 3.0), rear=(180.0, 6.0), hero_size=(2000, 
     size = (1000, 1200) if quick else hero_size
     cams = {"hero": {"lens": 60.0, "margin": 0.86, **(hero_cam or {})}, "rear": {"lens": 60.0, "margin": 0.86, **(rear_cam or {})}, "front": dict(lens=60.0, margin=0.86)}
     views = {}
+    if frames:
+        (out / f"{name}_frames.json").write_text(json.dumps({k: [list(row) for row in Matrix(v)] for k, v in frames.items()}), encoding="utf-8")
+    if solve and joints:
+        import camsolve
+        solved = camsolve.views(name, {k: list(v) for k, v in joints.items()})
+        (out / f"{name}_cameras.json").write_text(json.dumps(solved, indent=1), encoding="utf-8")
+        for tag, c in solved.items():
+            print("\n".join(camsolve.report(tag, c)), flush=True)
+            cams[tag]["solved"] = c
     for tag, (az, el) in (("hero", hero), ("rear", rear), ("front", (0.0, 3.0))):
         silhouette(rig, cam, radius, az, el, out / f"{name}_sil_{tag}.png", (1000, 1200), **cams[tag])
+        mask_size = [bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y]
         if joints:
-            views[tag] = {"size": [1000, 1200], "joints": project(cam, joints, (1000, 1200))}
+            views[tag] = {"size": mask_size, "joints": project(cam, joints, mask_size)}
+        if "solved" in cams[tag]:
+            (out / f"{name}_edges_{tag}.json").write_text(json.dumps(built_edges(cams[tag]["solved"])), encoding="utf-8")
     if joints:
         (out / f"{name}_skeleton.json").write_text(json.dumps({"views": views, "world": {k: [round(c, 3) for c in v] for k, v in joints.items()}}, indent=1), encoding="utf-8")
     for tag, keep in (masks or {}).items():  # what the hero view shows of a part, past its neighbours: <name>_vis_<tag>.png

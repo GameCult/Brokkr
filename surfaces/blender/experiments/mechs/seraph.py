@@ -35,7 +35,11 @@ CH = CFG["chassis"]["height"]
 MIR = Matrix.Diagonal((-1.0, 1.0, 1.0, 1.0))
 
 
+SEATS = {}   # component: (host, to_host), for <name>_frames.json: where each stands in the world once the figure is grounded
+
+
 def put(name, fn, host, to_host, **kw):
+    SEATS[name] = (host, to_host)
     build = M.Build(name, host, to_host)
     fn(build, **kw)
     if build.to_host is not to_host:                # the component mirrors itself (it is drawn for one side)
@@ -105,5 +109,5 @@ lo, hi = M.bounds()
 print("HEIGHT", round(hi.z - lo.z, 2), "WIDTH", round(hi.x - lo.x, 2), "RAMS", {k: len(v["rams"]) for k, v in legs.items()})
 M.report_skeleton("seraph", body)
 M.field_views("seraph", t0, hero=(18.0, 3.0), rear=(180.0, 2.0), turns=(90,), samples=64, hero_size=(1600, 1920), joints=M.joint_points(body),
-              hero_cam=dict(lens=45.0, eye=2.4, margin=0.72), rear_cam=dict(lens=70.0, eye=2.0, margin=0.76),
+              solve=True, frames={k: host.matrix_world @ to_host for k, (host, to_host) in SEATS.items()},   # the hero and rear views stand at the cameras solved from the concept's marked joints
               masks={"hip_exposed": lambda name: name.startswith("Hip") and name.endswith((".gunmetal", ".machine")) or ".HipSlew" in name})

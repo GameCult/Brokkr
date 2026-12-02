@@ -18,6 +18,11 @@ with `quick`). Writes, under MECH_OUT/compare/:
                           part built alone at the matched camera | the two masks over each other (concept red, ours
                           blue), with the match score; the scores go to <name>_scores.json, and a
                           <name>_scores_before.json beside it is printed next to them
+  <name>_camera.png       the solved hero and rear cameras (camsolve): marked joints against the build's reprojected
+  <name>_chest_head.png   the concept's chest crop | the chest alone at the solved hero camera in the same frame, the
+                          operator's two lines and the shell's built creases on both
+  <name>_flowlines.png    the operator's markup | our hero render with her strokes and our built edges | the scores
+                          (fitshell.along), this round beside any earlier rounds named in MECH_PRIOR
   <name>_hip.png          the concept's hero-view hips beside the same region of our hero render
 
 The match score of a part is the overlap (intersection over union) of two masks: the part's outline traced by hand on
@@ -31,6 +36,7 @@ MECH_MATCH_ONLY: only the match sheet and scores, from what part_bench.py has re
 import json, os, sys
 import numpy as np
 import skeleton
+import fitshell
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -260,37 +266,6 @@ def resampled(points, n=60):
     return np.stack([np.interp(t, d, p[:, 0]), np.interp(t, d, p[:, 1])], 1)
 
 
-def edge_along(img, points, half):
-    """How far the picture's edges run along a line: of the gradient energy within `half` pixels either side of the
-    line, the share that lies across it (an edge along the line has its gradient across it). 0.5 is texture with no
-    direction; a plate edge or crease that follows the line the whole way is near 1; steps and edges that cross it
-    pull it under 0.5. Returns (share over the whole line, share per tenth of its length)."""
-    g = np.asarray(img.convert("L").filter(ImageFilter.GaussianBlur(max(1.0, half / 5))), float)
-    gy, gx = np.gradient(g)
-    p = resampled(points, max(20, int(np.hypot(*np.diff(np.asarray(points, float), axis=0).T).sum())))
-    tan = np.gradient(p, axis=0)
-    tan /= np.maximum(np.hypot(tan[:, 0], tan[:, 1])[:, None], 1e-9)
-    nor = np.stack([-tan[:, 1], tan[:, 0]], 1)
-    across, total = np.zeros(len(p)), np.zeros(len(p))
-    for off in range(-half, half + 1):
-        q = np.rint(p + nor * off).astype(int)
-        ok = (q[:, 0] >= 0) & (q[:, 0] < g.shape[1]) & (q[:, 1] >= 0) & (q[:, 1] < g.shape[0])
-        x, y = q[ok, 0], q[ok, 1]
-        across[ok] += (gx[y, x] * nor[ok, 0] + gy[y, x] * nor[ok, 1]) ** 2
-        total[ok] += gx[y, x] ** 2 + gy[y, x] ** 2
-    tenths = [float(a.sum() / max(t.sum(), 1e-9)) for a, t in zip(np.array_split(across, 10), np.array_split(total, 10))]
-    return float(across.sum() / max(total.sum(), 1e-9)), tenths
-
-
-def sweep(a, b):
-    """How alike two lines run, each in its own picture: the mean cosine of the angle between their directions at
-    the same fraction of their lengths (1: the same sweep; a straight line against one that zigzags scores low)."""
-    ta, tb = np.gradient(resampled(a), axis=0), np.gradient(resampled(b), axis=0)
-    ta /= np.hypot(ta[:, 0], ta[:, 1])[:, None]
-    tb /= np.hypot(tb[:, 0], tb[:, 1])[:, None]
-    return float(np.abs((ta * tb).sum(1)).mean())
-
-
 def drawn(img, lines, width=5):
     img = img.convert("RGB")
     d = ImageDraw.Draw(img)
@@ -299,104 +274,131 @@ def drawn(img, lines, width=5):
     return img
 
 
+def edges_on(img, segments, box, color=(0, 230, 255), width=2):
+    """Built edges (sheet pixels, mechlib.built_edges) drawn on a picture whose frame is `box` of the sheet."""
+    img = img.convert("RGB")
+    d, z = ImageDraw.Draw(img), img.width / (box[2] - box[0])
+    for u0, v0, u1, v1 in segments:
+        d.line(((u0 - box[0]) * z, (v0 - box[1]) * z, (u1 - box[0]) * z, (v1 - box[1]) * z), fill=color, width=width)
+    return img
+
+
 def chest_head_sheet():
-    """<name>_chest_head.png: the concept's chest and head beside the chest built alone at the matched camera, the
-    operator's two chest lines drawn on the concept and the shell's own crease runs (part_bench's chest_lines.json)
-    on ours; under them the same pair bare. Returns the two lines' scores."""
-    path = src / "parts" / "chest_lines.json"
+    """<name>_chest_head.png: the concept's chest and head beside the chest built alone where it stands in the build,
+    seen by the solved hero camera in the same frame (part_bench SOLVED): a pixel of one is the same pixel of the
+    other. On both: the operator's two chest lines (red) and the built edges of the chest's shell the camera sees
+    (cyan; part_bench's chest_edges.json, mechlib.built_edges). Under them the same pair bare. Returns the two lines'
+    scores from the built edges (fitshell.along)."""
+    path = src / "parts" / "chest_edges.json"
     if "flow" not in spec or not path.exists():
         return {}
-    kf = sheet.width / spec["flow"]["unit"]
-    box = [v * sheet.width / spec["components"]["unit"] for v in spec["components"]["crops"]["chest"]]
-    zoom = 4
-    concept = sheet.crop(tuple(int(v) for v in box)).resize((int(box[2] - box[0]) * zoom, int(box[3] - box[1]) * zoom), Image.LANCZOS)
-    ours = Image.open(src / "parts" / "chest.png").convert("RGB")
+    kf = spec["skeleton"]["unit"] / spec["flow"]["unit"]
+    ku = sheet.width / spec["skeleton"]["unit"]
+    box = [v * spec["skeleton"]["unit"] / spec["components"]["unit"] for v in spec["components"]["crops"]["chest"]]
+    concept = sheet.crop(tuple(int(v * ku) for v in box)).resize((1060, round(1060 * (box[3] - box[1]) / (box[2] - box[0]))), Image.LANCZOS)
+    ours = Image.open(src / "parts" / "chest.png").convert("RGB").resize(concept.size, Image.LANCZOS)
     built = json.loads(path.read_text(encoding="utf-8"))
-    out, c_lines, o_lines = {}, [], []
+    shell = [e["seg"] for e in built if e["object"].endswith(".breast")]
+    creases = [e["seg"] for e in built if e["object"].endswith(".breast") and e["kind"] == "crease"]
+    fig = spec["skeleton"]["views"]["hero"]["ground"] - spec["skeleton"]["views"]["hero"]["top"]
+    z = concept.width / (box[2] - box[0])
+    out, lines = {}, []
     for tag in ("chest_r", "chest_l"):
-        c = [((x * kf - box[0]) * zoom, (y * kf - box[1]) * zoom) for x, y in spec["flow"]["lines"][tag]["points"]]
-        o = built[tag]
-        ec, _ = edge_along(concept, c, max(3, concept.height // 90))
-        eo, tenths = edge_along(ours, o, max(3, ours.height // 90))
-        out[tag] = {"sweep": round(sweep(c, o), 3), "edge_ours": round(eo, 3), "edge_concept": round(ec, 3), "edge_ours_least_tenth": round(min(tenths), 3)}
-        print(f"FLOW {name} {tag} (chest alone): sweep {out[tag]['sweep']:.2f}; edges along the line, ours {eo:.2f} (least tenth {min(tenths):.2f}), concept {ec:.2f}")
-        c_lines.append(c)
-        o_lines.append(o)
-    text = "; ".join(f"{t}: sweep {v['sweep']:.2f}, edge {v['edge_ours']:.2f} (concept {v['edge_concept']:.2f})" for t, v in out.items())
-    top = row([label(fit(drawn(concept, c_lines, 7), 900), "concept: chest and head, the operator's two lines"), label(fit(drawn(ours, o_lines), 900), "ours, the chest shell alone: its crease runs. " + text)], 900)
-    bottom = row([label(fit(concept, 900), "concept"), label(fit(ours, 900), "ours")], 900)
+        line = [(x * kf, y * kf) for x, y in spec["flow"]["lines"][tag]["points"]]
+        out[tag] = fitshell.along(line, shell, fig)
+        print(f"FLOW {name} {tag} (chest alone, built edges at the solved camera): on {out[tag]['on']:.2f}, longest run {out[tag]['run']:.2f}, off {out[tag]['off']:.2f}% H")
+        lines.append([((x - box[0]) * z, (y - box[1]) * z) for x, y in line])
+    text = "; ".join(f"{t}: on {v['on']:.2f}, run {v['run']:.2f}, off {v['off']:.2f}% H" for t, v in out.items())
+    top = row([label(drawn(edges_on(concept, creases, box), lines, 4), "concept: the operator's two lines (red); our shell's built creases (cyan), same camera"),
+               label(drawn(edges_on(ours, creases, box), lines, 4), "ours at the solved hero camera. " + text)], concept.height + 30)
+    bottom = row([label(concept, "concept"), label(ours, "ours, the chest alone where it stands in the build")], concept.height + 30)
     stack([top, bottom]).save(dst / f"{name}_chest_head.png")
     return out
 
 
-def carried(points, along, cj, oj):
-    """A line of the concept's hero view carried onto ours by the skeleton: each point is held by the bone of `along`
-    (joint names) it lies nearest, as a fraction along the bone and an offset across it in bone lengths, and set
-    down the same way by our bone. A line held by three joints that are not a chain (the chest's: both shoulders
-    and the waist) is carried by the affine map of that triangle instead. cj, oj: {joint: (x, y)} in each picture."""
-    P = np.asarray(points, float)
-    if "waist" in along:
-        A = np.array([[*cj[k], 1.0] for k in along])
-        M = np.linalg.solve(A, np.array([oj[k] for k in along], float))
-        return [tuple(q) for q in np.c_[P, np.ones(len(P))] @ M]
-    out = []
-    for p in P:
-        best = None
-        for i, (ka, kb) in enumerate(zip(along, along[1:])):
-            a, b = np.array(cj[ka], float), np.array(cj[kb], float)
-            t = float((p - a) @ (b - a) / ((b - a) @ (b - a)))
-            tc = t if (i == 0 and t < 0) or (i == len(along) - 2 and t > 1) else min(max(t, 0.0), 1.0)
-            d = float(np.hypot(*(p - (a + tc * (b - a)))))
-            if best is None or d < best[0]:
-                n = np.array([-(b - a)[1], (b - a)[0]]) / np.hypot(*(b - a))
-                best = (d, ka, kb, tc, float((p - a - tc * (b - a)) @ n) / np.hypot(*(b - a)))
-        _, ka, kb, t, off = best
-        a, b = np.array(oj[ka], float), np.array(oj[kb], float)
-        n = np.array([-(b - a)[1], (b - a)[0]]) / np.hypot(*(b - a))
-        out.append(tuple(a + t * (b - a) + off * np.hypot(*(b - a)) * n))
-    return out
-
-
 def flow_sheet(hero):
-    """<name>_flowlines.png: the operator's markup (her strokes on the concept and on round 7's build) beside this
-    build's hero view with her concept strokes carried onto it by the skeleton. Per line, into <name>_scores.json
-    "flow": sweep (do the two lines run alike, each in its own picture) and edge (do the picture's edges run along
-    the line; ours is the best of small shifts of the carried line across itself, the concept's is beside it)."""
-    sk_file = src / f"{name}_skeleton.json"
-    if "flow" not in spec or not sk_file.exists():
+    """<name>_flowlines.png: the operator's markup beside this build's hero render, which stands at the solved hero
+    camera, so her concept strokes are drawn on it where she drew them (red), over the build's own edges as that
+    camera sees them (cyan: creases and contours, <name>_edges_hero.json, mechlib.built_edges). Per line, into
+    <name>_scores.json "flow": fitshell.along of her stroke against those built edges: on (the share of the stroke
+    with a built edge within 1% of the figure's height running its way), run (the longest unbroken share), off (mean
+    distance, % of the height). MECH_PRIOR names earlier rounds' edges, "r7=<dir>,r8=<dir>" (edges.py): they are
+    scored the same way and set beside this round's."""
+    path = src / f"{name}_edges_hero.json"
+    if "flow" not in spec or not path.exists():
         return {}
-    flow = spec["flow"]
-    kf, ks = sheet.width / flow["unit"], sheet.width / spec["skeleton"]["unit"]
-    cj = {k: (x * ks, y * ks) for k, (x, y) in spec["skeleton"]["views"]["hero"]["joints"].items()}
-    ov = json.loads(sk_file.read_text(encoding="utf-8"))["views"]["hero"]
-    up = hero.width / ov["size"][0]
-    oj = {k: (x * up, y * up) for k, (x, y) in ov["joints"].items()}
-    sil = Image.open(src / f"{name}_sil_hero.png").split()[-1]
-    fig_o = (sil.getbbox()[3] - sil.getbbox()[1]) * up
-    fig_c = (spec["skeleton"]["views"]["hero"]["ground"] - spec["skeleton"]["views"]["hero"]["top"]) * ks
-    out, lines = {}, []
-    for tag, line in flow["lines"].items():
-        c = [(x * kf, y * kf) for x, y in line["points"]]
-        o = carried(c, line["along"], cj, oj)
-        ec, _ = edge_along(sheet, c, max(3, round(0.012 * fig_c)))
-        half = max(3, round(0.012 * fig_o))
-        tan = np.asarray(o[-1], float) - np.asarray(o[0], float)
-        nor = np.array([-tan[1], tan[0]]) / np.hypot(*tan)
-        eo, shift, tenths = max((edge_along(hero, [tuple(np.asarray(q) + nor * d) for q in o], half) + (d,) for d in np.linspace(-0.025, 0.025, 11) * fig_o), key=lambda r: r[0])[::2] + (None,)
-        eo, tenths = edge_along(hero, [tuple(np.asarray(q) + nor * shift) for q in o], half)
-        out[tag] = {"sweep": round(sweep(c, o), 3), "edge_ours": round(eo, 3), "edge_concept": round(ec, 3), "edge_ours_least_tenth": round(min(tenths), 3)}
-        print(f"FLOW {name} {tag}: sweep {out[tag]['sweep']:.2f}; edges along the line, ours {eo:.2f} (least tenth {min(tenths):.2f}), concept {ec:.2f}")
-        lines.append(o)
-    mean = {k: round(float(np.mean([v[k] for v in out.values()])), 3) for k in ("sweep", "edge_ours", "edge_concept")}
-    print(f"FLOW {name} mean: sweep {mean['sweep']:.2f}, edge ours {mean['edge_ours']:.2f}, concept {mean['edge_concept']:.2f}")
-    out["mean"] = mean
+    flow, view = spec["flow"], spec["skeleton"]["views"]["hero"]
+    kf = spec["skeleton"]["unit"] / flow["unit"]
+    fig, box = view["ground"] - view["top"], view["box"]
+    lines = {tag: [(x * kf, y * kf) for x, y in line["points"]] for tag, line in flow["lines"].items()}
+    rounds = {tag: Path(p) / f"{name}_edges_hero.json" for tag, p in (item.split("=", 1) for item in os.environ.get("MECH_PRIOR", "").split(",") if item)}
+    rounds["this"] = path
+    table = {}
+    for tag, p in rounds.items():
+        segs = [e["seg"] for e in json.loads(p.read_text(encoding="utf-8"))]
+        table[tag] = {line: fitshell.along(pts, segs, fig) for line, pts in lines.items()}
+        table[tag]["mean"] = {k: round(float(np.mean([v[k] for v in table[tag].values()])), 3) for k in ("on", "run", "off")}
+    for line in list(lines) + ["mean"]:
+        print(f"FLOW {name} {line:11s} " + "   ".join(f"{tag}: on {t[line]['on']:.2f} run {t[line]['run']:.2f} off {t[line]['off']:.2f}" for tag, t in table.items()))
+    segs = [e["seg"] for e in json.loads(path.read_text(encoding="utf-8"))]
+    z = hero.width / (box[2] - box[0])
+    ours = drawn(edges_on(hero, segs, box, width=max(1, hero.width // 800)), [[((x - box[0]) * z, (y - box[1]) * z) for x, y in pts] for pts in lines.values()], max(4, hero.width // 260))
+    try:
+        mono = ImageFont.truetype("consola.ttf", 22)
+    except OSError:
+        mono = font
+    text = Image.new("RGB", (760, H), (24, 24, 24))
+    body = ["her strokes against built edges, at the", "solved hero camera: on / run / off (% H)", "", f"{'':12s}" + "".join(f"{tag:>16s}" for tag in table)]
+    body += [f"{line:12s}" + "".join(f"  {t[line]['on']:.2f} {t[line]['run']:.2f} {t[line]['off']:4.2f}" for t in table.values()) for line in list(lines) + ["mean"]]
+    ImageDraw.Draw(text).text((14, 44), chr(10).join(body), fill=(235, 235, 235), font=mono, spacing=8)
     markup = Image.open(Path(os.environ["MECH_CONCEPTS"]) / flow["markup"]).convert("RGB")
-    box = sil.getbbox()
-    pad = round(0.04 * fig_o)
-    ours = drawn(hero, lines, max(6, hero.width // 110)).crop((max(0, round(box[0] * up) - pad), max(0, round(box[1] * up) - pad), min(hero.width, round(box[2] * up) + pad), min(hero.height, round(box[3] * up) + pad)))
     row([label(fit(markup, H), "the operator's markup: the concept's lines, and the same lines as round 7 built them"),
-         label(fit(ours, H), f"this build: her concept lines carried onto it by the skeleton. mean sweep {mean['sweep']:.2f}, edge {mean['edge_ours']:.2f} (concept {mean['edge_concept']:.2f})")], H).save(dst / f"{name}_flowlines.png")
-    return out
+         label(fit(ours, H), "this build at the solved hero camera: her concept strokes where she drew them (red), our built edges (cyan)"), text], H).save(dst / f"{name}_flowlines.png")
+    return table
+
+
+def camera_sheet():
+    """<name>_camera.png: per solved view (<name>_cameras.json, camsolve), the concept with its marked joints (yellow
+    rings) and the build's joints as the solved camera draws them (cyan dots), a red line from each to its mark;
+    beside it the solve: lens, place, error."""
+    path = src / f"{name}_cameras.json"
+    if not path.exists():
+        return
+    import camsolve
+    cams = json.loads(path.read_text(encoding="utf-8"))
+    ku = sheet.width / spec["skeleton"]["unit"]
+    try:
+        mono = ImageFont.truetype("consola.ttf", 20)
+    except OSError:
+        mono = font
+    panels = []
+    for tag, cam in cams.items():
+        box, zoom = cam["box"], 2
+        img = sheet.crop(tuple(int(v * ku) for v in box))
+        img = img.resize((img.width * zoom, img.height * zoom), Image.LANCZOS)
+        d, z = ImageDraw.Draw(img), ku * zoom
+        marks = spec["skeleton"]["views"][tag]["joints"]
+        for joint, (du, dv) in cam["residuals"].items():
+            mx, my = ((marks[joint][0] - box[0]) * z, (marks[joint][1] - box[1]) * z)
+            px, py = mx + du * z, my + dv * z
+            d.line((mx, my, px, py), fill=(255, 40, 30), width=4)
+            d.ellipse((mx - 11, my - 11, mx + 11, my + 11), outline=(255, 230, 0), width=4)
+            d.ellipse((px - 6, py - 6, px + 6, py + 6), fill=(0, 230, 255), outline=(0, 0, 0))
+            d.text((mx + 14, my - 12), joint, fill=(255, 255, 255), font=font)
+        text = Image.new("RGB", (900, H), (24, 24, 24))
+        body = []
+        for line in camsolve.report(tag, cam):
+            words, cur = line.replace("; ", ";|").replace(", ", ",|").split("|"), ""
+            for w in words:
+                if len(cur) + len(w) > 70:
+                    body.append(cur)
+                    cur = "    "
+                cur += w + " "
+            body.append(cur)
+        body += ["", "miss per joint, pixels at the sheet's 1024 (u, v):"] + [f"  {joint:11s} {du:+6.1f} {dv:+6.1f}" for joint, (du, dv) in cam["residuals"].items()]
+        ImageDraw.Draw(text).text((14, 44), chr(10).join(body), fill=(235, 235, 235), font=mono, spacing=7)
+        panels += [label(fit(img, H), f"concept, {tag}: marked joints (yellow), the build's joints through the solved camera (cyan)"), text]
+    row(panels, H).save(dst / f"{name}_camera.png")
 
 
 def figure(img, mask, n=480):
@@ -475,6 +477,7 @@ def interior_sheet(hero, rear):
 H = 1100
 if os.environ.get("MECH_CHEST_ONLY"):
     chest_head_sheet()
+    camera_sheet()
     sys.exit(0)
 if os.environ.get("MECH_MATCH_ONLY"):    # the scores of what part_bench has rendered, without a build of the whole mech
     match_sheet(None)
@@ -502,6 +505,7 @@ if "icon" in spec:
 row(panels, H).save(dst / f"{name}_silhouette.png")
 
 match_sheet(hero)
+camera_sheet()
 extra = {"chest_lines": chest_head_sheet(), "flow": flow_sheet(hero), "interior": interior_sheet(hero, rear)}
 scores_path = dst / f"{name}_scores.json"
 scores_path.write_text(json.dumps({**json.loads(scores_path.read_text(encoding="utf-8")), **extra}, indent=1), encoding="utf-8")
@@ -587,7 +591,7 @@ if "skeleton" in spec and sk_path.exists():
         panels += [label(fit(concept_img, H), f"concept, {view}: marked skeleton"), label(fit(ours_img, H), f"ours, {view}: the build's joints"), text]
     row(panels, H).save(dst / f"{name}_proportions.png")
 
-for f in ("vs_concept", "silhouette", "joints", "proportions", "flowlines", "legs", "interior", "chest_head"):
+for f in ("vs_concept", "silhouette", "joints", "proportions", "flowlines", "legs", "interior", "chest_head", "camera"):
     p = dst / f"{name}_{f}.png"
     if p.exists():
         im = Image.open(p)

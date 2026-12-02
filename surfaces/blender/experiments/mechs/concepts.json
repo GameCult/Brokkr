@@ -3198,6 +3198,61 @@
      45
     ]
    ]
+  },
+  "fit": {
+   "note": "Recipes for fitshell.py. chest: the centre plate's edge is the flow lines chest_r and chest_l lifted as a mirrored pair at the solved hero camera (chest_l run on straight by `extend` of its length to give chest_r's top its mirror), up to `crown` (the cowl's top in the chest's frame, from the rear view's height); `stations` rings stand along it, then `close` (steps [dx, dy, dz] from the last lifted point) carries it over the crown to the nape, where no line was drawn; `knots` are [t along the rings, corner half-width, the corner's set-back behind the crease, the flank's depth behind the corner], which the silhouette fit moves toward the traced mask `outline` (masks.parts).",
+   "chest": {
+    "extend": 0.2,
+    "crown": 1.75,
+    "stations": 9,
+    "close": [
+     [
+      -0.2,
+      -0.3,
+      0.3
+     ],
+     [
+      -0.38,
+      -0.8,
+      0.38
+     ]
+    ],
+    "knots": [
+     [
+      0.0,
+      1.05,
+      0.5,
+      1.2
+     ],
+     [
+      0.3,
+      1.4,
+      0.45,
+      1.1
+     ],
+     [
+      0.45,
+      1.05,
+      0.35,
+      0.6
+     ],
+     [
+      0.62,
+      0.95,
+      0.3,
+      0.45
+     ],
+     [
+      1.0,
+      0.85,
+      0.3,
+      0.45
+     ]
+    ],
+    "outline": "chest",
+    "fit_outline": false,
+    "proud": 0.13
+   }
   }
  },
  "_doc_skeleton": "skeleton: joints marked by hand on the sheet (pixels of the sheet scaled to skeleton.unit wide), the mech's own left and right; ground is the soles' line, top the figure's highest point in that view. skeleton.py reads it."
