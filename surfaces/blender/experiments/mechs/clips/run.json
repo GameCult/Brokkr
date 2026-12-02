@@ -1,0 +1,35 @@
+{
+ "doc": "A heavy run: walk.json at a faster cadence. A duty under a half leaves both feet in the air between plants; the pelvis is lowest over the planted foot and highest in flight (a negative bob), leans further, and each landing dips it harder. Nothing else is said: the step still comes from the chassis's reach.",
+ "base": "walk",
+ "cadence": 0.36,
+ "duty": 0.42,
+ "stride_use": 0.8,
+ "steps": 10,
+ "lead_in": 0.35,
+ "hold": 1.2,
+ "foot": {
+  "lift": 0.13,
+  "strike_pitch": 4,
+  "off_pitch": 18
+ },
+ "pelvis": {
+  "height": 0.9,
+  "bob": -0.022,
+  "sway": 0.15,
+  "lean": 7.0,
+  "yaw": 6.0
+ },
+ "torso": {
+  "counter": 9.0
+ },
+ "arms": {
+  "carry": -14,
+  "impact_droop": 4.0
+ },
+ "weight": {
+  "impact_dip": 0.02,
+  "impact_nod": 2.4,
+  "path_freq": 4.0,
+  "path_zeta": 0.9
+ }
+}

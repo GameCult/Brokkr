@@ -20,7 +20,8 @@ Helpers that have held up across six mechs, and what Brokkr would need to make e
   joint_ram / ram_between              a ram sized and rolled to span two pins, on the seat pair that clears the
       hinge. Needs: a clearance report (does a part's line pass through another part) and the re-roll above.
   Geo.sweep / beam / truss / gusset    structural sections. Needs: an extrude shape in the kit format.
-  hose / hose_bundle                   Bezier hoses between frames. Needs: hose-port sockets, clamps, avoidance.
+  hose / hose_bundle / hose_past_pin / surface_out   Bezier hoses between frames; hoses that cross a hinge over its
+      pin's end, where skinning keeps their length. Needs: hose-port sockets, clamps, avoidance, the joint a hose crosses.
   stage / shot / turntable / gpu       a cyclorama, a light rig that turns with the camera, a camera distance
       fitted to the bounding sphere. Needs: turntable_recipe.py to fit its radius the same way, and a GPU choice
       made per session (it lives in preferences, not in the .blend).
@@ -1085,6 +1086,44 @@ def hose(name, start, start_dir, end, end_dir, radius=0.015, sag=0.0, via=(), ma
     return obj
 
 
+def surface_out(point, outward, reach=1.0, default=0.0):
+    """How far along `outward` from `point` the scene's outermost surface stands: a ray cast back from `reach`
+    out. Hoses and whatever else has to clear the armor ask this. `default` when nothing is there."""
+    update()
+    n = Vector(outward).normalized()
+    hit, loc, *_ = bpy.context.scene.ray_cast(bpy.context.evaluated_depsgraph_get(), Vector(point) + n * reach, -n, distance=reach)
+    return (loc - Vector(point)).dot(n) if hit else default
+
+
+def hose_past_pin(name, upper, lower, side=1, count=2, radius=0.035, run=(0.9, 0.9), slack=0.07, clear=0.03, spread=None, mat="rubber"):
+    """HOSES ACROSS A HINGE, routed for skinning: `count` hoses from a clamp on the upper link's side, `run[0]`
+    above the pin that carries `lower` in `upper`'s clevis, to a clamp on the lower link's side `run[1]` below it,
+    crossing the hinge over the pin's own end (`side`: which end, as a sign along the upper link's x). A point on
+    the hinge axis does not move when the joint turns, so a hose skinned across the joint there keeps its length
+    at any flexion and bends round the pin instead of being squeezed between the links; its slack is the bow it
+    stands off the pin's cap by (`slack`, over `clear` of whatever a ray finds there). Returns the curves."""
+    update()
+    U, Lw = upper.matrix_world, lower.matrix_world
+    O = Lw.translation.copy()
+    n = U.col[0].xyz.normalized() * side
+    up, down, fore = -U.col[2].xyz.normalized(), Lw.col[2].xyz.normalized(), U.col[1].xyz.normalized()
+    spread = spread or 2.8 * radius
+    half = 0.5 * float(json.loads(upper["kit_params"])["width"])
+    out = []
+    for k in range(count):
+        off = fore * ((k - (count - 1) / 2) * spread)
+        xa = surface_out(O + up * run[0] + off, n, default=half)
+        xm = max(surface_out(O + off, n, default=1.32 * half), surface_out(O + up * 0.3 * run[0] + off, n, default=half), surface_out(O + down * 0.3 * run[1] + off, n, default=half))
+        xb = surface_out(O + down * run[1] + off, n, default=half)
+        r = radius * (1.0 if k % 2 == 0 else 0.85)
+        a = O + up * run[0] + off + n * (xa + r)
+        b = O + down * run[1] + off + n * (xb + r)
+        lift = xm + clear + r
+        via = [O + up * 0.42 * run[0] + off + n * (lift + 0.5 * slack), O + off + n * (lift + slack), O + down * 0.42 * run[1] + off + n * (lift + 0.5 * slack)]
+        out.append(hose(f"{name}.{k}", a, -up + 0.25 * n, b, -down + 0.25 * n, r, via=via, mat=mat, stiffness=0.12))
+    return out
+
+
 def hose_bundle(name, a, b, count=3, radius=0.014, spread=None, sag=0.08, via=(), mat="rubber"):
     """`count` hoses side by side between two world frames (4x4: origin, z outward). Each sags a little differently."""
     a, b = Matrix(a), Matrix(b)
@@ -1238,7 +1277,7 @@ def turntable(rig, cam, radius, out_dir, prefix, views=8, size=(1100, 1100), ele
 
 # --- limbs -------------------------------------------------------------------------------------------------------
 
-SIDE_SOCKETS = {"link": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "thigh": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "yoke": {"front": ("front",), "back": ("back",)},
+SIDE_SOCKETS = {"link": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "thigh": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "shank": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "yoke": {"front": ("front",), "back": ("back",)},
                 "wrist": {"front": ("front",), "back": ("back",)}, "foot": {"front": ("instep",), "back": ("heel",)}, "talon": {"front": ("instep",), "back": ("heel",)}, "trident": {"front": ("instep",), "back": ("heel",)}}
 
 
@@ -1736,7 +1775,8 @@ def local_dir(host, world):
 
 def biped(cfg):
     """A two-legged, two-armed skeleton whose pelvis is a mass at hip height: a saddle between the legs, each leg
-    swinging on a slew ring on the saddle's side face (its roll is the hip's pitch; there is no hip yaw), a thigh,
+    swinging on a slew ring on the saddle's side face (its roll is the hip's pitch; with cfg hip_yaw the thigh hangs from a
+    swivel ring under the hip drum, kit parts hip_stub and shank, and that ring's roll is the hip's yaw), a thigh,
     a shin and a levelled foot with rams across knee and ankle, then waist slew, chassis and arms as humanoid().
     cfg: pelvis (saddle params), hip_h, links [(length, width, depth) thigh, shin], leg_aims {side: (thigh dir,
     shin dir)} in the world, pin_r, bore, foot (width, length, drop), foot_part, waist_h, chassis, twist, arm,
@@ -1748,8 +1788,19 @@ def biped(cfg):
     for side in ("L", "R"):
         tag, sock = f"Leg{side}", "hip_l" if side == "L" else "hip_r"
         slew = attach(place("slew_ring", f"{tag}.HipSlew", mat="machine", r=r, height=cfg["hip_h"], bolts=20, teeth=64), "base", sad, sock, 0 if side == "L" else 180)
-        th = attach(place("thigh", f"{tag}.Thigh", length=l1, width=w1, depth=d1, pin_r=pin, ring_r=r), sock, slew, "top")
-        aim_roll(th, (0, 0, 1), cfg["leg_aims"][side][0])
+        sw, hip, swivel = cfg.get("hip_yaw"), None, None
+        if sw:            # THIGH SWIVEL: the hip drum keeps a neck and a flange, a slew ring on it carries the thigh's girder; its roll is the hip's yaw
+            sr, shh = sw.get("r", 0.36 * min(w1, d1)), sw.get("h", 0.12)
+            drop = sw.get("drop", 1.45 * r + 0.3 * sr)
+            hip = attach(place("hip_stub", f"{tag}.Hip", width=w1, ring_r=r, drop=drop, swivel_r=sr), sock, slew, "top")
+            aim_roll(hip, (0, 0, 1), cfg["leg_aims"][side][0])
+            swivel = attach(place("slew_ring", f"{tag}.HipYaw", mat="machine", r=sr, height=shh, bolts=16, teeth=48), "base", hip, "face", 90 if side == "L" else -90)
+            th = attach(place("shank", f"{tag}.Thigh", length=l1, width=w1, depth=d1, pin_r=pin, ring_r=sr, top=drop + shh), "base", swivel, "top")
+            update()
+            aim_roll(th, (1, 0, 0), hip.matrix_world.col[0].xyz)
+        else:
+            th = attach(place("thigh", f"{tag}.Thigh", length=l1, width=w1, depth=d1, pin_r=pin, ring_r=r), sock, slew, "top")
+            aim_roll(th, (0, 0, 1), cfg["leg_aims"][side][0])
         sh = attach(place("link", f"{tag}.Shin", length=l2, width=w2, depth=d2, pin_r=pin), "tongue", th, "clevis")
         aim_roll(sh, (0, 0, 1), cfg["leg_aims"][side][1])
         if legs:
@@ -1768,7 +1819,7 @@ def biped(cfg):
         rams = hinge_drive(f"{tag}.Knee", th, sh, cfg["bore"], cfg.get("knee", "ram"), sx)
         if cross is None:
             rams += hinge_drive(f"{tag}.Ankle", sh, ft, 0.7 * cfg["bore"], cfg.get("ankle_drive", "ram"), sx)
-        legs[side] = {"slew": slew, "links": [th, sh], "foot": ft, "cross": cross, "sole_z": (ft.matrix_world @ Vector((0, 0, fd))).z, "rams": rams}
+        legs[side] = {"slew": slew, "hip": hip or th, "swivel": swivel, "links": [th, sh], "foot": ft, "cross": cross, "sole_z": (ft.matrix_world @ Vector((0, 0, fd))).z, "rams": rams}
     ring = cfg["pelvis"]["top_r"]
     waist = attach(place("slew_ring", "Waist", mat="machine", r=ring, height=cfg["waist_h"], bolts=30, teeth=90), "base", sad, "top")
     core = attach(place("chassis", "Core", ring_r=ring, **cfg["chassis"]), "bottom", waist, "top", cfg.get("twist", 0.0))
@@ -1777,7 +1828,7 @@ def biped(cfg):
 
 # --- joint designs: one axis each, each a helper -------------------------------------------------------------------
 
-TWIN = {sfx: {kind: {"front": tuple(n + sfx for n in v["front"]), "back": tuple(n + sfx for n in v["back"])} for kind, v in SIDE_SOCKETS.items() if kind in ("link", "thigh", "talon", "foot", "trident")}
+TWIN = {sfx: {kind: {"front": tuple(n + sfx for n in v["front"]), "back": tuple(n + sfx for n in v["back"])} for kind, v in SIDE_SOCKETS.items() if kind in ("link", "thigh", "shank", "talon", "foot", "trident")}
         for sfx in ("_l", "_r")}
 
 

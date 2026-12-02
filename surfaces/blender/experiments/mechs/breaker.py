@@ -22,7 +22,7 @@ UP, DOWN, FRONT = (0, 0, 1), (0, 0, -1), (0, 1, 0)
 SK = skeleton.solve("breaker")
 FOOT = (1.45, 1.6, 0.6)
 CFG = dict(pelvis=dict(span=1.2, ring_r=0.42, top_r=0.5, depth=1.0, height=0.7), hip_h=0.16, links=[(1.3, 0.6, 0.62), (1.5, 0.6, 0.6)], pin_r=0.09, bore=0.09, foot=FOOT,
-           knee="none", ankle_drive="none", waist_h=0.1, twist=-5, chassis=dict(width=1.6, depth=1.4, height=2.0, top_r=0.2, side_r=0.36, shoulder=0.57),
+           knee="none", hip_yaw=dict(h=0.1), ankle_drive="none", waist_h=0.1, twist=-5, chassis=dict(width=1.6, depth=1.4, height=2.0, top_r=0.2, side_r=0.36, shoulder=0.57),
            arm=dict(pin_r=0.09, yoke=(0.5, 0.5), twist_r=0.24, upper=0.8, elbow=(0.42, 0.44), fore=0.7), elbow="none",
            aims={"L": ((0, 1, 0.1), None, (0.05, 1, -0.5)), "R": ((0, 1, 0.2), None, (0.1, 1, -0.4))},
            guns={"L": (0.19, 2.0), "R": (0.2, 2.3)})
@@ -128,7 +128,7 @@ for side, leg in legs.items():
     sx = -1 if side == "L" else 1
     thigh, shin = leg["links"]
     (L, w, d), (L2, w2, d2) = LINKS
-    M.slew_bearing(f"Leg{side}.HipBearing", thigh, M.local_sockets(thigh)["hip_r" if sx < 0 else "hip_l"], 0.54, 0.24)
+    M.slew_bearing(f"Leg{side}.HipBearing", leg["hip"], M.local_sockets(leg["hip"])["hip_r" if sx < 0 else "hip_l"], 0.54, 0.24)   # on the hip drum: the thigh swivels under it
     M.clevis_knee(f"Leg{side}.Knee", thigh, 0.3, cheek=0.09, strap=0.7)
     lp = M.Plates(f"ThighBox{side}", thigh, **A)
     tb = lp.block(F((0, -0.02, 0.56), (0, 0, 1), FRONT), (0.9, 0.8), L - 0.9, corner=0.12, top=(0.94, 0.92))
@@ -164,6 +164,8 @@ lo, _ = M.bounds()
 pel.location.z -= lo.z
 M.update()
 M.reskin({"frame": "gunmetal", "machine": "gunmetal", "structure": "gunmetal"})
+for side, leg in legs.items():                                # two hoses over the outer end of each knee pin
+    M.hose_past_pin(f"KneeHose{side}o", leg["links"][0], leg["links"][1], -1 if side == "L" else 1, 2, 0.03, run=(0.6, 0.7))
 lo, hi = M.bounds()
 print("HEIGHT", round(hi.z - lo.z, 2), "WIDTH", round(hi.x - lo.x, 2), "RAMS", {k: len(v["rams"]) for k, v in legs.items()})
 M.report_skeleton("breaker", body)

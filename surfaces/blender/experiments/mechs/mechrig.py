@@ -1,5 +1,7 @@
-"""Rig from the build: an armature with one bone per mechanical degree of freedom of a kitbash assembly, the
-parts parented rigidly to their bones, and the driven mechanisms (rams, hoses) following the joints.
+"""Rig from the build: an armature with one bone per mechanical degree of freedom of a kitbash assembly, one
+skinned mesh derived from the assembly, and the driven mechanisms (rams, hoses) as plain functions of the pose,
+baked into bone keys. The assembly itself is read, never changed: it keeps its modifiers, its kit connections
+and its parents, so it can be rebuilt (set_params, roll, attach) and rigged again.
 
 Tools (more than one mech uses each):
 
@@ -8,19 +10,32 @@ Tools (more than one mech uses each):
                          ram is no DOF (its pins are closed by the loop it drives); a lug, a bolted flange and every
                          loose seat are rigid. Axis: the parent socket's z. Limits: LIMITS by mechanism, since the
                          kit stores none (a knee or an elbow stops at straight, found from the build's geometry).
-  build(root, ...)       freezes modifiers, makes the armature (Root, then one bone per DOF, each lying along its
-                         axis), writes axis, limits, order and mechanism on each bone both as custom properties and
-                         as the bone's IK lock and limit fields (the shape Aetheria's ShipJoint is copied from),
-                         parents each moving part to its bone, rigs rams and hoses. Returns the Model.
+  build(root, ...)       the derived rig, in the collection <name>.rig: the armature (Root, one bone per DOF lying
+                         along its axis, and per ram a barrel bone on its base pin and a rod bone on its far pin),
+                         and <name>.mesh, every visible part's evaluated mesh joined and weighted: a rigid part
+                         wholly to the bone that carries it, a ram's barrel and rod to their bones, a hose blended
+                         between the bones on either side of each joint it crosses. Axis, limits, order and
+                         mechanism are written on each DOF bone as custom properties and as its IK lock and limit
+                         fields (the shape Aetheria's ShipJoint is copied from). The assembly is moved, unchanged,
+                         into the collection <name>.build (hidden from render). Returns (armature, Model).
+  unrig(name)            removes the derived rig, so a changed assembly can be rigged again.
+  fingerprint(objects)   what build() must leave alone, to compare before and after.
   Model                  the same rig as plain data (model.json): what a runtime needs. fk(base, q) is the pose;
-                         rams(W) and hoses(W) are the driven mechanisms as a plain function of the pose, the same
-                         arithmetic the Blender preview's constraints do.
-  apply(arm, model, base, q, frame)   keys one solved pose on the armature. Only DOF bones and Root are keyed.
+                         rams(W), hoses(W) and driven(W) are the driven mechanisms as plain functions of the pose:
+                         a ram's seat margins, a hose's length and bow, and the transform of every driven bone.
+  apply(arm, model, base, q, frame)   keys one solved pose: Root and each DOF bone's one free channel. The driven
+                         bones are not keyed: they are records (Model.data rams, struts, hoses) solved from the
+                         pose every frame, here by pose(), in a game by its runtime. bake=True keys them too, which
+                         is only for a format that carries nothing but keys (the glTF round trip).
+  pose(arm, model, base, q)   sets the driven bones for one pose, unkeyed: the per-frame solve, in Blender.
+  Model.strut_step       a load-path cylinder's compliance: a damped spring under the load its leg carries, stepped
+                         a frame at a time. Its record (struts) carries stiffness, damping and travel.
 
-Blender preview of the driven mechanisms: a ram is split into barrel and rod; the barrel is pinned on its base
-lug and tracks the far pin about its own pin axis (Locked Track), the rod is pinned on the far lug and tracks the
-base pin, so the rod slides in the barrel and neither is keyed. A hose's ends are hooked to empties on its two
-hosts and its middle to an empty constrained halfway between them, so it stretches with the joint.
+A ram: the barrel bone stands on the base pin and points at the far pin, the rod bone stands on the far pin and
+points back, each turned the shortest way from where its host carries it (about the pin for pin ends, freely for
+ball ends), so the rod slides in the barrel. A hose: its centreline is sampled, each sample weighted by where it
+stands along the hose against the joints it crosses (a smooth step `blend` either side of the point nearest the
+joint's axis), and the mesh takes its nearest sample's weights; posed, it is plain linear blend skinning.
 """
 import json
 import math
@@ -33,7 +48,7 @@ from mathutils import Matrix, Vector
 
 FOOT_PARTS = ("foot", "talon", "trident")
 # degrees about the rest pose, by mechanism. The kit has no limit field: these are this module's, stated per bone.
-LIMITS = {"hip": (-60, 60), "knee": (-100, 100), "ankle": (-40, 40), "ankle roll": (-20, 20), "waist": (-110, 110), "shoulder slew": (-100, 100),
+LIMITS = {"hip": (-60, 60), "hip yaw": (-35, 35), "knee": (-100, 100), "ankle": (-40, 40), "ankle roll": (-20, 20), "waist": (-110, 110), "shoulder slew": (-100, 100),
           "shoulder hinge": (-45, 45), "arm twist": (-90, 90), "elbow": (-100, 100), "hinge": (-60, 60), "slew": (-90, 90)}
 STRAIGHT_STOP, FOLD_STOP = 4.0, 125.0      # a knee or elbow: no nearer straight than this, no further folded
 
@@ -48,24 +63,6 @@ def _side(name):
         if name.startswith(tag) or name.split(".")[0].endswith(tag):
             return side
     return ""
-
-
-def freeze():
-    """Every mesh keeps its evaluated shape and loses its modifiers; cutters and other objects hidden from render
-    go. A live Boolean re-evaluates whenever its operand moves against it, which a walking mech does every frame."""
-    bpy.context.view_layer.update()
-    deps = bpy.context.evaluated_depsgraph_get()
-    done = 0
-    for obj in list(bpy.context.scene.objects):
-        if obj.type == "MESH" and obj.modifiers and not obj.hide_render:
-            mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(deps))
-            obj.modifiers.clear()
-            obj.data = mesh
-            done += 1
-    for obj in [o for o in bpy.data.objects if o.hide_render and not o.children]:
-        bpy.data.objects.remove(obj, do_unlink=True)
-    bpy.context.view_layer.update()
-    return done
 
 
 def dofs(KB, root, declared=()):
@@ -107,7 +104,7 @@ def dofs(KB, root, declared=()):
         part, sock, ppart = obj["kit_part"], obj["kit_socket"], obj.parent["kit_part"]
         grand = obj.parent.parent["kit_part"] if obj.parent.parent is not None and "kit_part" in obj.parent.parent else ""
         if d["kind"] == "slew":
-            d["mechanism"] = "hip" if part == "thigh" else "waist" if part == "chassis" else ("shoulder slew" if grand == "chassis" else "arm twist") if part == "yoke" else "slew"
+            d["mechanism"] = "hip" if part in ("thigh", "hip_stub") else "hip yaw" if part == "shank" else "waist" if part == "chassis" else ("shoulder slew" if grand == "chassis" else "arm twist") if part == "yoke" else "slew"
         elif part in FOOT_PARTS:
             d["mechanism"] = "ankle roll" if sock == "tongue_roll" else "ankle"
         elif part == "cross":
@@ -212,11 +209,67 @@ class Model:
             out[r["name"]] = dict(length=d, travel=travel, bottom=inner - r["barrel"][0], gland=r["barrel"][1] - inner, off_plane=0.0 if r.get("ball_ends") else abs(span.dot(pin)))
         return out
 
+    def hose_points(self, W, h):
+        """A hose's centreline at a pose: each sample skinned between its bones."""
+        out = []
+        for p, w in zip(h["pts"], h["w"]):
+            p = Vector(p)
+            out.append(sum((W[b] @ p * wk for b, wk in zip(h["bones"], w) if wk), Vector()))
+        return out
+
     def hoses(self, W):
-        """Per hose, its ends' distance over that at the built pose: the stretch its curve takes."""
+        """The hoses as a function of the pose: per hose its length over its built length (1: it neither
+        stretched nor was squeezed), its ends' distance over that built, its bow (how far it stands off the
+        straight line between its ends, in metres) and its tightest bend radius over its own radius."""
         out = {}
         for h in self.data["hoses"]:
-            out[h["name"]] = (self.point(W, h["b"]) - self.point(W, h["a"])).length / h["rest"]
+            P = self.hose_points(W, h)
+            length = sum((b - a).length for a, b in zip(P, P[1:]))
+            chord = P[-1] - P[0]
+            c = chord.normalized() if chord.length > 1e-9 else Vector((0, 0, 1))
+            bow = max(((p - P[0]) - c * (p - P[0]).dot(c)).length for p in P)
+            tight = 1e9
+            for a, b, d in zip(P, P[2:], P[4:]):
+                u, v = b - a, d - b
+                area = u.cross(v).length
+                if area > 1e-12:
+                    tight = min(tight, u.length * v.length * (d - a).length / (2 * area))
+            out[h["name"]] = dict(stretch=length / h["rest_len"], chord=chord.length / h["rest_chord"], bow=bow, bend=tight / h["radius"])
+        return out
+
+    def strut_step(self, state, loads, dt):
+        """One frame of every load-path cylinder: `loads` {strut: the load it carries, in body weights}; `state`
+        {strut: [compression, rate]}, kept by the caller between frames. A damped spring: stiffness is one body
+        weight per `settle` metres, damping is `zeta` of critical at `freq`, and the compression stops at 0 and
+        at `travel`. Returns {strut: compression in metres}."""
+        out = {}
+        for st in self.data["struts"]:
+            x, v = state.setdefault(st["name"], [0.0, 0.0])
+            w = 2 * math.pi * st["freq"]
+            for _ in range(8):
+                h = dt / 8
+                v += h * (w * w * (loads.get(st["name"], 0.0) * st["settle"] - x) - 2 * st["zeta"] * w * v)
+                x += h * v
+                if x < 0.0 or x > st["travel"]:
+                    x, v = min(max(x, 0.0), st["travel"]), 0.0
+            state[st["name"]] = [x, v]
+            out[st["name"]] = x
+        return out
+
+    def driven(self, W):
+        """{bone: the world transform of what it carries, from the built pose} for every driven bone: a function
+        of the pose alone. apply() keys it; a runtime evaluates it or plays the keys."""
+        out = {}
+        for r in self.data["rams"]:
+            ia, a0 = self.points[r["a"]]
+            ib, b0 = self.points[r["b"]]
+            a, b = W[ia] @ a0, W[ib] @ b0
+            want = (b - a).normalized()
+            d0 = (b0 - a0).normalized()
+            for bone, link, p0, p in ((r["barrel_bone"], ia, a0, a), (r["rod_bone"], ib, b0, b)):
+                carried = W[link].to_3x3()
+                turn = (carried @ d0).rotation_difference(want).to_matrix()
+                out[bone] = Matrix.Translation(p) @ (turn @ carried).to_4x4() @ Matrix.Translation(-p0)
         return out
 
 
@@ -228,120 +281,134 @@ def _bone_of(obj, by_object):
     return -1
 
 
-def _split_ram(ram, pin_a, pin_b, inner, ball):
-    """Barrel and rod of one kit ram, pinned and tracking each other: about the pin (Locked Track), or freely where
-    the eyes are ball ends (Damped Track). `inner`: where the rod's inner end stands along the barrel from the base
-    pin at this pose. Returns its record for Model.rams."""
-    p = json.loads(ram["kit_params"])
-    b, body, ext = p["bore_r"], p["body_len"], p["extension"]
-    cut = 1.8 * b + body - 1e-4
-    eye = 3.4 * b + body + ext
-    world = ram.matrix_world.copy()
-    host_a, host_b = pin_a.parent, pin_b.parent
-    bm = bmesh.new()
-    bm.from_mesh(ram.data)
-    rod_faces = [f for f in bm.faces if all(v.co.z > cut for v in f.verts)]
-    rod_bm = bmesh.new()
-    chrome = bpy.data.materials.get("steel")
-    rod_mesh = bpy.data.meshes.new(ram.name + ".rod")
-    remap = {}
-    for f in rod_faces:
-        verts = []
-        for v in f.verts:
-            if v.index not in remap:
-                z = inner if abs(v.co.z - (1.8 * b + body)) < 1e-3 else v.co.z
-                remap[v.index] = rod_bm.verts.new((v.co.x, v.co.y, z - eye))
-            verts.append(remap[v.index])
-        nf = rod_bm.faces.new(verts)
-        nf.smooth, nf.material_index = f.smooth, (len(ram.data.materials) if chrome and all(math.hypot(v.co.x, v.co.y) < 0.5 * b for v in f.verts) else f.material_index)
-    bmesh.ops.delete(bm, geom=rod_faces, context="FACES")
-    bm.to_mesh(ram.data)
-    rod_bm.to_mesh(rod_mesh)
-    bm.free()
-    rod_bm.free()
-    for m in ram.data.materials:
-        rod_mesh.materials.append(m)
-    if chrome:
-        rod_mesh.materials.append(chrome)
-    rod = bpy.data.objects.new(ram.name + ".rod", rod_mesh)
-    bpy.context.scene.collection.objects.link(rod)
-    for k in ("kit_socket", "kit_parent_socket", "kit_roll", "kit_close_socket", "kit_close_to", "kit_close_to_socket"):
-        if k in ram:
-            del ram[k]
-    ram.modifiers.clear()
-    ram.parent, ram.matrix_parent_inverse = host_a, Matrix.Identity(4)
-    ram.matrix_world = world
-    rod.parent = host_b
-    rod.matrix_world = world @ Matrix.Translation((0, 0, eye))
-    for obj, target, track in ((ram, pin_b, "TRACK_Z"), (rod, pin_a, "TRACK_NEGATIVE_Z")):
-        c = obj.constraints.new("DAMPED_TRACK" if ball else "LOCKED_TRACK")
-        c.target, c.track_axis = target, track
-        if not ball:
-            c.lock_axis = "LOCK_X"
-    return dict(name=ram.name, a=ram.name + ".a", b=ram.name + ".b", pin=ram.name + ".pin", inner=inner, barrel=(1.15 * b, 1.15 * b + body), bore=b)
+def fingerprint(objects):
+    """What rigging must leave alone, per object: its parent, its modifiers, its kit properties, where it stands
+    and its own mesh's size."""
+    out = {}
+    for o in objects:
+        props = {k: (o[k].name if hasattr(o[k], "name") else str(o[k])) for k in o.keys() if k.startswith("kit_")}
+        out[o.name] = (o.parent.name if o.parent else None, o.parent_type, tuple(m.type for m in o.modifiers), tuple(sorted(props.items())),
+                       tuple(round(v, 5) for row in o.matrix_world for v in row), len(o.data.vertices) if o.type == "MESH" else 0, tuple(c.type for c in o.constraints))
+    return out
 
 
-def _empty(name, parent, world):
-    e = bpy.data.objects.new(name, None)
-    e.empty_display_size = 0.05
-    bpy.context.scene.collection.objects.link(e)
-    e.parent = parent
-    e.matrix_world = world
-    return e
+def unrig(name):
+    """Remove the derived rig <name>.rig (armature, mesh). The assembly in <name>.build is untouched."""
+    coll = bpy.data.collections.get(name + ".rig")
+    if coll is None:
+        return 0
+    n = 0
+    for o in list(coll.objects):
+        data = o.data
+        bpy.data.objects.remove(o, do_unlink=True)
+        if data is not None and data.users == 0:
+            (bpy.data.meshes if isinstance(data, bpy.types.Mesh) else bpy.data.armatures).remove(data)
+        n += 1
+    bpy.data.collections.remove(coll)
+    return n
 
 
-def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None):
-    """Rig the assembly under `root`. hoses: (object name prefix, host a, host b): curves routed in the world from
-    a to b. declared: extra DOFs (dofs()). points, dirs: {name: (object, local position or direction)} carried
-    into the Model on the bone that moves the object. Returns (armature, Model)."""
-    frozen = freeze()
+def _copy(obj, deps, name):
+    """A mesh object standing in the world as `obj` is evaluated: modifiers applied on the copy, not the source."""
+    mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(deps), depsgraph=deps)
+    mesh.name = name
+    mesh.transform(obj.matrix_world)
+    if obj.matrix_world.to_3x3().determinant() < 0:
+        mesh.flip_normals()
+    out = bpy.data.objects.new(name, mesh)
+    return out
+
+
+def _weigh(obj, weights):
+    """weights: {bone name: [(vertex index, weight)] or None for every vertex at 1}."""
+    for bone, rows in weights.items():
+        g = obj.vertex_groups.new(name=bone)
+        if rows is None:
+            g.add(range(len(obj.data.vertices)), 1.0, "REPLACE")
+        else:
+            by_w = {}
+            for i, w in rows:
+                if w > 1e-4:
+                    by_w.setdefault(round(w, 4), []).append(i)
+            for w, idx in by_w.items():
+                g.add(idx, w, "REPLACE")
+
+
+def _centreline(curve, step=0.02):
+    """A hose curve's centreline in the world, and each point's distance along it."""
+    pts = []
+    from mathutils.geometry import interpolate_bezier
+    bp = curve.data.splines[0].bezier_points
+    for a, b in zip(bp, list(bp)[1:]):
+        n = max(8, int((b.co - a.co).length / step))
+        seg = interpolate_bezier(a.co, a.handle_right, b.handle_left, b.co, n + 1)
+        pts += [curve.matrix_world @ q for q in (seg if not pts else seg[1:])]
+    s = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        s.append(s[-1] + (b - a).length)
+    return pts, s
+
+
+def _smooth(r):
+    r = min(1.0, max(0.0, r))
+    return r * r * (3 - 2 * r)
+
+
+def hose_weights(model, ia, ib, pts, s, blend):
+    """The bones a hose from link ia to link ib is skinned to, and each centreline point's weights over them. It
+    crosses the joints between the two links in order; at each, the weight steps smoothly from the bone before to
+    the bone after over `blend` metres either side of the point nearest the joint's axis (None: over its whole
+    length)."""
+    ca, cb = model.chain(ia) if ia >= 0 else [], model.chain(ib) if ib >= 0 else []
+    common = [j for j in ca if j in cb]
+    up = [j for j in reversed(ca) if j not in common]            # joints climbed from a's link: each leads to its parent's link
+    down = [j for j in cb if j not in common]                    # joints descended to b's link: each leads to its own link
+    bones, joints = [ia], []
+    for j in up:
+        bones.append(model.parent[j])
+        joints.append(j)
+    for j in down:
+        bones.append(j)
+        joints.append(j)
+    L = s[-1]
+    steps = []
+    for j in joints:
+        o, a = model.origin[j], model.axis[j]
+        k = min(range(len(pts)), key=lambda i: ((pts[i] - o) - a * (pts[i] - o).dot(a)).length + 0.05 * (pts[i] - o).length)
+        steps.append((s[k], blend) if blend else (0.5 * L, 0.5 * L))
+    W = []
+    for si in s:
+        sig = [1.0] + [_smooth((si - (c - b)) / (2 * b)) for c, b in steps]
+        w = []
+        for k in range(len(bones)):
+            x = sig[k]
+            for m in range(k + 1, len(bones)):
+                x *= 1.0 - sig[m]
+            w.append(x)
+        W.append(w)
+    return bones, W, joints
+
+
+def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None, struts=None):
+    """Rig the assembly under `root`, deriving, not changing. hoses: (object name prefix, host a, host b, blend):
+    curves routed in the world from a to b (hose_weights). declared: extra DOFs (dofs()). points, dirs: {name:
+    (object, local position or direction)} carried into the Model on the bone that moves the object.
+    struts: {name: (side, [ram names])}: rams that stand in a leg's load path; each gets a compliance record sized
+    from its rams' stroke. Returns (armature, Model)."""
+    scene = bpy.context.scene
+    unrig(name)
+    bpy.context.view_layer.update()
+    source = [o for o in scene.objects]
+    before = fingerprint(source)
     D = dofs(KB, root, declared)
     by_object = {d["object"].name: i for i, d in enumerate(D)}
-    world = {d["object"].name: d["object"].matrix_world.copy() for d in D}
     root_world = root.matrix_world.copy()
-    # --- the armature: Root, then a bone per DOF lying along its axis -------------------------------------------------
-    data = bpy.data.armatures.new(name + ".rig")
-    arm = bpy.data.objects.new(name + ".rig", data)
-    bpy.context.scene.collection.objects.link(arm)
-    bpy.context.view_layer.objects.active = arm
-    bpy.ops.object.mode_set(mode="EDIT")
-    rb = data.edit_bones.new("Root")
-    rb.head, rb.tail = root_world.translation, root_world.translation + Vector((0, 0.6, 0))
-    for d in D:
-        eb = data.edit_bones.new(d["name"])
-        eb.head, eb.tail = d["origin"], d["origin"] + d["axis"] * (0.5 if d["kind"] != "slide" else 0.35)
-        eb.parent = data.edit_bones[D[d["parent"]]["name"]] if d["parent"] >= 0 else rb
-        eb.use_connect = False
-    bpy.ops.object.mode_set(mode="OBJECT")
+    rig = bpy.data.collections.new(name + ".rig")
+    scene.collection.children.link(rig)
     depth = {}
     for i, d in enumerate(D):
         depth[i] = depth[d["parent"]] + 1 if d["parent"] >= 0 else 0
-        pb = arm.pose.bones[d["name"]]
-        pb.rotation_mode = "XYZ"
-        pb.lock_rotation = (True, d["kind"] == "slide", True)
-        pb.lock_location = (True, d["kind"] != "slide", True)
-        pb.lock_scale = (True, True, True)
-        pb.lock_ik_x, pb.lock_ik_z, pb.lock_ik_y = True, True, d["kind"] == "slide"
-        if d["kind"] != "slide":
-            pb.use_ik_limit_y, pb.ik_min_y, pb.ik_max_y = True, max(-math.pi, d["lo"]), min(math.pi, d["hi"])
-        bone = data.bones[d["name"]]
-        bone["dof_kind"], bone["dof_mechanism"], bone["dof_side"] = d["kind"], d["mechanism"], d["side"]
-        bone["dof_axis"] = list(d["axis"])
-        bone["dof_min"], bone["dof_max"] = (math.degrees(d["lo"]), math.degrees(d["hi"])) if d["kind"] != "slide" else (d["lo"], d["hi"])
-        bone["dof_order"], bone["dof_depth"] = i, depth[i]
-        bone["dof_rest_roll"] = d.get("rest_roll", 0.0)
-    # --- parts: each moving part on its bone, everything it carries rigid under it -----------------------------------
-    for obj, bone in [(root, "Root")] + [(d["object"], d["name"]) for d in D]:
-        w = root_world if obj is root else world[obj.name]
-        for k in ("kit_socket", "kit_parent_socket", "kit_roll"):
-            if k in obj:
-                del obj[k]
-        obj.parent, obj.parent_type, obj.parent_bone = arm, "BONE", bone
-        bpy.context.view_layer.update()
-        obj.matrix_parent_inverse = Matrix.Identity(4)
-        obj.matrix_world = w
-    bpy.context.view_layer.update()
-    md = dict(name=name, root=list(root_world.translation), points={}, dirs={}, rams=[], hoses=[],
+    md = dict(name=name, root=list(root_world.translation), points={}, dirs={}, rams=[], hoses=[], driven=[], struts=[],
               dofs=[dict(name=d["name"], parent=d["parent"], kind=d["kind"], mechanism=d["mechanism"], side=d["side"], origin=list(d["origin"]), axis=list(d["axis"]),
                          lo=d["lo"], hi=d["hi"], depth=depth[i]) for i, d in enumerate(D)])
     for key, (obj, local) in (points or {}).items():
@@ -351,28 +418,28 @@ def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None):
     # --- rams: every kit ram, between the lug it is pinned on and the lug it closes on. Its barrel and stroke are sized
     # to the range of the joints it spans (the kit ram was sized for one pose); where no ram between those pins covers the
     # joints' limits, the limits are drawn in to what it covers: the ram is what stops the joint -------------------------
-    pending = []
-    for ram in [o for o in bpy.context.scene.objects if o.get("kit_part") == "ram"]:
+    def sockets(obj):
+        _, built = KB.built_part(obj)
+        return {s["name"]: Matrix(s["matrix"].tolist()) for s in built.sockets}
+    pending, ram_objects = [], {}
+    for ram in [o for o in source if o.get("kit_part") == "ram"]:
         lug_a, lug_b = ram.parent, ram.get("kit_close_to")
         if lug_b is None:
             continue                                                   # a ram that never closed drives nothing: it stays rigid on its lug
-        sa, sb = _sockets(KB, lug_a)["pivot"][0], _sockets(KB, lug_b)["pivot"][0]
-        pin_a = _empty(ram.name + ".pinA", lug_a, lug_a.matrix_world @ sa)
-        pin_b = _empty(ram.name + ".pinB", lug_b, lug_b.matrix_world @ sb)
-        bpy.context.view_layer.update()
+        pa, pb = (lug_a.matrix_world @ sockets(lug_a)["pivot"]).translation, (lug_b.matrix_world @ sockets(lug_b)["pivot"]).translation
         ia, ib = _bone_of(lug_a, by_object), _bone_of(lug_b, by_object)
-        md["points"][ram.name + ".a"] = (ia, list(pin_a.matrix_world.translation))
-        md["points"][ram.name + ".b"] = (ib, list(pin_b.matrix_world.translation))
+        md["points"][ram.name + ".a"] = (ia, list(pa))
+        md["points"][ram.name + ".b"] = (ib, list(pb))
         md["dirs"][ram.name + ".pin"] = (ia, list(ram.matrix_world.col[0].xyz.normalized()))
-        pending.append((ram, pin_a, pin_b, ia, ib))
-    for ram, pin_a, pin_b, ia, ib in pending:
+        pending.append((ram, ia, ib, pa, pb))
+    for ram, ia, ib, pa, pb in pending:
         m = Model(md)
         ca, cb = m.chain(ia), m.chain(ib)
         span = [j for j in ca + cb if (j in ca) != (j in cb)]         # the joints between the two pins
         bore = json.loads(ram["kit_params"])["bore_r"]
         pin = Vector(md["dirs"][ram.name + ".pin"][1])
         ball = any(abs(m.axis[j].dot(pin)) < 0.999 for j in span)      # a joint across the pin: the eyes are ball ends
-        rest = (m.point(m.fk(Matrix.Identity(4), np.zeros(m.n)), ram.name + ".b") - m.point(m.fk(Matrix.Identity(4), np.zeros(m.n)), ram.name + ".a")).length
+        rest = (pb - pa).length
 
         def reach():
             ds = []
@@ -394,98 +461,204 @@ def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None):
                 md["dofs"][j]["lo"] *= 0.94
                 md["dofs"][j]["hi"] *= 0.94
                 md["dofs"][j]["stopped_by"] = "ram"
-        bpy.ops.brokkr_kitbash.set_params(object_name=ram.name, params=f"body_len={body:.6g}; extension={rest - 3.4 * bore - body:.6g}")
-        bpy.context.view_layer.update()
-        rec = _split_ram(ram, pin_a, pin_b, inner=1.65 * bore + (rest - d_min), ball=ball)
-        rec.update(rest=rest, stroke=(d_min - rest, d_max - rest), spans=[md["dofs"][j]["name"] for j in span], ball_ends=ball, limits_drawn_to=drawn)
-        md["rams"].append(rec)
-    for d in md["dofs"]:                                               # the limits as the rams left them, on the bones
+        ext = rest - 3.4 * bore - body
+        inner = 1.65 * bore + (rest - d_min)                           # the rod's inner end, along the barrel from the base pin
+        md["rams"].append(dict(name=ram.name, a=ram.name + ".a", b=ram.name + ".b", pin=ram.name + ".pin", inner=inner, barrel=(1.15 * bore, 1.15 * bore + body), bore=bore, body=body, extension=ext,
+                               rest=rest, stroke=(d_min - rest, d_max - rest), spans=[md["dofs"][j]["name"] for j in span], ball_ends=ball, limits_drawn_to=drawn,
+                               barrel_bone=ram.name + ".barrel", rod_bone=ram.name + ".rod"))
+        ram_objects[ram.name] = md["rams"][-1]
+    for key, (side, names) in (struts or {}).items():                  # load-path cylinders: an eighth of their stroke is theirs to yield
+        mine = [r for r in md["rams"] if r["name"] in names]
+        if mine:
+            travel = 0.125 * min(min(-r["stroke"][0], r["stroke"][1]) for r in mine)
+            md["struts"].append(dict(name=key, side=side, rams=[r["name"] for r in mine], travel=travel, settle=0.5 * travel, freq=1.6, zeta=0.32,
+                                     doc="settle: metres under one body weight (stiffness = weight / settle); zeta of critical damping at freq Hz; travel: the stop"))
+    # --- the armature: Root, a bone per DOF lying along its axis, two bones per ram ------------------------------------
+    data = bpy.data.armatures.new(name + ".rig")
+    arm = bpy.data.objects.new(name + ".rig", data)
+    rig.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    rb = data.edit_bones.new("Root")
+    rb.head, rb.tail = root_world.translation, root_world.translation + Vector((0, 0.6, 0))
+    for d in D:
+        eb = data.edit_bones.new(d["name"])
+        eb.head, eb.tail = d["origin"], d["origin"] + d["axis"] * (0.5 if d["kind"] != "slide" else 0.35)
+        eb.parent = data.edit_bones[D[d["parent"]]["name"]] if d["parent"] >= 0 else rb
+        eb.use_connect = False
+    for r in md["rams"]:
+        (ia, pa), (ib, pb) = md["points"][r["a"]], md["points"][r["b"]]
+        pa, pb = Vector(pa), Vector(pb)
+        for bone, link, p, q in ((r["barrel_bone"], ia, pa, pb), (r["rod_bone"], ib, pb, pa)):
+            eb = data.edit_bones.new(bone)
+            eb.head, eb.tail = p, p + (q - p).normalized() * 0.3
+            eb.parent = data.edit_bones[D[link]["name"]] if link >= 0 else rb
+            eb.use_connect = False
+            md["driven"].append(dict(name=bone, parent=link, kind="ram", of=r["name"]))
+    bpy.ops.object.mode_set(mode="OBJECT")
+    md["root_rest"] = [list(row) for row in data.bones["Root"].matrix_local]
+    for dv in md["driven"]:
+        dv["rest"] = [list(row) for row in data.bones[dv["name"]].matrix_local]
+        arm.pose.bones[dv["name"]].rotation_mode = "QUATERNION"
+        data.bones[dv["name"]]["driven_by"] = "Model.driven: " + dv["of"]
+    for d in md["dofs"]:
+        i = md["dofs"].index(d)
+        pb = arm.pose.bones[d["name"]]
+        pb.rotation_mode = "XYZ"
+        pb.lock_rotation = (True, d["kind"] == "slide", True)
+        pb.lock_location = (True, d["kind"] != "slide", True)
+        pb.lock_scale = (True, True, True)
+        pb.lock_ik_x, pb.lock_ik_z, pb.lock_ik_y = True, True, d["kind"] == "slide"
+        if d["kind"] != "slide":
+            pb.use_ik_limit_y, pb.ik_min_y, pb.ik_max_y = True, max(-math.pi, d["lo"]), min(math.pi, d["hi"])
+        bone = data.bones[d["name"]]
+        bone["dof_kind"], bone["dof_mechanism"], bone["dof_side"] = d["kind"], d["mechanism"], d["side"]
+        bone["dof_axis"] = list(d["axis"])
+        bone["dof_min"], bone["dof_max"] = (math.degrees(d["lo"]), math.degrees(d["hi"])) if d["kind"] != "slide" else (d["lo"], d["hi"])
+        bone["dof_order"], bone["dof_depth"] = i, d["depth"]
+        bone["dof_rest_roll"] = D[i].get("rest_roll", 0.0)
         if d.get("stopped_by"):
-            pb, bone = arm.pose.bones[d["name"]], data.bones[d["name"]]
-            pb.ik_min_y, pb.ik_max_y = d["lo"], d["hi"]
-            bone["dof_min"], bone["dof_max"], bone["dof_stopped_by"] = math.degrees(d["lo"]), math.degrees(d["hi"]), "ram"
-    # --- hoses: ends hooked to their hosts, the middle to an empty halfway ----------------------------------------------
-    for prefix, host_a, host_b in hoses:
+            bone["dof_stopped_by"] = "ram"
+    m = Model(md)
+    bone_name = lambda i: md["dofs"][i]["name"] if i >= 0 else "Root"
+    # --- hoses: which bones, and each centreline sample's weights -------------------------------------------------------
+    hose_of, ferrule_of = {}, {}
+    for prefix, host_a, host_b, blend in hoses:
         ia, ib = _bone_of(host_a, by_object), _bone_of(host_b, by_object)
-        for obj in [o for o in bpy.context.scene.objects if o.name.startswith(prefix) and o.parent is None]:
-            if obj.type == "MESH":                                     # the ferrules: one mesh for both ends; each end goes with its host
-                mid = sum((obj.matrix_world @ v.co for v in obj.data.vertices), Vector()) / max(1, len(obj.data.vertices))
-                ca, cb = host_a.matrix_world.translation, host_b.matrix_world.translation
-                bm = bmesh.new()
-                bm.from_mesh(obj.data)
-                seen, far = set(), []
-                for v in bm.verts:
-                    if v.index in seen:
-                        continue
-                    island, stack = [], [v]
-                    seen.add(v.index)
-                    while stack:
-                        x = stack.pop()
-                        island.append(x)
-                        for e in x.link_edges:
-                            y = e.other_vert(x)
-                            if y.index not in seen:
-                                seen.add(y.index)
-                                stack.append(y)
-                    c = sum((x.co for x in island), Vector()) / len(island)
-                    far.append((island, c))
-                curve = bpy.data.objects.get(obj.name[:-len(".ferrules")])
-                pts = curve.data.splines[0].bezier_points if curve else None
-                end = curve.matrix_world @ pts[-1].co if curve else cb
-                start = curve.matrix_world @ pts[0].co if curve else ca
-                move = [x for island, c in far if (c - end).length < (c - start).length for x in island]
-                other = bpy.data.objects.new(obj.name + ".b", bpy.data.meshes.new(obj.name + ".b"))
-                bpy.context.scene.collection.objects.link(other)
-                bm2 = bm.copy()
-                keep = {x.index for x in move}
-                bmesh.ops.delete(bm, geom=move, context="VERTS")
-                bm2.verts.ensure_lookup_table()
-                bmesh.ops.delete(bm2, geom=[x for x in bm2.verts if x.index not in keep], context="VERTS")
-                bm.to_mesh(obj.data)
-                bm2.to_mesh(other.data)
-                bm.free()
-                bm2.free()
-                for m in obj.data.materials:
-                    other.data.materials.append(m)
-                for o, host in ((obj, host_a), (other, host_b)):
-                    w = o.matrix_world.copy()
-                    o.parent = host
-                    o.matrix_world = w
-                continue
-            if obj.type != "CURVE":
-                continue
-            pts = obj.data.splines[0].bezier_points
-            n = len(pts)
-            pa, pb = obj.matrix_world @ pts[0].co, obj.matrix_world @ pts[-1].co
-            ea = _empty(obj.name + ".endA", host_a, Matrix.Translation(pa))
-            eb = _empty(obj.name + ".endB", host_b, Matrix.Translation(pb))
-            em = _empty(obj.name + ".mid", None, Matrix.Identity(4))
-            for target, influence in ((ea, 1.0), (eb, 0.5)):
-                c = em.constraints.new("COPY_TRANSFORMS")
-                c.target, c.influence = target, influence
+        for obj in [o for o in source if o.name.startswith(prefix) and o.parent is None and o.type == "CURVE"]:
+            pts, s = _centreline(obj)
+            bones, W, joints = hose_weights(m, ia, ib, pts, s, blend)
+            keep = [int(round(k)) for k in np.linspace(0, len(pts) - 1, 65)]
+            rec = dict(name=obj.name, bones=bones, joints=[md["dofs"][j]["name"] for j in joints], pts=[list(pts[k]) for k in keep], w=[W[k] for k in keep],
+                       rest_len=sum((pts[b] - pts[a]).length for a, b in zip(keep, keep[1:])), rest_chord=(pts[-1] - pts[0]).length, radius=obj.data.bevel_depth, blend=blend)
+            md["hoses"].append(rec)
+            hose_of[obj.name] = (pts, W, bones)
+            ferrule_of[obj.name + ".ferrules"] = (pts[0], pts[-1], ia, ib)
+    # --- the mesh: every visible part's evaluated mesh, in the world, weighted, joined -----------------------------------
+    deps = bpy.context.evaluated_depsgraph_get()
+    from mathutils.kdtree import KDTree
+    parts = []
+    for obj in source:
+        if obj.type not in ("MESH", "CURVE") or obj.hide_render:
+            continue
+        if obj.name in ram_objects:
+            r = ram_objects[obj.name]
+            tmp_name = "__rig_ram"
+            bpy.ops.brokkr_kitbash.place_part(kit=str(obj.get("kit_kit", "mech")), part="ram", object_name=tmp_name, params=f"bore_r={r['bore']:.6g}; body_len={r['body']:.6g}; extension={r['extension']:.6g}")
+            tmp = bpy.data.objects[tmp_name]
+            tmp.matrix_world = obj.matrix_world
             bpy.context.view_layer.update()
-            for hook, e, which in (("A", ea, [0]), ("B", eb, [n - 1]), ("M", em, list(range(1, n - 1)))):
-                if not which:
-                    continue
-                mod = obj.modifiers.new("Hose" + hook, "HOOK")
-                mod.object = e
-                mod.vertex_indices_set([3 * k + j for k in which for j in range(3)])
-                mod.matrix_inverse = e.matrix_world.inverted() @ obj.matrix_world
-            md["points"][obj.name + ".a"] = (ia, list(pa))
-            md["points"][obj.name + ".b"] = (ib, list(pb))
-            md["hoses"].append(dict(name=obj.name, a=obj.name + ".a", b=obj.name + ".b", rest=(pb - pa).length))
+            deps = bpy.context.evaluated_depsgraph_get()
+            local = bpy.data.meshes.new_from_object(tmp.evaluated_get(deps), depsgraph=deps)
+            bpy.data.objects.remove(tmp, do_unlink=True)
+            b, top, eye = r["bore"], 1.8 * r["bore"] + r["body"], 3.4 * r["bore"] + r["body"] + r["extension"]
+            rod = set()
+            for poly in local.polygons:
+                zs = [local.vertices[v].co.z for v in poly.vertices]
+                rs = [math.hypot(local.vertices[v].co.x, local.vertices[v].co.y) for v in poly.vertices]
+                if min(zs) > top - 1e-4 and not (max(zs) < top + 1e-3 and max(rs) > 0.5 * b):
+                    rod.update(poly.vertices)
+            for v in rod:
+                if abs(local.vertices[v].co.z - top) < 1e-3:
+                    local.vertices[v].co.z = r["inner"]                # the rod runs on into the barrel: it never shows its end
+            for mat in obj.data.materials:
+                local.materials.append(mat)
+            chrome = bpy.data.materials.get("steel")
+            if chrome:
+                if chrome.name not in [x.name for x in local.materials if x]:
+                    local.materials.append(chrome)
+                ci = [x.name if x else "" for x in local.materials].index(chrome.name)
+                for poly in local.polygons:
+                    if all(v in rod for v in poly.vertices) and all(math.hypot(local.vertices[v].co.x, local.vertices[v].co.y) < 0.5 * b for v in poly.vertices):
+                        poly.material_index = ci
+            local.transform(obj.matrix_world)
+            copy = bpy.data.objects.new("__rig_part", local)
+            _weigh(copy, {r["rod_bone"]: [(v, 1.0) for v in rod], r["barrel_bone"]: [(v.index, 1.0) for v in local.vertices if v.index not in rod]})
+            deps = bpy.context.evaluated_depsgraph_get()
+        else:
+            copy = _copy(obj, deps, "__rig_part")
+            if obj.name in hose_of:
+                pts, W, bones = hose_of[obj.name]
+                tree = KDTree(len(pts))
+                for k, pnt in enumerate(pts):
+                    tree.insert(pnt, k)
+                tree.balance()
+                near = [tree.find(v.co)[1] for v in copy.data.vertices]
+                _weigh(copy, {bone_name(bn): [(vi, W[k][bi]) for vi, k in enumerate(near)] for bi, bn in enumerate(bones)})
+            elif obj.name in ferrule_of:
+                start, end, ia, ib = ferrule_of[obj.name]
+                at_a = [(v.co - start).length <= (v.co - end).length for v in copy.data.vertices]
+                rows = {bone_name(ia): [(i, 1.0) for i, f in enumerate(at_a) if f]}
+                rows.setdefault(bone_name(ib), [])
+                rows[bone_name(ib)] = rows[bone_name(ib)] + [(i, 1.0) for i, f in enumerate(at_a) if not f]
+                _weigh(copy, rows)
+            else:
+                _weigh(copy, {bone_name(_bone_of(obj, by_object)): None})
+        rig.objects.link(copy)
+        parts.append(copy)
+    with bpy.context.temp_override(active_object=parts[0], object=parts[0], selected_objects=parts, selected_editable_objects=parts):
+        bpy.ops.object.join()
+    mesh = parts[0]
+    mesh.name = mesh.data.name = name + ".mesh"
+    for me in [x for x in bpy.data.meshes if x.name.startswith("__rig_part") and x.users == 0]:
+        bpy.data.meshes.remove(me)
+    mesh.parent = arm
+    mod = mesh.modifiers.new("Rig", "ARMATURE")
+    mod.object = arm
+    md["mesh"] = dict(vertices=len(mesh.data.vertices), faces=len(mesh.data.polygons), parts=len(parts), materials=len(mesh.data.materials))
+    # --- the assembly, unchanged, out of the render --------------------------------------------------------------------
+    built = bpy.data.collections.get(name + ".build")
+    if built is None:
+        built = bpy.data.collections.new(name + ".build")
+        scene.collection.children.link(built)
+    for o in source:
+        if built not in o.users_collection:
+            for c in list(o.users_collection):
+                c.objects.unlink(o)
+            built.objects.link(o)
+    built.hide_render = True
     bpy.context.view_layer.update()
-    md["frozen"] = frozen
+    after = fingerprint(source)
+    changed = [k for k in before if before[k] != after.get(k)]
+    if changed or len(before) != len(after):
+        raise RuntimeError(f"rigging changed its source: {changed[:8]}")
+    md["source"] = dict(objects=len(source), modifiers=sum(len(o.modifiers) for o in source), kit_parts=sum(1 for o in source if "kit_part" in o), connections=sum(1 for o in source if "kit_socket" in o))
     return arm, Model(md)
 
 
-def apply(arm, model, base, q, frame):
-    """Key one solved pose: Root's matrix and each DOF bone's one free channel."""
-    rb = arm.pose.bones["Root"]
-    rb.matrix = base @ arm.data.bones["Root"].matrix_local
-    rb.rotation_mode = "QUATERNION"
-    rb.keyframe_insert("location", frame=frame)
-    rb.keyframe_insert("rotation_quaternion", frame=frame)
+def _basis(rest, parent_world, world):
+    return rest.inverted() @ parent_world.inverted() @ world @ rest
+
+
+def pose(arm, model, base, q):
+    """The driven bones at one pose, set and not keyed: Model.driven, each frame."""
+    W = model.fk(base, q)
+    deltas = model.driven(W)
+    for dv in model.data["driven"]:
+        loc, rot, _ = _basis(Matrix(dv["rest"]), W[dv["parent"]], deltas[dv["name"]]).decompose()
+        pb = arm.pose.bones[dv["name"]]
+        pb.location, pb.rotation_quaternion = loc, rot
+
+
+def apply(arm, model, base, q, frame, memo=None, bake=False):
+    """Key one solved pose: Root and each DOF bone's one free channel; with `bake`, each driven bone too
+    (Model.driven) as a location and a quaternion. `memo` (a dict the caller keeps over a clip) holds each
+    quaternion's sign steady."""
+    memo = {} if memo is None else memo
+    W = model.fk(base, q)
+
+    def key(pb, basis):
+        loc, rot, _ = basis.decompose()
+        last = memo.get(pb.name)
+        if last is not None and last.dot(rot) < 0:
+            rot.negate()
+        memo[pb.name] = rot.copy()
+        pb.rotation_mode = "QUATERNION"
+        pb.location, pb.rotation_quaternion = loc, rot
+        pb.keyframe_insert("location", frame=frame)
+        pb.keyframe_insert("rotation_quaternion", frame=frame)
+    root_rest = Matrix(model.data["root_rest"])
+    key(arm.pose.bones["Root"], root_rest.inverted() @ base @ root_rest)
     for i, d in enumerate(model.dofs):
         pb = arm.pose.bones[d["name"]]
         if d["kind"] == "slide":
@@ -494,6 +667,11 @@ def apply(arm, model, base, q, frame):
         else:
             pb.rotation_euler = (0.0, q[i], 0.0)
             pb.keyframe_insert("rotation_euler", index=1, frame=frame)
+    if not bake:
+        return
+    deltas = model.driven(W)
+    for dv in model.data["driven"]:
+        key(arm.pose.bones[dv["name"]], _basis(Matrix(dv["rest"]), W[dv["parent"]], deltas[dv["name"]]))
 
 
 def census(model):

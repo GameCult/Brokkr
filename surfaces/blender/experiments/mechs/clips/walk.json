@@ -1,10 +1,46 @@
 {
- "doc": "A heavy walk, as goals. Lengths: step = the chassis's fitted step; heights in hip heights; lift in leg lengths; sway in stance half-widths; angles in degrees; times in gait cycles (the chassis's period is cadence times its leg's pendulum time). Frequencies of the weight layer are per gait cycle.",
- "cadence": 0.55, "stride_use": 0.8, "duty": 0.64, "steps": 6, "lead_in": 0.3, "hold": 1.0,
- "foot": {"lift": 0.09, "arc_skew": 0.85, "strike_pitch": 7, "off_pitch": 12},
- "pelvis": {"height": 0.93, "bob": 0.018, "sway": 0.4, "lean": 2.0, "yaw": 4.0},
- "torso": {"counter": 6.0},
- "arms": {"carry": -20, "impact_droop": 2.5},
- "weight": {"path_freq": 1.6, "path_zeta": 0.5, "impact_dip": 0.012, "impact_nod": 1.6, "ring_freq": 2.6, "ring_zeta": 0.28, "brake_pitch": 0.5,
-            "pitch_freq": 3.0, "pitch_zeta": 0.5, "torso_freq": 1.6, "torso_zeta": 0.35}
+ "doc": "A heavy walk, as goals. Lengths: step = the chassis's fitted step; heights in hip heights; lift in leg lengths; sway in stance half-widths; angles in degrees; times in gait cycles (the chassis's period is cadence times its leg's pendulum time). Frequencies of the weight layer are per gait cycle. strut: how the load-path cylinders are loaded: the landing spike in body weights and its decay in seconds.",
+ "cadence": 0.55,
+ "stride_use": 0.8,
+ "duty": 0.64,
+ "steps": 6,
+ "lead_in": 0.3,
+ "hold": 1.0,
+ "foot": {
+  "lift": 0.09,
+  "arc_skew": 0.85,
+  "strike_pitch": 7,
+  "off_pitch": 12
+ },
+ "pelvis": {
+  "height": 0.93,
+  "bob": 0.018,
+  "sway": 0.4,
+  "lean": 2.0,
+  "yaw": 4.0
+ },
+ "torso": {
+  "counter": 6.0
+ },
+ "arms": {
+  "carry": -20,
+  "impact_droop": 2.5
+ },
+ "weight": {
+  "path_freq": 1.6,
+  "path_zeta": 0.5,
+  "impact_dip": 0.012,
+  "impact_nod": 1.6,
+  "ring_freq": 2.6,
+  "ring_zeta": 0.28,
+  "brake_pitch": 0.5,
+  "pitch_freq": 3.0,
+  "pitch_zeta": 0.5,
+  "torso_freq": 1.6,
+  "torso_zeta": 0.35
+ },
+ "strut": {
+  "spike": 0.9,
+  "spike_time": 0.07
+ }
 }

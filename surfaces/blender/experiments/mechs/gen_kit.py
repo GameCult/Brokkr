@@ -346,9 +346,39 @@ thigh["shapes"].insert(1, rep(2, ["0.94*width", 0, 0], xtube("1.45*ring_r", "0.0
 thigh["sockets"] = [s for s in thigh["sockets"] if s["name"] != "tongue"] + [S("hip_l", "flange", "2*ring_r", ["-0.5*width", 0, 0], "-x", "+z"), S("hip_r", "flange", "2*ring_r", ["0.5*width", 0, 0], "+x", "+z")]
 parts.append(thigh)
 
+# thigh swivel (hip yaw): the hip drum keeps a short neck and a flange, a slew ring sits on it, the thigh's girder hangs from the ring
+parts.append({
+    "name": "hip_stub", "doc": "The top of a leg that swivels: a drum on the hip axis (x) at z=0 with a flange on each end face, a neck, and a bolted flange at z=drop facing down the leg for the thigh's swivel ring. The roll on the hip flange is the hip's pitch.",
+    "params": [P("ring_r", 0.05, 1.0, 0.3, "hip flange bore radius"), P("width", 0.08, 1.0, 0.3, "x extent"), P("drop", 0.1, 2.0, 0.6, "hip axis to the swivel face"), P("swivel_r", 0.05, 1.0, 0.25, "swivel flange bore radius")],
+    "bevel": "0.02*width",
+    "shapes": [
+        xtube("1.3*ring_r", "width", "-0.5*width", 0, 0, 48),
+        rep(2, ["0.94*width", 0, 0], xtube("1.45*ring_r", "0.06*width", "-0.5*width", 0, 0, 48)),
+        box(["min(0.9*width,1.9*swivel_r)", "1.7*swivel_r", "drop-0.25*swivel_r"], [0, 0, "0.5*(drop-0.25*swivel_r)"]),
+        {"shape": "lathe", "segments": 48, "smooth": True, "profile": [["0.6*swivel_r", "drop-0.5*swivel_r"], ["0.8*swivel_r", "drop-0.25*swivel_r"], ["1.2*swivel_r", "drop-0.25*swivel_r"], ["1.2*swivel_r", "drop"]]},
+        around(12, ztube("0.06*swivel_r", "0.06*swivel_r", "swivel_r", 0, "drop-0.31*swivel_r", 6, False)),
+    ],
+    "sockets": [S("hip_l", "flange", "2*ring_r", ["-0.5*width", 0, 0], "-x", "+z"), S("hip_r", "flange", "2*ring_r", ["0.5*width", 0, 0], "+x", "+z"),
+                S("face", "flange", "2*swivel_r", [0, 0, "drop"], "+z", "+y")]})
+
+parts.append({
+    "name": "shank", "doc": "A thigh girder that hangs from a swivel ring: the link's frame (z=0 on the hip axis above it, a clevis at z=length) with a bolted flange at z=top instead of a tongue, so what was seated on a thigh sits on it unchanged. The roll on the flange is the hip's yaw.",
+    "params": [P("length", 0.3, 5.0, 1.2), P("width", 0.08, 1.0, 0.3, "x extent"), P("depth", 0.08, 1.0, 0.3, "y extent"), P("pin_r", 0.015, 0.2, 0.05), P("ring_r", 0.05, 1.0, 0.25, "swivel flange bore radius"), P("top", 0.05, 4.0, 0.5, "the flange's z")],
+    "bevel": "0.02*min(width,depth)",
+    "shapes": [
+        {"shape": "lathe", "segments": 48, "smooth": True, "profile": [["1.2*ring_r", "top"], ["1.2*ring_r", "top+0.25*ring_r"], ["0.8*ring_r", "top+0.25*ring_r"], ["0.6*ring_r", "top+0.5*ring_r"]]},
+        around(12, ztube("0.06*ring_r", "0.06*ring_r", "ring_r", 0, "top+0.25*ring_r", 6, False)),
+        box(["0.56*width", "0.72*depth", "max(length-2.2*pin_r-top,0.02)"], [0, 0, "top+0.5*max(length-2.2*pin_r-top,0.02)"]),
+        rep(2, ["0.86*width", 0, 0], box(["0.14*width", "depth", "max(length-top-0.3*ring_r,0.02)"], ["-0.43*width", 0, "length-0.5*max(length-top-0.3*ring_r,0.02)"])),
+        *clevis("width", "depth", "length", "pin_r"),
+        rep(2, [0, "0.92*depth", 0], box(["0.72*width", "0.08*depth", "0.55*(length-top)"], [0, "-0.46*depth", "top+0.5*(length-top)"])),
+        rep(3, [0, 0, "0.2*(length-top)"], box(["0.74*width", "0.9*depth", "0.03*(length-top)"], [0, 0, "top+0.32*(length-top)"])),
+    ],
+    "sockets": [s for s in json.loads(json.dumps(parts[0]["sockets"])) if s["name"] != "tongue"] + [S("base", "flange", "2*ring_r", [0, 0, "top"], "-z", "+y")]})
+
 # twin seats: two rams side by side across one hinge, as the concepts' lower legs carry them
 for part in parts:
-    if part["name"] in ("link", "thigh"):
+    if part["name"] in ("link", "thigh", "shank"):
         for name, y, z, face in (("front_a", "0.5*depth", "0.35*length", "+y"), ("front_b", "0.5*depth", "0.65*length", "+y"), ("back_a", "-0.5*depth", "0.35*length", "-y"), ("back_b", "-0.5*depth", "0.65*length", "-y")):
             part["sockets"] += [S(f"{name}_l", "mount", "0.4*width", ["-0.27*width", y, z], face, "+z"), S(f"{name}_r", "mount", "0.4*width", ["0.27*width", y, z], face, "+z")]
     if part["name"] in ("talon", "foot"):

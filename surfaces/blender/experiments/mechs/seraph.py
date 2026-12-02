@@ -19,7 +19,7 @@ P = "khaki"
 SK = skeleton.solve("seraph")
 CROSS = 0.36
 CFG = dict(pelvis=dict(span=1.4, ring_r=0.5, top_r=0.55, depth=1.1, height=1.5), hip_h=0.6, links=[(2.2, 0.8, 0.85), (2.4, 0.8, 0.8)], pin_r=0.12, bore=0.11, foot=(1.5, 2.2, 0.8), foot_part="trident",
-           knee="none", ankle="cross", ankle_drive="none", cross_drop=CROSS, elbow="none", waist_h=0.14, twist=-6,
+           knee="none", hip_yaw=dict(h=0.12), ankle="cross", ankle_drive="none", cross_drop=CROSS, elbow="none", waist_h=0.14, twist=-6,
            chassis=dict(width=3.0, depth=1.5, height=3.0, top_r=0.24, side_r=0.45, shoulder=0.66),
            arm=dict(pin_r=0.11, yoke=(0.6, 0.6), twist_r=0.3, upper=1.5, elbow=(0.5, 0.5), fore=1.0),
            aims={"L": ((0, 1, 0.05), None, (-0.05, 0.4, -1)), "R": ((0, 1, 0.25), None, (0.1, 1, -0.6))},
@@ -95,9 +95,11 @@ M.update()
 M.reskin({"frame": "gunmetal", "machine": "gunmetal", "structure": "gunmetal"})
 for side, leg in legs.items():
     thigh, shin = leg["links"]
-    M.hose_bundle(f"KneeHose{side}", M.sockets(thigh)["back_b"], M.sockets(shin)["back_a"], 4, 0.035)
-for k, s in enumerate((-1, 1)):
-    M.hose(f"WaistHose{k}", pel.matrix_world @ Vector((0.35 * s, -0.55, 0.6)), (0, -1, 0.4), core.matrix_world @ Vector((0.35 * s, -0.7, 0.6)), (0, 1, -0.3), 0.05, sag=0.0)
+    for tag, sd in (("o", 1), ("i", -1)):                    # two hoses over each end of the knee pin: on the hinge axis a skinned hose keeps its length
+        M.hose_past_pin(f"KneeHose{side}{tag}", thigh, shin, sd * (-1 if side == "L" else 1), 2, 0.035)
+for k, s in enumerate((-1, 1)):                               # a service loop up the back, across the waist slew: long, so the twist winds it rather than stretching it
+    a, b = pel.matrix_world @ Vector((0.42 * s, -0.5, 0.25)), core.matrix_world @ Vector((0.5 * s, -0.72, 0.95))
+    M.hose(f"WaistHose{k}", a, (0, -1, 0.5), b, (0, -1, -0.6), 0.05, via=[a.lerp(b, 0.5) + Vector((0.12 * s, -0.42, 0))], stiffness=0.2)
 lo, hi = M.bounds()
 print("HEIGHT", round(hi.z - lo.z, 2), "WIDTH", round(hi.x - lo.x, 2), "RAMS", {k: len(v["rams"]) for k, v in legs.items()})
 M.report_skeleton("seraph", body)

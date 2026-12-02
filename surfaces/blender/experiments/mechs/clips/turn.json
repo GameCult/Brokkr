@@ -1,0 +1,5 @@
+{
+ "doc": "The walk, turning: walk.json with ten steps over which the path turns a quarter circle to the left. Each node of the path turns the same angle; a foot is set down facing its node's heading, so the legs' yaw axes do the turning a step at a time.",
+ "base": "walk", "steps": 10, "turn": 90, "hold": 0.8,
+ "pelvis": {"sway": 0.3}
+}
