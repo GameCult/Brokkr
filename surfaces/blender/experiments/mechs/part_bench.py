@@ -34,6 +34,10 @@ for name in names:
     lens = getattr(lib, "LENS", {}).get(name, 85.0)
     if name in getattr(lib, "MASKS", {}):   # the scored outline: the armor the crop's mask traces, alone, at the same camera
         M.part_mask(rig, cam, radius, az, el, out / f"{name}_mask.png", (800, 800), lib.MASKS[name], margin=margin, lens=lens)
+    for tag, (az2, el2, margin2, lens2) in getattr(lib, "SECOND", {}).get(name, {}).items():   # a second scored view of the same part
+        M.part_mask(rig, cam, radius, az2, el2, out / f"{tag}_mask.png", (800, 800), lib.MASKS[name], margin=margin2, lens=lens2)
+        if not os.environ.get("MECH_MASK_ONLY"):
+            M.shot(rig, cam, radius, az2, el2, out / f"{tag}.png", (800, 800), margin=margin2, lens=lens2)
     if not os.environ.get("MECH_MASK_ONLY"):
         M.shot(rig, cam, radius, az, el, out / f"{name}.png", (800, 800), margin=margin, lens=lens)
     lines = getattr(lib, "LINES", {}).get(name)

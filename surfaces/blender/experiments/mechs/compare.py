@@ -329,6 +329,149 @@ def chest_head_sheet():
     return out
 
 
+def carried(points, along, cj, oj):
+    """A line of the concept's hero view carried onto ours by the skeleton: each point is held by the bone of `along`
+    (joint names) it lies nearest, as a fraction along the bone and an offset across it in bone lengths, and set
+    down the same way by our bone. A line held by three joints that are not a chain (the chest's: both shoulders
+    and the waist) is carried by the affine map of that triangle instead. cj, oj: {joint: (x, y)} in each picture."""
+    P = np.asarray(points, float)
+    if "waist" in along:
+        A = np.array([[*cj[k], 1.0] for k in along])
+        M = np.linalg.solve(A, np.array([oj[k] for k in along], float))
+        return [tuple(q) for q in np.c_[P, np.ones(len(P))] @ M]
+    out = []
+    for p in P:
+        best = None
+        for i, (ka, kb) in enumerate(zip(along, along[1:])):
+            a, b = np.array(cj[ka], float), np.array(cj[kb], float)
+            t = float((p - a) @ (b - a) / ((b - a) @ (b - a)))
+            tc = t if (i == 0 and t < 0) or (i == len(along) - 2 and t > 1) else min(max(t, 0.0), 1.0)
+            d = float(np.hypot(*(p - (a + tc * (b - a)))))
+            if best is None or d < best[0]:
+                n = np.array([-(b - a)[1], (b - a)[0]]) / np.hypot(*(b - a))
+                best = (d, ka, kb, tc, float((p - a - tc * (b - a)) @ n) / np.hypot(*(b - a)))
+        _, ka, kb, t, off = best
+        a, b = np.array(oj[ka], float), np.array(oj[kb], float)
+        n = np.array([-(b - a)[1], (b - a)[0]]) / np.hypot(*(b - a))
+        out.append(tuple(a + t * (b - a) + off * np.hypot(*(b - a)) * n))
+    return out
+
+
+def flow_sheet(hero):
+    """<name>_flowlines.png: the operator's markup (her strokes on the concept and on round 7's build) beside this
+    build's hero view with her concept strokes carried onto it by the skeleton. Per line, into <name>_scores.json
+    "flow": sweep (do the two lines run alike, each in its own picture) and edge (do the picture's edges run along
+    the line; ours is the best of small shifts of the carried line across itself, the concept's is beside it)."""
+    sk_file = src / f"{name}_skeleton.json"
+    if "flow" not in spec or not sk_file.exists():
+        return {}
+    flow = spec["flow"]
+    kf, ks = sheet.width / flow["unit"], sheet.width / spec["skeleton"]["unit"]
+    cj = {k: (x * ks, y * ks) for k, (x, y) in spec["skeleton"]["views"]["hero"]["joints"].items()}
+    ov = json.loads(sk_file.read_text(encoding="utf-8"))["views"]["hero"]
+    up = hero.width / ov["size"][0]
+    oj = {k: (x * up, y * up) for k, (x, y) in ov["joints"].items()}
+    sil = Image.open(src / f"{name}_sil_hero.png").split()[-1]
+    fig_o = (sil.getbbox()[3] - sil.getbbox()[1]) * up
+    fig_c = (spec["skeleton"]["views"]["hero"]["ground"] - spec["skeleton"]["views"]["hero"]["top"]) * ks
+    out, lines = {}, []
+    for tag, line in flow["lines"].items():
+        c = [(x * kf, y * kf) for x, y in line["points"]]
+        o = carried(c, line["along"], cj, oj)
+        ec, _ = edge_along(sheet, c, max(3, round(0.012 * fig_c)))
+        half = max(3, round(0.012 * fig_o))
+        tan = np.asarray(o[-1], float) - np.asarray(o[0], float)
+        nor = np.array([-tan[1], tan[0]]) / np.hypot(*tan)
+        eo, shift, tenths = max((edge_along(hero, [tuple(np.asarray(q) + nor * d) for q in o], half) + (d,) for d in np.linspace(-0.025, 0.025, 11) * fig_o), key=lambda r: r[0])[::2] + (None,)
+        eo, tenths = edge_along(hero, [tuple(np.asarray(q) + nor * shift) for q in o], half)
+        out[tag] = {"sweep": round(sweep(c, o), 3), "edge_ours": round(eo, 3), "edge_concept": round(ec, 3), "edge_ours_least_tenth": round(min(tenths), 3)}
+        print(f"FLOW {name} {tag}: sweep {out[tag]['sweep']:.2f}; edges along the line, ours {eo:.2f} (least tenth {min(tenths):.2f}), concept {ec:.2f}")
+        lines.append(o)
+    mean = {k: round(float(np.mean([v[k] for v in out.values()])), 3) for k in ("sweep", "edge_ours", "edge_concept")}
+    print(f"FLOW {name} mean: sweep {mean['sweep']:.2f}, edge ours {mean['edge_ours']:.2f}, concept {mean['edge_concept']:.2f}")
+    out["mean"] = mean
+    markup = Image.open(Path(os.environ["MECH_CONCEPTS"]) / flow["markup"]).convert("RGB")
+    box = sil.getbbox()
+    pad = round(0.04 * fig_o)
+    ours = drawn(hero, lines, max(6, hero.width // 110)).crop((max(0, round(box[0] * up) - pad), max(0, round(box[1] * up) - pad), min(hero.width, round(box[2] * up) + pad), min(hero.height, round(box[3] * up) + pad)))
+    row([label(fit(markup, H), "the operator's markup: the concept's lines, and the same lines as round 7 built them"),
+         label(fit(ours, H), f"this build: her concept lines carried onto it by the skeleton. mean sweep {mean['sweep']:.2f}, edge {mean['edge_ours']:.2f} (concept {mean['edge_concept']:.2f})")], H).save(dst / f"{name}_flowlines.png")
+    return out
+
+
+def figure(img, mask, n=480):
+    """A figure cut to its mask's bounds and set n px tall: (luminance, mask as bool)."""
+    box = mask.getbbox()
+    size = (max(1, round((box[2] - box[0]) * n / (box[3] - box[1]))), n)
+    return np.asarray(img.convert("L").crop(box).resize(size, Image.LANCZOS), float), np.asarray(mask.crop(box).resize(size, Image.LANCZOS)) > 127
+
+
+def interior(c_img, c_mask, o_img, o_mask, cells=40):
+    """The match inside the outline. Both figures at one height, feet and middles together; each picture's pixels inside
+    its own outline split into dark (frame, joints, deep shadow) and light (armor) at 0.45 of its own lit armor's
+    brightness (the 90th percentile inside the outline); the dark
+    share of each cell of a `cells`-row grid compared where both outlines cover the cell. Returns (agreement: 1 less
+    the mean difference of the cells' dark shares; the concept's dark share; ours; the same three below the middle
+    of the figure, where the legs are; the two dark maps and the common mask, for the sheet)."""
+    (lc, mc), (lo, mo) = figure(c_img, c_mask), figure(o_img, o_mask)
+    w = max(lc.shape[1], lo.shape[1])
+
+    def centred(a, fill):
+        out = np.full((a.shape[0], w), fill, a.dtype)
+        x = (w - a.shape[1]) // 2
+        out[:, x:x + a.shape[1]] = a
+        return out
+    lc, mc, lo, mo = centred(lc, 0.0), centred(mc, False), centred(lo, 0.0), centred(mo, False)
+    dc, do = (lc < 0.45 * np.percentile(lc[mc], 90)) & mc, (lo < 0.45 * np.percentile(lo[mo], 90)) & mo
+    both = mc & mo
+    step = lc.shape[0] // cells
+
+    def score(rows):
+        diffs, sc, so, weight = 0.0, 0.0, 0.0, 0.0
+        for y in range(rows.start, rows.stop - step + 1, step):
+            for x in range(0, w - step + 1, step):
+                cover = both[y:y + step, x:x + step]
+                if cover.mean() > 0.5:
+                    a, b = dc[y:y + step, x:x + step][cover].mean(), do[y:y + step, x:x + step][cover].mean()
+                    diffs, sc, so, weight = diffs + abs(a - b), sc + a, so + b, weight + 1
+        return 1 - diffs / max(weight, 1), sc / max(weight, 1), so / max(weight, 1)
+    return score(range(0, lc.shape[0])) + score(range(lc.shape[0] // 2, lc.shape[0])) + (dc, do, both, mc, mo)
+
+
+def dark_map(dark, mask):
+    rgb = np.full(dark.shape + (3,), 255, np.uint8)
+    rgb[mask], rgb[dark] = (176, 170, 140), (30, 30, 30)
+    return Image.fromarray(rgb)
+
+
+def polygon_mask(points, unit):
+    kk = sheet.width / unit
+    m = Image.new("L", sheet.size, 0)
+    ImageDraw.Draw(m).polygon([(x * kk, y * kk) for x, y in points], fill=255)
+    return m
+
+
+def interior_sheet(hero, rear):
+    """<name>_interior.png and <name>_legs.png; the interior scores of the hero and rear views into the scores file."""
+    views = {"hero": (polygon_mask(spec["outline"], spec["unit"]), hero)}
+    if "rear_outline" in spec:
+        views["rear"] = (polygon_mask(spec["rear_outline"]["points"], spec["rear_outline"]["unit"]), rear)
+    out, panels, legs = {}, [], []
+    for view, (c_mask, render) in views.items():
+        o_mask = Image.open(src / f"{name}_sil_{view}.png").split()[-1].point(lambda v: 255 if v > 96 else 0).resize(render.size, Image.LANCZOS)
+        a, sc, so, la, lsc, lso, dc, do, both, mc, mo = interior(sheet, c_mask, render, o_mask)
+        iou = (mc & mo).sum() / max((mc | mo).sum(), 1)
+        out[view] = {"interior": round(a, 3), "dark_concept": round(sc, 3), "dark_ours": round(so, 3), "legs_interior": round(la, 3), "legs_dark_concept": round(lsc, 3), "legs_dark_ours": round(lso, 3), "outline": round(float(iou), 3)}
+        print(f"INTERIOR {name} {view}: agreement {a:.2f}, dark share concept {sc:.2f} ours {so:.2f}; legs {la:.2f}, dark {lsc:.2f} vs {lso:.2f}; outline overlap {iou:.2f}")
+        panels += [label(fit(dark_map(dc, mc), H), f"concept, {view}: dark inside the outline"), label(fit(dark_map(do, mo), H), f"ours: agreement {a:.2f}; dark {sc:.2f} vs {so:.2f}; legs {la:.2f}")]
+        cbox, obox = c_mask.getbbox(), o_mask.getbbox()
+        cut = lambda img, box: img.crop((box[0], box[1] + round(0.44 * (box[3] - box[1])), box[2], box[3]))  # noqa: E731  from the hips down
+        legs += [label(fit(cut(sheet, cbox), 1000), f"concept, {view}: the legs"), label(fit(cut(render, obox), 1000), f"ours, {view}: interior {la:.2f}, dark share {lsc:.2f} vs {lso:.2f}")]
+    row(panels, H).save(dst / f"{name}_interior.png")
+    row(legs, 1000).save(dst / f"{name}_legs.png")
+    return out
+
+
 H = 1100
 if os.environ.get("MECH_CHEST_ONLY"):
     chest_head_sheet()
@@ -359,6 +502,9 @@ if "icon" in spec:
 row(panels, H).save(dst / f"{name}_silhouette.png")
 
 match_sheet(hero)
+extra = {"chest_lines": chest_head_sheet(), "flow": flow_sheet(hero), "interior": interior_sheet(hero, rear)}
+scores_path = dst / f"{name}_scores.json"
+scores_path.write_text(json.dumps({**json.loads(scores_path.read_text(encoding="utf-8")), **extra}, indent=1), encoding="utf-8")
 
 rows = []
 for tag, box in spec["joints"].items():
@@ -441,7 +587,7 @@ if "skeleton" in spec and sk_path.exists():
         panels += [label(fit(concept_img, H), f"concept, {view}: marked skeleton"), label(fit(ours_img, H), f"ours, {view}: the build's joints"), text]
     row(panels, H).save(dst / f"{name}_proportions.png")
 
-for f in ("vs_concept", "silhouette", "joints", "proportions"):
+for f in ("vs_concept", "silhouette", "joints", "proportions", "flowlines", "legs", "interior", "chest_head"):
     p = dst / f"{name}_{f}.png"
     if p.exists():
         im = Image.open(p)

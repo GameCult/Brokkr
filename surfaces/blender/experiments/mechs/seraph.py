@@ -1,4 +1,6 @@
-"""SERAPH, round 7: the operator's concept sheet (images/30.webp) assembled from its components on its skeleton.
+"""SERAPH, round 8: the operator's concept sheet (images/30.webp) assembled from its components on its skeleton,
+the legs splayed on canted hips, the figure's long lines (her markup, images/33.webp; concepts.json "flow") carried by
+the chest's and the thighs' crease runs, the arms' pose and the pauldrons' outer faces.
 Each component is built to its inset or region of the sheet in seraph_parts.py and checked alone by part_bench.py
 (compare.py's components sheet sets each beside its crop); this file lays the biped on the solved skeleton and seats
 the components on it. What is not a matched component is said so where it is built."""
@@ -22,9 +24,9 @@ CFG = dict(pelvis=dict(span=1.4, ring_r=0.5, top_r=0.55, depth=1.1, height=1.5),
            knee="none", ankle="cross", ankle_drive="none", cross_drop=CROSS, elbow="none", waist_h=0.14, twist=-12,
            chassis=dict(width=3.0, depth=1.5, height=3.0, top_r=0.24, side_r=0.45, shoulder=0.66),
            arm=dict(pin_r=0.11, yoke=(0.6, 0.6), twist_r=0.3, upper=1.5, elbow=(0.5, 0.5), fore=1.0),
-           aims={"L": ((0, 1, 0.05), None, (-0.05, 0.4, -1)), "R": ((0, 1, 0.25), None, (0.1, 1, -0.6))},
+           aims={"L": ((0, 1, 0.05), None, (-0.05, 0.4, -1)), "R": ((0, 1, 0.25), None, (0.0, 0.75, -1.0))},
            guns={"L": (0.26, 1.5), "R": (0.32, 3.4)})
-M.lay(SK, CFG, hull_top=8.9, depth={"L": (0.55, -0.1), "R": (0.15, -0.25)}, elbow_y={"L": 0.1, "R": 0.45}, cant=True)
+M.lay(SK, CFG, hull_top=8.9, depth={"L": (0.55, -0.1), "R": (0.15, -0.25)}, elbow_y={"L": 0.1, "R": 0.75}, cant=True)
 CFG["foot"] = (CFG["foot"][0], CFG["foot"][1], CFG["foot"][2] - CROSS)
 FOOT, LINKS = CFG["foot"], CFG["links"]
 body = M.biped(CFG)
@@ -41,12 +43,13 @@ def put(name, fn, host, to_host, **kw):
     return build.done()
 
 
-# --- torso: chest plates, the cockpit in its gorget, the cooling assemblies ----------------------------------------------
+# --- torso: the chest and head (one shell), its flanks, the cooling assemblies ----------------------------------------------
 sh_x, sh_z = 0.5 * CFG["chassis"]["width"] + 0.47 * CFG["chassis"]["side_r"] + CFG["arm"]["yoke"][0], CFG["chassis"]["shoulder"] * CH
 put("Chest", SP.chest, core, T((0, 0.0, sh_z + 0.09)))          # one shell, breast to cowl: the head is the chest's own top, the frame's roof stands under its slope
+put("Flanks", SP.torso_flanks, core, T((0, 0.0, sh_z + 0.09)))
 put("Cooling", SP.cooling, core, T((0, -1.0, sh_z + 0.14)))
 for side, sx in (("L", -1), ("R", 1)):
-    put(f"Pauldron{side}", SP.pauldron, core, T((sx * sh_x, 0.0, sh_z)) @ (MIR if sx > 0 else Matrix.Identity(4)))   # the cap's inboard edge stands at the shoulder's pivot
+    put(f"Pauldron{side}", SP.pauldron, core, T((sx * (sh_x - 0.35), 0.0, sh_z)) @ (MIR if sx > 0 else Matrix.Identity(4)))   # the cap's inboard edge stands 0.35 m inboard of the shoulder's pivot, as the rear view has it: its outer face is then the arm's outer line
 put("Battery", SP.battery, core, T((sh_x - 0.2, 1.45, sh_z + 0.05)) @ Matrix.Scale(0.7, 4))
 
 # --- pelvis: the hip bearings on its sides, their axis across the mech, under their lames; the thigh plates stand in
@@ -67,7 +70,7 @@ for side, sx in (("L", -1), ("R", 1)):
 for side, arm in arms.items():
     sx, up, ey, fore = arm["sx"], arm["upper"], arm["elbow"], arm["fore"]
     U = CFG["arm"]["upper"]
-    put(f"UpperArm{side}", SP.upper_arm, up, M.seat(up, (0, 0, -0.35), scale=0.85))
+    put(f"UpperArm{side}", SP.upper_arm, up, M.seat(up, (0, 0, -0.35)))
     M.sleeve_hinge(f"Elbow{side}", ey, 0.2, sleeve=(0.64, 0.64))
     bpy.data.objects.remove(arm["cannon"], do_unlink=True)
     face = M.local_sockets(fore)["face"]

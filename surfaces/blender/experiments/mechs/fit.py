@@ -16,7 +16,9 @@ back(). Two fitters use it:
           the flank the camera's azimuth shows, is the plate's width; the side outline gives its front and its back
   arch()  a cap over a joint: a ring per station fore and aft; the outline's upper and outer edge, sampled where the
           caller names its corners, is the cap's section at its middle; the side outline lowers and shortens that
-          section toward the cap's two ends
+          section toward the cap's two ends. With a second outline traced on the rear view (`aft`, its own camera)
+          the cap's rear half takes that view's section, and Outline.scaled() brings the hero outline, drawn large
+          where the hero camera stands close, to the rear view's size
   band()  two of the operator's flow lines as the half-width of a plate's centre panel at a view height: where the
           plate's two crease columns stand
 Each returns rings of [x, y, z] for a sheet. The match score (compare.py) judges the result at the same camera.
@@ -58,6 +60,11 @@ class Outline:
         cuts = _cuts(self.points, axis, at)
         return cuts[0], cuts[-1]
 
+    def scaled(self, k):
+        """The outline k times as large about its origin: a part the hero view draws nearer than the figure's middle
+        is drawn larger than the figure's scale gives; a second, farther view of it says by how much."""
+        return Outline([(u * k, v * k) for u, v in self.points])
+
     def left(self, v):
         return self.span(1, v)[0]
 
@@ -76,8 +83,9 @@ def load(mech, plate):
     spec = json.loads((HERE / "concepts.json").read_text(encoding="utf-8"))[mech]
     hero = spec["skeleton"]["views"]["hero"]
     doc = spec["outlines"]
-    scale = spec["skeleton"]["height_m"] / (hero["ground"] - hero["top"]) * spec["skeleton"]["unit"] / doc["unit"]
     o = doc["plates"][plate]
+    hero = spec["skeleton"]["views"][o.get("sheet_view", "hero")]     # an outline traced on the rear view takes the rear view's scale
+    scale = spec["skeleton"]["height_m"] / (hero["ground"] - hero["top"]) * spec["skeleton"]["unit"] / doc["unit"]
     ox, oy = o["origin"]
     front = Outline([((x - ox) * scale, (oy - y) * scale) for x, y in o["front"]])
     return front, Outline(o["side"]), o["view"][0], o["view"][1]
@@ -145,14 +153,10 @@ def wrap(front, side, az, el, stations, flat=0.55, chamfer=0.25, flare=0.0, leas
     return rings
 
 
-def arch(front, side, az, el, columns, stations, y_section=0.0, plan=None):
-    """Rings for a cap, one per station y (fore to aft or aft to fore, as given). `columns` name the section's
-    points on the front outline, inboard to outboard and down: ("top", u) the outline's upper edge at u, ("out", v)
-    its outboard edge at height v, ("in", v) its inboard edge, or ("at", u, v) a point of the view. The section
-    stands at y_section; at each station it is carried between the side outline's bottom and top there, and its
-    widths taken by plan[k] (default 1)."""
+def section(front, az, el, columns, y_section=0.0):
+    """A cap's section from one traced outline: `columns` as arch() names them, each carried back to depth y_section."""
     outboard_right = seen((-1, 0, 0), az, el)[0] > 0
-    section = []
+    out = []
     for column in columns:
         kind = column[0]
         if kind == "top":
@@ -162,15 +166,31 @@ def arch(front, side, az, el, columns, stations, y_section=0.0, plan=None):
         else:
             v = column[1]
             u = front.right(v) if (kind == "out") == outboard_right else front.left(v)
-        section.append(back(u, v, y_section, az, el))
-    z_lo, z_hi = min(p[2] for p in section), max(p[2] for p in section)
+        out.append(back(u, v, y_section, az, el))
+    return out
+
+
+def arch(front, side, az, el, columns, stations, y_section=0.0, plan=None, aft=None):
+    """Rings for a cap, one per station y (fore to aft or aft to fore, as given). `columns` name the section's
+    points on the front outline, inboard to outboard and down: ("top", u) the outline's upper edge at u, ("out", v)
+    its outboard edge at height v, ("in", v) its inboard edge, or ("at", u, v) a point of the view. The section
+    stands at y_section; at each station it is carried between the side outline's bottom and top there, and its
+    widths taken by plan[k] (default 1). `aft` is a second view of the cap, from behind: (outline, azimuth,
+    elevation, columns), the same number of columns. A view from below shows the half of a cap nearer its camera, so
+    the front outline's section is the cap's fore half and the aft outline's its rear half: a station behind the
+    middle takes the aft section, one before it the front section, the middle station their mean."""
+    fore = section(front, az, el, columns, y_section)
+    rear = section(aft[0], aft[1], aft[2], aft[3], y_section) if aft else fore
     s_lo, s_hi = side.span(0, y_section)
     rings = []
     for k, y in enumerate(stations):
+        w = 0.5 if abs(y - y_section) < 1e-6 else (0.0 if y > y_section else 1.0)
+        sec = [[a + w * (b - a) for a, b in zip(p, q)] for p, q in zip(fore, rear)]
+        z_lo, z_hi = min(p[2] for p in sec), max(p[2] for p in sec)
         lo, hi = side.span(0, y)
         lo, hi = z_lo + (lo - s_lo), z_hi + (hi - s_hi)   # the side outline moves the section's foot and its crown
         sx = plan[k] if plan else 1.0
-        rings.append([[p[0] * sx, y, lo + (p[2] - z_lo) * (hi - lo) / (z_hi - z_lo)] for p in section])
+        rings.append([[p[0] * sx, y, lo + (p[2] - z_lo) * (hi - lo) / (z_hi - z_lo)] for p in sec])
     return rings
 
 

@@ -37,6 +37,14 @@ Round 4 (massing first, then attachment, then layering), none of it a Brokkr act
   foot_blocks                          a layered, splayed foot over a kit foot. Needs: the mass action above.
   silhouette / closeup / field_views, compare.py   masks, joint close-ups and the comparison sheets. Needs: a
       concept outline that is not traced by hand (concepts.json).
+
+Round 8:
+
+  canted_hip / lay(cant=True)          the legs' splay: the hip's slew ring on a wedge, its axis tipped by the lean of
+      the skeleton's knee-to-ankle line. Needs: a kit flange that can cant (the ring is seated loose).
+  recessed_rams(on=)                   heel lugs on a cross ankle's spider, so the rams stay in plane on a splayed leg.
+  Build["khaki:tag"]                   a second object of one material in a component, named for what it is, so a
+      scored mask can leave it out.
 """
 import json
 import math
