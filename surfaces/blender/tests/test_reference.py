@@ -16,6 +16,7 @@ tolerances round a known truth that no mutant claims. The mutants, each run once
   M7 square holds the yaw along y only                  test_square_solves_elevations_along_both_axes
   M13 the walk stops after 20 steps each way            test_a_wide_band_is_walked_to_its_end
   G10, G01 core.EXACT ten times looser, ten tighter     test_the_exact_gates_sit_at_a_billionth_of_the_marks_extent
+  PL1, PL3, PL4, PL5 the band and lens_determined       test_a_plane_tilted_from_square_on_never_reports_a_lens_it_does_not_decide
 """
 from __future__ import annotations
 
@@ -118,19 +119,20 @@ class SolveTests(unittest.TestCase):
         self.assertAlmostEqual(s["c"][0], 640.0, delta=5.0)
 
     def test_the_band_is_an_equal_error_band(self):
-        """band-is-equal-error: a build 4 cm off. Every lens in the band refits within BAND of the best rms, and one
-        step past each end does not."""
+        """band-is-equal-error: a build 4 cm off. Every lens inside the band refits within BAND of the best rms; the
+        band's ends are the first lenses that do not (PL4, a band that stops at the last lens that fits, has ends
+        that fit)."""
         world, pixels = marks(self.oblique, self.points, build=0.04)
         s = core.solve(world, pixels, BOX, model="upright")
         low, high = s["lens_band"]
         self.assertLess(low, s["lens"] * 0.95)
         self.assertGreater(high, s["lens"] * 1.05)
-        for lens in (low, math.sqrt(low * s["lens"]), math.sqrt(high * s["lens"]), high):
+        for lens in (low * math.exp(core.STEP), math.sqrt(low * s["lens"]), math.sqrt(high * s["lens"]), high * math.exp(-core.STEP)):
             self.assertLessEqual(core.solve(world, pixels, BOX, model="upright", lens=lens)["rms"], core.BAND * s["rms"] + 1e-6, lens)
-        for lens in (low * math.exp(-core.STEP), high * math.exp(core.STEP)):
+        for lens in (low, high):
             self.assertGreater(core.solve(world, pixels, BOX, model="upright", lens=lens)["rms"], core.BAND * s["rms"], lens)
         held = core.solve(world, pixels, BOX, model="upright", lens=low)
-        self.assertEqual((held["lens"], held["lens_band"], held["lens_at_bound"]), (low, [low, low], None))
+        self.assertEqual((held["lens"], held["lens_band"], held["lens_at_bound"], held["lens_determined"]), (low, [low, low], None, None))
 
     def test_the_band_is_walked_from_the_last_solve(self):
         """M3: each step of the walk is one solve started at the one before; restarting from the grid costs 16 per
@@ -212,9 +214,8 @@ class SolveTests(unittest.TestCase):
         self.assertTrue(issubclass(core.ReferenceFitError, ValueError))
 
     def test_marks_that_decide_no_camera_are_refused(self):
-        """refusals: marks with no extent or in a line, a plane asked for its centre and a plane seen square-on
-        with no lens held are refused by which they are before any solve (one pixel for every name was a bare
-        ValueError, one world point a record of NaN)."""
+        """refusals: marks with no extent or in a line and a plane asked for its centre are refused by which they
+        are before any solve (one pixel for every name was a bare ValueError, one world point a record of NaN)."""
         solved, lm = [], core.lm
         core.lm = lambda *args, **kwargs: solved.append(1) or lm(*args, **kwargs)
         self.addCleanup(setattr, core, "lm", lm)
@@ -227,9 +228,7 @@ class SolveTests(unittest.TestCase):
                  ((self.world, {**self.pixels, **{k: self.pixels["p0"] for k in NAMES[:9]}}), {}, "5 different pixels are marked; six are needed ('p0' and 'p1'"),
                  ((self.world, {k: [100.0 + 10 * i, 200.0 + 5 * i] for i, k in enumerate(NAMES)}), {}, "pixels lie on one line"),
                  ((line, self.pixels), {}, "world points lie on one line"),
-                 (on_plane, {"model": "free"}, "one plane, which does not decide the centre"), (on_plane, {"model": "free", "lens": 50.0}, "does not decide the centre"),
-                 (square_on, {}, "seen square-on, which may not decide the lens"), (square_on, {"model": "upright"}, "may not decide the lens"),
-                 (square_on, {"model": "square"}, "may not decide the lens"))
+                 (on_plane, {"model": "free"}, "one plane, which does not decide the centre"), (on_plane, {"model": "free", "lens": 50.0}, "does not decide the centre"))
         for args, kwargs, said in cases:
             with self.assertRaises(core.ReferenceFitError) as caught:
                 core.solve(*args, BOX, **kwargs)
@@ -244,9 +243,7 @@ class SolveTests(unittest.TestCase):
     def test_a_plane_seen_obliquely_decides_the_lens_and_says_it_is_a_plane(self):
         """plane-honest: world points in one plane are solved, not refused: the plane's foreshortening decides the
         lens (Zhang's calibration from a plane), "plane" says how far from square-on the view is, and auto leaves
-        the free model untried, since a plane never decides the centre. Seen within a pixel's noise of square-on
-        the marks decide no lens, and the record says so by its band rather than by a refusal: the headline lens
-        sits at an end of the range."""
+        the free model untried, since a plane never decides the centre."""
         plane = np.c_[self.points[:, :2], np.zeros(13)]
         world = dict(zip(NAMES, plane.tolist()))
         solved = core.solve(world, dict(zip(NAMES, core.project(self.oblique, plane).tolist())), BOX)
@@ -254,16 +251,43 @@ class SolveTests(unittest.TestCase):
         self.assertAlmostEqual(solved["plane"], 70.0, delta=0.01)
         self.assertEqual(sorted(solved["tried"]), ["rolled", "upright"])
         self.assertLess(place_error(solved, self.oblique), 1e-3)
+        self.assertEqual((solved["planarity"], solved["lens_determined"]), (0.0, True))
         self.assertIsNone(self.auto["plane"])
-        noisy = core.project(camera(plane, 35, 90, 50), plane) + np.random.default_rng(5).normal(0, 1.0, (13, 2))
-        open_ = core.solve(world, dict(zip(NAMES, noisy.tolist())), BOX, model="upright")
-        self.assertEqual((open_["lens_band"], open_["lens_at_bound"]), ([4.0, 4000.0], "short"))
-        self.assertLess(open_["plane"], 0.1)
-        self.assertNotIn("NaN", json.dumps(open_))
+        self.assertGreater(self.auto["planarity"], core.PLANAR)
+        self.assertIs(self.auto["lens_determined"], True)
+
+    def test_a_plane_tilted_from_square_on_never_reports_a_lens_it_does_not_decide(self):
+        """plane-sweep: a plane of thirteen marks seen through a 50 mm lens from square-on to 30 degrees off it,
+        each mark a pixel off (a second seed at 0 and 3 degrees), and from square-on and a hair off it with exact marks. At every tilt the
+        band holds 50 mm; where the lens is called determined the headline is within a quarter of 50 mm, and it is
+        never called determined within 3 degrees of square-on, where the headlines read 4 to 4000 mm; from 15
+        degrees on it is. Truth tolerances, no bound a mutant claims by a reading; the mutants die by which
+        assertion: PL1 (a band open at one end stays closed at the other) at square-on, seed 0, band [309, 4000];
+        PL3 (no FINE floor under the band's error) on the exact marks square-on, band [192, 2855]; PL4 (the band
+        stops at the last lens that fits) at 6 degrees, band [51, 69];
+        PL5 (DECIDED 10) at 3 degrees, seed 0, 90 mm called determined."""
+        plane = np.c_[self.points[:, :2], np.zeros(13)]
+        world = dict(zip(NAMES, plane.tolist()))
+        cases = [(tilt, 1.0, 0) for tilt in (0.0, 3.0, 6.0, 10.0, 15.0, 20.0, 30.0)] + [(0.0, 1.0, 1), (3.0, 1.0, 1), (0.0, 0.0, 0), (1e-5, 0.0, 0)]
+        for tilt, noise, seed in cases:
+            drawn = core.project(camera(plane, 35, 90.0 - tilt, 50), plane) + np.random.default_rng(seed).normal(0, noise, (13, 2))
+            s = core.solve(world, dict(zip(NAMES, drawn.tolist())), BOX)
+            said = f"tilt {tilt:g}, noise {noise:g}, seed {seed}: lens {s['lens']:.0f}, band {s['lens_band']}, determined {s['lens_determined']}"
+            self.assertTrue(s["lens_band"][0] <= 50.0 <= s["lens_band"][1], said)
+            self.assertNotIn("NaN", json.dumps(s))
+            if s["lens_determined"]:
+                self.assertAlmostEqual(math.log(s["lens"] / 50.0), 0.0, delta=math.log(1.25), msg=said)
+                self.assertAlmostEqual(s["plane"], tilt, delta=3.0, msg=said)
+            if tilt <= 3.0:
+                self.assertIs(s["lens_determined"], False, said)
+            if tilt < 1.0:
+                self.assertEqual(s["lens_band"], list(core.LENS_MM), said)
+            if tilt >= 15.0:
+                self.assertIs(s["lens_determined"], True, said)
 
     def test_the_exact_gates_sit_at_a_billionth_of_the_marks_extent(self):
-        """exact-gate: each of _decidable's four tests reads a ratio (the marks' thinnest extent over their widest,
-        or their misfit to a square-on copy of their plane) against core.EXACT, 1e-9. Marks at 3.16e-10 are refused
+        """exact-gate: each of _decidable's three tests reads a ratio (the marks' thinnest extent over their
+        widest) against core.EXACT, 1e-9. Marks at 3.16e-10 are refused
         and marks at 3.16e-9 pass: the geometric means of the shipped gate with a gate ten times tighter and ten
         times looser, the least mutants claimed (separation 3.16 each side)."""
         r = np.random.default_rng(7)
@@ -272,20 +296,17 @@ class SolveTests(unittest.TestCase):
         line = np.outer(np.linspace(-2, 2, 13), [1.0, 2.0, 0.5])
         across = np.cross([1.0, 2.0, 0.5], [0.0, 0.0, 1.0])
         flat_px, slope = np.c_[np.linspace(200, 900, 13), np.linspace(300, 500, 13)], np.array([-200.0, 700.0])
-        turned = self.points[:, :2] @ np.array([[120.0, -90.0], [-90.0, -120.0]]) + [600.0, 400.0]  # the plane's own picture, turned, scaled and v down
         thin = lambda A: (lambda s: s[-1] / s[0])(np.linalg.svd(A - A.mean(0), compute_uv=False))  # noqa: E731
-        misfit = lambda P: core._square_on(plane[:, :2] - plane[:, :2].mean(0), P)  # noqa: E731
         sites = (("pixels lie on one line", lambda t: (self.points, flat_px + t * np.outer(bump, slope)), lambda W, P: thin(P), {}),
                  ("world points lie on one line", lambda t: (line + t * np.outer(bump, across), np.array(list(self.pixels.values()))), lambda W, P: (lambda s: s[1] / s[0])(np.linalg.svd(W - W.mean(0), compute_uv=False)), {}),
-                 ("does not decide the centre", lambda t: (plane + t * np.outer(bump, [0.0, 0.0, 1.0]), np.array(list(self.pixels.values()))), lambda W, P: thin(W), {"model": "free"}),
-                 ("seen square-on", lambda t: (plane, turned + t * np.c_[bump, bump[::-1]]), lambda W, P: misfit(P), {"model": "upright"}))
+                 ("does not decide the centre", lambda t: (plane + t * np.outer(bump, [0.0, 0.0, 1.0]), np.array(list(self.pixels.values()))), lambda W, P: thin(W), {"model": "free"}))
         for said, make, reading, how in sites:
             unit = reading(*make(1e-6)) / 1e-6  # the reading is the offset's size times this, the offset being small
             for at, refused in ((3.16e-10, True), (3.16e-9, False)):
                 W, P = make(at / unit)
                 self.assertAlmostEqual(reading(W, P) / at, 1.0, delta=0.01, msg=said)
                 try:
-                    core._decidable(NAMES, W, P, how.get("model", "auto"), False)
+                    core._decidable(NAMES, W, P, how.get("model", "auto"))
                     self.assertFalse(refused, f"{said}: marks at {at:g} passed")
                 except core.ReferenceFitError as refusal:
                     self.assertTrue(refused, f"{said}: marks at {at:g} were refused: {refusal}")
@@ -307,6 +328,8 @@ class LiftTests(unittest.TestCase):
     """Traced lines lifted into a frame, the cage through a crease, and the flow score. Mutants, each run once:
       N1 the mirror camera without MIRROR                 test_a_mirrored_pair_lifts_back_to_its_crease
       N2 the first crossing kept                          test_a_folded_line_takes_the_crossing_its_neighbours_agree_with
+      Mfwd, Mback the forward pass deleted, the backward  test_a_fold_at_the_far_end_is_settled_by_the_forward_pass, the test above
+      H1 a crossing snapped to line b's point before it   test_a_hand_traced_pair_lifts_within_a_bound
       N3 crease_run without the limit step                test_crease_run_is_one_level_of_subdivision
       N3b its first step weighs (1, 4, 1) / 6             the same
       N4 along without the direction test                 test_along_scores_edges_that_run_with_the_line
@@ -339,8 +362,10 @@ class LiftTests(unittest.TestCase):
                 self.assertLess(float(core._off(core.seen(cam, FRAME, np.array(out["crease"]) * [side, 1, 1]), line).max()), 1e-6)
 
     def test_a_hand_traced_pair_lifts_within_a_bound(self):
-        """pair-exact at 1.5 px: twelve points a line, each 1.5 px off (a hand's trace). A tolerance round the truth
-        that no mutant claims: the worst of three views reads 0.0122 m, 0.6% of the crease's 2.05 m."""
+        """pair-exact at 1.5 px, H1: twelve points a line, each 1.5 px off (a hand's trace). The worst of three views
+        reads 0.0122 m, 0.6% of the crease's 2.05 m; with each crossing snapped to the traced point before it
+        instead of taken where the lines cross (H1) 0.277 m. The bound is their geometric mean, separation 4.8
+        each side."""
         r = np.random.default_rng(11)
         worst = 0.0
         for cam in self.cams:
@@ -348,13 +373,13 @@ class LiftTests(unittest.TestCase):
             out = core.pair(cam, FRAME, a, b)
             self.assertGreaterEqual(len(out["crease"]), 20)
             worst = max(worst, self.off(out["crease"]))
-        self.assertLess(worst, 0.02)
+        self.assertLess(worst, 0.058)
 
     def test_a_folded_line_takes_the_crossing_its_neighbours_agree_with(self):
         """pair-folded-line, N2: line b starts with a stroke that doubles back beside itself, so the first points of
-        `a` meet it twice or more. Shipped reads 9e-16 m off the true crease (float noise, for which the exact
-        lift's 1e-6 m stands), the first crossing kept (N2) 0.0089 m: the bound is the geometric mean of 1e-6 and
-        0.0089, separation 94 each side."""
+        `a` meet it twice or more. Shipped reads 8.9e-16 m off the true crease, the first crossing kept (N2)
+        0.00892 m: the bound is their geometric mean, separation 3.2e6 each side. The backward pass settles these
+        (Mback leaves 7 of the 24 points unlifted)."""
         cam = self.cams[0]
         a, b = self.traced(cam)[100:], self.traced(cam, -1)
         d = b[600] - b[0]
@@ -362,7 +387,35 @@ class LiftTests(unittest.TestCase):
         out = core.pair(cam, FRAME, a, np.vstack([hook, b]), extend=0.02)
         self.assertGreater(out["ambiguous"], 3)
         self.assertEqual((out["unmatched"], len(out["crease"])), (0, 24))
-        self.assertLess(self.off(out["crease"]), 9.4e-5)
+        self.assertLess(self.off(out["crease"]), 2.8e-9)
+
+    def test_a_fold_at_the_far_end_is_settled_by_the_forward_pass(self):
+        """pair-folded-line, Mfwd: line b's last two fifths are drawn three times over, out, back and out again beside
+        themselves, so the last points of `a` meet it more than once and have no lifted point after them. Shipped
+        reads 7.2e-16 m, the forward pass deleted (Mfwd) 0.0605 m and the first crossing kept (N2) 0.0302 m: the
+        bound is the geometric mean of the shipped reading and N2's, separation 6.5e6 each side. Seen at 10
+        degrees of elevation the same fold is beyond the rule: docs/reference.md."""
+        cam = self.cams[0]
+        b = self.traced(cam, -1)
+        v = b[-1] - b[1199]
+        d = np.array([-v[1], v[0]]) / np.linalg.norm(v) * 0.06 * np.ptp(b, axis=0).max()
+        out = core.pair(cam, FRAME, self.traced(cam), np.vstack([b[:1199], b[1199:] + d, b[:1198:-1] + 2 * d, b[1199:]]), extend=0.0)
+        self.assertEqual((out["ambiguous"], out["unmatched"], len(out["crease"])), (10, 2, 22))
+        self.assertLess(self.off(out["crease"]), 4.7e-9)
+
+    def test_a_line_that_repeats_an_end_point_is_refused(self):
+        """A doubled click at an end of line b leaves that end no direction to run on in: refused by name (it was a
+        LinAlgError out of the triangulation). A repeat inside either line, or at an end of line a, is harmless."""
+        cam = self.cams[0]
+        a, b = self.traced(cam), self.traced(cam, -1)
+        for line, which, extend in ((np.vstack([b[:1], b]), "first", 0.2), (np.vstack([b, b[-1:]]), "last", 0.2), (np.vstack([b[:1], b]), "first", 0.0)):
+            with self.assertRaises(core.ReferenceFitError) as caught:
+                core.pair(cam, FRAME, a, line, extend=extend)
+            self.assertIn(f"repeats its {which} point", str(caught.exception))
+        for one, other in ((np.vstack([a[:1], a]), b), (a, np.vstack([b[:500], b[500:501], b[500:]]))):
+            out = core.pair(cam, FRAME, one, other)
+            self.assertEqual(len(out["crease"]), 24)
+            self.assertLess(self.off(out["crease"]), 1e-6)
 
     def test_a_line_with_no_mirror_is_counted_unmatched(self):
         cam = self.cams[0]

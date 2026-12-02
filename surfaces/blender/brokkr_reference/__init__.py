@@ -172,7 +172,10 @@ class BROKKR_REFERENCE_OT_lift_pair(PolishOperator):
         except core.ReferenceFitError as refusal:
             raise Refused(str(refusal)) from None
         F = np.array(frame.matrix_world)
-        out = core.pair(cam, F, a, b, n=self.samples, extend=self.extend)
+        try:
+            out = core.pair(cam, F, a, b, n=self.samples, extend=self.extend)
+        except core.ReferenceFitError as refusal:
+            raise Refused(str(refusal)) from None
         if len(out["crease"]) < 2:
             raise Refused(f"{out['unmatched']} of {self.samples} points of line A have no mirror on line B: the lines are not a mirrored pair in this frame through this camera.")
         crease = np.array(out["crease"])

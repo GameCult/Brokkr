@@ -47,6 +47,9 @@ SENSOR = 36.0  # mm, fitted to the box's width
 LENS_MM = (4.0, 4000.0)  # the focal length never leaves this: past 4000 mm a view is orthographic to any marking, and an unbounded solve runs off (docs/reference.md)
 BAND = 1.1  # lens_band: the lenses whose refitted rms is within this multiple of the best
 STEP = 0.1  # the band is walked in steps of this in log f
+FINE = 1.0  # pixels: no mark is placed truer than this, so the band is never judged against a smaller error (exact marks fit every lens of a flat view to 1e-6 px and would call one of them best)
+PLANAR = 0.1  # marks thinner than this share of their spread (their planarity) are near a plane: a band of theirs that is open at one end of LENS_MM is reported open at both
+DECIDED = 1.5  # a lens is determined when its band is inside LENS_MM and spans no more than this factor
 MODELS = {"upright": (), "rolled": ("roll",), "free": ("roll", "centre"), "square": ("square",)}  # what a model solves beyond place, yaw, pitch and focal length; "square" holds the yaw at a quarter turn instead
 QUARTER = math.pi / 2
 
@@ -208,24 +211,12 @@ def _left_out(W, P, c0, model, logf, f_fixed, near, turned, pivot):
 EXACT = 1e-9  # of the marks' extent: under this a set of marks is exactly degenerate (true lines and planes read 1e-16); marks placed by hand are never within 1e-3
 
 
-def _square_on(Q, P):
-    """How far pixels are from a turned and scaled copy of the points' own plane (Q, their two coordinates in it),
-    mirrored or not, as a share of the pixels' extent: nothing, when the plane is seen square-on."""
-    b = (P - P.mean(0)).T.ravel()
-    miss = []
-    for hand in (1.0, -1.0):
-        x, y = Q[:, 0], hand * Q[:, 1]
-        A = np.r_[np.c_[x, -y], np.c_[y, x]]
-        miss.append(np.linalg.norm(b - A @ np.linalg.lstsq(A, b, rcond=None)[0]))
-    return min(miss) / np.linalg.norm(b)
-
-
-def _decidable(names, W, P, model, lens_held):
+def _decidable(names, W, P, model):
     """Refuses marks that cannot decide a camera, by which they are, before anything is solved: the place is solved
     in units of the marks' extent, so marks of no extent have no solve at all (a logarithm of zero, a record of
     NaN). These are exact degeneracies, to EXACT of the marks' extent; points nearly in a line or a plane are
-    solved, and what they leave undecided is the band's to say. Returns the unit normal of the plane the world
-    points all lie in, or None."""
+    solved, and what they leave undecided is the band's to say. Returns (the unit normal of the plane the world
+    points all lie in, or None; the marks' planarity: their least extent over their greatest, 0 for a plane)."""
     for what, A in (("world point", W), ("pixel", P)):
         first = {}
         twins = [(first[row], k) for k, row in zip(names, map(tuple, A.tolist())) if row in first or first.setdefault(row, k) is None]
@@ -237,13 +228,10 @@ def _decidable(names, W, P, model, lens_held):
     if w[1] <= EXACT * w[0]:
         raise ReferenceFitError("the world points lie on one line: the camera could stand anywhere round it")
     if w[2] > EXACT * w[0]:
-        return None
+        return None, float(w[2] / w[0])
     if model == "free":
         raise ReferenceFitError("the world points lie in one plane, which does not decide the centre: mark a point off the plane, or name a model other than free")
-    if not lens_held and _square_on((W - W.mean(0)) @ axes[:2].T, P) <= EXACT:
-        raise ReferenceFitError("the world points lie in one plane seen square-on, which may not decide the lens: every lens draws them so from its own distance. "
-                                "Mark a point off the plane, or hold `lens`")
-    return axes[2]
+    return axes[2], float(w[2] / w[0])
 
 
 def solve(world, pixels, box, model="auto", lens=None, turned=(), pivot=(0.0, 0.0)):
@@ -259,23 +247,29 @@ def solve(world, pixels, box, model="auto", lens=None, turned=(), pivot=(0.0, 0.
     torso on its waist ring): the angle is solved with the camera, and "twist" is how far they turn from where
     they were given.
 
-    Returns the camera record: {"C", "R", "f", "c", "box", "lens" (mm), "lens_band" [low, high] (the lenses that
-    refit within BAND of the best rms, walked out from the best in steps of STEP in log f, about 10%, to the first
-    that misses: an equal-error band, not a confidence interval, and no finer than its step, so [x, x] says the
-    band is narrower than one step each way, not that the lens is exact),
+    Returns the camera record: {"C", "R", "f", "c", "box", "lens" (mm), "lens_band" [low, high] (walked out from the
+    best lens in steps of STEP in log f, about 10%, to the first lens each way whose refit misses BAND of the best
+    rms, or of FINE pixels where the marks fit closer than any hand places them: every lens outside it misses,
+    and its ends are the first that do, so it is an equal-error band no finer than its step, not a confidence
+    interval. Near a plane (planarity under PLANAR) a band that reaches one end of LENS_MM is the whole of
+    LENS_MM), "lens_determined" (True when the band is inside LENS_MM and spans no more than DECIDED times;
+    False when the marks leave the lens open, and the headline lens is then one of many that fit; None when
+    `lens` was held), "planarity" (the marks' least extent over their greatest: 0 for a plane),
     "lens_at_bound" (None, or "short" or "long" when the solve stopped at an end of LENS_MM), "rms", "median"
     (pixels), "worst" [name, pixels], "left_out" (the leave-one-out rms), "model", "tried" {model: rms, left_out,
     lens}, "azimuth", "elevation" (degrees: where the camera stands round the points' middle), "distance", "roll",
     "twist" (degrees), "plane" (None, or when the world points all lie in one plane the degrees between the line
     of sight and square-on to it), "residuals" {name: [du, dv]}}. Every number in it is finite.
 
-    World points in one plane may not decide the lens: seen obliquely they do, by the plane's foreshortening; the
-    nearer square-on, the less, and the band says how little (a headline lens then sits anywhere in it, often at
-    an end of LENS_MM). The centre they never decide, so "auto" leaves "free" untried.
+    World points in or near one plane may not decide the lens: seen obliquely they do, by the plane's
+    foreshortening; the nearer square-on, the less, and "lens_determined" and the band say so (a headline lens
+    then sits anywhere in LENS_MM: a tilt of the plane seen through a long lens draws what a short lens draws
+    square-on, and the marks' error chooses between them). The centre a plane never decides, so "auto" leaves
+    "free" untried.
 
     Refuses with ReferenceFitError, before solving, what cannot decide a camera: fewer than six shared names, or
     fewer than six different world points or different pixels among them; pixels on one line; world points on one
-    line; world points in one plane with the model "free", or seen exactly square-on with no `lens` held."""
+    line; world points in one plane with the model "free"."""
     if model != "auto" and model not in MODELS:
         raise ReferenceFitError(f"unknown model {model!r}: one of auto, {', '.join(MODELS)}")
     box = [float(v) for v in box]
@@ -291,7 +285,7 @@ def solve(world, pixels, box, model="auto", lens=None, turned=(), pivot=(0.0, 0.
         if len(world[k]) != 3 or len(pixels[k]) != 2 or not all(math.isfinite(v) for v in (*world[k], *pixels[k])):
             raise ReferenceFitError(f"point {k!r} is not three finite world numbers and two finite pixel numbers: {list(world[k])}, {list(pixels[k])}")
     W, P = np.array([world[k] for k in names], float), np.array([pixels[k] for k in names], float)
-    normal = _decidable(names, W, P, model, lens is not None)
+    normal, planarity = _decidable(names, W, P, model)
     T = np.array([k in turned for k in names])
     c0 = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
     logf = (math.log(LENS_MM[0] * width / SENSOR), math.log(LENS_MM[1] * width / SENSOR))
@@ -303,27 +297,32 @@ def solve(world, pixels, box, model="auto", lens=None, turned=(), pivot=(0.0, 0.
     kind = min(tried, key=lambda k: tried[k][5])
     rms, p, cam, X, angle, left = tried[kind]
     mm = lambda f: min(max(f * SENSOR / width, LENS_MM[0]), LENS_MM[1])  # noqa: E731  an end of the range reads as exactly that end
-    span, best = [cam["f"]], math.log(cam["f"])
-    for way in ((-1, 1) if fixed is None else ()):  # walk the lens out each way from the best, each solve started at the last, to the first that misses or to the bound
+    walked, best = [(cam["f"], True)], math.log(cam["f"])  # (focal length, whether its refit is within the band)
+    for way in ((-1, 1) if fixed is None else ()):  # walk the lens out each way from the best, each solve started at the last
         q, step = np.delete(p, 5 + ("roll" in MODELS[kind])), 1
         while True:
             at = best + STEP * way * step
             f = math.exp(min(max(at, logf[0]), logf[1]))
             r_f, q = _fit(W, P, c0, kind, logf, f_fixed=f, near=q, turned=T, pivot=pivot)[:2]
-            if r_f > BAND * rms + 1e-9:
-                break
-            span.append(f)
-            if not logf[0] < at < logf[1]:
+            walked.append((f, r_f <= BAND * max(rms, FINE) + 1e-9))
+            if not walked[-1][1] or not logf[0] < at < logf[1]:  # marks with depth stop at the first miss; near a plane the error can come back under, so the walk runs to the bound
                 break
             step += 1
+    walked.sort()
+    within = [k for k, (_, ok) in enumerate(walked) if ok]
+    span = [walked[max(within[0] - 1, 0)][0], walked[min(within[-1] + 1, len(walked) - 1)][0]]  # out to the first miss past each end: the band's end is somewhere in that step, and the band never leaves it out
+    if fixed is None and planarity < PLANAR and (math.log(walked[within[0]][0]) <= logf[0] + 1e-9 or math.log(walked[within[-1]][0]) >= logf[1] - 1e-9):
+        span = [math.exp(logf[0]), math.exp(logf[1])]  # near a plane, a band open at one end is open at both: what closes the other is a tilt traded for the lens, which the marks' error sets either way
     off = cam["C"] - X.mean(0)
     res = project(cam, X) - P
     if not (math.isfinite(rms) and math.isfinite(left) and np.isfinite(cam["C"]).all() and np.isfinite(res).all()):
         raise ReferenceFitError("the solve did not come to finite numbers: the marks do not decide a camera")
     worst = int(np.argmax(np.linalg.norm(res, axis=1)))
+    band = [float(mm(span[0])), float(mm(span[1]))]
     edge = None if fixed is not None else "short" if best <= logf[0] + 1e-9 else "long" if best >= logf[1] - 1e-9 else None
     return {"C": [float(v) for v in cam["C"]], "R": [[float(v) for v in row] for row in cam["R"]], "f": float(cam["f"]), "c": [float(v) for v in cam["c"]],
-            "box": box, "lens": float(mm(cam["f"])), "lens_band": [float(mm(min(span))), float(mm(max(span)))], "lens_at_bound": edge,
+            "box": box, "lens": float(mm(cam["f"])), "lens_band": band, "lens_at_bound": edge, "lens_determined": None if fixed is not None else bool(LENS_MM[0] < band[0] and band[1] < LENS_MM[1] and band[1] <= DECIDED * band[0]),
+            "planarity": planarity,
             "rms": float(rms), "median": float(np.median(np.linalg.norm(res, axis=1))), "worst": [names[worst], float(np.linalg.norm(res[worst]))],
             "left_out": left, "model": kind, "tried": {k: {"rms": float(v[0]), "left_out": v[5], "lens": float(mm(v[2]["f"]))} for k, v in tried.items()},
             "azimuth": float(math.degrees(math.atan2(-off[0], off[1]))), "elevation": float(math.degrees(math.atan2(off[2], math.hypot(off[0], off[1])))),
@@ -393,10 +392,13 @@ def resampled(points, n):
 
 
 def extended(points, by):
-    """A polyline run on straight past both ends by `by` of its length."""
+    """A polyline run on straight past both ends by `by` of its length. Refuses one whose first or last point is
+    given twice."""
     p = np.asarray(points, float)
     length = np.linalg.norm(np.diff(p, axis=0), axis=1).sum()
     head, tail = p[0] - p[1], p[-1] - p[-2]
+    if not (head.any() and tail.any()):
+        raise ReferenceFitError(f"a line to run on past its ends repeats its {'last' if head.any() else 'first'} point, so that end has no direction (line b of a pair is run on): drop the repeated point")
     return np.vstack([p[0] + head / np.linalg.norm(head) * by * length, p, p[-1] + tail / np.linalg.norm(tail) * by * length])
 
 
