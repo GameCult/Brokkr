@@ -1,0 +1,1180 @@
+"""brokkr_kitbash/ram.py under plain Python: each case is a mechanism whose answer is known by hand, by a second
+method (central differences, loop closure) or from the R-3 knee probes the docs cite. Bodies are analytic signed
+distance oracles: boxes, capsules and cylinders across x, each a named part of a body. They defend the gate's rule;
+the R-3 knee's clearance on meshes is tests/live/ram_knee.py's, in a Blender, not these stand-ins.
+
+Bounds follow lodur:ruling:deterministic-bound-margin: the geometric mean of the shipped reading and the least
+mutant's, both written beside the constant."""
+import importlib.util
+import json
+import math
+import sys
+import unittest
+from dataclasses import replace
+from pathlib import Path
+
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover
+    np = None
+
+SURFACE = Path(__file__).resolve().parents[1]
+if np is not None:
+    spec = importlib.util.spec_from_file_location("brokkr_kitbash_ram", SURFACE / "brokkr_kitbash" / "ram.py")
+    R = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = R
+    spec.loader.exec_module(R)
+
+X, O = (1.0, 0.0, 0.0), (0.0, 0.0, 0.0)
+
+
+def turned(point, degrees, pivot=O, axis=X):
+    """A point turned about an axis: Rodrigues by matrix, a second route to ram._rot."""
+    x, y, z = axis
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    k = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]], dtype=float)
+    m = np.eye(3) * c + s * k + (1 - c) * np.outer(axis, axis)
+    return np.asarray(pivot, float) + m @ (np.asarray(point, float) - np.asarray(pivot, float))
+
+
+class Bodies:
+    """A signed distance oracle over analytic shapes. parts: name -> (body, shapes), a shape ("capsule", p, q, r),
+    ("box", lo, hi) or ("cyl", centre, r, half): a cylinder across x. Inside a shape the distance is negative, its
+    depth. `cap` caps what it returns outside. A part it was not given raises."""
+
+    def __init__(self, parts, cap=None):
+        self.parts = {name: body for name, (body, _) in parts.items()}
+        self.shapes = {name: list(shapes) for name, (_, shapes) in parts.items()}
+        self.cap, self.asked = cap, 0
+
+    @staticmethod
+    def one(shape, pts):
+        if shape[0] == "capsule":
+            p, q = np.asarray(shape[1], float), np.asarray(shape[2], float)
+            along = q - p
+            t = np.clip(((pts - p) @ along) / max(along @ along, 1e-18), 0.0, 1.0)
+            return np.linalg.norm(pts - p - t[:, None] * along, axis=1) - shape[3]
+        if shape[0] == "box":
+            out = np.maximum(np.asarray(shape[1], float) - pts, pts - np.asarray(shape[2], float))
+            return np.linalg.norm(np.maximum(out, 0.0), axis=1) + np.minimum(out.max(axis=1), 0.0)
+        rel = pts - np.asarray(shape[1], float)
+        round_, flat = np.hypot(rel[:, 1], rel[:, 2]) - shape[2], np.abs(rel[:, 0]) - shape[3]
+        return np.hypot(np.maximum(round_, 0.0), np.maximum(flat, 0.0)) + np.minimum(np.maximum(round_, flat), 0.0)
+
+    def __call__(self, part, pts):
+        self.asked += len(pts)
+        out = np.full(len(pts), math.inf)
+        for shape in self.shapes[part]:
+            out = np.minimum(out, self.one(shape, pts))
+        return out if self.cap is None else np.minimum(out, self.cap)
+
+
+def two(parent=(), child=(), cap=None, **more):
+    """Bodies of a direct ram: one part a body, named for it, and any more parts given as name=(body, shapes)."""
+    return Bodies({"parent": ("parent", parent), "child": ("child", child), **more}, cap)
+
+
+def dressed(m, bodies, touch=None):
+    """The mechanism with the bodies' parts in its record, and each member's zones (part, pin, radius, depth)."""
+    return replace(m, parts=bodies.parts, touch=touch or {})
+
+
+def yz(p, x=0.0):
+    return (x, float(p[0]), float(p[1]))
+
+
+def grid(lo, hi, counts):
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    axes = [np.linspace(lo[k], hi[k], n) if n > 1 else np.array([(lo[k] + hi[k]) / 2]) for k, n in enumerate(counts)]
+    return [np.array((x, y, z)) for x in axes[0] for y in axes[1] for z in axes[2]]
+
+
+# The R-3 knee (pivot at the origin, hinge x, shin hanging -z, flexing negative), bore 0.042: the bodies of the
+# clevis knee as the joint library draws them, without its ram.
+BORE = 0.042
+R3_THIGH = [("box", (-0.13, -0.14, 0.3), (0.13, 0.14, 1.15)), ("box", (-0.095, -0.12, 0.0), (0.095, 0.12, 0.4)), ("cyl", O, 0.225, 0.095)]
+R3_SHIN = ([("cyl", O, 0.25, 0.18), ("cyl", O, 0.19, 0.205), ("box", (-0.11, -0.11, -0.95), (0.11, 0.11, -0.49)),
+            ("box", (-0.21, 0.12, -0.91), (0.21, 0.18, -0.33)), ("box", (-0.2325, -0.1, -0.87), (-0.1875, 0.1, -0.37)),
+            ("box", (0.1875, -0.1, -0.87), (0.2325, 0.1, -0.37))]
+           # the cheeks taper from the hub's 0.25 to 0.12 at the foot: five steps outside the taper
+           + [("box", (-0.18, -(0.25 - 0.026 * k), -0.19 * (k + 1)), (0.18, 0.25 - 0.026 * k, -0.19 * k)) for k in range(5)])
+AXLE, PIN = 0.028, 0.026          # the rocker's axle and a link pin, radius
+X_COUPLER, X_ROCKER = 0.3275, 0.3675     # the twin link plates' centres as the R-3 probe stacks them (0.31..0.345, 0.35..0.385)
+
+# P2's deep knee: a four-bar behind the knee (y < 0), where the shin folds to.
+DEEP = {"a": (-0.45, 1.15), "rocker": (-0.2320142211320173, 0.4604939911625098), "p": (-0.43650046730511183, -0.017951928782268284),
+        "c": (0.06881023105761902, -0.3143743967236484), "d": (-0.43650046730511183, -0.017951928782268284)}
+# P2's bell crank: in front of the knee (y > 0), which the shin leaves as it folds.
+CRANK = {"a": (0.45, 1.15), "rocker": (0.3171126791600819, 0.3216537818398838), "p": (0.7282866960904424, 0.43261578669776135),
+         "c": (0.34929485118682846, 0.14862538079826304), "d": (0.48651463351122515, 0.49166254003196397)}
+
+
+def r3(kind, pins, side=1.0, lo=-125.0, hi=0.0):
+    """An R-3 linkage with its links' plates on one side of the knee: the ram on the centre plane."""
+    at = {"a": 0.0, "p": 0.0, "d": 0.0, "rocker": side * X_ROCKER, "c": side * X_COUPLER}
+    return R.Mechanism(kind, O, X, lo, hi, **{name: yz(pins[name], at[name]) for name in pins})
+
+
+def r3_parts(m, ram, cap=None):
+    """Bodies of an R-3 linkage: the thigh and shin, the bracket the rocker's pivot stands in (a boss on the thigh,
+    x 0.13..0.35) and the horn c stands in (on the shin, 0.18..0.31), and the mechanism's own links as parts: twin
+    plates of link_r, the rocker's axle through the knee's width, and the pins at p, c and (a bell crank) d."""
+    def twin(p, q, x):
+        return [("capsule", (s * x, p[1], p[2]), (s * x, q[1], q[2]), ram.link_r) for s in (-1.0, 1.0)]
+
+    def across(at, r):
+        return [("capsule", (-X_ROCKER, at[1], at[2]), (X_ROCKER, at[1], at[2]), r)]
+
+    def boss(at, r, x0, x1):
+        return [("cyl", (s * 0.5 * (x0 + x1), at[1], at[2]), r, 0.5 * (x1 - x0)) for s in (-1.0, 1.0)]
+    crank = m.kind == "bell_crank"
+    parts = {"thigh": ("parent", R3_THIGH), "shin": ("child", R3_SHIN), "bracket": ("parent", boss(m.rocker, 0.055, 0.13, 0.35)),
+             "horn": ("child", boss(m.c, 0.05, 0.18, 0.31)),
+             "rocker plates": ("rocker", twin(m.rocker, m.p, X_ROCKER) + (twin(m.rocker, m.d, X_ROCKER) if crank else [])),
+             "rocker axle": ("rocker", across(m.rocker, AXLE)), "pin p": ("rocker", across(m.p, PIN)),
+             "coupler plates": ("coupler", twin(m.p, m.c, X_COUPLER)), "pin c": ("coupler", across(m.c, PIN))}
+    if crank:
+        parts["pin d"] = ("rocker", across(m.d, PIN))
+    return Bodies(parts, cap)
+
+
+def near(ram, member, spacing=None):
+    """What a member's sample keeps from a part outside a zone: its radius, the gap and half the spacing."""
+    radius = {"barrel": ram.barrel_r, "rod": ram.rod}.get(member, ram.link_r)
+    return radius + ram.gap + ram.spacing(spacing) / 2
+
+
+def scissor(m, ram):
+    """How far from p a link and the plates beside it on p part: they cross at the transmission angle, their
+    centres X_ROCKER - X_COUPLER apart along the axis, and part where the bars' axes are link_r + near apart."""
+    mu = math.radians(float(R.pose(m, np.linspace(m.lo, m.hi, 49)).mu_p.min()))
+    return math.sqrt((ram.link_r + near(ram, "rocker")) ** 2 - (X_ROCKER - X_COUPLER) ** 2) / math.sin(mu)
+
+
+def r3_bodies(m, ram, cap=None):
+    """(Bodies, touch) of an R-3 linkage. A zone about a pin is the eye's radius plus what the member keeps: the
+    pin's or boss's radius plus near(member). Its depth is the pin's radius where the pin runs through the member's
+    eye, 0 for the boss or plate the member stands beside, link_r over a link's own plates, which are zoned about
+    both of the link's pins, each a little over half its length (a zone is no wider than its member). The plates
+    beside a link on p are let as far as the two part (scissor)."""
+    bodies, crank = r3_parts(m, ram, cap), m.kind == "bell_crank"
+    link, eye, cross = near(ram, "rocker"), "pin d" if crank else "pin p", scissor(m, ram)
+    arm = float(np.linalg.norm(R._flat(m.d - m.rocker, m.axis)))
+
+    def own(part, a, b, span):
+        return [(part, a, 0.51 * span, ram.link_r), (part, b, 0.51 * span, ram.link_r)]
+    touch = {"barrel": [(eye, "d", PIN + near(ram, "barrel"), 0.0)], "rod": [(eye, "d", PIN + near(ram, "rod"), PIN)],
+             "rocker": [("bracket", "rocker", 0.055 + link, 0.0), ("rocker axle", "rocker", AXLE + link, AXLE), ("pin p", "p", PIN + link, PIN),
+                        *own("rocker plates", "rocker", "p", m.lr), ("coupler plates", "p", cross, 0.0)],
+             "coupler": [("horn", "c", 0.05 + link, 0.0), ("pin c", "c", PIN + link, PIN), ("pin p", "p", PIN + link, PIN),
+                         *own("coupler plates", "p", "c", m.lc), ("rocker plates", "p", cross, 0.0)]}
+    if crank:
+        touch["rocker arm"] = [("bracket", "rocker", 0.055 + link, 0.0), ("rocker axle", "rocker", AXLE + link, AXLE), ("pin d", "d", PIN + link, PIN),
+                               *own("rocker plates", "rocker", "d", arm)]
+    return bodies, touch
+
+
+def let(touch):
+    """(member, part) of every zone."""
+    return {(member, zone[0]) for member, zones in touch.items() for zone in zones}
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class HandCases(unittest.TestCase):
+    """The six hand cases of the solver this one replaces, on a direct ram."""
+    A, B = (0, -0.3, 1.0), (0, -0.3, -1.0)
+
+    def direct(self, lo, hi, a=None, b=None):
+        return R.Mechanism("direct", O, X, lo, hi, a=self.A if a is None else a, b=self.B if b is None else b)
+
+    def test_lengths_by_hand(self):
+        m = self.direct(-60, 0)
+        rest = R.pose(m, 0.0)
+        self.assertAlmostEqual(float(rest.L[0]), 2.0, places=12)
+        # at rest the ram runs along z at y = -0.3: its arm about x is 0.3
+        self.assertAlmostEqual(abs(float(rest.dL[0])), 0.3, places=12)
+        f = R.fit(m, R.Ram(0.05))
+        eye = turned(self.B, -60)
+        self.assertAlmostEqual(f.l_min, float(np.linalg.norm(eye - np.array(self.A))), places=12)
+        self.assertAlmostEqual(f.barrel + f.ram.e_a + f.ram.e_b + f.ram.over, f.l_min, places=12)
+        self.assertAlmostEqual(float(R.extension(m, f.ram, 0.0)[0]), f.travel + f.ram.over, places=12)
+        self.assertAlmostEqual(float(R.extension(m, f.ram, -60.0)[0]), f.ram.over, places=12)
+        self.assertEqual(f.barrel, R.barrel_length(m, f.ram))
+
+    def test_stroke_refused_and_a_trunnion_holds_more(self):
+        m = self.direct(-120, 0, (0, -0.25, 0.3), (0, -0.25, -0.3))
+        with self.assertRaises(R.RamError) as caught:
+            R.fit(m, R.Ram(0.05))
+        self.assertEqual((caught.exception.kind, caught.exception.gate), ("direct", "stroke"))
+        # the refusal names the angle of the shortest length and the eye's pin
+        angles = np.linspace(-120, 0, 25)
+        shortest = float(angles[int(np.argmin(R.length(m, angles)))])
+        self.assertEqual((caught.exception.angle, caught.exception.pin), (shortest, "b"))
+        self.assertIn(f"direct ram: stroke at {shortest:g} deg (pin b)", str(caught.exception))
+        trunnion = R._fit(m, R.Ram(0.05, tail=0.25))
+        self.assertGreater(trunnion.barrel, caught.exception.fit.barrel + 0.3)
+
+    def test_spare_counts_the_overtravel_at_both_ends(self):
+        # barrel = L_min - over - e_a - e_b and spare = barrel - gland - travel - 2 over, by hand
+        m, ram = self.direct(-60, 0), R.Ram(0.05)
+        f = R.fit(m, ram)
+        self.assertAlmostEqual(f.spare, f.l_min - 3 * ram.over - ram.e_a - ram.e_b - ram.gland - f.travel, places=12)
+        # a ram whose stroke fits only without the overtravel is refused
+        tight = R.Ram(0.05, over=(f.l_min - ram.e_a - ram.e_b - ram.gland - f.travel) / 3 + 1e-6)
+        with self.assertRaises(R.RamError) as caught:
+            R.fit(m, tight)
+        self.assertEqual(caught.exception.gate, "stroke")
+
+    def test_toggle_refused(self):
+        # a ram whose line crosses the hinge axis inside the range has a dead centre; its arm is not small at
+        # either end, so only the sign tells
+        m = self.direct(-40, 40, (0, 0.0, 1.0), (0, 0.2, -1.0))
+        with self.assertRaises(R.RamError) as caught:
+            R.fit(m, R.Ram(0.04, min_arm=0.0))
+        refusal = caught.exception
+        self.assertEqual(refusal.gate, "toggle")
+        self.assertEqual(refusal.fit.arm_sign, 0)
+        self.assertTrue(-40 < refusal.angle < 40, refusal.angle)
+        self.assertEqual(refusal.pin, "b")
+        self.assertIn(f"toggle at {refusal.angle:g} deg (pin b)", str(refusal))
+        # the dead centre 1.7 degrees inside one end: past it the arm is 0.015 at most, and its sign still tells
+        edge = R._fit(self.direct(-13, 40, (0, 0.0, 1.0), (0, 0.2, -1.0)), R.Ram(0.04, min_arm=0.0))
+        self.assertEqual([w[0] for w in edge.why], ["toggle"])
+        self.assertLess(max(row[2] for row in edge.table), TOGGLE_ARM)
+
+    def test_clash_and_which(self):
+        m, ram = self.direct(-60, 0), R.Ram(0.05)
+        thin = two(parent=[("capsule", (-0.5, 0, 0), (0.5, 0, 0), 0.2)])
+        f = R.fit(dressed(m, thin), ram, distance=thin, spacing=0.02)
+        self.assertGreater(f.clear_min, 0.0)
+        thick = two(parent=[("capsule", (-0.5, 0, 0), (0.5, 0, 0), 0.3)])
+        with self.assertRaises(R.RamError) as caught:
+            R.fit(dressed(m, thick), ram, distance=thick, spacing=0.02)
+        refusal = caught.exception
+        self.assertEqual(refusal.gate, "clash")
+        self.assertIn("part 'parent' (parent)", str(refusal))
+        self.assertEqual(refusal.fit.clear_at[2], "parent")
+        # the refusal names the angle and the nearer pin of the member
+        self.assertEqual(refusal.pin, refusal.fit.clear_at[3])
+        self.assertIn(refusal.pin, ("a", "b"))
+        self.assertIn(f"clash at {refusal.angle:g} deg (pin {refusal.pin})", str(refusal))
+        # an obstacle that turns with the child is the same obstacle, turned, on the parent
+        p, q = np.array((-0.2, -0.6, -0.9)), np.array((0.2, -0.6, -0.5))
+        wide = self.direct(-50, 35)
+        for angle in (-50.0, 0.0, 35.0):
+            on_child, on_parent = two(child=[("capsule", p, q, 0.1)]), two(parent=[("capsule", turned(p, angle), turned(q, angle), 0.1)])
+            mine, theirs = R.clearance(dressed(wide, on_child), ram, angle, on_child), R.clearance(dressed(wide, on_parent), ram, angle, on_parent)
+            self.assertAlmostEqual(float(mine.margin[0]), float(theirs.margin[0]), places=9)
+            self.assertEqual(mine.where[2], "child")
+        box = two(parent=[("box", (-0.2, -0.36, -0.2), (0.2, -0.2, 0.2))])
+        self.assertLess(R._fit(dressed(self.direct(-10, 0), box), ram, distance=box).clear_min, 0.0)
+
+    def test_the_barrel_runs_from_its_back_end(self):
+        # a ball beside the barrel's last 0.03, 0.005 inside what the barrel keeps: refused naming the barrel, and
+        # clear of the rod by 0.0265. S1 (the barrel's front taken from the base pin, e_a = 0.085 short) reads the
+        # barrel +0.007 clear and fits
+        m, ram, spacing = self.direct(-60, 0), R.Ram(0.05), 0.005
+        p = R.pose(m, 0.0)
+        side = np.cross(p.u[0], X)
+        front = p.base[0] + p.u[0] * (ram.back + R.barrel_length(m, ram))
+        centre = front - 0.03 * p.u[0] + side * (near(ram, "barrel", spacing) + 0.01 - 0.005)
+        ball = two(parent=[("capsule", centre, centre, 0.01)])
+        c = R.clearance(dressed(m, ball), ram, 0.0, ball, spacing)
+        self.assertAlmostEqual(c.pairs[("barrel[0]", "parent")][0], -0.005, places=6)     # the nearest sample stands up to 0.0025 along
+        self.assertEqual(c.where[:3], (0.0, "barrel[0]", "parent"))
+        self.assertGreater(c.pairs[("rod[0]", "parent")][0], 0.02)
+        # and the rod from there: a ball beside the rod just past the front keeps the rod's need, not the barrel's
+        centre = front + 0.03 * p.u[0] + side * (near(ram, "rod", spacing) + 0.01 + 0.005)
+        ball = two(parent=[("capsule", centre, centre, 0.01)])
+        c = R.clearance(dressed(m, ball), ram, 0.0, ball, spacing)
+        self.assertAlmostEqual(c.pairs[("rod[0]", "parent")][0], 0.005, places=6)
+
+    def test_reach_is_the_widest_members(self):
+        fat = R.Ram(0.05, link_r=0.1)       # S9: a link wider than the barrel
+        self.assertAlmostEqual(fat.reach(0.02), 0.1 + fat.gap + 0.01, places=15)
+        self.assertAlmostEqual(R.Ram(0.05).reach(), 0.0625 + 0.0075 + 0.03125, places=15)
+
+    def test_search_tally_and_nearest_miss(self):
+        ram, hinge = R.Ram(0.05), {"pivot": O, "axis": X, "lo": -70, "hi": 0}
+        seats = {"a": grid((0, -0.5, 0.4), (0, -0.2, 1.2), (1, 3, 5)), "b": grid((0, -0.5, -1.2), (0, -0.2, -0.4), (1, 3, 5))}
+        pin = two(parent=[("capsule", (-0.5, 0, 0), (0.5, 0, 0), 0.18)])
+        s = R.search("direct", hinge, ram, seats, world=lambda m: (pin.parts, {}, pin))
+        self.assertTrue(s.found and s.best.ok and s.fits < s.tried == 225 and s.tally, s.report())
+        for a in seats["a"]:        # no fitting pair has a larger least arm
+            for b in seats["b"]:
+                f = R._fit(dressed(R.Mechanism("direct", O, X, -70, 0, a=a, b=b), pin), ram, distance=pin)
+                self.assertTrue(not f.ok or f.arm_min <= s.best.arm_min)       # the same arithmetic on the same pins: no tolerance
+        none = R.search("direct", {**hinge, "lo": -100}, ram, {"a": [(0, -0.1, 0.2)], "b": [(0, -0.1, -0.2)]})
+        self.assertFalse(none.found)
+        self.assertIn("stroke", none.tally)
+        self.assertIn("no candidate of 1 fits", none.report())
+        self.assertFalse(none.best.ok)
+        self.assertEqual(tuple(none.seat["a"]), (0, -0.1, 0.2))
+
+    def test_swept_holds_the_ram(self):
+        f = R.fit(self.direct(-60, 0), R.Ram(0.05))
+        for body in ("parent", "child"):
+            pts = R.swept(f, body, margin=0.02)
+            lo, hi = pts.min(axis=0), pts.max(axis=0)
+            p = R.pose(f.m, np.linspace(-60, 0, 31))
+            line = p.base[:, None, :] + (p.eye - p.base)[:, None, :] * np.linspace(0, 1, 9)[None, :, None]
+            inside = R._into(f.m, p, body, line).reshape(-1, 3)
+            self.assertTrue((inside >= lo).all() and (inside <= hi).all(), body)      # each end of the line is its ring's centre, to the bit
+        # seen from the child the eye stands still
+        self.assertLess(float(np.abs(R._into(f.m, p, "child", p.eye[:, None, :]) - np.array(self.B)).max()), EYE_STILL)
+        with self.assertRaises(R.RamError):
+            R.swept(f, "rocker")
+
+    def test_swept_grows_by_the_margin_and_holds_a_trunnions_tail(self):
+        m = self.direct(-60, 0)
+        f = R.fit(m, R.Ram(0.05))
+        bare, grown = R.swept(f, "parent"), R.swept(f, "parent", margin=0.02)
+        self.assertAlmostEqual(float(grown[:, 0].max() - bare[:, 0].max()), 0.02, places=12)       # across the ram, along the axis
+        # a trunnion's barrel runs `tail` behind the base pin, here upward: the sweep reaches there
+        tail = R.swept(R._fit(m, R.Ram(0.05, tail=0.25)), "parent")
+        self.assertTrue(0.2 < float(tail[:, 2].max() - bare[:, 2].max()) <= 0.25)
+
+
+# Frames, each bound the geometric mean of the shipped reading and its mutant's (scratch readings.py, h3).
+EYE_STILL = 2.0e-8      # the eye seen from the child: shipped 2.2e-16, S4 (the child's frame turned the other way) 1.76, separation 9e7
+REST_BOUND = 9.6e-9     # the rest pose against the record: shipped 1.1e-16, the loop closed on the other branch 0.835, separation 9e7
+OWN_FRAME = 1.6e-8      # a member seen from its own body: shipped 3.3e-16, S3 (the coupler's frame turned by the rocker's angle) 0.742, S4 0.728, separation 5e7
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class Loop(unittest.TestCase):
+    def test_loop_closes(self):
+        for kind, pins in (("four_bar", DEEP), ("bell_crank", CRANK)):
+            m = r3(kind, pins)
+            p = R.pose(m, np.linspace(-125, 0, 49))
+            n = np.array(X)
+            # the coupler keeps its length, the rocker its own
+            self.assertLess(float(np.abs(np.linalg.norm(R._flat(p.P - p.C, n), axis=1) - m.lc).max()), LOOP_BOUND, kind)
+            self.assertLess(float(np.abs(np.linalg.norm(R._flat(p.P - m.rocker, n), axis=1) - m.lr).max()), LOOP_BOUND, kind)
+            # the coupler body, carried by its angle from the rocker's pin, lands its c on the child's c
+            for i, angle in enumerate(p.degrees):
+                c_on_coupler = p.P[i] + R._flat(turned(m.c - m.p, math.degrees(p.psi[i]), O), n)
+                self.assertLess(float(np.linalg.norm(R._flat(c_on_coupler - turned(m.c, angle), n))), LOOP_BOUND, (kind, angle))
+            # and the rest pose is the record's
+            self.assertLess(float(np.abs(p.P[-1] - m.p).max()), REST_BOUND)
+            self.assertLess(float(np.abs(p.eye[-1] - m.d).max()), REST_BOUND)
+
+    def test_the_branch_is_the_rest_poses_at_every_angle(self):
+        # the pin p keeps its side of R -> c from rest: an angle alone gives the pose, in any order, and a mirror
+        # solution (the other circle crossing) is never taken, however close it comes
+        m = r3("four_bar", DEEP)
+        n = np.array(X)
+        angles = np.linspace(-125, 0, 49)
+        shuffled = np.random.default_rng(5).permutation(angles)
+        whole = R.pose(m, shuffled)
+        for i in (0, 17, 48):
+            alone = R.pose(m, float(shuffled[i]))
+            self.assertEqual(alone.P[0].tolist(), whole.P[i].tolist())
+        side = np.cross(R._flat(whole.C - m.rocker, n), R._flat(whole.P - m.rocker, n)) @ n
+        self.assertTrue((np.sign(side) == m.branch).all())
+        # a loop that all but reaches its dead centre (the two crossings 1 mm apart there) and leaves again: asked
+        # in any order, p keeps its side
+        near = near_dead_centre()
+        p = R.pose(near, np.random.default_rng(6).permutation(np.linspace(-60, 60, 241)))
+        side = np.cross(R._flat(p.C - near.rocker, n), R._flat(p.P - near.rocker, n)) @ n
+        self.assertTrue((np.sign(side) == near.branch).all())
+        self.assertLess(float(np.abs(side).min()), NEAR_BOUND)
+
+    def test_swing_counts_a_rocker_past_half_a_turn(self):
+        # a drag link (ground 0.2, crank 0.6, rocker 0.7, coupler 0.55) turns its rocker with the crank, past 180
+        # degrees from rest: the swing is the travel, the integral of dphi/dtheta, not the spread of wrapped angles
+        Rk, c, lr, lc, n = np.array((0, 0.2, 0.0)), np.array((0, 0.0, -0.6)), 0.7, 0.55, np.array(X)
+        span = np.linalg.norm(c - Rk)
+        x = (lr * lr - lc * lc + span * span) / (2 * span)
+        p = Rk + (c - Rk) / span * x + np.cross(n, (c - Rk) / span) * math.sqrt(lr * lr - x * x)
+        m = R.Mechanism("four_bar", O, X, -300, 0, a=(0, -1.5, 1.0), rocker=Rk, p=p, c=c, d=p)
+        f = R._fit(m, R.Ram(0.03), steps=121)
+        at = R.pose(m, np.linspace(-300, 0, 121))
+        travel = abs(math.degrees(float(((at.dphi[1:] + at.dphi[:-1]) / 2 * np.diff(np.radians(at.degrees))).sum())))
+        self.assertAlmostEqual(travel, 291.40, places=1)
+        self.assertLess(abs(f.swing - travel), SWING_BOUND)
+
+    def test_assembly_refused_naming_the_angle(self):
+        # the same loop with the child's pin 1 mm farther out: past 19 degrees the rocker and coupler cannot reach
+        with self.assertRaises(R.RamError) as caught:
+            R.pose(near_dead_centre(reach=-1e-3), np.linspace(-60, 60, 241))
+        refusal = caught.exception
+        self.assertEqual((refusal.kind, refusal.gate), ("four_bar", "assembly"))
+        self.assertTrue(10.0 < refusal.angle < 20.0, refusal.angle)
+        self.assertEqual(refusal.pin, "c")
+        self.assertIn(f"assembly at {refusal.angle:g} deg (pin c)", str(refusal))
+        # a range that does not hold the rest pose is reached from rest: a dead centre on the way is refused,
+        # though every angle of the range itself assembles
+        far = near_dead_centre(reach=-1e-3, lo=30, hi=60)
+        self.assertEqual(len(R.pose(far, [30.0, 60.0]).L), 2)
+        with self.assertRaises(R.RamError) as caught:
+            R.fit(far, R.Ram(0.03))
+        self.assertEqual(caught.exception.gate, "assembly")
+        self.assertTrue(0.0 < caught.exception.angle < 30.0)
+
+
+def near_dead_centre(reach=1e-6, lo=-60.0, hi=60.0):
+    """A four-bar whose rocker (0.6) and coupler (0.5 + reach) lie all but in line at +20 degrees, where the child's
+    pin is farthest from R (1.1): with a negative reach they cannot span it."""
+    Rk, lr, lc = np.array((0.0, -0.6, 0.0)), 0.6, 0.5 + reach
+    c = np.array((0.0, 0.5 * math.cos(math.radians(-20)), 0.5 * math.sin(math.radians(-20))))
+    span = np.linalg.norm(c - Rk)
+    x = (lr * lr - lc * lc + span * span) / (2 * span)
+    across = (c - Rk) / span
+    p = Rk + across * x + np.cross(np.array(X), across) * math.sqrt(lr * lr - x * x)
+    return R.Mechanism("four_bar", O, X, lo, hi, a=(0, -0.9, 1.0), rocker=Rk, p=p, c=c, d=p)
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class Rates(unittest.TestCase):
+    H = 1e-4     # degrees
+
+    def central(self, m, angles, what):
+        up, down = R.pose(m, angles + self.H), R.pose(m, angles - self.H)
+        if what == "phi":
+            return (up.phi - down.phi) / math.radians(2 * self.H)
+        return (up.L - down.L) / math.radians(2 * self.H)
+
+    def test_rates_equal_central_differences(self):
+        angles = np.linspace(-124.9, -0.1, 49)
+        worst = 0.0
+        for kind, pins in (("four_bar", DEEP), ("bell_crank", CRANK)):
+            m = r3(kind, pins)
+            p = R.pose(m, angles)
+            worst = max(worst, float(np.abs(p.dphi - self.central(m, angles, "phi")).max()), float(np.abs(p.dL - self.central(m, angles, "L")).max()))
+        self.assertLess(worst, RATE_BOUND)
+
+    def test_direct_rate_is_the_lever_arm(self):
+        m = R.Mechanism("direct", O, X, -60, 20, a=(0.1, -0.3, 1.0), b=(-0.05, -0.35, -0.8))
+        angles = np.linspace(-59.9, 19.9, 33)
+        p = R.pose(m, angles)
+        arm = np.array([np.array(X) @ np.cross(turned(m.b, t), (turned(m.b, t) - m.a) / np.linalg.norm(turned(m.b, t) - m.a)) for t in angles])
+        self.assertLess(float(np.abs(p.dL - arm).max()), LEVER_BOUND)
+        self.assertLess(float(np.abs(p.dL - self.central(m, angles, "L")).max()), RATE_BOUND)
+
+    def test_load_is_the_coupler_force(self):
+        # virtual work: the ram's force F over dL is the coupler's force over the child pin's travel along the coupler
+        m = r3("bell_crank", CRANK)
+        angles = np.linspace(-124.9, -0.1, 25)
+        p = R.pose(m, angles)
+        up, down = R.pose(m, angles + self.H), R.pose(m, angles - self.H)
+        k = R._flat(p.P - p.C, np.array(X))
+        k = k / np.linalg.norm(k, axis=1)[:, None]
+        along = ((up.C - down.C) * k).sum(axis=1) / math.radians(2 * self.H)
+        self.assertLess(float(np.abs(p.load - np.abs(self.central(m, angles, "L") / along)).max()), LOAD_WORK_BOUND)
+
+    def test_transmission_at_p_is_the_angle_between_coupler_and_rocker(self):
+        m = r3("bell_crank", CRANK)
+        p = R.pose(m, np.linspace(-125, 0, 49))
+        n = np.array(X)
+        k, link = R._flat(p.P - p.C, n), R._flat(p.P - m.rocker, n)
+        cos = np.abs((k * link).sum(axis=1)) / np.linalg.norm(k, axis=1) / np.linalg.norm(link, axis=1)
+        self.assertLess(float(np.abs(np.degrees(np.arccos(cos)) - p.mu_p).max()), MU_BOUND)
+        self.assertAlmostEqual(R._fit(m, R.Ram(BORE), steps=49).mu_p, 21.743, places=2)
+
+
+# Each bound is the geometric mean of the shipped reading and the least mutant's (lodur:ruling:deterministic-bound-margin).
+# The greatest gap between a closed-form rate and its central difference (h 1e-4 deg), per radian.
+# Shipped 2.44e-10; M2 (the direct arm formula on a linkage, dphi/dtheta dropped) 0.741; separation 3.0e9.
+RATE_BOUND = 1.34e-5
+# Loop closure, the links' lengths and the coupler's far end: shipped 2.2e-16; the rocker and coupler lengths
+# swapped in the circle crossing 0.141; separation 6.4e14.
+LOOP_BOUND = 5.6e-9
+# The direct ram's dL/dtheta against the lever arm by hand: shipped 0 (the same arithmetic by a second route; 1e-16,
+# one rounding, stands for it); the arm taken at the rest eye 0.776; separation 7.8e15.
+LEVER_BOUND = 8.8e-9
+# Pin load against virtual work by central differences: shipped 3.19e-10; X5 (the moment arm taken as the crank's
+# length) 0.857; separation 2.7e9.
+LOAD_WORK_BOUND = 1.65e-5
+# The transmission angle at p against the angle by hand, degrees: shipped 2.0e-13; X14 (mu_p read from the crank's)
+# 11.3; separation 5.7e13.
+MU_BOUND = 1.5e-6
+# How near its dead centre the fixture loop comes (|side|, a fixture guard): reach 1e-6 reads 8.12e-4; the next
+# coarser fixture, reach 1e-5, 2.57e-3; separation 3.2.
+NEAR_BOUND = 1.44e-3
+# The drag link's swing against its travel, degrees: shipped 0.00 (to the 0.01 the test reads); X2 (no unwrap) 65.9;
+# 0.01 stands for the shipped reading; separation 6.6e3.
+SWING_BOUND = 0.81
+# The greatest arm past the dead centre of the edge toggle case: shipped 0.0149; X12's threshold 0.1; separation 6.7.
+TOGGLE_ARM = 0.0386
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class DeepKnee(unittest.TestCase):
+    """The R-3 knee over 0..-125 (probes P1 to P3)."""
+
+    def test_four_bar_fits_and_reproduces_the_probe(self):
+        f = R.fit(r3("four_bar", DEEP), R.Ram(BORE), steps=49)
+        self.assertAlmostEqual(f.swing, 70.537, places=2)
+        self.assertAlmostEqual(f.l_min, 0.7220, places=3)
+        self.assertAlmostEqual(f.l_max, 1.1680, places=3)
+        self.assertAlmostEqual(f.spare, 0.0533, places=3)
+        self.assertAlmostEqual(f.mu_c, 16.50, places=1)
+        greatest = max(abs(row[2]) for row in f.table)
+        # the least and greatest knee arm and the greatest pin load, each under a bound the direct-arm mutant passes
+        self.assertAlmostEqual(f.arm_min, 0.0962, places=3)
+        self.assertLess(f.arm_min, ARM_LEAST)
+        self.assertLess(greatest, ARM_GREATEST)
+        self.assertLess(f.load_max, LOAD)
+
+    def test_load_gate(self):
+        m = r3("four_bar", DEEP)
+        with self.assertRaises(R.RamError) as caught:
+            R.fit(m, R.Ram(BORE, max_load=LOAD_GATE), steps=49)
+        refusal = caught.exception
+        self.assertEqual((refusal.kind, refusal.gate, refusal.pin), ("four_bar", "load", "c"))
+        self.assertIn(f"load at {refusal.angle:g} deg (pin c)", str(refusal))
+        self.assertTrue(R.fit(m, R.Ram(BORE), steps=49).ok)
+
+    def test_the_same_seats_as_a_direct_ram_are_refused(self):
+        # the ram's own seats with no linkage, a on the thigh and the eye on the shin's pin: refused
+        direct = R.Mechanism("direct", O, X, -125, 0, a=yz(DEEP["a"]), b=yz(DEEP["c"]))
+        with self.assertRaises(R.RamError) as caught:
+            R.fit(direct, R.Ram(BORE), steps=49)
+        self.assertEqual(caught.exception.gate, "arm")
+        # and no direct seat of a wide grid behind the knee fits 0..-125 (P1), while the joint library's fits 0..-62
+        ram = R.Ram(BORE)
+        bodies = two(R3_THIGH, R3_SHIN)
+        world = lambda m: (bodies.parts, {}, bodies)
+        wide = {"a": grid((0, -0.40, 0.35), (0, -0.16, 1.3), (1, 5, 10)), "b": grid((0, -0.40, -0.85), (0, -0.14, -0.25), (1, 5, 8))}
+        self.assertFalse(R.search("direct", {"pivot": O, "axis": X, "lo": -125, "hi": 0}, ram, wide, world=world).found)
+        seats = {"a": grid((0, -0.36, 0.45), (0, -0.24, 1.05), (1, 3, 6)), "b": grid((0, -0.34, -0.85), (0, -0.2, -0.35), (1, 3, 6))}
+        found = R.search("direct", {"pivot": O, "axis": X, "lo": -62, "hi": 0}, ram, seats, world=world)
+        self.assertTrue(found.found and found.best.clear_min >= 0.0, found.report())
+
+    def test_third_body(self):
+        # the four-bar's ram spans the thigh and the rocker; at -125 the shin has folded into it (P3's mesh check)
+        m, ram = r3("four_bar", DEEP), R.Ram(BORE)
+        bodies, touch = r3_bodies(m, ram)
+        with self.assertRaises(R.RamError) as caught:
+            R.fit(dressed(m, bodies, touch), ram, steps=49, distance=bodies)
+        refusal = caught.exception
+        self.assertEqual((refusal.kind, refusal.gate), ("four_bar", "clash"))
+        self.assertEqual(refusal.fit.clear_at[2], "shin")
+        self.assertIn(refusal.fit.clear_at[1], ("barrel[0]", "rod[0]"))
+        self.assertIn("part 'shin' (child)", str(refusal))
+        self.assertLess(refusal.angle, -100.0)
+        self.assertLess(refusal.fit.pairs[("barrel[0]", "shin")][0], 0.0)
+        # with the shin and the coupler's parts emptied, the thigh and the rocker the ram spans leave it clear
+        for part in ("shin", "coupler plates", "pin c"):
+            bodies.shapes[part] = []
+        self.assertGreaterEqual(float(R.clearance(dressed(m, bodies, touch), ram, np.linspace(-125, 0, 49), bodies).margin.min()), 0.0)
+
+    def test_a_part_in_the_rams_way_on_each_link(self):
+        # a lug on the rocker, then on the coupler, on the rod's axis 0.12 from the eye at -60: refused naming the part
+        # and its body. A zone about the eye lets the rod and the barrel by it only if it reaches the lug and is as
+        # deep as the lug; a zone of another member's changes nothing
+        m, ram = r3("bell_crank", CRANK), R.Ram(BORE)
+        at = R.pose(m, -60.0)
+        on_rod = (at.eye - 0.12 * at.u)[:, None, :]
+        for body in ("rocker", "coupler"):
+            bodies, touch = r3_bodies(m, ram)
+            spot = R._into(m, at, body, on_rod)[0, 0]
+            bodies.parts["lug"], bodies.shapes["lug"] = body, [("capsule", spot - (0.1, 0, 0), spot + (0.1, 0, 0), 0.02)]
+
+            def zones(radius, depth, members=("rod", "barrel")):
+                return {**touch, **{member: touch[member] + [("lug", "d" if member != "coupler" else "p", radius, depth)] for member in members}}
+            for label, given in (("nothing let", touch), ("the coupler's zone", zones(0.4, 0.02, ("coupler",))), ("a zone short of the lug", zones(0.1, 0.02)),
+                                 ("a zone too shallow", zones(0.4, 0.01))):
+                with self.assertRaises(R.RamError) as caught:
+                    R.fit(dressed(m, bodies, given), ram, steps=49, distance=bodies)
+                self.assertEqual((caught.exception.gate, caught.exception.fit.clear_at[2]), ("clash", "lug"), (body, label))
+                self.assertIn(caught.exception.fit.clear_at[1], ("rod[0]", "barrel[0]"))
+                self.assertIn(f"part 'lug' ({body})", str(caught.exception))
+            f = R.fit(dressed(m, bodies, zones(0.4, 0.02)), ram, steps=49, distance=bodies)
+            self.assertIn(("rod[0]", "lug"), f.allowed)
+            self.assertNotIn(("rocker arm", "lug"), f.allowed)
+            self.assertIn(("rocker arm", "lug"), f.pairs)
+
+    def test_bell_crank_clears_every_part_but_near_its_pins(self):
+        # the bell crank stands in front of the knee, its plates at the probe's stack: over 0..-125 the gate meets
+        # every member with every part, on either side, and all are clear: beside its pins by the record's zones
+        ram = R.Ram(BORE)
+        for side in (1.0, -1.0):
+            m = r3("bell_crank", CRANK, side)
+            bodies, touch = r3_bodies(m, ram)
+            m = dressed(m, bodies, touch)
+            f = R.fit(m, ram, steps=49, distance=bodies)
+            self.assertGreaterEqual(f.clear_min, 0.0)
+            self.assertAlmostEqual(f.swing, 105.732, places=2)
+            self.assertAlmostEqual(f.l_min, 0.6593, places=3)
+            self.assertAlmostEqual(f.l_max, 1.0376, places=3)
+            members = {"barrel[0]": "barrel", "rod[0]": "rod", "rocker": "rocker", "coupler": "coupler", "rocker arm": "rocker arm"}
+            zoned = {(label, part) for label, member in members.items() for part in bodies.parts if (member, part) in let(touch)}
+            self.assertEqual(set(f.allowed), zoned)
+            self.assertEqual(len(zoned), 1 + 1 + 5 + 5 + 4)      # the ram its eye's pin; rocker, coupler and arm theirs
+            self.assertEqual(set(f.pairs), {(label, part) for label in members for part in bodies.parts})
+            self.assertEqual(len(f.pairs), 5 * 10)
+            self.assertGreaterEqual(min(v[0] for v in f.pairs.values()), 0.0)
+            self.assertGreaterEqual(float(R.clearance(m, ram, np.linspace(-125, 0, 251), bodies).margin.min()), 0.0)
+            # asked for the fit's own angles, clearance reads what the fit read
+            same = R.clearance(m, ram, f.degrees, bodies)
+            self.assertEqual((same.pairs, same.where, sorted(same.allowed)), (f.pairs, f.clear_at, sorted(f.allowed)))
+            # with nothing let, the gate refuses, and only pairs the record zones: the pins a member rides
+            bare = R._fit(replace(m, touch={}), ram, steps=49, distance=bodies)
+            refused = {pair for pair, reading in bare.pairs.items() if reading[0] < 0.0}
+            self.assertEqual(refused, zoned)
+            self.assertEqual((len(bare.pairs), bare.allowed), (50, []))
+
+    def test_a_zone_ends_at_its_radius(self):
+        # each zone cut to half its radius: the pair is met beyond it like any other, and refused there. Soul's
+        # let_hide: the whole pair was skipped, whatever lay along the member
+        m, ram = r3("bell_crank", CRANK), R.Ram(BORE)
+        bodies, touch = r3_bodies(m, ram)
+        for member, zones in touch.items():
+            for k, (part, pin, radius, depth) in enumerate(zones):
+                short = {**touch, member: zones[:k] + [(part, pin, 0.5 * radius, depth)] + zones[k + 1:]}
+                f = R._fit(dressed(m, bodies, short), ram, steps=49, distance=bodies)
+                label = member + "[0]" if member in ("barrel", "rod") else member
+                self.assertEqual([pair for pair, reading in f.pairs.items() if reading[0] < 0.0], [(label, part)], (member, part))
+        # a rail on the thigh the rocker runs into 0.25 from its pivot, at rest: a zone on the pivot that takes in the
+        # thigh's boss does not take in the rail, however deep it is stated
+        spot = m.rocker + 0.25 * R._flat(m.p - m.rocker, np.array(X)) / m.lr
+        bodies.parts["rail"], bodies.shapes["rail"] = "parent", [("capsule", spot - (0.05, 0, 0), spot + (0.05, 0, 0), 0.02)]
+        for radius, clear in ((0.117, False), (0.26, False), (0.34, True)):       # the rail's 0.02 and what the rocker keeps past 0.25
+            f = R._fit(dressed(m, bodies, {**touch, "rocker": touch["rocker"] + [("rail", "rocker", radius, ram.link_r)]}), ram, steps=49, distance=bodies)
+            self.assertEqual(f.pairs[("rocker", "rail")][0] >= 0.0, clear, radius)
+
+    def test_a_zone_is_no_wider_or_deeper_than_its_member(self):
+        # Soul's absurd zones (radius 1e9, depth 1e9: every member read +1e9 clear inside a block). A radius or a
+        # depth past the member's length is refused by the record's pins alone; a depth past the member's eye on
+        # that pin by the gate and by from_record, which hold the ram
+        m, ram = r3("bell_crank", CRANK), R.Ram(BORE)
+        bodies, _ = r3_bodies(m, ram)
+        self.assertEqual((R._span(m, "rocker"), R._span(m, "coupler")), (m.lr, m.lc))
+        self.assertAlmostEqual(R._span(m, "rocker arm"), 0.24, places=9)
+        self.assertGreaterEqual(R._span(m, "rod"), float(R.pose(m, np.linspace(-125.0, 0.0, 126)).L.max()))
+        self.assertEqual([ram.eye(*of) for of in (("barrel", "a"), ("rod", "a"), ("rod", "d"), ("coupler", "c"))], [ram.e_a, ram.e_a, ram.e_b, ram.link_r])
+        for member, pin in (("barrel", "a"), ("rod", "d"), ("rocker", "p"), ("coupler", "c"), ("rocker arm", "rocker")):
+            span, eye = R._span(m, member), ram.eye(member, pin)
+
+            def zoned(radius, depth):
+                return dressed(m, bodies, {member: [("thigh", pin, radius, depth)]})
+            zoned(span, 0.0)
+            for radius, depth, field in ((1.2 * span, 0.0, "radius"), (1e308, 0.0, "radius"), (1e9, 1e9, "radius"), (0.1, 1.2 * span, "depth"), (0.1, 1e308, "depth")):
+                with self.assertRaises(R.RamError) as caught:
+                    zoned(radius, depth)
+                self.assertEqual((caught.exception.gate, caught.exception.pin), ("record", f"{member} thigh {field}"))
+                self.assertIn(f"{member} is at most {span:.4f} from pin to pin", str(caught.exception))
+            R.clearance(zoned(0.1, eye), ram, [-60.0], bodies)
+            wrote = R.record(zoned(0.1, eye), ram)
+            R.from_record(wrote)
+            wrote["touch"][member][0]["depth"] = 1.2 * eye
+            for read in (lambda: R.clearance(zoned(0.1, 1.2 * eye), ram, [-60.0], bodies), lambda: R.fit(zoned(0.1, 1.2 * eye), ram, steps=49, distance=bodies),
+                         lambda: R.from_record(wrote)):
+                with self.assertRaises(R.RamError) as caught:
+                    read()
+                self.assertEqual((caught.exception.gate, caught.exception.pin), ("record", f"{member} thigh depth"))
+                self.assertIn(f"{member}'s on {pin} is {eye:.4f}", str(caught.exception))
+
+    def test_a_wall_the_axis_crosses_in_a_zone_is_read_whatever_its_thickness(self):
+        # Soul's tunnel: a wall of the thigh across the coupler, midway between two of its samples, inside a zone
+        # about p of depth 0. Every sample stands outside it; the segment between them is what crosses
+        m, ram = r3("bell_crank", CRANK), R.Ram(BORE)
+        at = R.pose(m, -60.0)
+        start = at.P[0] - np.array(X) * ((at.P[0] - at.C[0]) @ np.array(X))
+        count = int(math.ceil(m.lc / ram.spacing())) + 1
+        samples = start + (at.C[0] - start) * np.linspace(0.0, 1.0, count)[:, None]
+        spot = 0.5 * (samples[2] + samples[3])
+        along = (at.C[0] - start) / m.lc
+        k = 1 if abs(along[1]) > abs(along[2]) else 2
+
+        def reading(half, shift=0.0):
+            lo, hi = spot - 0.08, spot + 0.08
+            lo[k], hi[k] = spot[k] - half, spot[k] + half
+            lo[0], hi[0] = X_COUPLER - 0.05 + shift, X_COUPLER + 0.05 + shift
+            bodies = r3_parts(m, ram)
+            bodies.parts["wall"], bodies.shapes["wall"] = "parent", [("box", lo, hi)]
+            self.assertGreater(float(bodies("wall", samples).min()), 0.0)
+            return R.clearance(dressed(m, bodies, {"coupler": [("wall", "p", 0.28, 0.0)]}), ram, [-60.0], bodies).pairs[("coupler", "wall")][0]
+        for half in (0.01, 0.003, 1e-4, 1e-7, 1e-10):
+            self.assertLess(reading(half), 0.0, half)
+        # the same walls beside the axis, 0.02 off along the hinge axis: held outside, and let
+        for half in (0.01, 1e-7):
+            self.assertGreaterEqual(reading(half, 0.07), 0.02)
+        # nearer the axis than the floor of the halving, a part the axis is held outside reads as touched
+        self.assertLess(reading(0.01, 0.05 + 0.2 * ram.spacing() / R.FINE), 0.0)
+        self.assertGreaterEqual(reading(0.01, 0.05 + 1.2 * ram.spacing() / R.FINE), 0.0)
+        # a segment with one end in the zone is proved as well. Sampled 0.3 apart, the sample beyond the zone keeps its
+        # 0.186 from a bead on the axis 0.008 past the last sample in the zone; the bead is read all the same
+        wide = start + (at.C[0] - start) * np.linspace(0.0, 1.0, 3)[:, None]
+        bodies, spot = r3_parts(m, ram), wide[1] + 0.012 * along
+        bodies.parts["bead"], bodies.shapes["bead"] = "parent", [("capsule", spot, spot, 0.004)]
+        self.assertGreater(float(bodies("bead", wide[:2]).min()), 0.0)
+        self.assertGreaterEqual(float(bodies("bead", wide[2:])[0]), near(ram, "coupler", 0.3))
+        got = R.clearance(dressed(m, bodies, {"coupler": [("bead", "p", 0.25, 0.0)]}), ram, [-60.0], bodies, spacing=0.3)
+        self.assertLess(got.pairs[("coupler", "bead")][0], 0.0)
+
+    def test_two_zones_of_one_pair_and_a_sample_at_a_zones_radius(self):
+        # Soul's W1..W3. A pair zoned twice: a sample both reach is let the deeper, in either order, and each zone
+        # still ends at its own radius. A sample exactly at a zone's radius is in it
+        m, ram = r3("bell_crank", CRANK), R.Ram(BORE)
+        bodies, touch = r3_bodies(m, ram)
+        rest = [zone for zone in touch["rocker"] if zone[0] != "rocker plates"]
+
+        def reading(*zones, degrees=np.linspace(-125.0, 0.0, 49)):
+            return R.clearance(dressed(m, bodies, {**touch, "rocker": rest + list(zones)}), ram, degrees, bodies).pairs[("rocker", "rocker plates")][0]
+        deep, beside, far = ("rocker plates", "rocker", 0.6 * m.lr, ram.link_r), ("rocker plates", "rocker", 0.6 * m.lr, 0.0), ("rocker plates", "p", 0.51 * m.lr, ram.link_r)
+        self.assertAlmostEqual(reading(deep, beside, far), 0.0, places=12)
+        self.assertAlmostEqual(reading(beside, deep, far), 0.0, places=12)
+        self.assertAlmostEqual(reading(far, beside, deep), 0.0, places=12)
+        for short in ((beside, beside, far), (deep, beside), (far, deep[:2] + (0.3 * m.lr, ram.link_r))):
+            self.assertLess(reading(*short), -0.9 * ram.link_r, short)
+        at = R.pose(m, [-60.0])
+        end = at.P - np.array(X) * ((at.P - m.rocker) @ np.array(X))[:, None]
+        count = int(math.ceil(m.lr / ram.spacing())) + 1
+        pts = m.rocker + (end - m.rocker)[:, None, :] * np.linspace(0.0, 1.0, count)[None, :, None]
+        across = np.linalg.norm(R._flat(pts - m.rocker, np.array(X)), axis=2)[0]
+        edge, beyond = float(across[3]), m.lr - 0.5 * float(across[3] + across[4])
+        self.assertAlmostEqual(reading(("rocker plates", "rocker", edge, ram.link_r), ("rocker plates", "p", beyond, ram.link_r), degrees=[-60.0]), 0.0, places=12)
+        self.assertLess(reading(("rocker plates", "rocker", float(np.nextafter(edge, 0.0)), ram.link_r), ("rocker plates", "p", beyond, ram.link_r), degrees=[-60.0]), -0.9 * ram.link_r)
+
+    def test_a_pin_stood_inside_what_it_stands_beside_is_refused(self):
+        # Soul's moved-x probes: the rocker's x moved from its plate's place (0.3675) into the bracket's 0.13..0.35,
+        # the coupler's (0.3275) into the horn's 0.18..0.31. The zones are the shipped ones and take in the whole of
+        # each boss; the member's axis is inside the boss by its radius (0.055, 0.05), and a zone of depth 0 keeps it out
+        ram = R.Ram(BORE)
+        bodies, touch = r3_bodies(r3("bell_crank", CRANK), ram)
+        for moved, member, part, depth, pin in (("rocker", "rocker", "bracket", 0.055, "rocker"), ("c", "coupler", "horn", 0.05, "c")):
+            pins = {name: yz(CRANK[name], {"rocker": X_ROCKER, "c": X_COUPLER}.get(name, 0.0)) for name in CRANK}
+            pins[moved] = yz(CRANK[moved], 0.25)
+            m = R.Mechanism("bell_crank", O, X, -125.0, 0.0, **pins, parts=bodies.parts, touch=touch)
+            with self.assertRaises(R.RamError) as caught:
+                R.fit(m, ram, steps=49, distance=bodies)
+            refusal = caught.exception
+            self.assertEqual((refusal.gate, refusal.pin), ("clash", pin))
+            self.assertEqual(refusal.fit.clear_at[1:3], (member, part))
+            self.assertAlmostEqual(refusal.fit.pairs[(member, part)][0], -depth, places=9)
+            # stated as deep as the boss, the zone is refused: a bar's eye is link_r, and no zone lets its axis deeper
+            deep = {**touch, member: [(part, pin, zone[2], depth) if zone[0] == part else zone for zone in touch[member]]}
+            with self.assertRaises(R.RamError) as caught:
+                R._fit(replace(m, touch=deep), ram, steps=49, distance=bodies)
+            self.assertEqual((caught.exception.gate, caught.exception.pin), ("record", f"{member} {part} depth"))
+
+    def test_a_member_stands_still_in_its_own_bodys_frame(self):
+        # what the oracle is asked: the coupler's samples in the coupler's frame, the rocker's and the arm's in the
+        # rocker's, the coupler's end at c in the child's and the rod's eye in the rocker's are the rest pose's at
+        # every angle
+        ram = R.Ram(BORE)
+        for kind, pins in (("four_bar", DEEP), ("bell_crank", CRANK)):
+            m = r3(kind, pins)
+            bodies, asked = r3_parts(m, ram), []
+
+            def spy(part, pts):
+                asked.append((part, np.array(pts)))
+                return bodies(part, pts)
+            angles = np.linspace(-125, 0, 26)
+            R.clearance(dressed(m, bodies), ram, angles, spy)
+            labels = [label for _, label, *_ in R._members(m, ram, R.barrel_length(m, ram), R.pose(m, angles))]
+            seen = {(labels[k // len(bodies.parts)], part): pts.reshape(len(angles), -1, 3) for k, (part, pts) in enumerate(asked)}
+            still = [seen[("coupler", "coupler plates")], seen[("rocker", "rocker plates")], seen[("coupler", "shin")][:, -1:], seen[("rod[0]", "pin p")][:, -1:]]
+            if kind == "bell_crank":
+                still.append(seen[("rocker arm", "pin d")])
+            for pts in still:
+                self.assertLess(float(np.abs(pts - pts[-1]).max()), OWN_FRAME, kind)
+            self.assertLess(float(np.abs(seen[("coupler", "coupler plates")][-1, 0] - (X_COUPLER, m.p[1], m.p[2])).max()), OWN_FRAME)
+
+
+# The R-3 four-bar's readings over 0..-125 at 49 steps, each bound the geometric mean of the shipped reading and
+# M2's (the direct arm formula on a linkage).
+ARM_LEAST = 0.205         # least knee arm: shipped 0.0962, M2 0.4367, separation 4.5
+ARM_GREATEST = 0.485      # greatest knee arm: shipped 0.2648, M2 0.8888, separation 3.4
+LOAD = 3.95               # greatest coupler pin load per unit ram force: shipped 1.609, M2 9.722, separation 6.0
+LOAD_GATE = 1.34          # a max_load the shipped four-bar's 1.609 exceeds by 1.2: with the gate off (M8) it fits
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class OracleRule(unittest.TestCase):
+    def setUp(self):
+        self.m = R.Mechanism("direct", O, X, -30, 0, a=(0, -0.3, 1.0), b=(0, -0.3, -1.0))
+        self.ram = R.Ram(0.05)
+        self.barrel = R._fit(self.m, self.ram).barrel
+
+    def ball(self, at, r, cap=None):
+        return two(parent=[("capsule", at, at, r)], cap=cap)
+
+    def test_need_is_radius_gap_and_half_the_spacing(self):
+        # a ball beside a sample of the barrel at rest, its surface at the need less or more a micron
+        ram, spacing = self.ram, 0.05
+        p = R.pose(self.m, 0.0)
+        members = {label: (start, end, radius) for _, label, start, end, radius, _ in R._members(self.m, ram, self.barrel, p)}
+        start, end, radius = members["barrel[0]"]
+        count = int(math.ceil(float(np.linalg.norm(end - start)) / spacing)) + 1
+        sample = (start + (end - start) * (3 / (count - 1)))[0]
+        need = radius + ram.gap + spacing / 2
+        for slip, clear in ((-1e-6, False), (1e-6, True)):
+            centre = sample + np.array((0.0, -(need + slip + 0.2), 0.0))
+            ball = self.ball(centre, 0.2)
+            c = R.clearance(dressed(self.m, ball), ram, 0.0, ball, spacing)
+            self.assertEqual(bool(c.margin[0] >= 0.0), clear, (slip, c.margin))
+            self.assertAlmostEqual(float(c.margin[0]), slip, places=9)
+            self.assertEqual(c.where, (0.0, "barrel[0]", "parent", "a"))      # sample 3 of the barrel: nearer the base
+        self.assertAlmostEqual(ram.reach(spacing), need, places=15)
+
+    def test_a_zone_is_the_only_allowance(self):
+        # a clevis on the base pin and one on the eye, each a part (a ball of 0.03): with nothing let they refuse the
+        # ram at its own pins. A zone about the pin lets the member by: of the ball's radius plus what the member
+        # keeps, and for the rod, whose last sample is the pin's centre, as deep as the ball
+        ram, m = self.ram, self.m
+        seats = two(a=("parent", [("capsule", m.a, m.a, 0.03)]), b=("child", [("capsule", m.b, m.b, 0.03)]))
+        bare = R.clearance(dressed(m, seats), ram, 0.0, seats)
+        self.assertAlmostEqual(bare.pairs[("barrel[0]", "a")][0], ram.e_a - 0.03 - near(ram, "barrel"), places=12)     # the barrel starts e_a from a
+        self.assertAlmostEqual(bare.pairs[("rod[0]", "b")][0], -0.03 - near(ram, "rod"), places=12)
+        self.assertEqual(bare.where, (0.0, "rod[0]", "b", "b"))        # the least, and the pin at the rod's far end
+        self.assertEqual(bare.allowed, [])
+        zones = {"barrel": [("a", "a", 0.03 + near(ram, "barrel"), 0.0)], "rod": [("b", "b", 0.03 + near(ram, "rod"), 0.03)]}
+        let_ = R.clearance(dressed(m, seats, zones), ram, 0.0, seats)
+        self.assertGreaterEqual(float(let_.margin[0]), 0.0)
+        self.assertEqual(sorted(let_.allowed), [("barrel[0]", "a"), ("rod[0]", "b")])
+        self.assertEqual(len(let_.pairs), 2 * 4)
+        self.assertAlmostEqual(let_.pairs[("rod[0]", "b")][0], 0.0, places=12)      # at the pin's centre: the ball's depth, and the zone's
+        # a micron shallower and the rod is a micron inside; a zone that stops short of what the member keeps is refused
+        # beyond it; the other member's zone, or a zone about the member's other pin, lets nothing
+        shallow = R.clearance(dressed(m, seats, {**zones, "rod": [("b", "b", 0.03 + near(ram, "rod"), 0.03 - 1e-6)]}), ram, 0.0, seats)
+        self.assertAlmostEqual(shallow.pairs[("rod[0]", "b")][0], -1e-6, places=12)
+        self.assertEqual(shallow.where, (0.0, "rod[0]", "b", "b"))
+        short = R.clearance(dressed(m, seats, {**zones, "rod": [("b", "b", 0.02, 0.03)]}), ram, 0.0, seats, spacing=0.01)
+        rod = float(np.linalg.norm(m.b - m.a)) - ram.back - self.barrel
+        step = rod / math.ceil(rod / 0.01)
+        first = step * (math.floor(0.02 / step) + 1)        # the first sample past the zone, from the eye
+        self.assertAlmostEqual(short.pairs[("rod[0]", "b")][0], first - 0.03 - near(ram, "rod", 0.01), places=12)
+        self.assertLess(first, 0.03)
+        # a zone names its part whole: a lug at the eye named for the pin's part is no part of the zone (S20)
+        lugged = two(a=seats.shapes["a"] and ("parent", seats.shapes["a"]), b=("child", seats.shapes["b"]), **{"b.lug": ("child", seats.shapes["b"])})
+        got = R.clearance(dressed(m, lugged, zones), ram, 0.0, lugged)
+        self.assertEqual({pair: round(reading[0], 9) for pair, reading in got.pairs.items() if reading[0] < 0.0}, {("rod[0]", "b.lug"): round(-0.03 - near(ram, "rod"), 9)})
+        for crossed in ({"barrel": [("b", "b", 0.2, 0.03)], "rod": [("a", "a", 0.2, 0.03)]}, {"barrel": [("a", "b", 0.2, 0.03)], "rod": [("b", "a", 0.2, 0.03)]}):
+            self.assertLess(float(R.clearance(dressed(m, seats, crossed), ram, 0.0, seats).margin[0]), 0.0)
+
+    def test_every_body_owns_a_part(self):
+        ball = Bodies({"ball": ("parent", [("capsule", (0, 0, 0), (0, 0, 0), 0.1)])})
+        with self.assertRaises(R.RamError) as caught:
+            R.fit(dressed(self.m, ball), self.ram, distance=ball)
+        self.assertEqual(caught.exception.gate, "record")
+        self.assertIn("no part turns with body child", str(caught.exception))
+
+    def test_inside_a_part_is_negative_however_deep(self):
+        # a ram down the core of a thick box (Soul's buried ram): every sample is deeper inside than the oracle's
+        # cap, and reads its depth, negative; the cap changes nothing inside
+        m = R.Mechanism("direct", O, X, -10, 0, a=(0, 0.0, 1.1), b=(0, 0.0, -0.5))
+        ram = R.Ram(BORE)
+        core = [("box", (-0.13, -0.14, 0.3), (0.13, 0.14, 1.15))]
+        self.assertGreater(0.13, ram.reach())
+        for cap in (None, ram.reach()):
+            thigh = two(core, cap=cap)
+            self.assertAlmostEqual(float(thigh("parent", np.array([(0.0, 0.0, 0.7)]))[0]), -0.13, places=12)
+            self.assertAlmostEqual(float(thigh("parent", np.array([(0.11, 0.0, 0.7)]))[0]), -0.02, places=12)
+            c = R.clearance(dressed(m, thigh), ram, 0.0, thigh)
+            self.assertAlmostEqual(c.pairs[("barrel[0]", "parent")][0], -0.13 - (ram.barrel_r + ram.gap + ram.barrel_r / 2), places=9)
+        # an oracle that answers nan is refused
+        with self.assertRaises(R.RamError) as caught:
+            R.clearance(dressed(m, thigh), ram, 0.0, lambda part, pts: np.full(len(pts), math.nan))
+        self.assertEqual(caught.exception.gate, "oracle")
+
+    def test_a_capped_oracle_gives_the_same_verdicts(self):
+        ram = R.Ram(BORE)
+        asked = []
+        for kind, pins in (("four_bar", DEEP), ("bell_crank", CRANK)):
+            m = r3(kind, pins)
+            angles = np.linspace(-125, 0, 49)
+            bodies, touch = r3_bodies(m, ram)
+            free = R.clearance(dressed(m, bodies, touch), ram, angles, bodies).margin
+            capped = R.clearance(dressed(m, bodies, touch), ram, angles, r3_bodies(m, ram, cap=ram.reach())[0]).margin
+            self.assertEqual((free >= 0.0).tolist(), (capped >= 0.0).tolist(), kind)
+            self.assertTrue(np.array_equal(np.minimum(free, 0.0), np.minimum(capped, 0.0)))      # a cap changes no reading under it
+            asked.append(bool((free < 0.0).any()))
+        self.assertEqual(asked, [True, False])      # one of each verdict was compared
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class SearchBestFirst(unittest.TestCase):
+    HINGE = {"pivot": O, "axis": X, "lo": -60, "hi": 0}
+
+    def test_the_best_arm_that_clashes_is_passed_over(self):
+        ram = R.Ram(0.05)
+        seats = {"a": [(0, -0.2, 1.0), (0, -0.3, 1.0), (0, -0.4, 1.0)], "b": [(0, -0.3, -1.0)]}
+        free = R.search("direct", self.HINGE, ram, seats)
+        arms = sorted((R._fit(R.Mechanism("direct", O, X, -60, 0, a=a, b=seats["b"][0]), ram).arm_min, a) for a in seats["a"])
+        self.assertEqual(tuple(free.seat["a"]), arms[-1][1])
+        # a ball in the way of the best seat's ram only
+        best = R.Mechanism("direct", O, X, -60, 0, a=arms[-1][1], b=seats["b"][0])
+        mid = R.pose(best, 0.0)
+        away = math.copysign(0.14, arms[-1][1][1] - arms[-2][1][1])
+        centre = mid.base[0] + 0.05 * (mid.eye[0] - mid.base[0]) + np.array((0.0, away, 0.0))
+        block = two(parent=[("capsule", centre, centre, 0.07)])
+        found = R.search("direct", self.HINGE, ram, seats, world=lambda m: (block.parts, {}, block))
+        clear = [a for _, a in arms if R._fit(dressed(R.Mechanism("direct", O, X, -60, 0, a=a, b=seats["b"][0]), block), ram, distance=block).ok]
+        self.assertTrue(clear and arms[-1][1] not in clear, clear)
+        self.assertTrue(found.found)
+        self.assertEqual(tuple(found.seat["a"]), clear[-1])        # the best arm of those that are clear
+        self.assertGreaterEqual(found.best.clear_min, 0.0)
+        self.assertEqual(found.tally, {"clash": 3 - len(clear)})
+        self.assertEqual(found.fits, 3)
+        # the caller's spacing is the winner's gate's (S12): its reading is the fit's at that spacing, not the default's
+        fine = R.search("direct", self.HINGE, ram, seats, world=lambda m: (block.parts, {}, block), spacing=0.01)
+        finely = [a for _, a in arms if R._fit(dressed(R.Mechanism("direct", O, X, -60, 0, a=a, b=seats["b"][0]), block), ram, distance=block, spacing=0.01).ok]
+        self.assertEqual(tuple(fine.seat["a"]), finely[-1])
+        self.assertEqual(fine.best.clear_min, R._fit(dressed(fine.best.m, block), ram, distance=block, spacing=0.01).clear_min)
+        self.assertNotEqual((finely[-1], fine.best.clear_min), (clear[-1], found.best.clear_min))
+
+    def test_the_nearest_miss_counts_the_clash(self):
+        # a bar every seat's ram runs into, deepest for the best arm: the nearest miss is the shallowest clash, not
+        # the first met (S5: the shortfall without the clearance)
+        ram = R.Ram(0.05)
+        seats = {"a": [(0, -0.2, 1.0), (0, -0.3, 1.0), (0, -0.4, 1.0)], "b": [(0, -0.3, -1.0)]}
+        bar = two(parent=[("capsule", (-0.5, -0.7, 0.9), (0.5, -0.7, 0.9), 0.42)])
+        fits = [R._fit(dressed(R.Mechanism("direct", O, X, -60, 0, a=a, b=seats["b"][0]), bar), ram, distance=bar) for a in seats["a"]]
+        self.assertTrue(all(f.why and f.why[0][0] == "clash" for f in fits), [f.report() for f in fits])
+        first = max(range(3), key=lambda k: fits[k].arm_min)
+        nearest = max(range(3), key=lambda k: fits[k].clear_min)
+        self.assertNotEqual(first, nearest)
+        missed = R.search("direct", self.HINGE, ram, seats, world=lambda m: (bar.parts, {}, bar))
+        self.assertFalse(missed.found)
+        self.assertEqual(missed.tally, {"clash": 3})
+        self.assertEqual(tuple(missed.seat["a"]), seats["a"][nearest])
+        self.assertEqual(missed.best.clear_min, fits[nearest].clear_min)
+
+    def test_what_a_world_returns_is_read_as_a_record(self):
+        ram = R.Ram(0.05)
+        seats = {"a": [(0, -0.3, 1.0)], "b": [(0, -0.3, -1.0)]}
+        ball = two(parent=[("capsule", (0, 0.5, 0), (0, 0.5, 0), 0.05)])
+        for made, gate, said in (((ball.parts, ball), "search", "world(m) returns (parts, touch, distance), got tuple"), (None, "search", "got NoneType"),
+                                 ((ball.parts, {}, None), "search", "world(m) returns"), ((ball.parts, {"rod": ["parent"]}, ball), "record", "zone is (part, pin, radius, depth)"),
+                                 ((ball.parts, {"rod": [("parent", "c", 1.0, 0.0)]}, ball), "record", "a pin it rides (a, b)"),
+                                 ((ball.parts, {"rod": [("thigh", "b", 1.0, 0.0)]}, ball), "record", "no part of the record"),
+                                 ((ball.parts, {"rod": [("parent", "b", 1e308, 0.0)]}, ball), "record", "rod is at most"),
+                                 ((ball.parts, {"rod": [("parent", "b", 0.5, 1e308)]}, ball), "record", "rod is at most"),
+                                 ((ball.parts, {"rod": [("parent", "b", 1e9, 1e9)]}, ball), "record", "rod is at most"),
+                                 ((ball.parts, {"rod": [("parent", "b", float("inf"), 0.0)]}, ball), "record", "a finite number"),
+                                 ((ball.parts, {"rod": [("parent", "b", 0.5, float("nan"))]}, ball), "record", "a finite number"),
+                                 ((ball.parts, {"rod": [("parent", "b", 0.5, 1.2 * ram.e_b)]}, ball), "record", "rod's on b is 0.0850"),
+                                 (({"ball": "rocker"}, {}, ball), "record", "turns with 'rocker'"), (({"ball": "parent"}, {}, ball), "record", "no part turns with body child")):
+            with self.assertRaises(R.RamError) as caught:
+                R.search("direct", self.HINGE, ram, seats, world=lambda m: made)
+            self.assertEqual(caught.exception.gate, gate, said)
+            self.assertIn(said, str(caught.exception))
+        self.assertTrue(R.search("direct", self.HINGE, ram, seats, world=lambda m: (ball.parts, {}, ball)).found)
+        self.assertTrue(R.search("direct", self.HINGE, ram, seats, world=lambda m: (ball.parts, {"rod": [("parent", "b", 0.5, ram.e_b)]}, ball)).found)
+
+    def test_the_limit_is_refused_naming_the_count(self):
+        seats = {"a": grid((0, -0.5, 0.4), (0, -0.2, 1.2), (1, 3, 5)), "b": grid((0, -0.5, -1.2), (0, -0.2, -0.4), (1, 3, 5))}
+        with self.assertRaises(R.RamError) as caught:
+            R.search("direct", self.HINGE, R.Ram(0.05), seats, limit=224)
+        self.assertIn("225 candidates", str(caught.exception))
+
+    def test_a_linkage_grid(self):
+        # a small grid about the probe's four-bar holds it: the search seats a linkage over 0..-125
+        ram = R.Ram(BORE)
+        hinge = {"pivot": O, "axis": X, "lo": -125, "hi": 0}
+        seats = {"rocker": [yz(DEEP["rocker"])], "c": [yz(DEEP["c"])], "a": [yz(DEEP["a"]), yz((-0.3, 1.0))], "link": (0.4, 0.6, 5)}
+        self.assertEqual(len(R.candidates("four_bar", hinge, seats)), 2 * 5 * 24)
+        found = R.search("four_bar", hinge, ram, seats, steps=49)
+        self.assertTrue(found.found, found.report())
+        self.assertIn("assembly", found.tally)
+        # with the links' plates at the probe's stack the ram still runs across the axis: a four-bar's eye is p, and
+        # both stand at a's place (S18: p left at the rocker's is a record no four-bar reads)
+        stacked = {**seats, "rocker": [yz(DEEP["rocker"], X_ROCKER)], "c": [yz(DEEP["c"], X_COUPLER)]}
+        self.assertTrue(all(seat["p"][0] == seat["a"][0] == 0.0 and np.array_equal(seat["p"], seat["d"]) for seat in R.candidates("four_bar", hinge, stacked)))
+        beside = R.search("four_bar", hinge, ram, stacked, steps=49)
+        self.assertTrue(beside.found and "record" not in beside.tally, beside.report())
+        self.assertEqual((beside.tally, beside.fits, beside.best.arm_min), (found.tally, found.fits, found.best.arm_min))
+        crank = R.candidates("bell_crank", hinge, {**seats, "d": (0.12, 0.24, 3)})
+        self.assertEqual(len(crank), 2 * 5 * 24 * 3 * 12)
+
+    def test_a_candidates_own_links_are_its_bodies(self):
+        # a bell-crank grid about the probe's, each candidate met with the parts its own pins place: its plates,
+        # axle and pins. The winner has met them; a world that leaves a link without a part is refused
+        ram = R.Ram(BORE)
+        hinge = {"pivot": O, "axis": X, "lo": -125, "hi": 0}
+        seats = {"rocker": [yz(CRANK["rocker"], X_ROCKER)], "c": [yz(CRANK["c"], X_COUPLER)], "a": [yz(CRANK["a"])], "link": (0.5, 0.5, 1), "d": (0.2, 0.26, 2)}
+        pins = R.candidates("bell_crank", hinge, seats)
+        self.assertEqual(len(pins), 24 * 2 * 12)
+        self.assertTrue(all(seat["d"][0] == seat["a"][0] and seat["p"][0] == X_ROCKER for seat in pins))     # the ram runs across the axis
+        seen = []
+
+        def world(m):
+            bodies, touch = r3_bodies(m, ram)
+            seen.append(m)
+            return bodies.parts, touch, bodies
+        found = R.search("bell_crank", hinge, ram, seats, world=world, steps=49)
+        self.assertTrue(found.found and found.best.ok, found.report())
+        self.assertEqual(len(seen), found.tally.get("clash", 0) + 1)        # a world for each candidate the gate met
+        self.assertTrue(np.array_equal(seen[-1].p, found.best.m.p) and np.array_equal(seen[-1].d, found.best.m.d))
+        for pair in (("rod[0]", "rocker plates"), ("barrel[0]", "pin p"), ("rocker arm", "coupler plates"), ("coupler", "pin d"), ("rocker", "shin")):
+            self.assertGreaterEqual(found.best.pairs[pair][0], 0.0, pair)
+        bodies, touch = r3_bodies(found.best.m, ram)
+        self.assertTrue(R.fit(dressed(found.best.m, bodies, touch), ram, steps=49, distance=bodies).ok)
+        thigh_and_shin = two(R3_THIGH, R3_SHIN)
+        with self.assertRaises(R.RamError) as caught:
+            R.search("bell_crank", hinge, ram, seats, world=lambda m: (thigh_and_shin.parts, {}, thigh_and_shin), steps=49)
+        self.assertIn("no part turns with body rocker", str(caught.exception))
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class RecordDrives(unittest.TestCase):
+    def test_round_trip_and_drive(self):
+        ram = R.Ram(BORE)
+        crank = r3("bell_crank", CRANK)
+        bodies, touch = r3_bodies(crank, ram)
+        for m in (r3("four_bar", DEEP), dressed(crank, bodies, touch), R.Mechanism("direct", O, X, -62, 0, a=(0.05, -0.3, 0.8), b=(0.05, -0.3, -0.6), offsets=(-0.1, 0.1))):
+            f = R.fit(m, ram, steps=49)
+            data = R.record(m, ram)
+            wire = json.loads(json.dumps(data))
+            self.assertEqual(wire, data)
+            self.assertEqual(sorted(data), ["compliance", "hinge", "kind", "offsets", "parts", "pins", "ram", "schema", "touch", "version"])
+            self.assertEqual((data["schema"], data["version"], data["compliance"]), ("brokkr.ram", 1, None))
+            again, ram2 = R.from_record(wire)
+            self.assertEqual(R.record(again, ram2), data)
+            self.assertEqual((again.parts, again.touch), (m.parts, m.touch))
+            self.assertEqual([sorted(zone) for zones in wire["touch"].values() for zone in zones], [sorted(R.ZONE)] * sum(len(z) for z in m.touch.values()))
+            angles = np.linspace(m.lo, m.hi, 49)
+            self.assertEqual(R.length(again, angles).tolist(), R.length(m, angles).tolist())
+            ext = R.extension(again, ram2, angles)
+            self.assertEqual(ext.tolist(), (R.length(m, angles) - f.closed).tolist())
+            # the extension follows the angle: home plus the overtravel at the short end, travel more at the long
+            self.assertAlmostEqual(float(ext.min()), ram.over, places=12)
+            self.assertAlmostEqual(float(ext.max()), ram.over + f.travel, places=12)
+            self.assertGreater(abs(float(ext[0] - ext[-1])), 0.3)
+            self.assertEqual(R.barrel_length(again, ram2), f.barrel)
+
+    def test_nothing_derived_is_stored(self):
+        # the barrel comes from the pins and the ram: a record whose overtravel is edited drives a rod that keeps
+        # the new overtravel, and a trunnion's tail rides the record
+        m = R.Mechanism("direct", O, X, -62, 0, a=(0.05, -0.3, 0.8), b=(0.05, -0.3, -0.6))
+        data = R.record(m, R.Ram(BORE, tail=0.2))
+        self.assertEqual(data["ram"]["tail"], 0.2)
+        again, ram = R.from_record(data)
+        self.assertEqual((ram.tail, ram.back), (0.2, -0.2))
+        self.assertAlmostEqual(R.barrel_length(again, ram) - R.barrel_length(m, R.Ram(BORE)), 0.2 + R.Ram(BORE).e_a, places=12)
+        data["ram"]["over"] = 2.0 * data["ram"]["over"]
+        again, ram = R.from_record(data)
+        self.assertAlmostEqual(float(R.extension(again, ram, np.linspace(-62, 0, 49)).min()), data["ram"]["over"], places=12)
+
+    def test_a_record_this_version_cannot_read_is_refused_whole(self):
+        data = R.record(R.Mechanism("direct", O, X, -62, 0, a=(0.05, -0.3, 0.8), b=(0.05, -0.3, -0.6)), R.Ram(BORE))
+        settle = {"stiffness": 2.0e6, "damping": 4.0e3, "travel": 0.02}
+        self.assertEqual(tuple(settle), R.COMPLIANCE)
+        ram = dict(data["ram"], stiffness=2.0e6)
+        short = {k: v for k, v in data.items() if k != "touch"}
+        for change, said in (({"version": 2}, "version 2"), ({"version": 2, "compliance": settle}, "version 2"), ({"compliance": settle}, "compliance block"),
+                             ({"schema": "brokkr.kit"}, "brokkr.kit"), ({"settle": settle}, "unknown ['settle']"), ({"ram": ram}, "unknown ['stiffness']"),
+                             ({"hinge": dict(data["hinge"], rate=1.0)}, "unknown ['rate']"),
+                             # a block that is falsy is a block (S23); the version is the integer 1
+                             ({"compliance": {}}, "compliance block"), ({"compliance": 0}, "compliance block"), ({"compliance": False}, "compliance block"),
+                             ({"version": 1.0}, "version 1.0"), ({"version": True}, "version True"), ({"version": "1"}, "version '1'"),
+                             ({"kind": "scissor"}, "kind is one of"),
+                             # a pin this kind has not, or a key that is no pin, is refused by name; so is one missing
+                             ({"pins": dict(data["pins"], q=[0.0, 0.0, 0.0])}, "the pins's keys are not version 1's: unknown ['q']"),
+                             ({"pins": dict(data["pins"], parts={})}, "unknown ['parts']"), ({"pins": {"a": data["pins"]["a"]}}, "missing ['b']"),
+                             ({"pins": [1, 2]}, "(pin pins): an object, got list"), ({"ram": None}, "(pin ram): an object, got NoneType"),
+                             # every number is a finite number, the bore over 0; three of them make a point
+                             ({"ram": dict(data["ram"], bore=None)}, "(pin bore): a finite number, got None"), ({"ram": dict(data["ram"], bore=-1.0)}, "(pin bore): a number greater than 0, got -1.0"),
+                             ({"ram": dict(data["ram"], bore=0)}, "(pin bore)"), ({"ram": dict(data["ram"], min_arm=float("nan"))}, "(pin min_arm): a finite number, got nan"),
+                             ({"ram": dict(data["ram"], gap=float("inf"))}, "(pin gap)"), ({"ram": dict(data["ram"], rod=True)}, "(pin rod): a finite number, got True"),
+                             ({"ram": dict(data["ram"], rod=None)}, "direct ram: record (pin rod): a finite number, got None"),      # a record's ram holds every proportion: none defaults
+                             ({"ram": dict(data["ram"], tail="0.2")}, "(pin tail): a finite number, got '0.2'"),
+                             ({"hinge": dict(data["hinge"], lo="a")}, "(pin lo): a finite number, got 'a'"), ({"hinge": dict(data["hinge"], hi=None)}, "(pin hi)"),
+                             ({"hinge": dict(data["hinge"], pivot=[0.0, 0.0])}, "(pin pivot): three finite numbers"), ({"hinge": dict(data["hinge"], axis="xyz")}, "(pin axis): three finite numbers"),
+                             ({"pins": dict(data["pins"], a=["0", "1", "2"])}, "(pin a): a finite number, got '0'"), ({"pins": dict(data["pins"], b=[0.0, 1.0, float("inf")])}, "(pin b)"),
+                             ({"offsets": "0"}, "(pin offsets)"), ({"offsets": [None]}, "(pin offsets): a finite number"), ({"offsets": []}, "at least one offset"),
+                             ({"parts": ["knee"]}, "(pin parts)"), ({"parts": {"knee": 1}}, "(pin parts)"), ({"touch": []}, "(pin touch)"),
+                             ({"parts": {"knee": "parent"}, "touch": {"rod": ["knee"]}}, "(pin rod zone): an object, got str"),
+                             ({"parts": {"knee": "parent"}, "touch": {"rod": "knee"}}, "rod's zones are a list"),
+                             ({"parts": {"knee": "parent"}, "touch": {"rod": [{"part": "knee", "pin": "b", "radius": 0.1}]}}, "missing ['depth']"),
+                             ({"parts": {"knee": "parent"}, "touch": {"rod": [{"part": "knee", "pin": "b", "radius": 0.1, "depth": 0.0, "whole": True}]}}, "unknown ['whole']"),
+                             ({"parts": {"knee": "parent"}, "touch": {"rod": [{"part": "knee", "pin": "b", "radius": None, "depth": 0.0}]}}, "(pin rod knee radius)")):
+            with self.assertRaises(R.RamError) as caught:
+                R.from_record({**data, **change})
+            self.assertEqual(caught.exception.gate, "record", change)
+            self.assertIn(said, str(caught.exception))
+        with self.assertRaises(R.RamError) as caught:
+            R.from_record([data])
+        self.assertIn("a record is an object, got list", str(caught.exception))
+        zoned = R.from_record({**data, "parts": {"knee": "parent"}, "touch": {"rod": [{"part": "knee", "pin": "b", "radius": 0.1, "depth": 0}]}})[0]
+        self.assertEqual(zoned.touch, {"rod": (("knee", "b", 0.1, 0.0),)})
+        # a ram refuses the same numbers when built by hand
+        for bad in ({"bore": -0.05}, {"bore": 0.0}, {"bore": None}, {"bore": True}, {"bore": 0.05, "gap": float("nan")}, {"bore": 0.05, "tail": float("inf")}, {"bore": 0.05, "rod": "0.02"}):
+            with self.assertRaises(R.RamError) as caught:
+                R.Ram(**bad)
+            self.assertEqual((caught.exception.gate, caught.exception.pin), ("record", list(bad)[-1]))
+        with self.assertRaises(R.RamError) as caught:
+            R.from_record(short)
+        self.assertIn("missing ['touch']", str(caught.exception))
+        self.assertEqual(R.from_record(data)[0].kind, "direct")
+
+    def test_offsets_stand_the_ram_along_the_axis(self):
+        m = R.Mechanism("direct", O, X, -60, 0, a=(0, -0.3, 1.0), b=(0, -0.3, -1.0), offsets=(-0.2, 0.2))
+        ram = R.Ram(0.05)
+        # a ball beside the twin at +0.2 only
+        ball = two(parent=[("capsule", (0.2, -0.45, 0.5), (0.2, -0.45, 0.5), 0.06)])
+        c = R.clearance(dressed(m, ball), ram, 0.0, ball)
+        self.assertLess(float(c.margin[0]), 0.0)
+        self.assertEqual(c.where[1], "barrel[0.2]")
+        self.assertGreaterEqual(c.pairs[("barrel[-0.2]", "parent")][0], 0.0)
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class Refusals(unittest.TestCase):
+    def refused(self, gate, pin=None, **changes):
+        base = {"kind": "four_bar", "pivot": O, "axis": X, "lo": -125, "hi": 0, **{name: yz(DEEP[name]) for name in DEEP}}
+        base.update(changes)
+        with self.assertRaises(R.RamError) as caught:
+            R.Mechanism(**base)
+        self.assertEqual((caught.exception.gate, caught.exception.pin), (gate, pin), str(caught.exception))
+        self.assertIn(str(base["kind"]), str(caught.exception))
+        return caught.exception
+
+    def test_every_record_refusal(self):
+        self.refused("record", kind="scissor")
+        self.refused("record", "axis", axis=(1.0, 0.1, 0.0))
+        self.assertEqual(self.refused("record", lo=0, hi=0).angle, 0.0)          # a range's refusal names its lo
+        self.assertEqual(self.refused("record", lo=-200, hi=200).angle, -200.0)
+        self.refused("record", "a", offsets=())                             # the ram stands along the axis from a
+        self.assertIn("'knee' turns with 'foot'", str(self.refused("record", parts={"knee": "foot"})))
+        self.assertIn("touch names 'piston'", str(self.refused("record", parts={"knee": "parent"}, touch={"piston": [("knee", "d", 0.1, 0.0)]})))
+        self.assertIn("rod may touch 'hip'", str(self.refused("record", parts={"knee": "parent"}, touch={"rod": [("hip", "d", 0.1, 0.0)]})))
+        # a zone is (part, a pin the member rides, radius over 0, depth of 0 or more): a bare part name lets nothing
+        knee = {"parts": {"knee": "parent"}}
+        self.assertIn("zone is (part, pin, radius, depth), got 'knee'", str(self.refused("record", **knee, touch={"rod": ["knee"]})))
+        self.assertIn("zone is (part, pin, radius, depth)", str(self.refused("record", **knee, touch={"rod": [("knee", "d", 0.1)]})))
+        self.assertIn("a pin it rides (a, d), not 'c'", str(self.refused("record", "c", **knee, touch={"rod": [("knee", "c", 0.1, 0.0)]})))
+        self.assertIn("a pin it rides (p, c), not 'rocker'", str(self.refused("record", "rocker", **knee, touch={"coupler": [("knee", "rocker", 0.1, 0.0)]})))
+        self.refused("record", "rod knee radius", **knee, touch={"rod": [("knee", "d", 0.0, 0.0)]})
+        self.refused("record", "rod knee radius", **knee, touch={"rod": [("knee", "d", float("inf"), 0.0)]})
+        self.refused("record", "rod knee radius", **knee, touch={"rod": [("knee", "d", "0.1", 0.0)]})
+        self.refused("record", "rod knee depth", **knee, touch={"rod": [("knee", "d", 0.1, -0.01)]})
+        self.refused("record", "rod knee depth", **knee, touch={"rod": [("knee", "d", 0.1, float("nan"))]})
+        self.refused("record", "a", a=(0, 1))
+        self.refused("record", "c", c=(0, float("nan"), 1))
+        self.refused("record", "b", b=(0, 0, -1))                           # a four-bar has no b
+        self.refused("record", "rocker", rocker=None)
+        self.refused("record", "b", kind="direct", rocker=None, p=None, c=None, d=None)     # a direct ram needs b
+        self.refused("record", "d", d=(0, -0.4, 0.0))                       # a four-bar's eye is p
+        self.refused("record", "d", kind="bell_crank")                      # a bell crank's is not
+        self.refused("assembly", "p", p=yz((0.5 * (DEEP["rocker"][0] + DEEP["c"][0]), 0.5 * (DEEP["rocker"][1] + DEEP["c"][1]))),
+                     d=yz((0.5 * (DEEP["rocker"][0] + DEEP["c"][0]), 0.5 * (DEEP["rocker"][1] + DEEP["c"][1]))))
+
+    def test_a_bell_cranks_eye_stands_off_its_pin(self):
+        near = dict(CRANK, d=(CRANK["p"][0] + 2 * BORE - 1e-6, CRANK["p"][1]))
+        with self.assertRaises(R.RamError) as caught:
+            R.fit(r3("bell_crank", near), R.Ram(BORE))
+        self.assertEqual((caught.exception.gate, caught.exception.pin), ("pins", "d"))
+
+    def test_arm_refused(self):
+        m = R.Mechanism("direct", O, X, -30, 0, a=(0, -0.05, 1.0), b=(0, -0.05, -1.0))
+        with self.assertRaises(R.RamError) as caught:
+            R.fit(m, R.Ram(0.05))
+        self.assertEqual((caught.exception.gate, caught.exception.pin), ("arm", "b"))
+        self.assertIn(f"arm at {caught.exception.angle:g} deg (pin b)", str(caught.exception))
+
+    def test_no_blender(self):
+        source = (SURFACE / "brokkr_kitbash" / "ram.py").read_text(encoding="utf-8")
+        for word in ("bpy", "np.gradient"):
+            self.assertNotIn(word, source)
+        # the mesh oracle asks for mathutils when one is made: nothing above it does, and this file loaded without it
+        self.assertNotIn("mathutils", source.split("\nclass Signed:")[0])
+        self.assertEqual(source.count("\nclass Signed:"), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

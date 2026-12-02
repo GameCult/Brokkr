@@ -777,6 +777,154 @@ field. Nothing in a kit is run as Python. Division by zero, a result that is not
 or `segments` that is not whole are refused when the part is built, naming the expression; so is a shape whose
 vertices overflow.
 
+## Rams and linkages
+
+`brokkr_kitbash/ram.py` owns the motion of a ram across one hinge. It is numpy and the standard library, imports
+nothing from the package, and no action calls it yet: a rig or a runtime loads the file alone. Its input is a
+mechanism record: the hinge (pivot, unit axis, `lo` and `hi` in degrees, positive right-handed about the axis like
+a pin joint's roll), a kind, and pins, each in its own body's rest frame.
+
+| kind | pins | the ram runs |
+| --- | --- | --- |
+| `direct` | `a` on the parent, `b` on the child | `a` to `b` |
+| `four_bar` | `a`; `rocker` (R), the rocker's pivot on the parent; `p` on the rocker; `c` on the child; `d` = `p` | `a` to `p`: the excavator bucket linkage, a coupler from `p` to `c` turning the child |
+| `bell_crank` | the same, `d` elsewhere on the rocker, at least 2 bore from `p` | `a` to `d` |
+
+Everything is a function of the record and the hinge angle: `pose` gives each body's rotation, the ram's base and
+eye, its pin-to-pin length L and dL/dtheta; `length` and `extension` (L less the closed length) are what a rig
+drives a rod from. Nothing stores a rocker angle or an extension. The loop is solved in the plane across the axis:
+`p` lies where the rocker's circle about R meets the coupler's about `c`, on the side of R -> `c` it has at rest,
+so an angle gives the same pose whatever was asked before it. A pin's coordinate along the axis says only where
+its member stands: the rocker bars at R's, the coupler at `c`'s, the ram at `a`'s plus each of `offsets` (twins).
+Rates are closed form: for a linkage dphi/dtheta = (axis x (c - O)) . k / ((axis x (p - R)) . k), k along the
+coupler, and dL/dtheta = (axis x (d - R)) . u x dphi/dtheta, u along the ram.
+
+`fit` runs the gates over the range, in this order. A failed gate is a `RamError` naming the kind, the gate, the
+angle and the pin, with the readings attached; a refusal of the record or of a call (an unknown kind, a range, a
+grid over the limit, a version) names the pin or the field it refuses.
+
+- **assembly**: the rocker and coupler close the loop at every step, and on the way from rest when the range does
+  not hold 0; within 1e-9 of a dead centre is refused, since the branch would change there. Names `c`.
+- **stroke**: the barrel holds the travel, the overtravel at both ends and the gland. Names the angle of the
+  shortest length and the eye's pin.
+- **toggle**, **arm**: dL/dtheta keeps one sign, and |dL/dtheta| (the effective arm: hinge torque per unit ram
+  force) stays at or above `min_arm`. Name the eye's pin.
+- **load** (linkages): the coupler's pin load per unit ram force, |dL/dtheta| over the coupler's moment arm about
+  the hinge, stays at or under `max_load` (3). Names `c`.
+- **clash**: clearance, when a distance oracle is given. Names the member, the part, and the member's nearer pin.
+
+The barrel is derived, never stored: `barrel_length` is the length at the shorter end of the range less the
+overtravel, the base clevis and the eye, and `fit` reads it from its own two end samples.
+
+Transmission angles at `c` and `p` are reported and not gated. Over the R-3 knee's 125 degrees the best least
+transmission angle of 200,000 sampled four-bars was 21.9 degrees, under the 30 to 40 a textbook asks; a gate there
+would have refused every one of them. What a poor angle costs is pin load, and that is the gate.
+
+### Clearance: parts, and zones about a member's pins
+
+The record names the mechanism's `parts`, each a piece of one body (part -> parent, child, rocker or coupler: the
+body whose rest frame it turns with), and `touch`: for each member (`barrel`, `rod`, `rocker`, `coupler`, and a
+bell crank's `rocker arm`), zones `(part, pin, radius, depth)`. Every member meets every part. A zone changes what
+the member's samples keep from one part, and only within `radius` of the axis of `pin`, measured across the hinge
+axis; the pin is one the member rides (the ram `a` and its eye, the rocker its pivot and `p`, the coupler `p` and
+`c`, the arm the pivot and `d`). Inside the zone a sample may come as near the part as `-depth`; beyond it the
+pair is checked like any other. Nothing is exempt by a name, by a length cut from a member's end, or by the
+member's own body: the barrel runs from its back end, the rod to the eye, a bar from pin to pin. Every body of the
+kind owns at least one part, or the gate refuses the record.
+
+A zone's radius is the eye's radius plus a margin: the pin's, collar's or cheek's radius plus what the member
+keeps (radius, gap, half the spacing). Its depth says how the member stands to the part there. 0 is beside it: a
+plate stacked on the pin, the bracket or horn the pin stands in. The member's axis then stays outside the part, so
+a pin whose place along the axis is inside what it claims to stand beside is refused: the gate does not take the
+record's x on trust. The pin's radius is for the pin through the member's eye, half the plate's thickness for the
+member's own plate, which is zoned about both of the member's pins. Two plates stacked on a pin cross like
+scissors; the zone that lets one link by the other's plate reaches as far as the two part, (half width + what a
+link keeps) / sin of the least angle they cross at, and no further than the link is long. Two zones of one pair
+that both reach a sample let it the deeper of the two.
+
+A zone is bounded by its member. Its radius and its depth are finite and no more than the member's length from pin
+to pin: a bar's length between its pins, and for the barrel and the rod the base's and the eye's distances from
+the centre the eye turns about, added. A `Mechanism` refuses a zone past that from its pins alone. Its depth is
+also no more than the member's eye on that pin (`Ram.eye`: `e_a` at the base, `e_b` at the rod's eye, `link_r` on
+a bar), which `from_record` and the gate refuse, so a world's answer is held to it as well. The record holds no
+plate widths, so the radius has no tighter bound than the length.
+
+Between two samples of which either is in a zone the gate does not rely on the spacing. A distance changes by no
+more than the way between two points, so along a segment it is at least (g(a) + g(b) - length) / 2. Where that
+does not show the segment keeps `-depth`, the gate halves it and reads the midpoint, down to spacing / 64. A
+segment still unproved there against a part the axis is held outside (depth 0) is refused: the part is within
+spacing / 128 of the axis, crossed or touched, whatever its thickness. Against a part the axis may enter, the
+samples' readings stand, so a burial is read to spacing / 128. This asks of the oracle that it never reads more
+than the true distance.
+
+What it gives up: inside a zone the gate holds only the member's axis `depth` from the part, not its surface a
+gap from it, so a link may graze the plate it scissors with anywhere within the stated radius. The members are
+round bars; a plate's flat sides are not modelled, which is why stacked plates need a zone at all. The proof
+between samples costs oracle calls: a depth stated with no slack over the burial (a bar's own plates at `link_r`)
+is halved to the floor along the whole zone. And it is along the axis at each checked angle; between two angles
+nothing is proved.
+
+The oracle is `distance(part, points) -> distances`, `points` in the rest frame of the part's body. Each member is
+sampled along its axis at most `spacing` apart (default the barrel's radius) and carried into each body's rest
+frame at each angle; a sample is clear at radius + gap + spacing / 2 or more, which keeps the gap for the surface
+between samples. A distance is signed: negative inside a part, by any depth. The oracle may cap what it returns at
+`Ram.reach(spacing)`, outside a part only; a point inside reads negative however deep it lies. An oracle that
+cannot tell inside from outside raises instead of answering (a nearest-surface query alone reads 0.13 at the
+centre of the R-3 thigh's core, and reads clear when capped); nan is refused. `Fit.pairs` holds the least margin
+and its angle for every pair, `Fit.allowed` the pairs a zone lets near a pin.
+
+`search` seats a mechanism from a grid (ram seats; for linkages rocker pivots, child pins, `p` on a polar grid
+about R, and `d` about R for a bell crank, the eye standing at `a`'s place along the axis), refuses a grid over
+`limit` candidates naming the count, runs every gate but clearance on all of them, then clearance in order of
+least arm; a miss returns the tally by gate and the nearest miss. Clearance takes `world(m) -> (parts, touch,
+distance)`: a linkage's brackets and links are the candidate's own, so each candidate that reaches the gate is met
+with the parts its own pins place. What `world` returns is read as a record's: anything but the three, a part on
+no body of the kind, a zone that is not a part, a pin the member rides, a radius and a depth, or a zone wider or
+deeper than its member is refused.
+`swept` gives the ram's swept surface in any body's frame, for a recess.
+
+### The record
+
+`record` and `from_record` carry a mechanism as JSON: `schema` (`brokkr.ram`), `version` (1), `kind`, `hinge`,
+`pins`, `offsets`, `ram`, `parts`, `touch` (member -> zones, each `{part, pin, radius, depth}`), and `compliance`.
+It holds what is authored; barrel, closed length and link lengths are derived by the reader. `compliance` is
+reserved for a load-path ram's settle (stiffness, damping, travel); version 1 writes it null and solves none. A
+record of another schema or version (the integer 1: 1.0 and true are not it), with a key version 1 does not know or
+without one it does (at the top, in `ram`, `hinge`, `pins` or a zone), with a compliance block, or with a value
+that is not its field's (a finite number, the bore over 0, three numbers for a point), or with a zone wider or
+deeper than its member is refused whole, as a
+`RamError` that names the field: a reader never reads past what it cannot solve. A `Ram` built by hand refuses the
+same numbers.
+
+### Readings on the R-3 knee
+
+Bore 0.042, range 0..-125. The kinematic rows are tests/test_ram.py's. The clearance rows are
+`tests/live/ram_knee.py`'s, Blender 5.3 (`ram_knee.result.json` is the last run): the knee as closed meshes the
+test generates (thigh with its front plate, shin with caps and armour, the bracket that carries R, the horn that
+carries `c`, twin link plates stacked 5 mm apart at x 0.31..0.345 and 0.35..0.385, pins through the knee's width,
+collars at the eye and a base clevis whose foot runs 0.01 into the thigh; 12 parts) and the package's signed BVH
+oracle, `ram.Signed(shells, cap)`: the nearest face for the depth, the crossing parity of three rays, by majority,
+for the side. One ray that runs through an edge or a vertex miscounts and signs a sample inside a plate it stands
+clear of. `tests/fixtures/ram_rays.json` holds the ray count: the rocker plates as the joint library builds them
+and 24 points between the plates, each on the first ray short of an edge or a vertex. One ray signs all 24
+inside; three sign none. Three rays are not a proof: of 146 such points one ray missigned, two rays missigned 16.
+
+| drive | reading |
+| --- | --- |
+| direct, the joint library's seats, 0..-62 | fits (analytic thigh and shin) |
+| direct, 2,000 seat pairs behind the knee | none fits (analytic thigh and shin) |
+| four-bar behind the knee | passes every gate before clearance: rocker swing 70.5, L 0.722..1.168, arm 0.096..0.265, pin load 1.61, transmission 16.5. Refused on the meshes: the barrel and the rod against the shin's body (the barrel 0.122 inside its clearance, 49 steps), a body the ram is not pinned to |
+| bell crank in front of the knee | fits on the meshes, the plates on either side: rocker swing 105.7, L 0.659..1.038, arm 0.091..0.215, pin load 1.13, transmission 13.8. 60 pairs, 20 of them with a zone. Over 251 steps, uncapped, the least margin of a pair with no zone is 0.034 (the rocker and the eye's pin at -125), then 0.039 (the rod and the rocker's pivot pin at -125) and 0.042 (the coupler and the bracket at 0). With `touch` empty the same gate refuses 19 pairs, each one a zoned pair; each stated zone takes in the least zone that lets its pair. A zone cut to half its radius refuses its pair |
+| the same, a link's x moved | the rocker at x 0.25 (inside the bracket's 0.13..0.35) is refused 0.054 inside the bracket; the coupler at 0.25 (inside the horn's 0.23..0.31) 0.020 inside the horn |
+| bell-crank search on the meshes | 13,824 candidates, each world built from the candidate's pins: 78 pass the gates before clearance, 21 of them are refused on their own parts, the 22nd fits (arm 0.090, swing 99.9, pin load 0.73) and holds at 251 steps |
+
+Cost on Starfire, Python 3.13, 100 repetitions paired and interleaved: one candidate's gates before clearance at
+49 steps took 0.79 ms median on the bell crank; its clearance against the analytic parts (50 pairs) took 42 ms
+(5th to 95th percentile 38 to 57) over 97,875 points, of which 23,520 are the samples and the rest the halving in
+zones (the own plates, stated with no slack, to the floor); the samples alone took 11 ms. A search without a world ran 1.6 to 1.8 ms a candidate over 3,456, so `limit`
+(20,000) is 30 to 40 s. On the meshes the bell crank's 60 pairs at 49 steps took 1.95 to 2.12 s capped (two runs), in a
+Python loop of BVH queries with three rays a sample, and the 13,824-candidate search with its 22 worlds 43 s (one run).
+
 ## The actions
 
 | action | fields | what it does |

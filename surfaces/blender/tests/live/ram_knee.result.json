@@ -1,0 +1,504 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "inside-is-negative: a point inside a part reads its depth, negative, capped or not; a cap changes only what is outside",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "three-rays: on a plane 0.0225 off the rocker plates no sample reads inside or nearer, and under a plate each reads the 0.0225",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "three-rays: 4000 random points about a box are signed as the box signs them",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "ray-count: between the jointlib rocker plates, points on the first ray short of an edge or a vertex read outside by the oracle as it is made, inside by one ray",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the base clevis is seated: its foot runs 0.01 into the thigh's core, through the front plate",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "bell-crank-clears-on-meshes (side +1): over 0..-125 at 49 steps every member is clear of every part, 5 x 12 pairs, beside its pins by the record's zones",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "bell-crank-clears-on-meshes (side +1): and at 251 steps with the oracle uncapped",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "zones (side +1): with nothing let the gate refuses, and only pairs the record zones; each stated zone takes in the least that lets its pair",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "bell-crank-clears-on-meshes (side -1): over 0..-125 at 49 steps every member is clear of every part, 5 x 12 pairs, beside its pins by the record's zones",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "bell-crank-clears-on-meshes (side -1): and at 251 steps with the oracle uncapped",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "zones (side -1): with nothing let the gate refuses, and only pairs the record zones; each stated zone takes in the least that lets its pair",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a zone ends at its radius: rocker's about parent.bracket cut to half, that pair alone is refused",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a zone ends at its radius: coupler's about child.horn cut to half, that pair alone is refused",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a zone ends at its radius: rod's about rocker.pin.d cut to half, that pair alone is refused",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a pin stood inside what it stands beside is refused: the rocker at x 0.25, inside the bracket's 0.13..0.35",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a pin stood inside what it stands beside is refused: the coupler at x 0.25, inside the horn's 0.23..0.31",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a pin stood inside what it stands beside is refused: both",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "third-body: the deep four-bar's ram is refused on the shin, which folds into it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "search-holds-candidate-links: a seat grid about the probe's bell crank, each candidate met with the meshes its own pins place, runs to a fit that holds at 251 steps",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the bell crank is drawn at 0, -62.5 and -125",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "readings": {
+  "FLAT": 8.34e-09,
+  "bell crank: least margin of a pair with no zone, 251 steps uncapped": 0.0336,
+  "bell crank: least margin of a zoned pair, 251 steps uncapped": 0.000118,
+  "bell crank: pairs": 60,
+  "bell crank: pairs refused with nothing let": 19,
+  "bell crank: seconds, 49 steps capped": 2.12,
+  "bell crank: zoned pairs": 20,
+  "four bar: barrel inside the shin's clearance": -0.122,
+  "jointlib plates: points one ray signs inside, of 24": 24,
+  "jointlib plates: points the oracle signs inside": 0,
+  "moved x: both": -0.0543,
+  "moved x: the coupler at x 0.25, inside the horn's 0.23..0.31": -0.02,
+  "moved x: the rocker at x 0.25, inside the bracket's 0.13..0.35": -0.0543,
+  "one ray: samples signed inside, of 6912": 0,
+  "search: candidates": 13824,
+  "search: pass the gates before clearance": 78,
+  "search: refused on their own parts": 21,
+  "search: seconds": 43.3,
+  "search: worlds built": 22,
+  "the base clevis's foot inside the thigh": -0.01
+ },
+ "zones": {
+  "barrel[0] | parent.seat": {
+   "stated": [
+    [
+     "a",
+     0.15645000000000003,
+     0.0
+    ]
+   ],
+   "least": [
+    "a",
+    0.1222,
+    0.0
+   ]
+  },
+  "barrel[0] | rocker.pin.d": {
+   "stated": [
+    [
+     "d",
+     0.11105000000000001,
+     0.0
+    ]
+   ],
+   "least": [
+    "d",
+    0.1108,
+    0.0
+   ]
+  },
+  "barrel[0] | rocker.seat": {
+   "stated": [
+    [
+     "d",
+     0.13505,
+     0.0
+    ]
+   ],
+   "least": [
+    "d",
+    0.1263,
+    0.0
+   ]
+  },
+  "coupler | child.horn": {
+   "stated": [
+    [
+     "c",
+     0.11195,
+     0.0
+    ]
+   ],
+   "least": [
+    "c",
+    0.0947,
+    0.0
+   ]
+  },
+  "coupler | coupler.pin.c": {
+   "stated": [
+    [
+     "c",
+     0.08795,
+     0.027
+    ]
+   ],
+   "least": [
+    "c",
+    0.0474,
+    0.0259
+   ]
+  },
+  "coupler | coupler.plate": {
+   "stated": [
+    [
+     "p",
+     0.24152975906703586,
+     0.018500000000000016
+    ],
+    [
+     "c",
+     0.24152975906703586,
+     0.018500000000000016
+    ]
+   ],
+   "least": [
+    "p",
+    0.4736,
+    0.0175
+   ]
+  },
+  "coupler | rocker.pin.p": {
+   "stated": [
+    [
+     "p",
+     0.08795,
+     0.027
+    ]
+   ],
+   "least": [
+    "p",
+    0.0474,
+    0.0259
+   ]
+  },
+  "coupler | rocker.plate": {
+   "stated": [
+    [
+     "p",
+     0.2818973893266964,
+     0.0
+    ]
+   ],
+   "least": [
+    "p",
+    0.2368,
+    0.0
+   ]
+  },
+  "rocker | coupler.plate": {
+   "stated": [
+    [
+     "p",
+     0.26840002998268986,
+     0.0
+    ]
+   ],
+   "least": [
+    "p",
+    0.2366,
+    0.0
+   ]
+  },
+  "rocker | parent.bracket": {
+   "stated": [
+    [
+     "rocker",
+     0.11695,
+     0.0
+    ]
+   ],
+   "least": [
+    "rocker",
+    0.0946,
+    0.0
+   ]
+  },
+  "rocker | rocker.pin.R": {
+   "stated": [
+    [
+     "rocker",
+     0.08995,
+     0.029
+    ]
+   ],
+   "least": [
+    "rocker",
+    0.0473,
+    0.0279
+   ]
+  },
+  "rocker | rocker.pin.p": {
+   "stated": [
+    [
+     "p",
+     0.08795,
+     0.027
+    ]
+   ],
+   "least": [
+    "p",
+    0.0473,
+    0.0259
+   ]
+  },
+  "rocker | rocker.plate": {
+   "stated": [
+    [
+     "rocker",
+     0.2172005150345214,
+     0.018500000000000016
+    ],
+    [
+     "p",
+     0.2172005150345214,
+     0.018500000000000016
+    ]
+   ],
+   "least": [
+    "rocker",
+    0.4259,
+    0.0175
+   ]
+  },
+  "rocker arm | parent.bracket": {
+   "stated": [
+    [
+     "rocker",
+     0.11695,
+     0.0
+    ]
+   ],
+   "least": [
+    "rocker",
+    0.096,
+    0.0
+   ]
+  },
+  "rocker arm | rocker.pin.R": {
+   "stated": [
+    [
+     "rocker",
+     0.08995,
+     0.029
+    ]
+   ],
+   "least": [
+    "rocker",
+    0.048,
+    0.0279
+   ]
+  },
+  "rocker arm | rocker.pin.d": {
+   "stated": [
+    [
+     "d",
+     0.08795,
+     0.027
+    ]
+   ],
+   "least": [
+    "d",
+    0.048,
+    0.0259
+   ]
+  },
+  "rocker arm | rocker.plate": {
+   "stated": [
+    [
+     "rocker",
+     0.12240000000000001,
+     0.018500000000000016
+    ],
+    [
+     "d",
+     0.12240000000000001,
+     0.018500000000000016
+    ]
+   ],
+   "least": [
+    "rocker",
+    0.24,
+    0.0175
+   ]
+  },
+  "rod[0] | rocker.pin.d": {
+   "stated": [
+    [
+     "d",
+     0.07955,
+     0.027
+    ]
+   ],
+   "least": [
+    "d",
+    0.0794,
+    0.0259
+   ]
+  },
+  "rod[0] | rocker.seat": {
+   "stated": [
+    [
+     "d",
+     0.10355,
+     0.0
+    ]
+   ],
+   "least": [
+    "d",
+    0.0938,
+    0.0
+   ]
+  }
+ },
+ "least pairs": [
+  [
+   0.0336,
+   -125.0,
+   "rocker",
+   "rocker.pin.d"
+  ],
+  [
+   0.0393,
+   -125.0,
+   "rod[0]",
+   "rocker.pin.R"
+  ],
+  [
+   0.0417,
+   0.0,
+   "coupler",
+   "parent.bracket"
+  ],
+  [
+   0.0579,
+   0.0,
+   "rocker arm",
+   "coupler.plate"
+  ],
+  [
+   0.0687,
+   0.0,
+   "coupler",
+   "rocker.pin.R"
+  ],
+  [
+   0.0766,
+   0.0,
+   "rocker",
+   "child.horn"
+  ],
+  [
+   0.0766,
+   0.0,
+   "rocker arm",
+   "child.horn"
+  ],
+  [
+   0.0808,
+   -125.0,
+   "coupler",
+   "child.body"
+  ]
+ ],
+ "search": {
+  "report": "78 of 13824 candidates pass the gates before clearance (failed: arm 1406, assembly 4800, clash 21, load 1355, stroke 1160, toggle 7352); best: OK: L 0.664..0.968, barrel 0.513, stroke 0.458 for travel 0.304 (spare +0.137), arm >= 0.090, rocker swing 99.9, pin load <= 0.73, transmission >= 17.3 deg, clear +0.000",
+  "seat": {
+   "a": [
+    0.0,
+    0.45,
+    1.15
+   ],
+   "rocker": [
+    0.3675,
+    0.3171,
+    0.3217
+   ],
+   "p": [
+    0.3675,
+    0.7683,
+    0.5372
+   ],
+   "c": [
+    0.3275,
+    0.3493,
+    0.1486
+   ],
+   "d": [
+    0.0,
+    0.4303,
+    0.4866
+   ]
+  },
+  "tally": {
+   "assembly": 4800,
+   "toggle": 7352,
+   "arm": 1406,
+   "stroke": 1160,
+   "load": 1355,
+   "clash": 21
+  }
+ },
+ "renders": [
+  "F:/aeth-wt/fable-ramcore/scratch/h4/out/live_h4.r3_0.png",
+  "F:/aeth-wt/fable-ramcore/scratch/h4/out/live_h4.r3_62p5.png",
+  "F:/aeth-wt/fable-ramcore/scratch/h4/out/live_h4.r3_125.png"
+ ],
+ "ok": true
+}
