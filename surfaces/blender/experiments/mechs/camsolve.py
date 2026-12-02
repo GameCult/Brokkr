@@ -118,7 +118,7 @@ def _fit(W, P, c0, model, f_fixed=None, near=None, turned=None, pivot=(0.0, 0.0)
         if "square" in extra:
             yaw = math.pi * round(yaw0 / math.pi)
         roll = p.pop(0) if "roll" in extra else 0.0
-        f = f_fixed if f_fixed is not None else math.exp(p.pop(0))
+        f = f_fixed if f_fixed is not None else math.exp(min(p.pop(0), 14.0))   # a view drawn nearly without perspective sends the focal length off; held finite here
         c = [p.pop(0), p.pop(0)] if "centre" in extra else c0
         return {"C": np.array(C), "R": _rotation(yaw, pitch, roll), "f": f, "c": np.array(c, float)}, (p.pop(0) if twist else 0.0)
 
