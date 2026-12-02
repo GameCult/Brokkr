@@ -19,12 +19,12 @@ P = "khaki"
 SK = skeleton.solve("seraph")
 CROSS = 0.36
 CFG = dict(pelvis=dict(span=1.4, ring_r=0.5, top_r=0.55, depth=1.1, height=1.5), hip_h=0.6, links=[(2.2, 0.8, 0.85), (2.4, 0.8, 0.8)], pin_r=0.12, bore=0.11, foot=(1.5, 2.2, 0.8), foot_part="trident",
-           knee="none", ankle="cross", ankle_drive="none", cross_drop=CROSS, elbow="none", waist_h=0.14, twist=-6,
+           knee="none", ankle="cross", ankle_drive="none", cross_drop=CROSS, elbow="none", waist_h=0.14, twist=-12,
            chassis=dict(width=3.0, depth=1.5, height=3.0, top_r=0.24, side_r=0.45, shoulder=0.66),
            arm=dict(pin_r=0.11, yoke=(0.6, 0.6), twist_r=0.3, upper=1.5, elbow=(0.5, 0.5), fore=1.0),
            aims={"L": ((0, 1, 0.05), None, (-0.05, 0.4, -1)), "R": ((0, 1, 0.25), None, (0.1, 1, -0.6))},
            guns={"L": (0.26, 1.5), "R": (0.32, 3.4)})
-M.lay(SK, CFG, hull_top=9.25, depth={"L": (0.55, -0.1), "R": (0.15, -0.25)}, elbow_y={"L": 0.1, "R": 0.45}, splay=0.6)
+M.lay(SK, CFG, hull_top=8.9, depth={"L": (0.55, -0.1), "R": (0.15, -0.25)}, elbow_y={"L": 0.1, "R": 0.45}, cant=True)
 CFG["foot"] = (CFG["foot"][0], CFG["foot"][1], CFG["foot"][2] - CROSS)
 FOOT, LINKS = CFG["foot"], CFG["links"]
 body = M.biped(CFG)
@@ -42,10 +42,9 @@ def put(name, fn, host, to_host, **kw):
 
 
 # --- torso: chest plates, the cockpit in its gorget, the cooling assemblies ----------------------------------------------
-put("Chest", SP.chest, core, T((0, 0.0, CH - 1.05)))
-put("Cockpit", SP.cockpit, core, T((0, 0.05, CH + 0.3)) @ Matrix.Scale(0.82, 4))
-put("Cooling", SP.cooling, core, T((0, -1.0, CH - 1.0)))
 sh_x, sh_z = 0.5 * CFG["chassis"]["width"] + 0.47 * CFG["chassis"]["side_r"] + CFG["arm"]["yoke"][0], CFG["chassis"]["shoulder"] * CH
+put("Chest", SP.chest, core, T((0, 0.0, sh_z + 0.09)))          # one shell, breast to cowl: the head is the chest's own top, the frame's roof stands under its slope
+put("Cooling", SP.cooling, core, T((0, -1.0, sh_z + 0.14)))
 for side, sx in (("L", -1), ("R", 1)):
     put(f"Pauldron{side}", SP.pauldron, core, T((sx * sh_x, 0.0, sh_z)) @ (MIR if sx > 0 else Matrix.Identity(4)))   # the cap's inboard edge stands at the shoulder's pivot
 put("Battery", SP.battery, core, T((sh_x - 0.2, 1.45, sh_z + 0.05)) @ Matrix.Scale(0.7, 4))
@@ -61,7 +60,8 @@ cod.plate(F((0, 0.78, -0.45), (0, 1, -0.2), UP), 1.7, [(0, 0.2), (0.1, 0.32), (0
 cod.plate(F((0, -0.7, -0.3), (0, -1, -0.15), UP), 1.4, [(0, 0.2), (0.1, 0.32), (0.55, 0.42), (0.9, 0.38), (1, 0.26)], bend=1.6)
 cod.finish()
 for side, sx in (("L", -1), ("R", 1)):
-    put(f"Hip{side}", SP.hip, pel, T((sx * (0.5 * CFG["pelvis"]["span"] + 0.5 * CFG["hip_h"]), 0.0, 0.0)) @ (MIR if sx > 0 else Matrix.Identity(4)), length=CFG["hip_h"])   # the drum is the hip's slew ring dressed: 0.6 m of it between a narrow pelvis and the thigh, as the rear view has it
+    along = Matrix(((0, -sx, 0, 0), (0, 0, 1, 0), (-1, 0, 0, 0), (0, 0, 0, 1)))                                          # the drum's own x (inboard) down the hip frame's z, its z up
+    put(f"Hip{side}", SP.hip, pel, legs[side]["hip_frame"] @ T((0, 0, 0.5 * CFG["hip_h"])) @ along, length=CFG["hip_h"])   # the drum is the hip's slew ring dressed: 0.6 m of it between a narrow pelvis and the thigh, as the rear view has it
 
 # --- arms: the upper arm's tiers, a sleeve hinge, the cannon on the right forearm and the emitter on the left -------------
 for side, arm in arms.items():
@@ -87,7 +87,7 @@ for side, leg in legs.items():
     foot = leg["foot"]
     k = (FOOT[2] + CROSS) / 0.8
     put(f"Foot{side}", SP.foot, foot, M.seat(foot, (0, 0, -CROSS), outboard=1, side=sx, scale=k))
-    leg["rams"] = M.recessed_rams(f"Leg{side}", shin, foot, 0.11, 0.2, 0.5, (0.5, 0.0))
+    leg["rams"] = M.recessed_rams(f"Leg{side}", shin, foot, 0.11, 0.2, 0.5, (0.5, 0.0), on=leg["cross"])
 
 lo, _ = M.bounds()
 pel.location.z -= lo.z

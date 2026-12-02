@@ -17,6 +17,8 @@ back(). Two fitters use it:
   arch()  a cap over a joint: a ring per station fore and aft; the outline's upper and outer edge, sampled where the
           caller names its corners, is the cap's section at its middle; the side outline lowers and shortens that
           section toward the cap's two ends
+  band()  two of the operator's flow lines as the half-width of a plate's centre panel at a view height: where the
+          plate's two crease columns stand
 Each returns rings of [x, y, z] for a sheet. The match score (compare.py) judges the result at the same camera.
 
   python fit.py <mech> <plate>    prints the outline's extent in metres and its width at ten heights
@@ -79,6 +81,33 @@ def load(mech, plate):
     ox, oy = o["origin"]
     front = Outline([((x - ox) * scale, (oy - y) * scale) for x, y in o["front"]])
     return front, Outline(o["side"]), o["view"][0], o["view"][1]
+
+
+def band(mech, a, b, plate):
+    """Two flow lines (concepts.json "flow": the operator's strokes on the hero view) as a band on a plate: a function
+    of t, the fraction of the lines' height from their lower end (0) to their upper (1), giving half the distance
+    between the lines there, in metres across the plate (the view's width over the cosine of the plate's azimuth).
+    A plate whose two crease columns stand this far either side of its middle, t taken along the plate's own height
+    in the view, carries the two lines. The hero view is close and wide, so heights are matched by fraction."""
+    spec = json.loads((HERE / "concepts.json").read_text(encoding="utf-8"))[mech]
+    hero = spec["skeleton"]["views"]["hero"]
+    flow, o = spec["flow"], spec["outlines"]["plates"][plate]
+    scale = spec["skeleton"]["height_m"] / (hero["ground"] - hero["top"]) * spec["skeleton"]["unit"] / flow["unit"]
+
+    def x_at(points, y):
+        points = sorted(points, key=lambda p: p[1])
+        y = min(max(y, points[0][1]), points[-1][1])
+        for p, q in zip(points, points[1:]):
+            if p[1] <= y <= q[1]:
+                return p[0] + (y - p[1]) / max(q[1] - p[1], 1e-9) * (q[0] - p[0])
+    pa, pb = flow["lines"][a]["points"], flow["lines"][b]["points"]
+    lo, hi = max(min(p[1] for p in pa), min(p[1] for p in pb)), min(max(p[1] for p in pa), max(p[1] for p in pb))
+    cos = math.cos(math.radians(o["view"][0]))
+
+    def half(t):
+        y = hi + min(max(t, 0.0), 1.0) * (lo - hi)
+        return abs(x_at(pb, y) - x_at(pa, y)) * scale / 2 / cos
+    return half
 
 
 def seen(p, az, el):

@@ -1740,14 +1740,20 @@ def biped(cfg):
     a shin and a levelled foot with rams across knee and ankle, then waist slew, chassis and arms as humanoid().
     cfg: pelvis (saddle params), hip_h, links [(length, width, depth) thigh, shin], leg_aims {side: (thigh dir,
     shin dir)} in the world, pin_r, bore, foot (width, length, drop), foot_part, waist_h, chassis, twist, arm,
-    aims, guns. The right leg's knee is re-solved (brokkr_kitbash.reach) so both soles stand on one plane."""
+    aims, guns; a leg's "hip_frame" is the slew ring's seat in the pelvis's frame, z out along the hip's axis; hip_cant: degrees the hip's axis is canted, its outboard end up, so the leg stands splayed (canted_hip).
+    The right leg's knee is re-solved (brokkr_kitbash.reach) so both soles stand on one plane."""
     sad = place("saddle", "Pelvis", **cfg["pelvis"])
     r, pin, legs = cfg["pelvis"]["ring_r"], cfg["pin_r"], {}
     (l1, w1, d1), (l2, w2, d2) = cfg["links"]
     fw, fl, fd = cfg["foot"]
     for side in ("L", "R"):
         tag, sock = f"Leg{side}", "hip_l" if side == "L" else "hip_r"
-        slew = attach(place("slew_ring", f"{tag}.HipSlew", mat="machine", r=r, height=cfg["hip_h"], bolts=20, teeth=64), "base", sad, sock, 0 if side == "L" else 180)
+        slew = place("slew_ring", f"{tag}.HipSlew", mat="machine", r=r, height=cfg["hip_h"], bolts=20, teeth=64)
+        if cfg.get("hip_cant"):
+            hip_frame = canted_hip(tag, sad, sock, slew, r, cfg["hip_cant"], -1 if side == "L" else 1)
+        else:
+            attach(slew, "base", sad, sock, 0 if side == "L" else 180)
+            hip_frame = frame_at(local_sockets(sad)[sock].translation, (-1 if side == "L" else 1, 0, 0), (0, 0, 1))
         th = attach(place("thigh", f"{tag}.Thigh", length=l1, width=w1, depth=d1, pin_r=pin, ring_r=r), sock, slew, "top")
         aim_roll(th, (0, 0, 1), cfg["leg_aims"][side][0])
         sh = attach(place("link", f"{tag}.Shin", length=l2, width=w2, depth=d2, pin_r=pin), "tongue", th, "clevis")
@@ -1768,11 +1774,30 @@ def biped(cfg):
         rams = hinge_drive(f"{tag}.Knee", th, sh, cfg["bore"], cfg.get("knee", "ram"), sx)
         if cross is None:
             rams += hinge_drive(f"{tag}.Ankle", sh, ft, 0.7 * cfg["bore"], cfg.get("ankle_drive", "ram"), sx)
-        legs[side] = {"slew": slew, "links": [th, sh], "foot": ft, "cross": cross, "sole_z": (ft.matrix_world @ Vector((0, 0, fd))).z, "rams": rams}
+        legs[side] = {"slew": slew, "hip_frame": hip_frame, "links": [th, sh], "foot": ft, "cross": cross, "sole_z": (ft.matrix_world @ Vector((0, 0, fd))).z, "rams": rams}
     ring = cfg["pelvis"]["top_r"]
     waist = attach(place("slew_ring", "Waist", mat="machine", r=ring, height=cfg["waist_h"], bolts=30, teeth=90), "base", sad, "top")
     core = attach(place("chassis", "Core", ring_r=ring, **cfg["chassis"]), "bottom", waist, "top", cfg.get("twist", 0.0))
     return dict(pelvis=sad, legs=legs, waist=waist, core=core, arms=arms_on(core, cfg))
+
+
+def canted_hip(tag, saddle, sock, slew, r, cant, sx):
+    """CANTED HIP: the leg's splay, fixed. The hip's slew ring stands on a wedge collar on the pelvis's side face, its
+    axis tipped `cant` degrees, outboard end up, so the thigh, which hangs square to that axis, leans outboard by
+    the same angle at every pitch. Still one axis a hip: there is no abduction joint, and a stride swings the foot in
+    a plane tilted by the cant. The ring's lower edge stays on the face; the wedge fills what opens above it. The
+    ring is seated loose (the kit's flange sockets face along an axis)."""
+    c, rf = math.radians(cant), 1.3 * r
+    face = local_sockets(saddle)[sock].translation
+    normal = Vector((sx * math.cos(c), 0, math.sin(c)))
+    centre = face + Vector((sx * rf * math.sin(c), 0, 0))
+    frame = frame_at(centre, normal, (0, 0, 1))
+    seat_loose(slew, "base", saddle, frame, 0 if sx < 0 else 180)
+    ring = [frame @ Vector((rf * math.cos(a), rf * math.sin(a), 0)) for a in (math.tau * k / 32 for k in range(32))]
+    wedge = Geo()
+    wedge.hull(ring + [Vector((face.x, p.y, p.z)) for p in ring])
+    wedge.to_object(f"{tag}.HipWedge", "machine", saddle)
+    return frame
 
 
 # --- joint designs: one axis each, each a helper -------------------------------------------------------------------
@@ -2026,14 +2051,16 @@ def joint_points(body):
     return out
 
 
-def lay(sk, cfg, hull_top, depth, elbow_y, splay=1.0):
+def lay(sk, cfg, hull_top, depth, elbow_y, splay=1.0, cant=False):
     """A biped() cfg laid on a solved skeleton (skeleton.solve): link lengths, the feet's drop, the pelvis's span
     and height, the chassis's width, height and shoulder line, the upper arm's length and the leg and upper-arm
     aims are derived; widths, radii and the pose in depth stay the caller's. `hull_top` is the chassis's top in
     metres (the skeleton's height is the figure's, radiators and all). `depth` is {side: (knee, ankle)}: how far
     each stands in front of the hip axis; the links take the left leg's lengths and the right is re-solved by
     biped(). `elbow_y` is {side: the elbow's depth}. The legs have no splay joint, so they stand between the hip's
-    half-span (`splay` 0) and the mean of the hip's, knee's and ankle's (`splay` 1). Returns cfg, changed."""
+    half-span (`splay` 0) and the mean of the hip's, knee's and ankle's (`splay` 1). With `cant` they stand splayed on
+    canted hips instead (canted_hip): the cant is the lean of the line through the skeleton's knee and ankle, and the
+    hip stands where that line meets the hip's height. Returns cfg, changed."""
     J = sk["joints"]
     hip, knee, ankle, sh, el, waist = (Vector(J[k]) for k in ("hip", "knee", "ankle", "shoulder", "elbow", "waist"))
     (_, w1, d1), (_, w2, d2) = cfg["links"]
@@ -2042,6 +2069,12 @@ def lay(sk, cfg, hull_top, depth, elbow_y, splay=1.0):
     cfg["foot"] = (cfg["foot"][0], cfg["foot"][1], ankle.y)
     cfg["leg_aims"] = {side: ((0, k, knee.y - hip.y), (0, a - k, ankle.y - knee.y)) for side, (k, a) in depth.items()}
     leg_x = hip.x + splay * ((hip.x + knee.x + ankle.x) / 3 - hip.x)
+    if cant:
+        lean = (ankle.x - knee.x) / (knee.y - ankle.y)
+        cfg["hip_cant"] = math.degrees(math.atan(lean))
+        leg_x = knee.x - lean * (hip.y - knee.y)
+        k = 1 / math.cos(math.atan(lean))                 # a leaning link is longer for the same drop
+        cfg["links"] = [(length * k, w, d) for length, w, d in cfg["links"]]
     cfg["pelvis"].update(span=2 * (leg_x - cfg["hip_h"] - 0.5 * w1), height=2 * (waist.y - hip.y))
     ch, arm = cfg["chassis"], cfg["arm"]
     ch["height"] = hull_top - waist.y - cfg["waist_h"]
@@ -2130,20 +2163,24 @@ def sleeve_hinge(name, yoke, r, sleeve=(0.6, 0.6), ribs=5, mat="gunmetal"):
     return g.to_object(name, mat, yoke, 40.0)
 
 
-def recessed_rams(tag, shin, foot, bore, x, z_top, heel, lift=None):
+def recessed_rams(tag, shin, foot, bore, x, z_top, heel, lift=None, on=None):
     """RECESSED RAMS, a lower leg: two rams side by side down the back of the shin, each from a lug high on the
     shin's back (z_top along it, `x` either side of the centre plane) to a lug on the foot's heel (`heel`: (back
     of the ankle pin, below it) in the foot's frame), driving the ankle. The armor's cheeks stand further back
     than the rams, which is the recess (the caller's blocks). Lugs are seated loose; the rams are kit rams, closed
-    on the heel lugs. Returns the rams that fitted."""
+    on the heel lugs. `on` is what carries the heel lugs in place of the foot: a cross ankle's spider, whose pitch
+    pin is parallel to the shin's when the leg stands splayed and the foot rolls level under it (`heel` is then in
+    the spider's frame, from its pitch pin). Returns the rams that fitted."""
     d = float(json.loads(shin["kit_params"])["depth"])
+    foot = on or foot
+    fy, fz = (1 if local_dir(foot, (0, 1, 0)).y > 0 else -1), (1 if local_dir(foot, (0, 0, -1)).z > 0 else -1)
     lift = lift or 2.6 * bore
     rams = []
     for k, s in enumerate((-1, 1)):
         la = seat_loose(place("lug", f"{tag}.RamLugA{k}", mat="machine", pin_r=bore / 2, height=lift, width=2.6 * bore), "mount", shin, frame_at((s * x, -0.5 * d, z_top), (0, -1, 0), (0, 0, 1)))
         lb = place("lug", f"{tag}.RamLugB{k}", mat="machine", pin_r=bore / 2, height=lift, width=2.6 * bore)
         for roll in (0.0, 180.0):
-            seat_loose(lb, "mount", foot, frame_at((s * x, -heel[0], heel[1]), (0, -0.35, -1), (0, 1, 0)), roll)
+            seat_loose(lb, "mount", foot, frame_at((s * x, -heel[0] * fy, heel[1] * fz), (0, -0.35 * fy, -fz), (0, fy, 0)), roll)
             if sockets(la)["pivot"].col[2].xyz.dot(sockets(lb)["pivot"].col[2].xyz) > 0:
                 break
         ram = ram_between(f"{tag}.RecessRam{k}", la, lb, bore, body_fraction=0.62)
@@ -2253,7 +2290,8 @@ class Build:
         for mat, geo in self.geos.items():
             if self.to_host is not None:
                 bmesh.ops.transform(geo.bm, matrix=Matrix(self.to_host), verts=geo.bm.verts[:])
-            obj = geo.to_object(f"{self.name}.{mat}", mat, self.host, 22.0 if mat in self.ARMOR else 38.0)
+            tag, mat = mat.split(":")[-1], mat.split(":")[0]           # b["khaki:collar"]: khaki, an object of its own named <part>.collar
+            obj = geo.to_object(f"{self.name}.{tag}", mat, self.host, 22.0 if mat in self.ARMOR else 38.0)
             if mat in self.ARMOR and bevel:
                 mod = obj.modifiers.new("Bevel", "BEVEL")
                 mod.width, mod.segments, mod.limit_method, mod.angle_limit = bevel, 1, "ANGLE", math.radians(18)

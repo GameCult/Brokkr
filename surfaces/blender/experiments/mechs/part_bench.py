@@ -3,11 +3,11 @@ MECH_PARTS: comma-separated names from <MECH_SET>_parts.PARTS (default all); MEC
 Writes MECH_OUT/<mech>/parts/<name>.png, 800 px, for compare.py's components sheet, and for a part in the set's
 MASKS, <name>_mask.png: its scored objects' outline at the same camera, for compare.py's match score.
 MECH_MASK_ONLY: masks only. MECH_FOLDS: mechlib.shells_sound() on each part (folds and open edges stop the bench)."""
-import importlib, math, os, sys, time
+import importlib, json, math, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mechlib as M
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 import bpy
 
 M.setup()
@@ -36,6 +36,10 @@ for name in names:
         M.part_mask(rig, cam, radius, az, el, out / f"{name}_mask.png", (800, 800), lib.MASKS[name], margin=margin, lens=lens)
     if not os.environ.get("MECH_MASK_ONLY"):
         M.shot(rig, cam, radius, az, el, out / f"{name}.png", (800, 800), margin=margin, lens=lens)
+    lines = getattr(lib, "LINES", {}).get(name)
+    if lines:                               # the flow lines the part carries, as built, in this view's pixels
+        drawn = {line: [M.project(cam, {"p": host.matrix_world @ Vector(p)}, (800, 800))["p"] for p in points] for line, points in lines.items()}
+        (out / f"{name}_lines.json").write_text(json.dumps(drawn), encoding="utf-8")
     if os.environ.get("MECH_FOLDS"):
         try:
             M.shells_sound()

@@ -32,7 +32,7 @@ import json, os, sys
 import numpy as np
 import skeleton
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 name, quick = sys.argv[1], len(sys.argv) > 2
 here = Path(__file__).resolve().parent
@@ -250,7 +250,89 @@ def match_sheet(hero):
         sheet_hip.save(dst / f"{name}_hip.png")
 
 
+# --- flow lines: the operator's strokes on the hero view, and the same lines on the build ---------------------------
+
+def resampled(points, n=60):
+    """A polyline at n points evenly spaced along its length."""
+    p = np.asarray(points, float)
+    d = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+    t = np.linspace(0, d[-1], n)
+    return np.stack([np.interp(t, d, p[:, 0]), np.interp(t, d, p[:, 1])], 1)
+
+
+def edge_along(img, points, half):
+    """How far the picture's edges run along a line: of the gradient energy within `half` pixels either side of the
+    line, the share that lies across it (an edge along the line has its gradient across it). 0.5 is texture with no
+    direction; a plate edge or crease that follows the line the whole way is near 1; steps and edges that cross it
+    pull it under 0.5. Returns (share over the whole line, share per tenth of its length)."""
+    g = np.asarray(img.convert("L").filter(ImageFilter.GaussianBlur(max(1.0, half / 5))), float)
+    gy, gx = np.gradient(g)
+    p = resampled(points, max(20, int(np.hypot(*np.diff(np.asarray(points, float), axis=0).T).sum())))
+    tan = np.gradient(p, axis=0)
+    tan /= np.maximum(np.hypot(tan[:, 0], tan[:, 1])[:, None], 1e-9)
+    nor = np.stack([-tan[:, 1], tan[:, 0]], 1)
+    across, total = np.zeros(len(p)), np.zeros(len(p))
+    for off in range(-half, half + 1):
+        q = np.rint(p + nor * off).astype(int)
+        ok = (q[:, 0] >= 0) & (q[:, 0] < g.shape[1]) & (q[:, 1] >= 0) & (q[:, 1] < g.shape[0])
+        x, y = q[ok, 0], q[ok, 1]
+        across[ok] += (gx[y, x] * nor[ok, 0] + gy[y, x] * nor[ok, 1]) ** 2
+        total[ok] += gx[y, x] ** 2 + gy[y, x] ** 2
+    tenths = [float(a.sum() / max(t.sum(), 1e-9)) for a, t in zip(np.array_split(across, 10), np.array_split(total, 10))]
+    return float(across.sum() / max(total.sum(), 1e-9)), tenths
+
+
+def sweep(a, b):
+    """How alike two lines run, each in its own picture: the mean cosine of the angle between their directions at
+    the same fraction of their lengths (1: the same sweep; a straight line against one that zigzags scores low)."""
+    ta, tb = np.gradient(resampled(a), axis=0), np.gradient(resampled(b), axis=0)
+    ta /= np.hypot(ta[:, 0], ta[:, 1])[:, None]
+    tb /= np.hypot(tb[:, 0], tb[:, 1])[:, None]
+    return float(np.abs((ta * tb).sum(1)).mean())
+
+
+def drawn(img, lines, width=5):
+    img = img.convert("RGB")
+    d = ImageDraw.Draw(img)
+    for pts in lines:
+        d.line([tuple(q) for q in resampled(pts, 80)], fill=(255, 30, 20), width=width, joint="curve")
+    return img
+
+
+def chest_head_sheet():
+    """<name>_chest_head.png: the concept's chest and head beside the chest built alone at the matched camera, the
+    operator's two chest lines drawn on the concept and the shell's own crease runs (part_bench's chest_lines.json)
+    on ours; under them the same pair bare. Returns the two lines' scores."""
+    path = src / "parts" / "chest_lines.json"
+    if "flow" not in spec or not path.exists():
+        return {}
+    kf = sheet.width / spec["flow"]["unit"]
+    box = [v * sheet.width / spec["components"]["unit"] for v in spec["components"]["crops"]["chest"]]
+    zoom = 4
+    concept = sheet.crop(tuple(int(v) for v in box)).resize((int(box[2] - box[0]) * zoom, int(box[3] - box[1]) * zoom), Image.LANCZOS)
+    ours = Image.open(src / "parts" / "chest.png").convert("RGB")
+    built = json.loads(path.read_text(encoding="utf-8"))
+    out, c_lines, o_lines = {}, [], []
+    for tag in ("chest_r", "chest_l"):
+        c = [((x * kf - box[0]) * zoom, (y * kf - box[1]) * zoom) for x, y in spec["flow"]["lines"][tag]["points"]]
+        o = built[tag]
+        ec, _ = edge_along(concept, c, max(3, concept.height // 90))
+        eo, tenths = edge_along(ours, o, max(3, ours.height // 90))
+        out[tag] = {"sweep": round(sweep(c, o), 3), "edge_ours": round(eo, 3), "edge_concept": round(ec, 3), "edge_ours_least_tenth": round(min(tenths), 3)}
+        print(f"FLOW {name} {tag} (chest alone): sweep {out[tag]['sweep']:.2f}; edges along the line, ours {eo:.2f} (least tenth {min(tenths):.2f}), concept {ec:.2f}")
+        c_lines.append(c)
+        o_lines.append(o)
+    text = "; ".join(f"{t}: sweep {v['sweep']:.2f}, edge {v['edge_ours']:.2f} (concept {v['edge_concept']:.2f})" for t, v in out.items())
+    top = row([label(fit(drawn(concept, c_lines, 7), 900), "concept: chest and head, the operator's two lines"), label(fit(drawn(ours, o_lines), 900), "ours, the chest shell alone: its crease runs. " + text)], 900)
+    bottom = row([label(fit(concept, 900), "concept"), label(fit(ours, 900), "ours")], 900)
+    stack([top, bottom]).save(dst / f"{name}_chest_head.png")
+    return out
+
+
 H = 1100
+if os.environ.get("MECH_CHEST_ONLY"):
+    chest_head_sheet()
+    sys.exit(0)
 if os.environ.get("MECH_MATCH_ONLY"):    # the scores of what part_bench has rendered, without a build of the whole mech
     match_sheet(None)
     sys.exit(0)
