@@ -88,8 +88,8 @@ from . import core, route
 
 KIT, PART, PARAMS = "kit_kit", "kit_part", "kit_params"
 SOCKET, PARENT_SOCKET, ROLL = "kit_socket", "kit_parent_socket", "kit_roll"
-FROZEN = "kit_frozen"  # on a frozen object: an ID pointer to its live mesh; its presence is the frozen state, freeze sets it and thaw deletes it
-KEPT = "kit_kept"  # on a live mesh a frozen object holds: freeze gave it the fake user that keeps it through a purge, and the last thaw takes it back
+FROZEN = "kit_frozen"  # on a frozen object: an ID pointer to its live mesh; its presence is the frozen state. hold writes it and nothing else does
+KEPT = "kit_kept"  # on a live mesh a frozen object holds: an ID pointer to that object's frozen mesh, beside the fake user that keeps the live mesh through a purge. hold writes both
 CLOSE, CLOSE_TO, CLOSE_TO_SOCKET = "kit_close_socket", "kit_close_to", "kit_close_to_socket"
 HELD = 1e-5  # a connection or a closure holds when its residual is at most this (as RIGID)
 BEVEL = "Kit Bevel"
@@ -376,9 +376,59 @@ def shown(obj) -> list:
 
 def live(obj, doing: str) -> None:
     """Refuses a frozen object: its mesh is its frozen evaluation and its modifiers are off, so a write would land on
-    a mesh thaw discards, or under a stack nothing evaluates."""
+    a mesh thaw discards, or under a stack nothing evaluates. A dirty one is named dirty, as its report names it."""
     if FROZEN in obj:
-        raise Refused(f"{obj.name!r} is frozen, and {doing} it needs its live mesh and modifiers: thaw it first; nothing changed.")
+        dirty = shown(obj)
+        raise Refused(f"{obj.name!r} is frozen" + (f" and dirty ({', '.join(dirty)} shown again)" if dirty else "")
+                      + f", and {doing} it needs its live mesh and modifiers: thaw it first; nothing changed.")
+
+
+def hold(obj=None, frozen=None) -> None:
+    """The one writer of the frozen state: kit_frozen on an object, and kit_kept and the fake user on a live mesh.
+    Given an object and its frozen mesh, the object takes that mesh and its kit_frozen takes the live one; given an
+    object alone, its live mesh comes back from kit_frozen, which goes. Then, given one or not, every live mesh is
+    settled against the objects there are. One that a frozen object holds has a fake user and kit_kept, a pointer to
+    that object's frozen mesh. One that no kit_frozen points at loses both and is Blender's to purge, unless an object
+    still carries the frozen mesh its kit_kept names: that object's kit_frozen was lost by hand, and thaw names the
+    mesh. So a deleted frozen object releases its live mesh, by an action or by hand, and a hand edit of either
+    property is put right or reported. The fake user is this function's alone: one she gave a live mesh herself goes
+    when the mesh is released. Writes only what differs, so settled() may call it after every depsgraph update."""
+    if obj is not None:
+        hold()  # what a hand edit left is settled against the holders as they were, before this write changes them
+        if frozen is None:
+            obj.data = obj[FROZEN]
+            del obj[FROZEN]
+        else:
+            obj[FROZEN], obj.data = obj.data, frozen
+    carried, holders = set(), {}
+    for other in bpy.data.objects:
+        if other.type == "MESH":
+            carried.add(other.data.as_pointer())
+            held = other.get(FROZEN)
+            if isinstance(held, bpy.types.Mesh):
+                holders.setdefault(held.as_pointer(), []).append(other.data)
+    for held in bpy.data.meshes:
+        carrying, kept = holders.get(held.as_pointer()), held.get(KEPT)
+        if carrying:
+            if not (isinstance(kept, bpy.types.Mesh) and kept in carrying):
+                held[KEPT] = carrying[0]
+            if not held.use_fake_user:
+                held.use_fake_user = True
+        elif KEPT in held and not (isinstance(kept, bpy.types.Mesh) and kept.as_pointer() in carried):
+            del held[KEPT]
+            held.use_fake_user = False
+
+
+@bpy.app.handlers.persistent
+def settled(*_) -> None:
+    """After a depsgraph update and before a save: hold() with no object. A frozen object deleted by any means, the
+    bridge's deleteObject or a key press, is seen here."""
+    hold()
+
+
+def kept_for(obj) -> list:
+    """The live meshes whose kit_kept names the mesh this object carries, by name."""
+    return sorted(mesh.name for mesh in bpy.data.meshes if isinstance(mesh.get(KEPT), bpy.types.Mesh) and mesh[KEPT] == obj.data)
 
 
 def own_mesh(obj, doing: str) -> None:
@@ -932,10 +982,7 @@ class BROKKR_KITBASH_OT_freeze(PolishOperator):
         if (index < 0).any():  # faces from a cutter's empty slot: slot 0, as faces from a cutter with no material
             frozen.polygons.foreach_set("material_index", np.maximum(index, 0))
         frozen.name = f"{obj.name} frozen"
-        if not obj.data.use_fake_user:  # the pointer below is a user too, but a property can be overwritten: the mesh outlives that
-            obj.data.use_fake_user = obj.data[KEPT] = True
-        obj[FROZEN] = obj.data
-        obj.data = frozen
+        hold(obj, frozen)
         for modifier in obj.modifiers:
             modifier.show_viewport = modifier.show_render = False
         report.update(frozen=True, faces=len(obj[FROZEN].polygons), evaluated=measured(frozen), modifiers=[modifier.name for modifier in obj.modifiers])
@@ -953,21 +1000,19 @@ class BROKKR_KITBASH_OT_thaw(PolishOperator):
     @kit_work
     def work(self, context):
         obj = mesh_object(self.object_name)
-        if FROZEN not in obj:
-            raise Refused(f"{obj.name!r} is not frozen; nothing changed.")
-        held, frozen = obj[FROZEN], obj.data
+        held, frozen = obj.get(FROZEN), obj.data
         if not isinstance(held, bpy.types.Mesh):
-            kept = sorted(mesh.name for mesh in bpy.data.meshes if KEPT in mesh and not any(other.get(FROZEN) == mesh for other in bpy.data.objects))
-            raise Refused(f"{obj.name!r} is frozen and the live mesh its {FROZEN} held is gone: there is nothing to thaw to"
-                          + (f". Live meshes freeze kept that no frozen object holds: {', '.join(kept)}" if kept else "") + "; nothing changed.")
-        obj.data = held
-        del obj[FROZEN]
-        if KEPT in held and not any(other.get(FROZEN) == held for other in bpy.data.objects):
-            del held[KEPT]
-            held.use_fake_user = False
+            kept = kept_for(obj)
+            if FROZEN not in obj and not kept:
+                raise Refused(f"{obj.name!r} is not frozen; nothing changed.")
+            raise Refused(f"{obj.name!r} carries a frozen mesh and its {FROZEN} " + ("is gone" if FROZEN not in obj else "no longer points at a mesh")
+                          + (f": freeze kept its live mesh {', '.join(repr(name) for name in kept)}. Point {FROZEN} back at it by hand "
+                             f"(object[{FROZEN!r}] = bpy.data.meshes[{kept[0]!r}]) and thaw" if kept else
+                             ", and no kept live mesh names the mesh it carries: there is nothing to thaw to") + "; nothing changed.")
+        hold(obj)
         for modifier in obj.modifiers:
             modifier.show_viewport = modifier.show_render = True
-        if frozen.users == 0:
+        if not bpy.data.user_map(subset=[frozen])[frozen]:  # users is no test: a glTF export that applied modifiers leaves the count one high
             bpy.data.meshes.remove(frozen)
         return {"object": obj.name, "frozen": False, "modifiers": [modifier.name for modifier in obj.modifiers], "faces": len(held.polygons)}
 
@@ -1910,13 +1955,20 @@ classes = (BROKKR_KITBASH_OT_place_part, BROKKR_KITBASH_OT_set_params, BROKKR_KI
            BROKKR_KITBASH_OT_shell, BROKKR_KITBASH_OT_hose)
 
 
+SETTLED_ON = (bpy.app.handlers.depsgraph_update_post, bpy.app.handlers.save_pre)
+
+
 def register():
     if MISSING is not None or not hasattr(bpy.types.WindowManager, RESULT):
         raise RuntimeError(f"brokkr_kitbash needs brokkr_mesh_polish enabled first ({MISSING or 'its result property is not registered'}).")
     for cls in classes:
         bpy.utils.register_class(cls)
+    for handlers in SETTLED_ON:
+        handlers.append(settled)
 
 
 def unregister():
+    for handlers in SETTLED_ON:
+        handlers.remove(settled)
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

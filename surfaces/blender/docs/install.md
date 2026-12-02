@@ -186,6 +186,8 @@ Behaviour the table does not say, per action:
 - `importGltf`: `filepath`, `.gltf` or `.glb`, relative to the add-on preference
   `Import Directory` (absolute paths, `..` and symlinks that resolve outside it are
   refused). Empty `Import Directory` disables the action. Needs Blender's glTF add-on.
+  Custom properties named `kit_*` that the file's extras carry are dropped from the imported
+  objects and their data, and the receipt names the objects: they are brokkr_kitbash's own state.
 - `exportGltf`: `filepath`, `.glb` (binary) or `.gltf` (separate `.bin`), relative to the
   add-on preference `Render Output Directory` (the renderStill rules: no `..`, no links, and an
   existing name is refused; there is no overwrite).

@@ -33,8 +33,11 @@ Who owns what:
 - A boolean belongs to its Boolean modifier on the part that is cut.
 - Whether a cut object is live or frozen belongs to its `kit_frozen` property, which holds the live mesh while
   the object carries its evaluated one. Only `freeze` sets it, and `thaw`, which deletes it, is its one undo.
+  Both go through one function, `hold`, which is also the only writer of `kit_kept` and of the fake user on a held
+  live mesh ("Freezing").
 - Every `kit_*` custom property is the kit's: Brokkr's `setObjectCustomProperty` refuses a name that starts with
-  `kit_`, so each has only the writers named here.
+  `kit_`, and `importGltf` drops such properties from the objects and meshes it imports and names the objects in
+  its receipt, so each has only the writers named here. A kit part exported with extras comes back as a plain mesh.
 
 ## A part, end to end
 
@@ -342,8 +345,12 @@ the plates frozen, 0.004 to 0.014 s (three interleaved repetitions, Blender 5.3 
 
 **`freeze`** takes any mesh object that has modifiers, a kit part, a shell or a plain mesh. Its mesh becomes its
 evaluated mesh (named `<object> frozen`), its live mesh is held by an ID-pointer property, `kit_frozen`, and
-given a fake user (marked `kit_kept` on the mesh, and taken back by the last `thaw`), so it survives a purge of
-orphans even if `kit_frozen` is edited by hand, and every modifier stays in the stack with its collections, turned
+given a fake user and `kit_kept`, a pointer to the frozen mesh, so it survives a purge of orphans and a save even
+if `kit_frozen` is edited by hand. The kit settles this after every depsgraph update and before every save: a live
+mesh that no `kit_frozen` points at loses its fake user and `kit_kept`, unless an object still carries the frozen
+mesh its `kit_kept` names. So deleting a frozen object, by `deleteObject` or in Blender, releases its live mesh to
+the next purge or save, and a `kit_kept` cleared by hand is written again. The fake user is the kit's: one already
+set on a live mesh goes when the mesh is released. Every modifier stays in the stack with its collections, turned
 off in viewports and renders. Nothing is removed: the cutter objects stay, a cutter placed by `cut` keeps its floor socket and what
 is attached to it, and `booleans` still lists what cuts the object. The frozen mesh's material slots are the
 object's own (an empty one it had included), followed by any a cutter brought; faces a cutter made from an empty
@@ -363,13 +370,15 @@ with "thaw it first": `set_params`, `boolean`, `cut`, `cut_many`, `ribs` from it
 it, and `freeze`. Derive ribs before freezing a cage. `freeze` also refuses an object with no modifiers, one with a
 modifier already off in viewports or renders (it names them: `thaw` turns every modifier on, and would not give
 that stack back), and one Blender does not evaluate. `thaw` refuses an object that is not frozen, and one whose
-`kit_frozen` no longer holds a mesh; if a hand edit overwrote it, the refusal names the live meshes freeze kept
-that no frozen object holds, and setting `kit_frozen` back to that mesh by hand lets `thaw` through.
+`kit_frozen` no longer holds a mesh; if a hand edit overwrote or deleted it, the refusal names the kept live mesh
+whose `kit_kept` points at the mesh the object carries, and setting `kit_frozen` back to that mesh by hand lets
+`thaw` through.
 
 A modifier of a frozen object turned on by hand is applied on top of the frozen mesh. `report` shows such a part
-with `frozen` false and `dirty`, the names of the modifiers shown; it stays refused by the actions above until it
-is thawed. `exportGltf` with `applyModifiers` exports a frozen object's frozen mesh, since its modifiers are off,
-and refuses an export that includes a frozen object with a modifier shown in viewports. What nothing detects: a
+with `frozen` false and `dirty`, the names of the modifiers shown in viewports or renders; it stays refused by the
+actions above, as "frozen and dirty", until it is thawed. `exportGltf` with `applyModifiers` exports a frozen
+object's frozen mesh, since its modifiers are off, and refuses an export that includes a dirty one, by the same
+rule: a modifier shown in viewports or renders. What nothing detects: a
 material assigned to a frozen object, which lands on the frozen mesh and goes at `thaw`.
 
 What it buys on an assembly: KESTREL, an experiment mech of 22 cut shells and blocks, evaluated 1035 Booleans

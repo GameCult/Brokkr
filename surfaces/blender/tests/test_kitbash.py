@@ -1985,9 +1985,14 @@ class OwnershipTests(unittest.TestCase):
                                   (bodies["ribs"], "show_viewport = False"), (bodies["shell"], "clear_geometry()"), (bodies["set_params"], "write_mesh("),
                                   (bodies["hose"], "write_mesh(")):
             self.assertLess(body.index("live("), body.index(first_write))
-        self.assertEqual((source.count("obj[FROZEN] ="), source.count("del obj[FROZEN]"), source.count("live(")), (1, 1, 8))  # its def and the seven callers above
-        self.assertIn("obj[FROZEN] =", bodies["freeze"])
-        self.assertIn("del obj[FROZEN]", bodies["thaw"])
+        self.assertEqual(source.count("live("), 8)  # its def and the seven callers above
+        # the frozen state has one writer: every write of kit_frozen, kit_kept and a fake user is in hold, which swaps the meshes too
+        hold = source.split("\ndef hold(")[1].split("\n\n\n")[0]
+        writes = r"\[(?:FROZEN|KEPT)\](?:, obj\.data)? =(?!=)|del \w+\[(?:FROZEN|KEPT)\]|use_fake_user = "
+        self.assertEqual(re.findall(writes, source), re.findall(writes, hold))
+        self.assertEqual(len(re.findall(writes, hold)), 6)
+        self.assertEqual(("hold(obj, frozen)" in bodies["freeze"], "hold(obj)" in bodies["thaw"], "obj.data =" in bodies["freeze"] + bodies["thaw"]), (True, True, False))
+        self.assertEqual(re.findall(r"handlers\.(\w+)", source.split("SETTLED_ON = ")[1].split("\n")[0]),["depsgraph_update_post", "save_pre"])
         ribs = bodies["ribs"]  # every refusal before the ribs object is written, and the cage's modifiers shown again whatever happened
         self.assertLess(ribs.rindex("raise Refused("), ribs.index("mesh = bpy.data.meshes.new(self.ribs_name)"))
         self.assertLess(ribs.index("finally:"), ribs.index("modifier.show_viewport = True"))
@@ -2111,7 +2116,7 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(assigned, ["        obj[CLOSE], obj[CLOSE_TO], obj[CLOSE_TO_SOCKET] = self.socket, other, self.other_socket"])
         self.assertIn(assigned[0], bodies["close"])
         deleted = re.findall(r"[^\n]*\(SOCKET, PARENT_SOCKET, ROLL, CLOSE, CLOSE_TO, CLOSE_TO_SOCKET\)[^\n]*\n[^\n]*\n\s*del obj\[key\]", source)
-        self.assertEqual((len(deleted), source.count("del obj["), "del obj[key]" in bodies["detach"]), (1, 2, True))  # detach's keys, and thaw's kit_frozen
+        self.assertEqual((len(deleted), source.count("del obj["), "del obj[key]" in bodies["detach"]), (1, 2, True))  # detach's keys, and hold's kit_frozen
         self.assertEqual(source.count("CLOSE_TO]"), 1)  # the one subscript write above; every read goes through .get
         placing = r"matrix_basis|matrix_world\s*=(?!=)|matrix_parent_inverse|\.parent\s*=(?!=)|\bseat\(|\.location|\.rotation"
         self.assertIsNone(re.search(placing, bodies["close"]))

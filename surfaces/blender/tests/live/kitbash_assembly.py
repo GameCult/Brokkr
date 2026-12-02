@@ -673,8 +673,14 @@ try:
     for label, fields in (("the scene", {}), ("the part by name", {"selection": ["Tank"]})):
         refused(f"exportGltf applying modifiers over a dirty frozen part: {label}", "exportGltf", {"filepath": "dirty.glb", "applyModifiers": True, **fields},
                 "Tank: frozen (brokkr_kitbash.freeze) with a modifier shown again")
-    refused("set_params on a dirty frozen part", "brokkr_kitbash.set_params", {"object_name": "Tank", "params": "length=1.0"}, THAW)
+    refused("set_params on a dirty frozen part, named dirty as its report names it", "brokkr_kitbash.set_params", {"object_name": "Tank", "params": "length=1.0"},
+            "'Tank' is frozen and dirty (Kit Bevel shown again), and setting params of it needs its live mesh and modifiers: thaw it first")
     tank.modifiers["Kit Bevel"].show_viewport = False
+    tank.modifiers["Kit Bevel"].show_render = True  # shown in renders only: dirty by the same rule, in the report and at the export
+    check("a frozen part with a modifier shown in renders only reports dirty", send("brokkr_kitbash.report", object_name="Tank")[1]["parts"][0].get("dirty") == ["Kit Bevel"])
+    refused("exportGltf applying modifiers over a frozen part dirty in renders only", "exportGltf", {"filepath": "dirty.glb", "applyModifiers": True, "selection": ["Tank"]},
+            "Tank: frozen (brokkr_kitbash.freeze) with a modifier shown again")
+    tank.modifiers["Kit Bevel"].show_render = False
     check("with the modifier hidden again the part reports frozen; the refused exports wrote nothing", "dirty" not in send("brokkr_kitbash.report", object_name="Tank")[1]["parts"][0]
           and send("brokkr_kitbash.report", object_name="Tank")[1]["parts"][0]["frozen"] is True and not (WORK / "dirty.glb").exists(), sorted(p.name for p in WORK.iterdir()))
     for name in ("Tee", "Tank"):
@@ -694,13 +700,82 @@ try:
     check("a live mesh whose kit_frozen was overwritten by hand survives a purge of orphans", lost_mesh in bpy.data.meshes and bpy.data.meshes[lost_mesh].use_fake_user,
           sorted(m.name for m in bpy.data.meshes))
     refused("thaw on a frozen part whose kit_frozen was overwritten names the kept mesh", "brokkr_kitbash.thaw", {"object_name": "Lost"},
-            f"Live meshes freeze kept that no frozen object holds: {lost_mesh};")
+            f"its kit_frozen no longer points at a mesh: freeze kept its live mesh {lost_mesh!r}. Point kit_frozen back at it by hand")
     lost["kit_frozen"] = bpy.data.meshes[lost_mesh]  # the way back, by hand, that the refusal names
     receipt, _ = send("brokkr_kitbash.thaw", object_name="Lost")
     check("and with the kept mesh put back in kit_frozen it thaws", receipt["status"] == "accepted" and lost.data.name == lost_mesh and not lost.data.use_fake_user, receipt["message"])
     send("brokkr_kitbash.freeze", object_name="Lost")
     bpy.data.meshes.remove(lost["kit_frozen"])
-    refused("thaw on a frozen part whose held mesh was removed", "brokkr_kitbash.thaw", {"object_name": "Lost"}, "the live mesh its kit_frozen held is gone")
+    refused("thaw on a frozen part whose held mesh was removed", "brokkr_kitbash.thaw", {"object_name": "Lost"}, "no kept live mesh names the mesh it carries: there is nothing to thaw to")
+
+    # --- the frozen state has one writer, hold: what it does when the holder goes, by an action or by hand, and what an import may not bring ---
+    def purge():
+        bpy.ops.outliner.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
+
+    def saved_meshes(name):
+        """The meshes a save writes, read from the file: a save and reload keeps these and no others."""
+        bpy.ops.wm.save_as_mainfile(filepath=str(WORK / name), copy=True)
+        with bpy.data.libraries.load(str(WORK / name)) as (source, _):
+            return sorted(source.meshes)
+
+    def kept_state(name):
+        mesh = bpy.data.meshes.get(name)
+        return mesh and [mesh.use_fake_user, getattr(mesh.get("kit_kept"), "name", mesh.get("kit_kept"))]
+
+    target.configure_action_dirs(str(WORK), str(WORK))
+    gone = place("Gone", "plate", location=[0.0, -27.0, 0.0])
+    gone_mesh = gone.data.name
+    send("brokkr_kitbash.freeze", object_name="Gone")
+    receipt, _ = send("exportGltf", filepath="gone_applied.glb", applyModifiers=True, selection=["Gone"])
+    send("brokkr_kitbash.thaw", object_name="Gone")
+    check("thaw after an export that applied modifiers leaves no frozen mesh behind", receipt["status"] == "accepted" and "Gone frozen" not in bpy.data.meshes
+          and gone.data.name == gone_mesh, [receipt["message"], sorted(m.name for m in bpy.data.meshes)])
+    send("brokkr_kitbash.freeze", object_name="Gone")
+    check("freeze gives the live mesh a fake user and kit_kept, a pointer to the frozen mesh; a save writes both", kept_state(gone_mesh) == [True, "Gone frozen"]
+          and {gone_mesh, "Gone frozen"} <= set(saved_meshes("held.blend")), kept_state(gone_mesh))
+    receipt, _ = send("exportGltf", filepath="gone.glb", applyModifiers=False, extras=True, selection=["Gone"])
+    exported = receipt["status"]
+    receipt, _ = send("deleteObject", targetObjectName="Gone")
+    purge()
+    check("deleteObject on a frozen object releases its live mesh: a purge takes it and the frozen mesh", receipt["status"] == "accepted" and exported == "accepted"
+          and gone_mesh not in bpy.data.meshes and "Gone frozen" not in bpy.data.meshes, [kept_state(gone_mesh), sorted(m.name for m in bpy.data.meshes)])
+    receipt, _ = send("importGltf", filepath="gone.glb")
+    back = bpy.data.objects.get("Gone")
+    check("importGltf drops the kit_* properties a file's extras carry, and says so: the imported object is not frozen and not a part", receipt["status"] == "accepted"
+          and back is not None and not [key for holder in (back, back.data) for key in holder.keys() if key.startswith("kit_")]
+          and "Dropped the file's kit_* properties from Gone" in receipt["message"], [receipt["message"], back and dict(back.items())])
+    refused("thaw on the imported object", "brokkr_kitbash.thaw", {"object_name": "Gone"}, "'Gone' is not frozen")
+    send("deleteObject", targetObjectName="Gone")
+    purge()
+    plain = place("Plain_gone", "plate", location=[0.0, -30.0, 0.0])
+    plain_mesh = plain.data.name
+    send("brokkr_kitbash.freeze", object_name="Plain_gone")
+    with bpy.context.temp_override(selected_objects=[plain]):
+        deleted = bpy.ops.object.delete()
+    written = saved_meshes("deleted.blend")
+    purge()
+    check("a frozen object deleted in Blender, by no action: a save writes neither mesh, and a purge takes both", deleted == {"FINISHED"} and "Plain_gone" not in bpy.data.objects
+          and plain_mesh not in written and "Plain_gone frozen" not in written and plain_mesh not in bpy.data.meshes and "Plain_gone frozen" not in bpy.data.meshes,
+          [deleted, written, sorted(m.name for m in bpy.data.meshes)])
+    hand = place("Hand", "plate", location=[0.0, -33.0, 0.0])
+    hand_mesh = hand.data.name
+    send("brokkr_kitbash.freeze", object_name="Hand")
+    del bpy.data.meshes[hand_mesh]["kit_kept"]  # by hand
+    receipt, _ = send("brokkr_kitbash.thaw", object_name="Hand")
+    check("a kept mesh whose kit_kept was cleared by hand still gives its fake user back at thaw", receipt["status"] == "accepted" and kept_state(hand_mesh) == [False, None]
+          and hand.data.name == hand_mesh, [receipt["message"], kept_state(hand_mesh)])
+    send("brokkr_kitbash.freeze", object_name="Hand")
+    del hand["kit_frozen"]  # by hand: the object still carries the frozen mesh the kept mesh names
+    purge()
+    check("a live mesh whose kit_frozen was deleted by hand stays kept through a purge and a save", kept_state(hand_mesh) == [True, "Hand frozen"]
+          and hand_mesh in saved_meshes("lost.blend"), kept_state(hand_mesh))
+    refused("thaw on a frozen part whose kit_frozen was deleted names the kept mesh", "brokkr_kitbash.thaw", {"object_name": "Hand"},
+            f"'Hand' carries a frozen mesh and its kit_frozen is gone: freeze kept its live mesh {hand_mesh!r}. Point kit_frozen back at it by hand")
+    hand["kit_frozen"] = bpy.data.meshes[hand_mesh]
+    receipt, _ = send("brokkr_kitbash.thaw", object_name="Hand")
+    check("and with kit_frozen pointed back it thaws and the mesh is released", receipt["status"] == "accepted" and hand.data.name == hand_mesh
+          and kept_state(hand_mesh) == [False, None] and "Hand frozen" not in bpy.data.meshes, [receipt["message"], kept_state(hand_mesh)])
+    target.configure_action_dirs("", str(WORK))
 
     # --- the second target: a plate with no material slot, cut twice ----------------------------------------------------------------------
     plate = place("Plate", "plate", location=[0.0, -3.0, 0.0])
