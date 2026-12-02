@@ -1283,6 +1283,26 @@ class StructureTests(unittest.TestCase):
         with self.assertRaisesRegex(core.KitError, "runs along the axis"):
             core.crossings(chain, True, origin, axis, (0.0, 0.0, 2.0))
 
+    def test_inset_steps_each_vertex_behind_every_face_it_is_a_corner_of(self):
+        """A flat vertex steps along its normal, a crease's to where its two faces' offsets meet, a corner's to where three do; four faces that share no
+        point are each held at least 1 off (mutant I1, a step along the mean normal, leaves a crease's faces cos 45 off)."""
+        cube = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (1.0, 0.0, 1.0), (1.0, 1.0, 1.0), (0.0, 1.0, 1.0)]
+        faces = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]  # wound outward
+        self.assertTrue(np.allclose(core.inset(cube, faces), [[1.0 - 2.0 * v for v in corner] for corner in cube], atol=1e-12))  # every corner toward the middle, 1 behind each of its three faces
+        self.assertTrue(np.allclose(core.inset(cube, faces[:1]), [[0.0, 0.0, 1.0]] * 4 + [[0.0, 0.0, 0.0]] * 4, atol=1e-12))  # one face: along its normal's back; a vertex of no face, nowhere
+        self.assertTrue(np.allclose(core.inset(cube, faces[2:4])[[1, 5]], [[-1.0, 1.0, 0.0]] * 2, atol=1e-12))  # a right-angle crease: its mitre, root 2 long
+        lean = math.tan(math.radians(20.0))
+        hip = [(sx * (1.0 + z), sy * (1.0 + z * lean), z) for z in (0.0, 1.0) for sx, sy in ((1, -1), (1, 1), (-1, 1), (-1, -1))]  # walls that lean 45 and 20 degrees
+        walls = [(k, (k + 1) % 4, 4 + (k + 1) % 4, 4 + k) for k in range(4)]
+        step, normals = core.inset(hip, walls), [np.array(n) / np.linalg.norm(n) for n in ((1.0, 0.0, -1.0), (0.0, 1.0, -lean), (-1.0, 0.0, -1.0), (0.0, -1.0, -lean))]
+        for face, normal in zip(walls, normals):
+            self.assertTrue(np.allclose(step[list(face)] @ normal, -1.0, atol=1e-12))  # unequal leans: still exactly 1 behind both walls
+        spire = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (-1.0, 0.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, 0.3), (0.4, 0.0, 0.0)]
+        sides = [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 5, 4), (5, 0, 4)]  # five faces round an apex that share no point once moved
+        behind = [-(core.inset(spire, sides)[4] @ (np.cross(np.subtract(spire[b], spire[a]), np.subtract(spire[c], spire[a])) / np.linalg.norm(np.cross(np.subtract(spire[b], spire[a]), np.subtract(spire[c], spire[a])))))
+                  for a, b, c in sides]
+        self.assertTrue(1.0 - 1e-9 < min(behind) < 1.0 + 1e-9 and max(behind) < 2.0, behind)  # the nearest face 1 off, the others further, never nearer
+
     def test_resample_keeps_every_corner_and_fills_between(self):
         """A corner stays a point of the chain, and no two points stand over the step apart."""
         line = core.resample([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.5, 0.0)], False, 0.3)
@@ -1561,7 +1581,7 @@ class OwnershipTests(unittest.TestCase):
         self.assertIn("evaluated_get(", source.split("def evaluated_of(")[1].split("\n\n\n")[0])
         bodies = {body.split("(")[0]: body.split("\n\n\n")[0] for body in source.split("class BROKKR_KITBASH_OT_")[1:]}
         self.assertEqual([name for name, body in bodies.items() if "evaluated_of(" in body], ["boolean", "apply", "ribs"])
-        self.assertEqual(source.count("evaluated_of("), 6)  # its def, evaluable, boolean, apply, and ribs for the designed surface and for its holes
+        self.assertEqual(source.count("evaluated_of("), 7)  # its def, evaluable, boolean, apply, and ribs for the designed surface, for the plate's two faces and for its holes
         self.assertIn("evaluated_of(", source.split("def evaluable(")[1].split("\n\n\n")[0])
         place = source.split("def place_cutters(")[1].split("\n\n\n")[0]  # cut and cut_many place through it: one evaluation, with the Booleans off
         self.assertEqual((place.count("evaluable("), place.count("evaluated_of(")), (1, 0))
@@ -1579,7 +1599,7 @@ class OwnershipTests(unittest.TestCase):
         for body in (place, *(source.split(f"class BROKKR_KITBASH_OT_{name}(")[1].split("class BROKKR_KITBASH_OT_")[0] for name in ("cut", "cut_many"))):
             self.assertNotIn("view_layer.update", body)  # an update after a cutter joins would evaluate the Boolean
             self.assertEqual(body.count("place_cutters("), 0 if body is place else 1)
-        self.assertEqual(source.count("to_mesh("), 3)  # boolean's report, and in ribs the designed surface and the holed webs
+        self.assertEqual(source.count("to_mesh("), 4)  # boolean's report, and in ribs the designed surface, the plate's two faces and the holed webs
 
     def test_only_ribs_writes_kit_ribs(self):
         """kit_ribs is the request a ribs object was derived from: ribs assigns it once and nothing reads it back to

@@ -895,6 +895,10 @@ SHELL_MODIFIERS = ("SOLIDIFY", "BEVEL", "BOOLEAN")  # what makes a designed surf
 LIFT = 0.01  # metres outside the plate's outer face that the ray asking "is the plate here" starts
 NUDGE = 1e-4  # metres along the section that ray is moved off its point: a section's corners lie on the cage's edges, and a ray along an edge can slip between two faces
 HOLE_SEGMENTS, POST_SEGMENTS, PAD_SEGMENTS = 16, 8, 12
+STANDOFF_CLIP = 1e-6  # of the standoff: a point of the offset surface that stands this much nearer the plate than the standoff is where the surface folded, and is left out
+STANDOFF_HELD = 1e-7  # metres inside the standoff that a rib's edge may measure and hold it: what a float32 tree's distances are good to
+STANDOFF_ROUNDS = 8  # times a rib's edge is measured against the plate and moved in by what it is short
+POST_SUNK = 0.5  # of the plate's thickness: how far under the outer face a post starts
 # What a plane's lightening holes removed from its webs, over the holes' faceted area times the rib's thickness, less 1.
 # Bound by lodur:ruling:deterministic-bound-margin: shipped worst 2.9e-06 (tests/live/kitbash_ribs.py: thirteen planes
 # on a pod, a deck and an egg-crate, float32 meshes); least claimed bad cut 0.0066 (holes of radius 0.018 pitched 0.02,
@@ -948,7 +952,7 @@ def along(points, closed: bool, pitch: float):
     than a pitch), evenly round a closed one: [(point, segment index, fraction along the segment)]."""
     loop = np.vstack([points, points[:1]]) if closed else points
     reach = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(loop, axis=0), axis=1))])
-    count = int(reach[-1] / pitch + 1e-9)
+    count = int(reach[-1] / pitch + 1e-6)  # a length that is a whole number of pitches but for a float32's rounding holds them all
     found = []
     for at in (reach[-1] * np.arange(count) / max(count, 1) if closed else pitch / 2 + pitch * np.arange(count)):
         segment = min(int(np.searchsorted(reach, at, side="right")) - 1, len(loop) - 2)
@@ -1025,6 +1029,34 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
             surface.from_mesh(designed.to_mesh())
             designed.to_mesh_clear()
             nearest = BVHTree.FromBMesh(surface)
+            at = np.array([v.co for v in surface.verts], dtype=np.float64).reshape(-1, 3)
+            polygons = [tuple(v.index for v in face.verts) for face in surface.faces]
+            inner_at = outer_at = at
+            if walls:  # the plate's two faces as its Solidify makes them, whatever its thickness mode: a simple Solidify writes the surface's vertices twice, in the surface's order
+                walls[0].show_viewport = True
+                _, walled = evaluated_of(context, cage)
+                wall = walled.to_mesh()
+                both = np.zeros(3 * len(wall.vertices))
+                wall.vertices.foreach_get("co", both)
+                walled.to_mesh_clear()
+                walls[0].show_viewport = False
+                if len(both) != 6 * len(at):
+                    raise Refused(f"{cage.name!r}'s Solidify {walls[0].name!r} does not make the plate's two faces from the surface's own vertices ({len(both) // 3} vertices from {len(at)}): "
+                                  "ribs reads the plate from a simple Solidify with nothing after it but Bevel and Booleans; nothing changed.")
+                both = both.reshape(2, -1, 3).astype(np.float64)
+                out_of = [float(np.einsum("ij,ij->", face - at, np.array([v.normal for v in surface.verts]))) for face in both]  # the inner face is the one further against the normals
+                inner_at, outer_at = (both[0], both[1]) if out_of[0] < out_of[1] else (both[1], both[0])
+            skin = BVHTree.FromPolygons(inner_at.tolist(), polygons)  # the plate's inner face: what the standoff is measured from
+            hide = BVHTree.FromPolygons(outer_at.tolist(), polygons) if self.posts > 0 else None  # its outer face: what no post may stand through
+            # The inner face offset inward by the standoff, along its own faces' normals: a rib's outer edge is cut from this, so it
+            # stands the standoff off the plate at any tilt of its plane and any curvature of the wall.
+            offset = BVHTree.FromPolygons((inner_at + self.standoff * core.inset(inner_at, polygons)).tolist(), polygons)
+            clip = STANDOFF_CLIP * self.standoff + 1e-7  # and what a float32 tree's distances are good to
+
+            def short(points) -> float:
+                """How far the nearest of some points comes inside the standoff: over 0, too near the plate."""
+                return self.standoff - min(skin.find_nearest(Vector(point))[3] for point in points)
+
             for index, plane in enumerate(planes):
                 where, normal = f"planes[{index}]", plane["normal"]
                 cut = surface.copy()
@@ -1044,16 +1076,14 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
                         raise Refused(f"The sections are over {SAMPLES_LIMIT} points at step {self.step:.6g}: raise step, or give fewer planes; nothing changed.")
                     P = core.resample(points, closed, self.step)
                     between = ((P + np.roll(P, -1, axis=0)) / 2.0)[:len(P) if closed else len(P) - 1]  # the middle of each segment: a point of one facet, where a corner is a point of two
-                    out, facing = (np.array([nearest.find_nearest(Vector(p))[1] for p in at], dtype=np.float64) for at in (P, between))
+                    out, facing = (np.array([nearest.find_nearest(Vector(p))[1] for p in at_points], dtype=np.float64) for at_points in (P, between))
                     flat = out - normal * (out @ normal)[:, None]
                     upright = np.sqrt(1.0 - np.minimum((facing @ normal) ** 2, 1.0))  # the cosine of how far the plate's normal leans out of the plane, a segment
                     if not (np.linalg.norm(flat, axis=1) > 1e-3).all() or not (upright > 1e-3).all():
                         raise Refused(f"{where} lies along {cage.name!r}'s surface where it meets it: a rib needs a plane that crosses the plate; nothing changed.")
-                    inward = -flat / np.linalg.norm(flat, axis=1)[:, None]
-                    # The plate is `inner` thick and the rib stands `standoff` off it along the plate's own normal: along the plane, where
-                    # the rib lies, both are longer by 1 / upright, and the rib's edge on the side the plate leans over is half a
-                    # thickness nearer still. One distance for each segment of the section.
-                    slope, back = 1.0 / upright, ((inner + self.standoff) + self.thickness / 2.0 * np.abs(facing @ normal)) / upright
+                    inward = -flat / np.linalg.norm(flat, axis=1)[:, None]  # square in from the plate, along the plane
+                    beside = (lambda of: np.maximum(of, np.roll(of, 1))) if closed else (lambda of: np.maximum(np.concatenate([of, of[-1:]]), np.concatenate([of[:1], of])))  # a point's greater of its two segments'
+                    slope = beside(1.0 / upright)
                     ahead = np.roll(P, -1, axis=0) - np.roll(P, 1, axis=0) if closed else np.gradient(P, axis=0)
                     turn = np.cross(ahead, inward) @ normal  # which side of the section its normals stand on: one sign all the way along
                     if (turn > 0).any() and (turn < 0).any():
@@ -1061,17 +1091,83 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
                                       "recalculate its normals so they all face out of the plate; nothing changed.")
                     aside = np.roll(P, -1, axis=0) - P if closed else np.vstack([np.diff(P, axis=0), P[-2:-1] - P[-1:]])  # toward the next point; an open chain's last, toward the one before
                     aside = aside / np.linalg.norm(aside, axis=1)[:, None] * NUDGE
+                    # Where the offset surface stands behind each point of the section, square in along the plane: a point of the rib's
+                    # edge. One that stands nearer the plate than the standoff landed where the offset surface has passed through itself,
+                    # behind a corner of the section or inside a curve tighter than the standoff: it is left out. The rib's edge on
+                    # the side the plate leans over is half a thickness nearer the plate than its middle, which the offset surface was
+                    # cut at: along the plane that is `leaned`, from the lean of the offset face the point landed on.
+                    edge, near, leaned, landed, steep = np.zeros_like(P), np.full(len(P), np.inf), np.zeros(len(P)), np.zeros_like(P), np.ones(len(P))
+                    for k, (p, n) in enumerate(zip(P, inward)):
+                        for start in (p, p + aside[k]):  # a ray along the offset surface's own rim can slip past it: an end of the section looks again from just inside
+                            hit = offset.ray_cast(Vector(start - n * 1e-5), Vector(n), (plate + self.standoff) * (2.0 * slope[k] + 2.0) + 1e-3)
+                            if hit[0] is not None:
+                                break
+                        if hit[0] is not None:
+                            tilt = min(abs(float(np.array(hit[1]) @ normal)), 1.0 - 1e-6)
+                            steep[k] = 1.0 / math.sqrt(1.0 - tilt * tilt)  # along the plane, over along the normal, where the point landed: the offset surface leans more than the plate where the wall is round
+                            edge[k], near[k], landed[k], leaned[k] = p + n * (hit[3] - 1e-5), short([hit[0]]), hit[1], self.thickness / 2.0 * tilt * steep[k]  # the point itself moved along its way: the tree's own point is a float32
+
+                    def met(a, b):
+                        """The edge's corner between two of its points that landed on different faces of the offset surface: where
+                        those faces' lines in the plane meet. None where they do not meet between the two points, or meet nearer
+                        the plate than the standoff (faces either side of a fold)."""
+                        ways = np.stack([np.cross(normal, landed[a]), -np.cross(normal, landed[b])], axis=1)
+                        (s, t), _, rank, _ = np.linalg.lstsq(ways, edge[b] - edge[a], rcond=None)
+                        corner, apart = edge[a] + s * ways[:, 0], edge[b] - edge[a]
+                        if (rank == 2 and np.linalg.norm(corner - (edge[b] - t * ways[:, 1])) < 1e-6 and 0.0 < (corner - edge[a]) @ apart < apart @ apart
+                                and np.linalg.norm(corner - edge[a]) < 4.0 * np.linalg.norm(apart) + self.step and short([corner]) <= clip):
+                            return corner
+                        return None
+
                     reach = LIFT + 1.25 * plate + 1e-4
                     opened = [whole.ray_cast(Vector(p + n * (outer + LIFT)), Vector(-n), reach)[0] is None for p, n in zip(P + aside, out)]
                     lengths = np.linalg.norm(np.diff(np.vstack([P, P[:1]]) if closed else P, axis=0), axis=1)
-                    row["lines"].append((P + inward * (np.resize(back, len(P)) + self.depth / 2.0)[:, None], closed))  # about where a rib would run: only asked whether a longeron crosses it
+                    row["lines"].append((P + inward * ((inner + self.standoff) * slope + self.depth / 2.0)[:, None], closed))  # about where a rib would run: only asked whether a longeron crosses it
                     for piece in core.spans(opened, lengths, closed, self.bridge, self.clearance):
                         ring = closed and len(piece) == len(P)
-                        try:
-                            rib = core.band(P[piece], ring, normal, inward[piece], back[piece if ring else piece[:-1]], self.depth, self.thickness)
-                        except core.KitError as error:
-                            raise Refused(f"{where}: {error}: lower standoff or depth; nothing changed.") from None
-                        row["ribs"].append({"band": rib, "ring": ring, "P": P[piece], "inward": inward[piece], "back": back[piece if ring else piece[:-1]], "slope": slope[piece if ring else piece[:-1]]})
+                        kept = piece[near[piece] <= clip]
+                        if len(kept) < (3 if ring else 2):
+                            raise Refused(f"{where}: the section leaves a rib no room: it turns or closes in tighter than the rib reaches: lower standoff or depth; nothing changed.")
+                        node = lambda k: [edge[k], inward[k], steep[k], leaned[k], False, ahead[k]]  # noqa: E731  a point of the edge: where, which way in, its slope, its lean, whether it is a corner, and the section's way there
+                        nodes = []
+                        for k in range(len(kept) if ring else len(kept) - 1):
+                            a, b = kept[k], kept[(k + 1) % len(kept)]
+                            nodes.append(node(a))
+                            corner = met(a, b) if np.abs(landed[a] - landed[b]).max() > 1e-6 else None  # the rays only sample the edge: its corners are the offset surface's own
+                            if corner is not None:
+                                nodes.append([corner, (inward[a] + inward[b]) / np.linalg.norm(inward[a] + inward[b]), max(steep[a], steep[b]), max(leaned[a], leaned[b]), True, ahead[a] + ahead[b]])
+                        if not ring:
+                            nodes.append(node(kept[-1]))
+                        run = nodes[:1]
+                        onward = lambda u, v: (v[0] - u[0]) @ v[5] > 1e-5 * np.linalg.norm(v[5])  # noqa: E731  v stands on from u the way the section runs, by more than a hundredth of a millimetre
+                        for here in nodes[1:]:  # an edge that steps back against its section has folded there: the point that did it is left out
+                            if onward(run[-1], here):
+                                run.append(here)
+                        while ring and len(run) > 3 and not onward(run[-1], run[0]):
+                            run.pop()
+                        if len(run) < (3 if ring else 2):
+                            raise Refused(f"{where}: the section leaves a rib no room: it turns or closes in tighter than the rib reaches: lower standoff or depth; nothing changed.")
+                        Q, into = (np.array([here[field] for here in run]) for field in (0, 1))
+                        # a segment's half thickness is laid off by its own wall's lean: beside a corner, the lean of its end that is no corner
+                        back = np.array([v[3] if u[4] and not v[4] else u[3] if v[4] and not u[4] else max(u[3], v[3]) for u, v in zip(run, run[1:] + run[:1] if ring else run[1:])])
+                        grade, more, gain, lack = np.array([max(u[2], v[2]) for u, v in zip(run, run[1:] + run[:1] if ring else run[1:])]), 0.0, 1.0, 0.0
+                        for _ in range(STANDOFF_ROUNDS):
+                            # What is left is of the second order (half a thickness laid off along the plane beside a curved or tilted
+                            # wall, a chord across a facet): measured on the rib's own edge, and the edge moved in by what it is short.
+                            try:
+                                rib = core.band(Q, ring, normal, into, back + more * grade, self.depth, self.thickness)
+                            except core.KitError as error:
+                                raise Refused(f"{where}: {error}: lower standoff or depth; nothing changed.") from None
+                            before, lack = lack, short(rib.shell.V[:2 * len(rib.outer)])
+                            if lack <= STANDOFF_HELD:
+                                break
+                            if lack < before:  # the last move closed this much of what was short: the next is sized by it (a steep wall gives back less than it is given)
+                                gain = min(gain * before / (before - lack), 8.0)
+                            more += 1.05 * gain * lack + STANDOFF_HELD
+                        else:
+                            raise Refused(f"{where}: a rib there cannot be stood {self.standoff:.6g} off the plate (it comes {lack:.3g} too near where the wall turns): lower standoff or thickness; nothing changed.")
+                        row["ribs"].append({"band": rib, "ring": ring, "inward": into, "edge": Q, "back": back + more * grade, "section": P[piece], "into": inward[piece],
+                                            "slope": slope[piece]})
                         row["pieces"] += 1
                         row["length"] += float(np.linalg.norm(np.diff(np.vstack([P[piece], P[piece][:1]]) if ring else P[piece], axis=0), axis=1).sum())
                         webs.append((index, rib.shell))
@@ -1082,15 +1178,34 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
                 raise Refused(f"No rib: the plate of {cage.name!r} is open along every section; nothing changed.")
             for row in sections:  # posts stand on the kept runs only
                 for rib in row["ribs"] if self.posts > 0 else ():
-                    P, up = rib["P"], planes[row["plane"]]["normal"]
+                    P, up = rib["section"], planes[row["plane"]]["normal"]
                     for point, segment, fraction in along(P, rib["ring"], self.posts):
-                        n, back, slope = rib["inward"][segment] + (rib["inward"][(segment + 1) % len(P)] - rib["inward"][segment]) * fraction, rib["back"][segment], rib["slope"][segment]
+                        n = rib["into"][segment] + (rib["into"][(segment + 1) % len(P)] - rib["into"][segment]) * fraction
                         n = n / np.linalg.norm(n)
-                        foot = point + n * (back + 0.3 * self.depth)
-                        if core.away(foot, P, rib["ring"])[0] < back:  # inside a turn the rib was clipped at: a post there would end outside it
+                        grade = max(rib["slope"][segment], rib["slope"][(segment + 1) % len(P)])
+                        hit = offset.ray_cast(Vector(point - n * 1e-5), Vector(n), (plate + self.standoff) * (2.0 * grade + 2.0) + 1e-3)[3]
+                        if hit is None:
                             continue
-                        rods.append(core.sweep([point + n * slope * (inner - outer) / 2.0, foot], core.circle(self.post_r, POST_SEGMENTS), up))
-                        rods.append(core.sweep([point + n * slope * inner, point + n * (slope * inner + self.post_r)], core.circle(2.4 * self.post_r, PAD_SEGMENTS), up))
+                        foot = point + n * (hit - 1e-5 + float(rib["back"].max()) + 0.3 * self.depth)
+                        if short([foot]) > clip or core.away(foot, rib["edge"], rib["ring"], rib["back"])[0] < -1e-9:  # inside a turn the rib was clipped at: a post there would end outside it
+                            continue
+                        # A post starts inside the plate, midway between its faces where it stands, and deeper where it leans: its end,
+                        # a disc across its own line, must stay under the outer face.
+                        (face, normal, _, _), under = nearest.find_nearest(Vector(point)), skin.find_nearest(Vector(point))[0]
+                        top = np.array(hide.find_nearest(Vector(point))[0])
+                        normal, thick = np.array(normal), float(np.linalg.norm(top - np.array(under)))
+                        line = foot - (top + np.array(under)) / 2.0
+                        line = line / np.linalg.norm(line)
+                        proud = self.post_r * math.sqrt(max(0.0, 1.0 - float(line @ normal) ** 2))  # how far the end's rim stands out of its middle, toward the outer face
+                        sunk = min(thick, max(thick * POST_SUNK, 1.5 * proud))
+                        if thick > 0.0 and proud >= sunk:
+                            continue  # a plate thinner than the post's end leans: no post there
+                        start = top - normal * sunk
+                        across = np.cross(normal, up)
+                        pad = skin.ray_cast(Vector(start), Vector(foot - start), float(np.linalg.norm(foot - start)))[0]
+                        pad = np.array(pad if pad is not None else under)
+                        rods.append(core.sweep([start, foot], core.circle(self.post_r, POST_SEGMENTS), across))
+                        rods.append(core.sweep([pad, pad - normal * self.post_r], core.circle(2.4 * self.post_r, PAD_SEGMENTS), across))
             for index, longeron in enumerate(longerons):
                 where, stations, ups = f"longerons[{index}]", [], []
                 for row in sections:

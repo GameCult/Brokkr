@@ -20,7 +20,8 @@ whatever the roll: what closes a loop the tree of connections cannot state.
 The structure under an armor cage is built, not kit parts: PROFILES are the sections (I, C, T, L, box), sweep takes
 an outline along a polyline with mitred joints (a longeron, a post), band is the rib beside a section in its plane,
 offset and clipped so that it follows a crease instead of folding in it (away, the distance to a polyline, is what
-clips it), crossings finds where a section line meets a half-plane, resample fills a section's points in, and spans
+clips it), inset is the step that offsets a mesh inward by its own faces (the surface a rib's edge is cut from), crossings
+finds where a section line meets a half-plane, resample fills a section's points in, and spans
 says which runs of a section keep their frame where the plate over them is open. brokkr_kitbash.ribs is the bpy
 around them.
 
@@ -754,6 +755,39 @@ def resample(points, closed: bool, step: float) -> np.ndarray:
     made = [loop[i] + (loop[i + 1] - loop[i]) * (k / pieces) for i, length in enumerate(lengths) if length >= 1e-7
             for pieces in (max(1, int(math.ceil(length / step - 1e-9))),) for k in range(pieces)]
     return np.array(made if closed else made + [loop[-1]])
+
+
+INSET_RANK = 2.5e-3  # of a vertex's face normals, as eigenvalues of their sum of squares: a direction they span by under 0.05 of the widest is not solved for
+
+
+def inset(V, faces) -> np.ndarray:
+    """For each vertex of a mesh, the step that takes it one unit behind the plane of every face it is a corner of,
+    against the faces' normals (a face's normal is its winding's, counter-clockwise seen from outside): the mitre of
+    those planes moved in by 1. `V + d * inset(V, faces)`, with the same faces, is the surface offset inward by d. A
+    flat or smooth vertex steps along its normal; a crease's or a corner's steps to where its faces' offsets meet,
+    exactly where they meet in a point or a line. Where no step holds every face's distance (four faces that do not
+    share a point), the least-squares step is lengthened until the nearest face's plane stands 1 off: further than
+    asked from the others, never nearer. `faces` is a list of index tuples. A vertex of no face, or of faces that
+    fold back on each other, steps nowhere."""
+    V = np.asarray(V, dtype=np.float64).reshape(-1, 3)
+    corners = np.fromiter((v for face in faces for v in face), dtype=np.int64)
+    counts = np.fromiter((len(face) for face in faces), dtype=np.int64, count=len(faces))
+    owner, first = np.repeat(np.arange(len(faces)), counts), np.concatenate([[0], np.cumsum(counts)[:-1]])
+    ahead = np.arange(len(corners)) + 1
+    ahead[first + counts - 1] = first                                                   # the next corner round each face
+    normals = np.zeros((len(faces), 3))
+    np.add.at(normals, owner, np.cross(V[corners], V[corners[ahead]]))                  # Newell: twice the face's area along its normal
+    size = np.linalg.norm(normals, axis=1)
+    normals = normals / np.maximum(size, 1e-300)[:, None]
+    n = normals[owner] * (size[owner] > 0)[:, None]                                     # a corner's face normal; a face of no area asks nothing
+    squares, wanted = np.zeros((len(V), 3, 3)), np.zeros((len(V), 3))
+    np.add.at(squares, corners, n[:, :, None] * n[:, None, :])
+    np.add.at(wanted, corners, -n)
+    step = np.einsum("vij,vj->vi", np.linalg.pinv(squares, rcond=INSET_RANK, hermitian=True), wanted)
+    behind = np.full(len(V), np.inf)
+    np.minimum.at(behind, corners, np.where(size[owner] > 0, -np.einsum("ij,ij->i", n, step[corners]), np.inf))  # how far behind its nearest face's plane the step ends
+    held = np.isfinite(behind) & (behind > 1e-6)
+    return np.where(held[:, None], step / np.where(held, behind, 1.0)[:, None], 0.0)
 
 
 AWAY_SPAN = 64  # points, and segments, that away takes at a time: a block of points skips the blocks of segments too far off to matter
