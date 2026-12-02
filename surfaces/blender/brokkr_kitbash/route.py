@@ -7,10 +7,13 @@ obstacle: the bundle's half width plus its clearance.
 
 A leg between two waypoints is searched on a voxel grid of the box around them (grid, wavefront), then pulled taut
 (pull). A voxel is free when it stands need plus half a voxel's diagonal from every obstacle: distance changes by at
-most the distance moved, so every point of a step between two neighbouring free voxels keeps need. The legs joined are
-one polyline; fillet rounds its corners, each by the largest arc its measured room allows, and verify measures the
-curve. sag lowers the middle of a leg by what its room allows. passes turns the part of a polyline beyond a point on
-a pin's axis through the pin's rolls and measures each. frames gives the rotation-minimising ups the tubes are swept
+most the distance moved, so every point of a step between two neighbouring free voxels keeps need. The same bound is
+what every measurement of a line rests on (measure): a reading answers for the piece around it, less half the piece's
+length, and pieces are halved until that proves need, so nothing thinner than the spacing of some samples can stand
+unseen between them; no measurement depends on the search's step. The legs joined are one polyline; fillet rounds its
+corners, each by the largest arc its measured room allows, and verify measures the curve. sag lowers the middle of a leg
+by what its room allows. passes turns the part of a polyline beyond a point on a pin's axis through the pin's rolls,
+each roll answering for the rolls about it by what a point can move within them. frames gives the rotation-minimising ups the tubes are swept
 with (Wang, Juettler, Zheng and Liu, "Computation of rotation minimizing frames", ACM TOG 27(1), 2008: the double
 reflection method).
 
@@ -32,6 +35,8 @@ NEIGHBOURS = [(i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0,
 REACH = math.sqrt(3.0) / 2.0  # of a voxel: how far a point of a step between two neighbouring voxels can stand from the nearer one
 STRAIGHT = 1e-9  # radians: a corner that turns less is no corner
 HELD = 1e-9  # metres under need that a reading may stand and hold it
+FINE = 1e-3  # metres: the shortest piece measure halves to; a line must keep need by half of this to be proven
+BEND = 1.0 - math.cos(math.pi / 4.0)  # of a radius: how far the arc of a quarter turn stands from its tangent segments
 ARC = 24  # arc segments a radian of turn
 
 
@@ -105,43 +110,95 @@ def wavefront(free: np.ndarray, start, goal) -> list:
     return way
 
 
-def along(a, b, spacing: float) -> np.ndarray:
-    """Points from a to b, both included, no further apart than spacing."""
-    a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-    count = max(2, int(math.ceil(float(np.linalg.norm(b - a)) / spacing)) + 1)
-    return a[None] + (b - a)[None] * np.linspace(0.0, 1.0, count)[:, None]
+class Measured(NamedTuple):
+    least: float       # the least reading taken; of a measure that fell short, the reading that fell short
+    where: np.ndarray  # the point it was taken at
+    short: bool        # a piece is not proven to keep need
 
 
-def clear(a, b, distance, need: float, spacing: float) -> bool:
-    return bool((np.asarray(distance(along(a, b, spacing))) >= need - HELD).all())
+def measure(a, b, distance, need: float, rate: float = 1.0, within: float | None = None) -> Measured:
+    """The segments a[i]..b[i] measured so that what stands between two readings is bounded, not sampled. A piece's
+    middle reads d, and a reading changes by at most `rate` times the distance moved (1 for a distance to obstacles),
+    so every point of a piece of length L reads at least d - rate x L / 2. A piece whose bound holds need is proven;
+    one whose middle reads under need falls short; any other is halved, down to FINE, where a piece still unproven
+    falls short too: a measure that is not short has proven need of every point, and a line that keeps need by under
+    rate x FINE / 2 is refused with the ones that do not keep it. With `within`, pieces are halved further until each
+    one's bound is within that much of the least reading (or the piece is FINE long): least less `within` then bounds
+    every point from below."""
+    a, b = np.atleast_2d(np.asarray(a, dtype=np.float64)), np.atleast_2d(np.asarray(b, dtype=np.float64))
+    least, where = math.inf, None
+    while len(a):
+        middle, length = (a + b) / 2.0, np.linalg.norm(b - a, axis=1)
+        reads = np.asarray(distance(middle), dtype=np.float64)
+        bound = reads - rate * length / 2.0
+        unproven = bound < need - HELD
+        short = np.flatnonzero(unproven & ((reads < need - HELD) | (length <= FINE)))
+        if len(short):
+            worst = int(short[np.argmin(reads[short])])
+            return Measured(float(reads[worst]), middle[worst], True)
+        if reads.min() < least:
+            least, where = float(reads.min()), middle[int(np.argmin(reads))]
+        again = unproven if within is None else unproven | ((bound < least - within) & (length > FINE))
+        a, b = np.concatenate([a[again], middle[again]]), np.concatenate([middle[again], b[again]])
+    return Measured(least, where, False)
 
 
-def pull(points, distance, need: float, spacing: float) -> np.ndarray:
-    """A polyline pulled taut: from each kept point, the farthest later point in clear sight (need kept at samples no
-    further apart than spacing); the next point when none is."""
+def falls(reading: float, need: float) -> str:
+    """How a reading that fell short of need reads in a refusal."""
+    return (f"under the {need:.4g} m the bundle needs" if reading < need - HELD else
+            f"too near the {need:.4g} m the bundle needs to prove it of what stands between two readings")
+
+
+def clear(a, b, distance, need: float, rate: float = 1.0) -> bool:
+    return not measure(a, b, distance, need, rate).short
+
+
+def room(a, b, distance, need: float) -> float:
+    """What every point of the segment a..b stands beyond need, less what verify needs to prove an arc that uses it
+    all: the least reading of a measure within FINE, less FINE for its bound and half of FINE more."""
+    return measure(a, b, distance, -math.inf, within=FINE).least - need - 1.5 * FINE
+
+
+def span(curve, low: float, high: float) -> np.ndarray:
+    """The part of a polyline between two lengths along it; no point when low is not under high."""
+    curve = np.asarray(curve, dtype=np.float64)
+    s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(curve, axis=0), axis=1))]
+    low, high = max(low, 0.0), min(high, float(s[-1]))
+    if not low < high:
+        return curve[:0]
+    ends = np.stack([np.interp((low, high), s, curve[:, axis]) for axis in range(3)], axis=1)
+    return np.vstack([ends[:1], curve[(s > low) & (s < high)], ends[1:]])
+
+
+def pull(points, distance, need: float, rate: float = 1.0) -> np.ndarray:
+    """A polyline pulled taut: from each kept point, the farthest later point in clear sight (the line between them
+    swept at need); the next point when none is."""
     points = np.asarray(points, dtype=np.float64)
     kept, i = [points[0]], 0
     while i < len(points) - 1:
         j = len(points) - 1
-        while j > i + 1 and not clear(points[i], points[j], distance, need, spacing):
+        while j > i + 1 and not clear(points[i], points[j], distance, need, rate):
             j -= 1
         kept.append(points[j])
         i = j
     return np.array(kept)
 
 
-def leg(a, b, occupancy, distance, need: float, step: float, margin: float, limit: int, name: str):
+def leg(a, b, occupancy, distance, need: float, step: float, margin: float, limit: int, name: str, pad: float = 0.0):
     """(the pulled polyline from a to b, the voxels searched): a grid over the two ends' box plus margin, free where
-    `occupancy` reads need plus REACH of a voxel, a wavefront between the free voxels beside the ends, pulled at need
-    against `distance`. Refuses, naming the leg: an end nearer an obstacle than need, an end with no free voxel in
-    sight beside it, a box over the limit, and no way through."""
+    `occupancy` reads need plus pad plus REACH of a voxel, a wavefront between the free voxels beside the ends, pulled
+    against `distance`. `pad` is room kept beyond need for the bends the leg's corners will get: a line pulled at
+    need alone grazes what it wraps, and the corner there has no room for an arc. Within twice pad of an end the pull
+    asks for half the distance from that end instead, since an end stands where it is given. Refuses, naming the
+    leg: an end nearer an obstacle than need, an end with no free voxel in sight beside it, a box over the limit, and
+    no way through."""
     a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
     for label, point in (("start", a), ("end", b)):
         reads = float(np.asarray(distance(point[None]))[0])
         if reads < need - HELD:
             raise RouteError(f"{name}: its {label} {spot(point)} stands {reads:.4g} m from an obstacle, under the {need:.4g} m the bundle needs")
     try:
-        cells = grid(np.minimum(a, b) - margin, np.maximum(a, b) + margin, step, occupancy, need + REACH * step, limit)
+        cells = grid(np.minimum(a, b) - margin, np.maximum(a, b) + margin, step, occupancy, need + pad + REACH * step, limit)
     except RouteError as error:
         raise RouteError(f"{name}: {error}") from None
     ends = []
@@ -150,15 +207,16 @@ def leg(a, b, occupancy, distance, need: float, step: float, margin: float, limi
         beside = [tuple(int(v) for v in middle + np.array(d)) for d in [(0, 0, 0)] + NEIGHBOURS]
         beside = [m for m in beside if all(0 <= m[axis] < cells.free.shape[axis] for axis in range(3)) and cells.free[m]]
         beside.sort(key=lambda m: float(np.linalg.norm(cells.lo + step * np.array(m) - point)))
-        seen = [m for m in beside if clear(point, cells.lo + step * np.array(m), distance, need, step / 2.0)]
+        seen = [m for m in beside if clear(point, cells.lo + step * np.array(m), distance, need)]
         if not seen:
-            raise RouteError(f"{name}: no free voxel stands in sight of its {label} {spot(point)}: an obstacle is nearer it than {need + REACH * step:.4g} m on every side")
+            raise RouteError(f"{name}: no free voxel stands in sight of its {label} {spot(point)}: an obstacle is nearer it than {need + pad + REACH * step:.4g} m on every side")
         ends.append(seen[0])
     try:
         way = wavefront(cells.free, ends[0], ends[1])
     except RouteError as error:
         raise RouteError(f"{name}: {error}") from None
-    return pull(np.vstack([a[None], cells.lo + step * np.array(way, dtype=np.float64), b[None]]), distance, need, step / 2.0), int(cells.free.size)
+    padded = distance if pad <= 0.0 else lambda p: np.asarray(distance(p)) - np.minimum(pad, 0.5 * np.minimum(np.linalg.norm(p - a, axis=1), np.linalg.norm(p - b, axis=1)))
+    return pull(np.vstack([a[None], cells.lo + step * np.array(way, dtype=np.float64), b[None]]), padded, need, 1.0 if pad <= 0.0 else 1.5), int(cells.free.size)
 
 
 def sag(points, depth: float, room, down=(0.0, 0.0, -1.0)):
@@ -285,37 +343,35 @@ def fillet(polyline, room, floor: float, lead: float, keep=None, centred=None) -
     under = np.flatnonzero(radii < floor * (1.0 - 1e-9))
     if len(under):
         c = int(under[np.argmin(radii[under])])
-        raise RouteError(f"corner {c + 1} at {spot(polyline[c + 1])} turns {math.degrees(turn[c]):.1f} degrees and gets a bend of radius {radii[c]:.4g} m, under the floor {floor:.4g}: "
-                         "its segments are too short or an obstacle stands too near it")
+        lengths, unit, _ = _turns(polyline)
+        free = np.maximum(lengths - _kept(len(lengths), lead, keep), 0.0)
+        each = np.where(np.zeros(len(lengths), dtype=bool) if centred is None else np.asarray(centred, dtype=bool), free / 2.0, free)
+        straight, tangent, depth = float(min(each[c], each[c + 1])), floor * math.tan(turn[c] / 2.0), floor * (1.0 - math.cos(turn[c] / 2.0))
+        if straight < tangent:
+            why = (f"the bundle is too stiff for this route: the corner's segments leave {straight:.4g} m of straight for the {tangent:.4g} m its tangent takes at the floor "
+                   "(a lower bend, thinner hoses, or ends, clamps and the pin point further apart)")
+        elif room is not None and _radius(polyline[c + 1], unit[c], unit[c + 1], float(turn[c]), straight, room) < floor * (1.0 - 1e-9):
+            stands = min(room(polyline[c + 1] - unit[c] * tangent, polyline[c + 1]), room(polyline[c + 1], polyline[c + 1] + unit[c + 1] * tangent))
+            why = (f"the route passes too near an obstacle to bend here: its segments stand {max(stands, 0.0):.4g} m clear beyond what the bundle needs and the arc at the floor takes {depth:.4g} "
+                   "(a lower bend, more room about the obstacle, or a clamp that leads the hose wide of it)")
+        else:
+            why = "it shares a segment with the corner beside it and their tangents do not both fit on it (a lower bend, or the two further apart)"
+        raise RouteError(f"corner {c + 1} at {spot(polyline[c + 1])} turns {math.degrees(turn[c]):.1f} degrees and gets a bend of radius {radii[c]:.4g} m, under the floor {floor:.4g}: {why}")
     return Filleted(*arcs(polyline, t), t, radii)
 
 
-def samples(curve, spacing: float):
-    """(points, arc length at each) along a polyline, its own points included, no further apart than spacing."""
-    curve = np.asarray(curve, dtype=np.float64)
-    lengths = np.linalg.norm(np.diff(curve, axis=0), axis=1)
-    starts = np.r_[0.0, np.cumsum(lengths)]
-    points, s = [curve[:1]], [np.zeros(1)]
-    for i, length in enumerate(lengths):
-        count = max(1, int(math.ceil(length / spacing)))
-        f = np.arange(1, count + 1) / count
-        points.append(curve[i][None] + (curve[i + 1] - curve[i])[None] * f[:, None])
-        s.append(starts[i] + length * f)
-    return np.vstack(points), np.concatenate(s)
-
-
-def verify(curve, distance, need: float, lead: float, spacing: float, name: str = "the hose") -> float:
+def verify(curve, distance, need: float, lead: float, name: str = "the hose") -> float:
     """The least distance the curve stands from an obstacle outside its two leads (the first and last `lead` of its
-    length, where it leaves its own ports). Refuses a reading under need, naming the point."""
-    points, s = samples(curve, spacing)
-    inside = (s >= lead) & (s <= s[-1] - lead)
-    if not inside.any():
+    length, where it leaves its own ports), within half of FINE (measure). Refuses a curve not proven to keep need at
+    every point, naming the point."""
+    curve = np.asarray(curve, dtype=np.float64)
+    inside = span(curve, lead, float(np.linalg.norm(np.diff(curve, axis=0), axis=1).sum()) - lead)
+    if len(inside) < 2:
         return math.inf
-    reads = np.asarray(distance(points[inside]))
-    worst = int(np.argmin(reads))
-    if reads[worst] < need - HELD:
-        raise RouteError(f"{name} stands {float(reads[worst]):.4g} m from an obstacle at {spot(points[inside][worst])}, under the {need:.4g} m the bundle needs")
-    return float(reads[worst])
+    swept = measure(inside[:-1], inside[1:], distance, need, within=FINE / 2.0)
+    if swept.short:
+        raise RouteError(f"{name} stands {swept.least:.4g} m from an obstacle at {spot(swept.where)}, {falls(swept.least, need)}")
+    return swept.least
 
 
 def thinned(curve, gap: float) -> np.ndarray:
@@ -371,42 +427,93 @@ def rolls_of(low: float, high: float, step: float) -> list:
     return [float(v) for v in np.arange(low, high - 1e-9, step)] + [float(high)]
 
 
-def passes(polyline, t, j: int, origin, axis, rolls, current: float, parent, child, need: float, floor: float, lead: float, spacing: float, keep=None) -> dict:
-    """A hose through a pin's rolls. `polyline` runs from the parent's side through point j, which stands on the
-    pin's axis (origin, axis), to the child's side; `t` are its tangent lengths at the roll `current`. At each roll
-    the points beyond j are turned about the axis by roll - current, as the child's parts are: the straights on each
-    side move with their own part, and only the corner at j is rounded again, its neighbours' tangents as they were.
-    The parent's side is then measured against the child's obstacles turned (`child` reads the child's parts where
-    they stand at `current`, so the samples are turned back), the child's side against the parent's (`parent`), and the
-    arc at j against both, all outside the leads. Refuses a roll whose bend at the pin is under the floor or whose
-    reading is under need, naming the roll, the side and the reading. {rolls, worstRoll, least, lengthChange, radius}."""
+def passes(polyline, t, j: int, origin, axis, rolls, finest: float, current: float, parent, child, need: float, floor: float, lead: float, keep=None) -> dict:
+    """A hose through a pin's rolls, every roll between the first and last of `rolls` and not those alone. `polyline`
+    runs from the parent's side through point j, which stands on the pin's axis (origin, axis), to the child's side;
+    `t` are its tangent lengths at the roll `current`. The points beyond j turn about the axis with the child's parts
+    and the straights and bends on each side move with their own part; only the corner at j is rounded again.
+
+    Each roll of `rolls` answers for a bin: the rolls nearer it than any other. Within a bin of half width w a point
+    that stands rho from the axis moves at most rho x w against the other side's parts, so its reading against them
+    counts for that much less (`parent` and `child` read each side's parts where they stand at `current`; samples are
+    turned back for the child's). The bend at the pin has one radius through a bin, the largest that fits at the bin's
+    sharpest turn: its arc then stands within radius x (1 - cos(turn / 2)) of its two tangent segments, which are swept
+    for need and that much more. Everything else outside the leads is swept for need (measure). A bin that falls short
+    is halved and measured at each half's middle, down to `finest` degrees of half width, where it is refused, naming
+    the roll, the side, the point and the reading; so is a bin whose bend at the pin has no room for the floor.
+    {rolls: how many were measured, worstRoll, least: the least reading, each less what its point moves within its
+    bin, lengthChange, radius}."""
     polyline, origin = np.asarray(polyline, dtype=np.float64), np.asarray(origin, dtype=np.float64)
+    axis = np.asarray(axis, dtype=np.float64) / np.linalg.norm(axis)
     c, least, lengths, radius = j - 1, (math.inf, None), [], math.inf
-    kept = _kept(len(polyline) - 1, lead, keep)
-    for roll in rolls:
+    off = float(np.linalg.norm(np.cross(polyline[j] - origin, axis)))
+    if off > 1e-6:  # a point counted wrong (a sag's point before it, say) would turn the hose about a point it does not pass
+        raise RouteError(f"point {j} {spot(polyline[j])} of the hose stands {off:.4g} m off the pin's axis: the hose passes the pin at a point on it")
+    kept, sharp = _kept(len(polyline) - 1, lead, keep), np.array(t, dtype=np.float64)
+    sharp[c] = 0.0
+    rolls = [float(v) for v in rolls]
+    edges = [rolls[0]] + [(u + v) / 2.0 for u, v in zip(rolls, rolls[1:])] + [rolls[-1]]
+    bins = [(edges[k + 1], edges[k], roll) for k, roll in reversed(list(enumerate(rolls)))]  # a stack: the lowest roll is measured first
+    while bins:
+        high, low, roll = bins.pop()
+        half = max(high - roll, roll - low)
+        width = math.radians(half)
         posed = np.vstack([polyline[:j + 1], turned(polyline[j + 1:], origin, axis, roll - current)])
         back = lambda points, roll=roll: turned(points, origin, axis, current - roll)  # noqa: E731
-        both = lambda points, back=back: np.minimum(np.asarray(parent(points)), np.asarray(child(back(points))))  # noqa: E731
+        moves = lambda points: np.linalg.norm(np.cross(points - origin, axis), axis=1) * width  # noqa: E731
+        sides = {"parent's side": lambda p: np.minimum(np.asarray(parent(p)), np.asarray(child(back(p))) - moves(p)),
+                 "child's side": lambda p: np.minimum(np.asarray(child(back(p))), np.asarray(parent(p)) - moves(p))}
         lengths_, unit, turn = _turns(posed)
-        t_roll = np.array(t, dtype=np.float64)
-        t_roll[c] = 0.0
-        if turn[c] >= STRAIGHT:
-            cap = min(lengths_[c] - kept[c] - (t_roll[c - 1] if c > 0 else 0.0), lengths_[c + 1] - kept[c + 1] - (t_roll[c + 1] if c + 1 < len(t_roll) else 0.0))
-            bend = _radius(posed[j], unit[c], unit[c + 1], float(turn[c]), float(cap), lambda a, b, both=both: float(both(along(a, b, spacing)).min()) - need)
-            if bend < floor * (1.0 - 1e-9):
-                raise RouteError(f"roll {roll:g}: the bend at the pin turns {math.degrees(turn[c]):.1f} degrees and gets radius {bend:.4g} m, under the floor {floor:.4g}")
-            t_roll[c], radius = bend * math.tan(turn[c] / 2.0), min(radius, bend)
-        curve, owner = arcs(posed, t_roll)
-        points, s = samples(curve, spacing)
-        at = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(curve, axis=0), axis=1))][owner == c]
-        inside = (s >= lead) & (s <= s[-1] - lead)
-        for side, chosen, reads in (("parent's side", inside & (s < at[0]), lambda p, back=back: np.asarray(child(back(p)))),
-                                    ("child's side", inside & (s > at[-1]), parent),
-                                    ("bend at the pin", inside & (s >= at[0]) & (s <= at[-1]), both)):
-            if chosen.any():
-                reading = float(np.asarray(reads(points[chosen])).min())
-                if reading < need - HELD:
-                    raise RouteError(f"roll {roll:g}: the hose's {side} stands {reading:.4g} m from the parts on the other side of the pin, under the {need:.4g} m the bundle needs")
-                least = min(least, (reading, float(roll)))
-        lengths.append(float(s[-1]))
+        corner, sharpest = posed[j], min(float(turn[c]) + width, math.pi - 1e-6)
+        cap = min(lengths_[c] - kept[c] - (sharp[c - 1] if c > 0 else 0.0), lengths_[c + 1] - kept[c + 1] - (sharp[c + 1] if c + 1 < len(sharp) else 0.0))
+
+        def fits(bend: float):
+            """None, or (side, the measure that fell short, the dip) of the bend's two tangent segments at the bin's sharpest turn."""
+            reach, depth = bend * math.tan(sharpest / 2.0), bend * (1.0 - math.cos(sharpest / 2.0))
+            for side, a, b in (("parent's side", corner - unit[c] * reach, corner), ("child's side", corner, corner + unit[c + 1] * reach)):
+                swept = measure(a, b, sides[side], need + depth, 1.0 + width)
+                if swept.short:
+                    return side, swept, depth
+            return None
+
+        failed, bend, reach = None, math.inf, 0.0
+        if sharpest >= STRAIGHT:
+            most = max(cap, 0.0) / math.tan(sharpest / 2.0)
+            if most < floor * (1.0 - 1e-9):
+                failed = (f"the bend at the pin turns up to {math.degrees(sharpest):.1f} degrees and its segments leave room for a radius of {most:.4g} m, under the floor {floor:.4g}", None)
+            else:
+                short = fits(floor)
+                if short is not None:
+                    failed = (f"the bend at the pin turns up to {math.degrees(sharpest):.1f} degrees and at the floor radius {floor:.4g} its arc can dip {short[2]:.4g} m; "
+                              f"the hose's {short[0]} beside it", short[1], need + short[2])
+                else:
+                    bend, high_ = floor, most
+                    for _ in range(12 if fits(most) is not None else 0):
+                        middle = (bend + high_) / 2.0
+                        bend, high_ = (middle, high_) if fits(middle) is None else (bend, middle)
+                    bend = bend if high_ < most else most
+                    reach = bend * math.tan(sharpest / 2.0)
+        curve, owner = arcs(posed, sharp)
+        s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(curve, axis=0), axis=1))]
+        at = float(s[np.flatnonzero(owner == c)[0]])
+        for side, part in (("parent's side", span(curve, lead, at - reach)), ("child's side", span(curve, at + reach, float(s[-1]) - lead))):
+            if failed is None and len(part) >= 2:
+                swept = measure(part[:-1], part[1:], sides[side], need, 1.0 + width)
+                if swept.short:
+                    failed = (f"the hose's {side}", swept, need)
+                else:
+                    least = min(least, (swept.least, float(roll)))
+        if failed is None:
+            radius = min(radius, bend)
+            lengths.append(float(s[-1]) + (0.0 if not math.isfinite(bend) else bend * (float(turn[c]) - 2.0 * math.tan(float(turn[c]) / 2.0))))
+            continue
+        if half > finest and high > low:
+            bins += [(high, (low + high) / 2.0, (low + 3.0 * high) / 4.0), ((low + high) / 2.0, low, (3.0 * low + high) / 4.0)]
+            continue
+        through = f" through the {half:.3g} degrees either side of it" if half > 0.0 else ""
+        if failed[1] is None:
+            raise RouteError(f"roll {roll:.4g}: {failed[0]}{through}")
+        swept, bar = failed[1], failed[2]
+        raise RouteError(f"roll {roll:.4g}: {failed[0]} reads {swept.least:.4g} m from the parts about the pin at {spot(swept.where)}, counting the {float(moves(swept.where[None])[0]):.4g} m it can move against the other side's{through}: "
+                         f"{falls(swept.least, bar)}")
     return {"rolls": len(lengths), "worstRoll": least[1], "least": least[0], "lengthChange": max(lengths) - min(lengths), "radius": radius}

@@ -54,7 +54,8 @@ scene's clearance, pulled taut, sagged a little, filleted, verified, and turned 
 cross) and core.sweep owns every tube, ferrule and clamp. A hose is a bake of the scene at the call: posing or moving a
 part leaves it stale until hose runs again on its name. It is one object: where it crosses a pin it is meant to be
 skinned between the bones on either side, and this package writes no weights. kit_hose on it is the request, kept as
-a record: nothing reads it to decide geometry, and hose is its one writer.
+a record: hose is its one writer, and the one thing read back from it is which two parts a hose joins, by a later hose
+that crosses the same pin (it bends with the pin, so it is measured as an obstacle where it stands and not across the rolls).
 
 Connections are a tree. A loop (a brace from one branch to another) is closed by a closure: three ID properties
 on the closing part, kit_close_socket, kit_close_to (a pointer to the other part) and kit_close_to_socket. close
@@ -96,12 +97,13 @@ LONGERONS_LIMIT = 16  # longerons in one ribs
 SHELL = "kit_shell"  # on a shell: the request its cage is derived from, as JSON; its presence admits a rebuild, and nothing reads it to decide geometry
 SUBSURF, SOLIDIFY = "Kit Subsurf", "Kit Solidify"  # a shell's own modifiers, in that order, before any of its Booleans and the Kit Bevel
 SHELL_FACES_LIMIT = 262144  # faces of a shell's subdivided surface: cage quads times 4 to the levels
-HOSE = "kit_hose"  # on a hose: the request it was routed from, as JSON; its presence admits a rebuild, and nothing reads it to decide geometry
+HOSE = "kit_hose"  # on a hose: the request it was routed from, as JSON; its presence admits a rebuild, and another hose reads its two ends to know that it crosses the same pin
 HOSE_CLAMPS = 8  # clamps in one hose: each is one more leg to search
 HOSE_VOXELS = 2 ** 19  # voxels of one leg's search box: 1.8 s of capped nearest-face queries at 3.4 us each
 HOSE_MARGIN = 0.25  # metres a leg's search box reaches beyond its two ends: the room a way around an obstacle between them has
 HOSE_SEGMENTS = 12  # sides of a hose, a ferrule and a clamp's pad
-ROLL_STEP = 5.0  # degrees between the rolls of a joint's range that hose measures: the step an assembly's clearance is read at
+ROLL_STEP = 5.0  # degrees between the rolls of a joint's range that hose measures first: the step an assembly's clearance is read at
+ROLL_FINEST = 0.3  # degrees: the half width under which a bin of rolls that falls short is refused instead of halved (5 degrees halved 4 times)
 
 
 def kit_work(work):
@@ -1484,11 +1486,12 @@ class BROKKR_KITBASH_OT_hose(PolishOperator):
                 raise Refused(f"clamps cross the pin of {child.name!r} {len(changes)} times: list them in order along the hose, those on the start's side of the pin first; nothing changed.")
             pin = {"origin": axis[:3, 3], "axis": axis[:3, 2], "current": current, "before": changes[0], "child": child, "child_first": sides[0],
                    "point": on["matrix"][:3, 3] + on["matrix"][:3, 2] * joint["standoff"]}
-        rest, moved = self.trees(start["depsgraph"], hose, pin and pin["child"])
+        rest, moved, through = self.trees(start["depsgraph"], hose, pin and pin["child"], kits)
         reach = need + 2.0 * floor + self.step
-        occupied = self.reader((rest, moved), need + route.REACH * self.step)
-        far, far_rest, far_moved = self.reader((rest, moved), reach), self.reader((rest,), reach), self.reader((moved,), reach)
-        room = lambda a, b: float(far(route.along(a, b, self.step / 2.0)).min()) - need  # noqa: E731
+        roomy = route.BEND * floor  # room beyond need a leg is searched with: what the arc of a quarter turn at the floor takes
+        occupied = self.reader((rest, moved, through), need + roomy + route.REACH * self.step)
+        far, far_rest, far_moved = self.reader((rest, moved, through), reach), self.reader((rest,), reach), self.reader((moved,), reach)
+        room = lambda a, b: route.room(a, b, far, need)  # noqa: E731
         exempt = max(lead, need)  # a bundle wider than its lead stands on its own port's face that far
         stand = sizes["envelope"] + self.clearance + r  # a clamped bundle's centre line above the socket's face: its pad is one radius thick
         held = 2.0 * 2.0 * r + floor
@@ -1502,18 +1505,25 @@ class BROKKR_KITBASH_OT_hose(PolishOperator):
                 into, out = point, point
                 if kind == "clamp":
                     into, out = sorted((point - y * held, point + y * held), key=lambda p: float(np.linalg.norm(p - at)))
-                pulled, voxels = route.leg(at, into, occupied, far, need, self.step, HOSE_MARGIN, HOSE_VOXELS, f"leg {len(legs) + 1} ({came} to {label})")
+                name = f"leg {len(legs) + 1} ({came} to {label})"
+                for pad in (roomy, 0.0):  # with room for its bends where a way with that room exists; a clamp stands nearer its seat than that
+                    try:
+                        pulled, voxels = route.leg(at, into, occupied, far, need, self.step, HOSE_MARGIN, HOSE_VOXELS, name, pad)
+                        break
+                    except route.RouteError:
+                        if pad <= 0.0:
+                            raise
                 legs.append((pulled, voxels, kind, out))
                 at, came = out, label
-            shaped, refusal = None, None
+            shaped, refusals = None, []
             for depth in dict.fromkeys((self.sag * 2.0 * r, 0.0)):  # slack yields to clearance: a route the sag breaks is made taut
                 try:
                     shaped = self.shaped(legs, start, end, depth, room, far, far_rest, far_moved, pin, joint, need, floor, lead, exempt, 4.0 * 2.0 * r)  # a clamp keeps 2 outside diameters of straight each side of its point
                     break
                 except route.RouteError as error:
-                    refusal = refusal or error
-            if shaped is None:
-                raise refusal
+                    refusals.append(("sagged" if depth > 0.0 else "taut", str(error)))
+            if shaped is None:  # both attempts are named: the taut one is the one sag 0 would make
+                raise route.RouteError(refusals[0][1] if len({text for _, text in refusals}) == 1 else "; ".join(f"{how}: {text}" for how, text in refusals))
             curve, made, sagged, least, swing = shaped
             built = self.built(curve, start, clamps, stand, r, sizes["spread"], half_width)
         except route.RouteError as error:
@@ -1616,12 +1626,15 @@ class BROKKR_KITBASH_OT_hose(PolishOperator):
                 pins.append((child, socket[0], stated[2]))
         return pins
 
-    def trees(self, depsgraph, hose, child):
-        """(a tree of every mesh the depsgraph evaluates but this hose and the pin's child side, a tree of the child
-        side: the objects whose parent chain passes `child`), in world space; None for a side with no face. Membership
-        of the depsgraph is what makes a mesh an obstacle: no flag or name is read. Only evaluated meshes are read: no
-        datablock is made or freed."""
-        sides = ([], [])
+    def trees(self, depsgraph, hose, child, kits):
+        """(a tree of every mesh the depsgraph evaluates but this hose, the pin's child side and the hoses through
+        the pin; a tree of the child side: the objects whose parent chain passes `child`; a tree of the other hoses
+        that cross the pin of `child`), in world space; None for a side with no face. Membership of the depsgraph is
+        what makes a mesh an obstacle: no flag or name is read for that. A hose through the same pin bends with it and
+        belongs to neither side: it is an obstacle where it stands (the first two trees and it are what a route keeps
+        clear of), and across the rolls each hose is measured against the parts of the two sides, not against where
+        the other hose stood. Only evaluated meshes are read: no datablock is made or freed."""
+        sides = ([], [], [])
         for evaluated in depsgraph.objects:
             source = evaluated.original
             if evaluated.type != "MESH" or source == hose or not len(evaluated.data.polygons):
@@ -1632,13 +1645,22 @@ class BROKKR_KITBASH_OT_hose(PolishOperator):
             mesh.calc_loop_triangles()
             corners = np.zeros(3 * len(mesh.loop_triangles), dtype=np.int32)
             mesh.loop_triangles.foreach_get("vertices", corners)
-            sides[child is not None and child in self.chain(source)].append((points.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3], corners.reshape(-1, 3)))
+            sides[2 if child is not None and self.through(source, child, kits) else int(child is not None and child in self.chain(source))].append((points.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3], corners.reshape(-1, 3)))
         made = []
         for side in sides:
             offsets = np.cumsum([0] + [len(points) for points, _ in side[:-1]])
             made.append(BVHTree.FromPolygons(np.vstack([points for points, _ in side]).tolist(), np.vstack([corners + offset for (_, corners), offset in zip(side, offsets)]).tolist())
                         if side else None)
         return made
+
+    def through(self, source, child, kits) -> bool:
+        """Whether an object is a hose whose two stated ends stand on the two sides of the pin of `child`."""
+        try:
+            stated = json.loads(source.get(HOSE, "null"))
+            ends = [bpy.data.objects.get(text if text in bpy.data.objects else text.rsplit(":", 1)[0]) for text in (stated["start"], stated["end"])]
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return False
+        return None not in ends and any(found[0] == child for found in self.crossed(ends[0], ends[1], kits))
 
     @staticmethod
     def reader(trees, cap: float):
@@ -1658,7 +1680,8 @@ class BROKKR_KITBASH_OT_hose(PolishOperator):
     def shaped(self, legs, start, end, depth, room, far, far_rest, far_moved, pin, joint, need, floor, lead, exempt, kept):
         """(curve, its fillet, the metres each leg sagged, the least distance outside the leads, the joint's passes or
         None) of the legs joined at one sag depth: one polyline from port to port, one fillet, one verification, and
-        with a pin every roll of its range from the range's low to its high every ROLL_STEP degrees."""
+        with a pin its whole range: the rolls from the range's low to its high every ROLL_STEP degrees, each answering
+        for the rolls about it, and more between them where one falls short (route.passes)."""
         points, keep, centred, sagged, j, last = [start["matrix"][:3, 3]], [], [], [], None, None
         for pulled, _, kind, _ in legs:
             hung, drop = route.sag(pulled, depth, room)
@@ -1675,12 +1698,12 @@ class BROKKR_KITBASH_OT_hose(PolishOperator):
         centred.append(False)
         points = np.array(points)
         made = route.fillet(points, room, floor, lead, keep, centred)
-        least = route.verify(made.curve, far, need, exempt, self.step / 2.0)
+        least = route.verify(made.curve, far, need, exempt)
         swing = None
         if pin is not None:
             order = slice(None, None, -1) if pin["child_first"] else slice(None)  # passes reads a polyline from the parent's side
             swing = route.passes(points[order], made.t[order], (len(points) - 1 - j) if pin["child_first"] else j, pin["origin"], pin["axis"],
-                                 route.rolls_of(joint["range"][0], joint["range"][1], ROLL_STEP), pin["current"], far_rest, far_moved, need, floor, exempt, self.step / 2.0,
+                                 route.rolls_of(joint["range"][0], joint["range"][1], ROLL_STEP), ROLL_FINEST, pin["current"], far_rest, far_moved, need, floor, exempt,
                                  keep=np.array(keep)[order])
         return made.curve, made, sagged, least, swing
 

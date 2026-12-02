@@ -46,8 +46,19 @@ def nothing(points):
     return np.full(len(points), 10.0)
 
 
-def room_of(distance, need: float, spacing: float = 0.002):
-    return lambda a, b: float(np.asarray(distance(route.along(a, b, spacing))).min()) - need
+def room_of(distance, need: float):
+    return lambda a, b: route.room(a, b, distance, need)
+
+
+def dense(a, b, spacing: float):
+    """This test's own reading of a segment: points no further apart than spacing."""
+    a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+    return a[None] + (b - a)[None] * np.linspace(0.0, 1.0, max(2, math.ceil(float(np.linalg.norm(b - a)) / spacing) + 1))[:, None]
+
+
+def slab(x: float, half: float):
+    """A plate across x, `half` thick each side of it."""
+    return lambda points: np.maximum(np.abs(np.asarray(points, dtype=np.float64)[:, 0] - x) - half, 0.0)
 
 
 def length(points) -> float:
@@ -63,9 +74,9 @@ class SearchTests(unittest.TestCase):
         pulled, voxels = route.leg(a, b, distance, distance, NEED, 0.02, 0.3, 2 ** 19, "leg 1")
         self.assertEqual(voxels, 131 * 31 * 31)
         self.assertTrue(np.allclose(pulled[0], a) and np.allclose(pulled[-1], b))
-        dense = np.vstack([route.along(p, q, 0.0025) for p, q in zip(pulled[:-1], pulled[1:])])  # a quarter of the spacing pull samples at
-        self.assertGreaterEqual(float(distance(dense).min()), NEED - 1e-9)
-        through = dense[np.abs(dense[:, 0] - 1.0) < 0.02]
+        read = np.vstack([dense(p, q, 0.0025) for p, q in zip(pulled[:-1], pulled[1:])])
+        self.assertGreaterEqual(float(distance(read).min()), NEED - 1e-9)
+        through = read[np.abs(read[:, 0] - 1.0) < 0.02]
         self.assertTrue(len(through) and (np.hypot(through[:, 1] - 0.2, through[:, 2] - 0.2) < 0.12 - NEED + 1e-9).all())
         self.assertLess(length(pulled), 2.0 * math.hypot(1.0, 0.2 * math.sqrt(2.0)) + 0.05)  # taut: near the two straights through the hole's middle
 
@@ -76,9 +87,54 @@ class SearchTests(unittest.TestCase):
         for reach, holds in ((route.REACH, True), (0.0, False)):
             cells = route.grid([-0.1, -0.1, 0.0], [0.1, 0.1, 0.0], 0.02, rod, 0.043 + reach * 0.02)
             free = [np.array(m) for m in zip(*np.nonzero(cells.free))]
-            least = min(float(rod(route.along(cells.lo + 0.02 * p, cells.lo + 0.02 * q, 0.001)).min())
+            least = min(float(rod(dense(cells.lo + 0.02 * p, cells.lo + 0.02 * q, 0.001)).min())
                         for p in free for q in free if 0 < np.abs(p - q).max() <= 1)
             self.assertEqual(least >= 0.043, holds, least)
+
+    def test_a_measure_proves_what_stands_between_its_readings(self):
+        """clearance-kept. Mutants M3 and M3b (verify and pull read at a spacing): a plate 1 mm thick stands between
+        two readings 0.1 apart, each of which keeps need, and the line through it is refused by measure, by pull and by
+        verify. The bound is a piece's reading less half its length: with the half length left out the first reading
+        of the whole segment would prove it."""
+        plate, a, b = slab(1.0, 0.0005), np.array([0.05, 0.0, 0.0]), np.array([1.85, 0.0, 0.0])
+        self.assertGreaterEqual(float(plate(dense(a, b, 0.1)).min()), 0.04)  # readings 0.1 apart straddle it: the nearest stands 0.0495 off
+        swept = route.measure(a, b, plate, 0.01)
+        self.assertTrue(swept.short and swept.least < 0.01 and abs(float(swept.where[0]) - 1.0) < 0.0105, swept)
+        self.assertFalse(route.clear(a, b, plate, 0.01))
+        self.assertTrue(route.clear(a, [0.98, 0.0, 0.0], plate, 0.01))
+        over = np.array([a, [1.0, 0.0, 5.0], b])  # the plate ends nowhere: a pulled line keeps the point that leads round nothing, and is not shortened through it
+        self.assertEqual(len(route.pull(over, lambda points: np.where(np.asarray(points)[:, 2] > 4.0, 10.0, plate(points)), 0.01)), 3)
+        with self.assertRaisesRegex(route.RouteError, r"^the hose stands 0\.00\d+ m from an obstacle at \[(1|0\.99\d*|1\.00\d*), 0, 0\], under the 0\.01 m the bundle needs"):
+            route.verify(np.array([a, b]), plate, 0.01, 0.0)
+        ground = lambda points: np.asarray(points, dtype=np.float64)[:, 2]  # noqa: E731
+        along_ = lambda z: (np.array([0.0, 0.0, z]), np.array([1.0, 0.0, z]))  # noqa: E731
+        self.assertFalse(route.measure(*along_(0.01 + route.FINE), ground, 0.01).short)  # a line that keeps need by FINE is proven
+        grazing = route.measure(*along_(0.01 + route.FINE / 4.0), ground, 0.01)  # one that keeps it by less than half of FINE is not, and is refused as that
+        self.assertTrue(grazing.short and grazing.least >= 0.01)
+        self.assertIn("too near the 0.01 m the bundle needs to prove it", route.falls(grazing.least, 0.01))
+        slope = lambda points: 0.3 + np.abs(np.asarray(points, dtype=np.float64)[:, 0] - 0.7137)  # noqa: E731
+        self.assertLess(route.measure([0.0, 0, 0], [1.0, 0, 0], slope, 0.01).least - 0.3, 0.3)  # proven at need by a few readings
+        self.assertLess(route.measure([0.0, 0, 0], [1.0, 0, 0], slope, 0.01, within=route.FINE).least - 0.3, route.FINE)  # the least itself, within the bound asked
+        self.assertTrue(np.allclose(route.span(np.array([[0.0, 0, 0], [1.0, 0, 0], [1.0, 1.0, 0]]), 0.5, 1.5), [[0.5, 0, 0], [1.0, 0, 0], [1.0, 0.5, 0]]))
+        self.assertEqual(len(route.span(np.array([[0.0, 0, 0], [1.0, 0, 0]]), 0.6, 0.4)), 0)
+
+    def test_a_leg_searched_with_room_keeps_it_where_it_wraps(self):
+        """A line pulled at need grazes what it wraps, and the corner there has no room for an arc: with pad the
+        pulled line keeps need and pad of every point further than twice pad from its ends, and a corner's room is
+        the pad instead of what the pull happened to leave."""
+        distance, pad = ball([1.0, 0.0, 0.0], 0.3), 0.03
+        a, b = np.array([0.0, 0.0, 0.0]), np.array([2.0, 0.0, 0.0])
+        tight = route.leg(a, b, distance, distance, NEED, 0.02, 0.3, 2 ** 19, "leg 1")[0]
+        roomy = route.leg(a, b, distance, distance, NEED, 0.02, 0.3, 2 ** 19, "leg 1", pad)[0]
+        least = lambda line: float(distance(np.vstack([dense(p, q, 0.002) for p, q in zip(line[:-1], line[1:])])).min())  # noqa: E731
+        self.assertLess(least(tight), NEED + 0.2 * pad)
+        self.assertGreaterEqual(least(tight), NEED)
+        self.assertGreaterEqual(least(roomy), NEED + pad)
+        self.assertGreater(length(roomy), length(tight))
+        near = np.array([0.66, 0.0, 0.0])  # an end that stands need from the ball has no voxel with that room beside it: the caller searches such a leg without
+        with self.assertRaisesRegex(route.RouteError, r"^leg 1: no free voxel stands in sight of its start \[0\.66, 0, 0\]: an obstacle is nearer it than 0\.08732 m on every side"):
+            route.leg(near, [0.0, 0.0, 0.0], distance, distance, NEED, 0.02, 0.3, 2 ** 19, "leg 1", pad)
+        self.assertEqual(len(route.leg(near, [0.0, 0.0, 0.0], distance, distance, NEED, 0.02, 0.3, 2 ** 19, "leg 1")[0]), 2)
 
     def test_a_closed_way_a_buried_end_and_a_box_too_fine_are_refused_by_name(self):
         distance = wall(0.03)  # a hole narrower than the bundle
@@ -155,7 +211,7 @@ class FilletTests(unittest.TestCase):
         self.assertGreater(radius, 0.03 / depth)  # more than the room at the segments' nearest points allows: the room is measured along the tangent segments only
         self.assertLess(radius, 0.25)
         arc = made.curve[made.owner == 0]
-        self.assertGreaterEqual(float(distance(np.vstack([route.along(p, q, 0.001) for p, q in zip(arc[:-1], arc[1:])])).min()), 0.05)
+        self.assertGreaterEqual(float(distance(np.vstack([dense(p, q, 0.001) for p, q in zip(arc[:-1], arc[1:])])).min()), 0.05)
         grown = route.arcs(points, np.array([t * 1.05]))[0]  # the largest: 5 percent more breaks the rule
         t2 = t * 1.05
         self.assertGreater(t2 / math.tan(math.pi / 4.0) * depth, min(room(points[1] - np.array([1.0, 0.0, 0.0]) * t2, points[1]), room(points[1], points[1] + np.array([0.0, 1.0, 0.0]) * t2)))
@@ -163,14 +219,16 @@ class FilletTests(unittest.TestCase):
         free = route.fillet(points, None, 0.05, 0.0)
         self.assertAlmostEqual(float(free.radii[0]), 1.0, places=12)
         self.assertLess(float(distance(free.curve).min()), 0.0)
-        self.assertGreaterEqual(route.verify(made.curve, distance, 0.05, 0.0, 0.002), 0.05)
+        self.assertGreaterEqual(route.verify(made.curve, distance, 0.05, 0.0), 0.05)
         with self.assertRaisesRegex(route.RouteError, r"^the hose stands -0\.\d+ m from an obstacle at \[-0\.\d+, 0\.\d+, 0\], under the 0\.05 m"):
-            route.verify(free.curve, distance, 0.05, 0.0, 0.002)
+            route.verify(free.curve, distance, 0.05, 0.0)
 
     def test_a_corner_under_the_floor_is_refused_by_name(self):
-        with self.assertRaisesRegex(route.RouteError, r"^corner 1 at \[1, 0, 0\] turns 90\.0 degrees and gets a bend of radius 0\.15 m, under the floor 0\.5"):
+        with self.assertRaisesRegex(route.RouteError, r"^corner 1 at \[1, 0, 0\] turns 90\.0 degrees and gets a bend of radius 0\.15 m, under the floor 0\.5: the bundle is too stiff for this route: "
+                                                      r"the corner's segments leave 0\.3 m of straight for the 0\.5 m its tangent takes at the floor"):
             route.fillet(self.ZIGZAG, None, 0.5, 0.2)
-        with self.assertRaisesRegex(route.RouteError, r"^corner 1 at \[0, 0, 0\] turns 90\.0 degrees and gets a bend of radius 0\.00\d+ m, under the floor 0\.05"):
+        with self.assertRaisesRegex(route.RouteError, r"^corner 1 at \[0, 0, 0\] turns 90\.0 degrees and gets a bend of radius 0(\.00\d+)? m, under the floor 0\.05: the route passes too near an obstacle to bend here: "
+                                                      r"its segments stand 0(\.00\d+)? m clear beyond what the bundle needs and the arc at the floor takes 0\.01464 "):
             route.fillet(np.array([[-1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]]), room_of(ball([-0.05, 0.05, 0.0], 0.02), 0.05), 0.05, 0.0)  # a ball in the corner
 
     def test_the_floor_is_the_innermost_hose_s(self):
@@ -190,10 +248,10 @@ class FilletTests(unittest.TestCase):
         ground = lambda points: np.asarray(points, dtype=np.float64)[:, 2]  # noqa: E731
         span = np.array([[0.0, 0.0, 0.1], [1.0, 0.0, 0.1]])
         hung, drop = route.sag(span, 0.1, room_of(ground, 0.05))
-        self.assertAlmostEqual(drop, 0.025, places=12)
-        self.assertTrue(np.allclose(hung[1], [0.5, 0.0, 0.075]))
+        self.assertAlmostEqual(drop, 0.025 - 0.75 * route.FINE, places=12)  # half the room: what the span stands beyond need, less what a measure cannot tell apart
+        self.assertTrue(np.allclose(hung[1], [0.5, 0.0, 0.1 - drop]))
         made = route.fillet(np.vstack([[[0.0, 0.0, 0.5]], hung, [[1.0, 0.0, 0.5]]]), room_of(ground, 0.05), 0.01, 0.1)
-        self.assertGreaterEqual(route.verify(made.curve, ground, 0.05, 0.1, 0.002), 0.05)
+        self.assertGreaterEqual(route.verify(made.curve, ground, 0.05, 0.1), 0.05)
         self.assertGreater(float(made.radii[1]), 1.0)  # a gentle arc, not a kink
         high, drop = route.sag(span + [0.0, 0.0, 1.0], 0.1, room_of(ground, 0.05))
         self.assertEqual((drop, len(high)), (0.1, 3))
@@ -256,7 +314,8 @@ class FrameTests(unittest.TestCase):
 class JointTests(unittest.TestCase):
     P = np.array([[0.5, 0.0, 1.0], [0.2, 0.0, 0.0], [0.5, 0.0, -1.0]])  # through a point on the x axis
     AXIS = (np.zeros(3), np.array([1.0, 0.0, 0.0]))
-    SIZES = {"need": 0.05, "floor": 0.05, "lead": 0.1, "spacing": 0.01}
+    SIZES = {"need": 0.05, "floor": 0.05, "lead": 0.1}
+    FINEST = 0.3
 
     def test_a_polyline_through_the_axis_keeps_its_length_at_every_roll(self):
         """joint-passage."""
@@ -268,15 +327,24 @@ class JointTests(unittest.TestCase):
             self.assertAlmostEqual(length(posed), length(self.P), places=12)
         self.assertTrue(np.allclose(route.turned(np.array([[0.3, 1.0, 0.0]]), *self.AXIS, 90.0), [[0.3, 0.0, 1.0]]))  # right-handed about +x
         t = route.fillet(self.P, None, 0.05, 0.1).t
-        found = route.passes(self.P, t, 1, *self.AXIS, rolls, 0.0, nothing, nothing, **self.SIZES)
-        self.assertEqual((found["rolls"], found["least"]), (27, 10.0))
+        found = route.passes(self.P, t, 1, *self.AXIS, rolls, self.FINEST, 0.0, nothing, nothing, **self.SIZES)
+        self.assertEqual(found["rolls"], 27)
+        self.assertTrue(10.0 - 1.2 * math.radians(2.5) < found["least"] < 10.0, found)  # a reading counts for less by what its point moves in half a step of the rolls
+        hung = np.vstack([route.sag(self.P[:2], 0.05, None)[0], route.sag(self.P[1:], 0.05, None)[0][1:]])  # sag-with-joint: each side hangs, and the pin point is still the one turned about
+        self.assertEqual(len(hung), 5)
+        sagged = route.passes(hung, route.fillet(hung, None, 0.05, 0.1).t, 2, *self.AXIS, rolls, self.FINEST, 0.0, nothing, nothing, **self.SIZES)
+        self.assertEqual(sagged["rolls"], 27)
+        self.assertLess(sagged["lengthChange"], found["lengthChange"])  # the hanging spans turn with their sides: only the bend at the pin changes, and its segments are shorter
+        with self.assertRaisesRegex(route.RouteError, r"^point 1 \[\S+, 0, \S+\] of the hose stands 0\.\d+ m off the pin's axis"):
+            route.passes(hung, route.fillet(hung, None, 0.05, 0.1).t, 1, *self.AXIS, rolls, self.FINEST, 0.0, nothing, nothing, **self.SIZES)
         self.assertGreater(found["lengthChange"], 0.01)  # the bend at the pin is what changes: each roll's is the largest arc its segments give
         self.assertLess(found["lengthChange"], length(self.P) * (1.0 - math.pi / 4.0) * 2.0)  # no more than every corner's shortcut
 
     def test_a_hairpin_roll_is_refused_by_name(self):
         t = route.fillet(self.P, None, 0.05, 0.1).t
-        with self.assertRaisesRegex(route.RouteError, r"^roll 180: the bend at the pin turns 180\.0 degrees and gets radius \S+e-\d+ m, under the floor 0\.05"):
-            route.passes(self.P, t, 1, *self.AXIS, [0.0, 90.0, 180.0], 0.0, nothing, nothing, **self.SIZES)
+        with self.assertRaisesRegex(route.RouteError, r"^roll 1[67]\d(\.\d+)?: the bend at the pin turns up to 1\d\d\.\d degrees and its segments leave room for a radius of \S+ m, under the floor 0\.05 "
+                                                      r"through the 0\.\d+ degrees either side of it$"):
+            route.passes(self.P, t, 1, *self.AXIS, [0.0, 90.0, 180.0], self.FINEST, 0.0, nothing, nothing, **self.SIZES)
 
     def test_each_side_is_measured_against_the_other_where_the_roll_puts_it(self):
         """Mutants H5 (the child's obstacles not turned with the roll) and H6 (the range checked at its ends only): a
@@ -284,19 +352,52 @@ class JointTests(unittest.TestCase):
         middle = (self.P[0] + self.P[1]) / 2.0
         child = ball(route.turned(middle[None], *self.AXIS, -45.0)[0], 0.05)  # where it stands at roll 0
         t = route.fillet(self.P, None, 0.05, 0.1).t
-        for ends in ([-90.0, 90.0], [0.0]):
-            self.assertEqual(route.passes(self.P, t, 1, *self.AXIS, ends, 0.0, nothing, child, **self.SIZES)["rolls"], len(ends))
-        with self.assertRaisesRegex(route.RouteError, r"^roll 35: the hose's parent's side stands 0\.0\d+ m from the parts on the other side of the pin, under the 0\.05 m"):
-            route.passes(self.P, t, 1, *self.AXIS, route.rolls_of(-90.0, 90.0, 5.0), 0.0, nothing, child, **self.SIZES)
+        self.assertEqual(route.passes(self.P, t, 1, *self.AXIS, [0.0], self.FINEST, 0.0, nothing, child, **self.SIZES)["rolls"], 1)
+        for rolls in ([-90.0, 90.0], route.rolls_of(-90.0, 90.0, 5.0)):  # the rolls given are where measuring starts, not all that is measured: the two ends find it as the 5 degree steps do
+            with self.assertRaisesRegex(route.RouteError, r"^roll 3[34](\.\d+)?: the hose's parent's side reads 0\.0\d+ m from the parts about the pin at \[\S+, \S+, \S+\], counting the 0\.00\d+ m it can move "
+                                                          r"against the other side's through the 0\.\d+ degrees either side of it: "):
+                route.passes(self.P, t, 1, *self.AXIS, rolls, self.FINEST, 0.0, nothing, child, **self.SIZES)
         seen = []
-        route.passes(self.P, t, 1, *self.AXIS, [30.0], 10.0, nothing, lambda points: seen.append(np.array(points)) or nothing(points), **self.SIZES)
+        route.passes(self.P, t, 1, *self.AXIS, [30.0], self.FINEST, 10.0, nothing, lambda points: seen.append(np.array(points)) or nothing(points), **self.SIZES)
         line = (self.P[1] - self.P[0]) / np.linalg.norm(self.P[1] - self.P[0])
-        on = [points for points in seen if len(points) > 3 and np.abs(np.cross(route.turned(points, *self.AXIS, 20.0) - self.P[0], line)).max() < 1e-12]
+        on = [points for points in seen if np.abs(np.cross(route.turned(points, *self.AXIS, 20.0) - self.P[0], line)).max() < 1e-12]
         self.assertTrue(on)  # the parent's side was read turned back by roll - current: turned forward again it lies on its own segment
-        self.assertTrue(all(np.abs(np.cross(points - self.P[0], line)).max() > 0.01 for points in on))
+        self.assertTrue(any(np.linalg.norm(np.cross(points - self.P[0], line), axis=1).min() > 0.01 for points in on))  # and as read it lay off it
         parent = ball(route.turned(((self.P[1] + self.P[2]) / 2.0)[None], *self.AXIS, 45.0)[0], 0.05)  # a part of the parent the child's side swings into
-        with self.assertRaisesRegex(route.RouteError, r"^roll 35: the hose's child's side stands"):
-            route.passes(self.P, t, 1, *self.AXIS, route.rolls_of(-90.0, 90.0, 5.0), 0.0, parent, nothing, **self.SIZES)
+        with self.assertRaisesRegex(route.RouteError, r"^roll 3[34](\.\d+)?: the hose's child's side reads"):
+            route.passes(self.P, t, 1, *self.AXIS, route.rolls_of(-90.0, 90.0, 5.0), self.FINEST, 0.0, parent, nothing, **self.SIZES)
+
+    def test_the_bend_at_the_pin_is_no_larger_than_its_room(self):
+        """A ball inside the bend at the pin that both of the corner's segments clear: the arc there takes the radius
+        whose dip the segments' room allows, not the largest its segments give. Mutant R3 (the bend's tangent segments
+        measured for need alone) rounds the corner under need of the ball."""
+        inside = ball([0.28, 0.0, 0.0], 0.01)
+        t = route.fillet(self.P, None, 0.05, 0.1).t
+        self.assertGreater(float(inside(np.vstack([dense(self.P[0], self.P[1], 0.001), dense(self.P[1], self.P[2], 0.001)])).min()), 0.06)
+        free = route.passes(self.P, t, 1, *self.AXIS, [0.0], self.FINEST, 0.0, nothing, nothing, **self.SIZES)["radius"]
+        found = route.passes(self.P, t, 1, *self.AXIS, [0.0], self.FINEST, 0.0, inside, nothing, **self.SIZES)["radius"]
+        self.assertGreater(free, 2.0)
+        self.assertTrue(0.05 <= found < 0.5, found)
+        turn = float(route._turns(self.P)[2][0])
+        arc = route.arcs(self.P, np.array([found * math.tan(turn / 2.0)]))[0]
+        self.assertGreaterEqual(float(inside(np.vstack([dense(p, q, 0.001) for p, q in zip(arc[:-1], arc[1:])])).min()), 0.05)
+        self.assertLess(float(inside(route.arcs(self.P, np.array([free * math.tan(turn / 2.0)]))[0]).min()), 0.05)  # the largest arc its segments give stands under need of the ball
+
+    def test_a_plate_between_two_rolls_is_found(self):
+        """range-sampled-not-swept. A part of the child 2 mm across that crosses the parent's side of the hose at roll
+        17.5, half way between two rolls 5 degrees apart: at 15 and at 20 the hose reads 0.02 from it and keeps its
+        need of 0.01, and the range is refused at a roll between them. Mutant R1 (a reading not lessened by what its
+        point moves within its bin) accepts the range."""
+        middle = (self.P[0] + self.P[1]) / 2.0
+        child = ball(route.turned(middle[None], *self.AXIS, -17.5)[0], 0.001)
+        t, sizes = route.fillet(self.P, None, 0.05, 0.1).t, {**self.SIZES, "need": 0.01}
+        for roll in (15.0, 20.0):
+            self.assertGreater(float(child(route.turned(dense(self.P[0], self.P[1], 0.0005), *self.AXIS, -roll)).min()), 0.02)
+        self.assertEqual(route.passes(self.P, t, 1, *self.AXIS, [15.0], self.FINEST, 0.0, nothing, child, **sizes)["rolls"], 1)  # one roll answers for itself alone
+        with self.assertRaisesRegex(route.RouteError, r"^roll 1[5-9]\.\d+: the hose's parent's side reads"):
+            route.passes(self.P, t, 1, *self.AXIS, route.rolls_of(-20.0, 20.0, 5.0), self.FINEST, 0.0, nothing, child, **sizes)
+        clear_of = route.passes(self.P, t, 1, *self.AXIS, route.rolls_of(-20.0, 10.0, 5.0), self.FINEST, 0.0, nothing, child, **sizes)
+        self.assertGreaterEqual(clear_of["rolls"], 7)  # short of the plate the same range passes, with more rolls measured where the 5 degree bins fell short
 
 
 if __name__ == "__main__":
