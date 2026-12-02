@@ -1166,7 +1166,7 @@ class PoseTests(unittest.TestCase):
 
 @unittest.skipIf(np is None, "numpy is not installed")
 class StructureTests(unittest.TestCase):
-    """core's sweep, crossings, resample and spans: what brokkr_kitbash.ribs builds a frame from. Every reading is
+    """core's sweep, band, crossings, resample and spans: what brokkr_kitbash.ribs builds a frame from. Every reading is
     exact arithmetic, so each assertion is the built value and names the mutant it kills."""
     SQUARE = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)]
     BENT = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.7, 0.0), (0.2, 1.4, 0.0)]
@@ -1298,22 +1298,92 @@ class StructureTests(unittest.TestCase):
             with self.assertRaisesRegex(core.KitError, "resample"):
                 core.resample(*bad)
 
-    def test_a_frame_is_swept_corner_to_corner(self):
-        """cornered keeps the points where a section turns and an open one's ends: an end is left out when the corner
-        beside it is nearer than that corner's mitre sets the frame's inside back."""
-        el = [(0.0, 0.0, 0.0), (0.5, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.25, 0.0), (1.0, 0.5, 0.0)]  # a right angle at index 2: its mitre sets back the reach itself
-        self.assertEqual(core.cornered(el, False, 0.25).tolist(), [0, 2, 4])
-        self.assertEqual(core.cornered(el, False, 0.5).tolist(), [0, 2])     # the far end stands 0.5 from the corner: not beyond a set-back of 0.5
-        self.assertEqual(core.cornered(el, False, 1.0).tolist(), [])         # nor does the near one, and one point is no frame
-        self.assertEqual(core.cornered(el[:3], False, 9.0).tolist(), [0, 2])  # no corner: both ends, whatever the reach
-        shallow = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0 + math.cos(0.2), math.sin(0.2), 0.0)]      # a turn of 0.2 rad sets back reach * tan(0.1)
-        self.assertEqual(core.cornered(shallow, False, 9.9).tolist(), [0, 1, 2])
-        self.assertEqual(core.cornered(shallow, False, 10.0).tolist(), [])        # both ends within 10 * tan(0.1) = 1.003: one point is left, and is no frame
+    def test_away_is_the_least_distance_to_a_polyline(self):
+        el = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0)]
+        self.assertEqual(core.away([(0.5, 0.25, 0.0), (2.0, 0.0, 0.0), (-3.0, 4.0, 0.0), (0.5, 0.5, 0.0)], el, False).tolist(), [0.25, 1.0, 5.0, 0.5])
+        self.assertAlmostEqual(float(core.away((0.5, 0.75, 0.0), el, True)[0]), 0.25 / math.sqrt(2.0), places=15)  # closed, the segment back to the start is nearest
+        turns = np.linspace(0.0, 6.0 * math.pi, 400)  # a spiral of 399 segments, seven blocks of them, and points all over it: a limit changes no value under it
+        spiral = np.stack([turns * np.cos(turns), turns * np.sin(turns), np.zeros(400)], axis=1)
+        spots = np.random.default_rng(7).uniform(-20.0, 20.0, (500, 3)) * (1.0, 1.0, 0.0)
+        lengths = np.linspace(0.0, 2.0, 399)
+        for closed, less in ((False, 0.0), (True, 0.0), (False, lengths), (True, np.linspace(0.0, 2.0, 400))):
+            every = core.away(spots, spiral, closed, less)
+            for limit in (0.0, 1.5):
+                self.assertEqual(core.away(spots, spiral, closed, less, limit).tolist(), np.minimum(every, limit).tolist())  # mutant A1 (a block's own segments only) reads the limit where another turn is nearer
+            self.assertTrue((every < 0.0).any() or less is 0.0)
+            self.assertTrue((every > 1.5).any())
+
+    def test_a_band_stands_beside_a_polyline_on_the_side_it_is_told(self):
+        """band on a straight run and on a square: the built values. A straight run is built at its two ends only; the
+        side comes from `inward`, whichever way the polyline runs; inside a square the far edge is clipped to the
+        smaller square (the points within a set-back of a corner are left out) and the volume is the ring's."""
+        line, up = [(0.0, 0.0, 0.0), (0.5, 0.0, 0.0), (1.0, 0.0, 0.0)], (0.0, 0.0, 1.0)
+        for path in (line, line[::-1]):
+            for side in (1.0, -1.0):
+                made = core.band(path, False, up, [(0.0, side, 0.0)] * 3, 0.1, 0.2, 0.05)
+                self.assertTrue(closed_and_oriented(made.shell))
+                self.assertAlmostEqual(signed_volume(made.shell), 1.0 * 0.2 * 0.05, places=15)
+                self.assertEqual((made.at.tolist(), len(made.shell.V), len(made.shell.counts)), ([0, 2], 8, 6))
+                self.assertEqual(sorted(made.outer[:, 1].tolist() + made.centre[:, 1].tolist() + made.inner[:, 1].tolist()), sorted([0.1 * side, 0.2 * side, side * (0.1 + 0.2)] * 2))
+        self.assertEqual(sorted(set(np.round(made.shell.V[:, 2], 12).tolist())), [-0.025, 0.025])
         square = core.resample(self.SQUARE, True, 0.25)
-        self.assertEqual(core.cornered(square, True, 0.1).tolist(), [0, 4, 8, 12])
-        round_ = [(math.cos(a), math.sin(a), 0.0) for a in np.linspace(0.0, 2.0 * math.pi, 12, endpoint=False)]
-        self.assertEqual(core.cornered(round_, True, 0.1).tolist(), list(range(12)))
-        self.assertEqual(core.cornered(core.resample(self.SQUARE[:2] + [(0.5, 1e-13, 0.0)], True, 0.25), True, 0.1).tolist()[:1], [0])
+        middle = np.array([0.5, 0.5, 0.0])
+        for path in (square, square[::-1]):
+            inside = core.band(path, True, up, middle - path, 0.1, 0.2, 0.05)
+            self.assertTrue(closed_and_oriented(inside.shell))
+            self.assertAlmostEqual(signed_volume(inside.shell), (0.8 ** 2 - 0.4 ** 2) * 0.05, places=15)
+            self.assertEqual((len(inside.outer), len(inside.inner)), (16, 8))  # 0.25 from a corner the far edge, set back 0.3, is clipped; the near one, set back 0.1, is not
+            outside = core.band(path, True, up, path - middle, 0.1, 0.2, 0.05)
+            self.assertTrue(closed_and_oriented(outside.shell))
+            self.assertAlmostEqual(signed_volume(outside.shell), (1.6 ** 2 - 1.2 ** 2) * 0.05, places=14)
+            self.assertEqual((len(outside.outer), len(outside.inner)), (4, 4))
+        el = core.resample([(-1.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, -1.0, 0.0)], False, 0.05)  # a distance for each segment: 0.1 along x, 0.3 along y, inside the right angle
+        two = core.band(el, False, up, [(-1.0, -1.0, 0.0)] * len(el), [0.1] * 20 + [0.3] * 20, 0.2, 0.05)
+        self.assertTrue(closed_and_oriented(two.shell))
+        self.assertAlmostEqual(signed_volume(two.shell), (0.2 * (0.7 + 0.5) / 2.0 + 0.2 * (0.9 + 0.7) / 2.0) * 0.05, places=15)  # each edge's corner stands each leg's own distance off it
+        self.assertIn([-0.3, -0.1, 0.0], two.outer.round(12).tolist())
+        self.assertIn([-0.5, -0.3, 0.0], two.inner.round(12).tolist())
+        for edge, length in ((two.outer, 0.7 + 0.9), (two.centre, 0.6 + 0.8), (two.inner, 0.5 + 0.7)):
+            # an edge runs once along each leg: mutant L1 (the corner the greater distance off both legs) runs 0.2 past the corner and back, mutant V1
+            # (clipped at a point's own distance) runs the first leg's edge on to 0.1 from the second; mutant W1 (no weld) has the corner twice
+            self.assertAlmostEqual(float(np.linalg.norm(np.diff(edge, axis=0), axis=1).sum()), length, places=12)
+            self.assertGreater(float(np.linalg.norm(np.diff(edge, axis=0), axis=1).min()), 1e-9)
+        self.assertEqual(core.away([(-0.3, -0.1, 0.0), (-0.3, -0.3, 0.0)], [(-1.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, -1.0, 0.0)], False, [0.1, 0.3]).round(12).tolist(), [0.0, 0.0])
+        with self.assertRaisesRegex(core.KitError, "path point 0: the section leaves a rib no room"):
+            core.band(square, True, up, middle - square, 0.1, 0.45, 0.05)  # 0.55 in from a square 1 wide: nothing is that far from its sides
+        with self.assertRaisesRegex(core.KitError, "path point 1: the path turns 160.0 degrees there, over 150"):
+            core.band([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0 - math.cos(math.radians(20.0)), math.sin(math.radians(20.0)), 0.0)], False, up, [(0.0, 1.0, 0.0)] * 3, 0.1, 0.2, 0.05)
+        with self.assertRaisesRegex(core.KitError, "path point 0: the segment from it is shorter than 1e-9"):
+            core.band([line[0], line[0], line[2]], False, up, [(0.0, 1.0, 0.0)] * 3, 0.1, 0.2, 0.05)
+        for bad in ((line[:1], False), (line[:2], True)):
+            with self.assertRaisesRegex(core.KitError, "a band needs"):
+                core.band(bad[0], bad[1], up, [(0.0, 1.0, 0.0)] * len(bad[0]), 0.1, 0.2, 0.05)
+
+    # What a band inside a crease holds, over the area of the true clipped offset, less 1. Bound by
+    # lodur:ruling:deterministic-bound-margin: shipped 0.0013 (each clipped corner is cut by a chord between points
+    # 0.01 apart); least claimed mutant 0.079 (C1, nothing clipped: both edges fold through the crease); separation 7.9.
+    CREASED = 0.0099
+
+    def test_a_band_follows_a_crease_tighter_than_it_reaches(self):
+        """ribs-fold-at-crease. Two runs of 0.3 that turn 49.4 degrees at each end of a facet of 0.062, as a creased
+        shell's section does, and a rib from 0.09 to 0.17 inside the turn: both of the facet's offsets are gone (each
+        end sets them back 0.041 and 0.078), so each edge is the two runs' offsets, met at one corner. No vertex
+        stands nearer the section than 0.09 or further than 0.17. Mutant C1 reads 0.079 and stands 0.07 off."""
+        turn, facet, run, near, far = math.radians(49.4), 0.062, 0.3, 0.09, 0.17
+        section = [(-facet / 2 - run * math.cos(turn), -run * math.sin(turn), 0.0), (-facet / 2, 0.0, 0.0), (facet / 2, 0.0, 0.0), (facet / 2 + run * math.cos(turn), -run * math.sin(turn), 0.0)]
+        dense = core.resample(section, False, 0.01)
+        made = core.band(dense, False, (0.0, 0.0, 1.0), [(0.0, -1.0, 0.0)] * len(dense), near, far - near, 0.014)
+        self.assertTrue(closed_and_oriented(made.shell))
+        apex = facet / 2 / math.cos(turn)  # from each end of the facet to where the two runs' lines meet
+        area = 2.0 * ((run + apex) * (far - near) - math.tan(turn) * (far ** 2 - near ** 2) / 2.0)
+        self.assertLess(abs(signed_volume(made.shell) / 0.014 / area - 1.0), self.CREASED)
+        off = core.away(made.shell.V * (1.0, 1.0, 0.0), section, False)
+        self.assertGreaterEqual(float(off.min()), near - 1e-15)
+        self.assertLessEqual(float(off.max()), far + 1e-15)
+        self.assertEqual((len(made.outer), len(made.centre), len(made.inner)), (12, 8, 4))  # the far edge: an end, the last point before the corner, the first after, an end; the centre line and the near edge also where the edges further in start and stop being clipped
+        middle = core.away(made.centre, section, False)
+        self.assertAlmostEqual(float(middle.min()), (near + far) / 2.0, places=15)  # the centre line stands half a depth off both edges, so a hole of radius 0.3 of depth on it stays in the rib
+        self.assertAlmostEqual(float(middle.max()), (near + far) / 2.0, places=15)
 
     def test_spans_bridge_a_break_and_stand_clear_of_a_port(self):
         """spans. Twenty points 0.25 apart, a bridge of 1.25 and a clearance of 0.5. Mutants K5 (bridge ignored: the two-point break splits the run) and K6
@@ -1418,6 +1488,20 @@ class HostFileTests(unittest.TestCase):
                 at.validate(bad, host)
         for row in self.document["actions"][4:]:
             self.assertTrue(all(field["type"] in ("string", "number") for field in row["fields"]), row["name"])
+
+    def test_the_ribs_row_takes_64_planes_and_16_longerons_at_full_precision(self):
+        """planes-string-cap-below-64. A float's longest repr is 24 characters (-1.2345678901234567e-05): 64 planes of
+        them are 11.3 KB and 16 longerons 4.2 KB, each under its cap; the 65th and 17th are the action's to refuse."""
+        host = [{**row, "host": "brokkr_kitbash"} for row in self.document["actions"]]
+        long = [-1.2345678901234567e-05] * 3
+        planes, longerons = json.dumps([{"origin": long, "normal": long}] * 64), json.dumps([{"origin": long, "axis": long, "toward": long}] * 16)
+        self.assertEqual((len(planes), len(longerons)), (11264, 4176))
+        intent = {"schema": "brokkr.blender.command_intent.v0", "commandId": "t-1", "requestedBy": "test/driver", "action": "brokkr_kitbash.ribs", "object_name": "Pod",
+                  "ribs_name": "Ribs", "planes": planes, "longerons": longerons}
+        self.assertEqual(at.validate(intent, host)["planes"], planes)
+        for field, cap in (("planes", 16000), ("longerons", 8000)):
+            with self.assertRaisesRegex(Exception, f"{field} must have at most {cap} characters"):
+                at.validate({**intent, field: "[" + " " * cap}, host)
 
     def test_the_pose_rows_take_scalars_inside_their_bounds(self):
         host = [{**row, "host": "brokkr_kitbash"} for row in self.document["actions"]]

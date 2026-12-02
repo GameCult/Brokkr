@@ -17,10 +17,12 @@ both kits declare the socket's type with the same match rule. surface_frame is t
 met a surface. closure_residual is how far two sockets stand from meeting as a pin,
 whatever the roll: what closes a loop the tree of connections cannot state.
 
-The structure under an armor cage is swept, not kit parts: PROFILES are the sections (I, C, T, L, box), sweep takes
-an outline along a polyline with mitred joints (a rib, a longeron, a post are all one sweep), crossings finds where a
-section line meets a half-plane, resample fills a section's points in, spans says which runs of a section keep
-their frame where the plate over them is open, and cornered which of a run's points the frame is swept through. brokkr_kitbash.ribs is the bpy around them.
+The structure under an armor cage is built, not kit parts: PROFILES are the sections (I, C, T, L, box), sweep takes
+an outline along a polyline with mitred joints (a longeron, a post), band is the rib beside a section in its plane,
+offset and clipped so that it follows a crease instead of folding in it (away, the distance to a polyline, is what
+clips it), crossings finds where a section line meets a half-plane, resample fills a section's points in, and spans
+says which runs of a section keep their frame where the plate over them is open. brokkr_kitbash.ribs is the bpy
+around them.
 
 A pin's roll is its one degree of freedom, and it is solved in closed form: roll_terms gives how a point or an axis
 of the child moves along a world direction as the roll turns (a cosine, a sine and a constant), aim_roll the roll
@@ -740,7 +742,7 @@ def crossings(points, closed: bool, origin, axis, toward) -> list:
 def resample(points, closed: bool, step: float) -> np.ndarray:
     """A polyline's own points with more between them, evenly along each segment, so that none stands over `step`
     from the next. A corner stays a corner: points spaced along the arc instead would cut each corner into two, a
-    step apart, and a section offset inward folds between them. A segment shorter than 1e-7 is dropped with its
+    step apart, and a band beside the section would be clipped at both. A segment shorter than 1e-7 is dropped with its
     first point. An open polyline keeps both ends; a closed one starts at its first point."""
     points = np.asarray(points, dtype=np.float64)
     if not (finite(step) and step > 0) or len(points) < 2:
@@ -754,27 +756,136 @@ def resample(points, closed: bool, step: float) -> np.ndarray:
     return np.array(made if closed else made + [loop[-1]])
 
 
-def cornered(points, closed: bool, reach: float) -> np.ndarray:
-    """Indices of the points a section's frame is swept through: those where the polyline turns, and an open one's
-    two ends. Points along a straight run add nothing to a sweep and would each stand a ring square to the run,
-    which a mitre at the next corner then folds over. For the same reason an open polyline's end is left out when
-    the corner beside it stands nearer than its mitre sets back, `reach` (how far the frame reaches to the inside)
-    times the tangent of half the turn there: the frame then ends at that corner. Fewer than 2 points left is none; a
-    closed polyline with no corner keeps every point."""
-    points = np.asarray(points, dtype=np.float64)
-    count = len(points)
-    steps = (np.roll(points, -1, axis=0) - points)[:count if closed else count - 1]
-    steps = steps / np.linalg.norm(steps, axis=1)[:, None]
-    cosine = np.clip(np.einsum("ij,ij->i", np.roll(steps, 1, axis=0) if closed else steps[:-1], steps if closed else steps[1:]), -1.0, 1.0)
-    straight = cosine > 1.0 - 1e-12
-    if closed:
-        return np.flatnonzero(~straight) if (~straight).sum() >= 3 else np.arange(count)
-    inner = (np.flatnonzero(~straight) + 1).tolist()
-    back = lambda corner: reach * math.sqrt((1.0 - cosine[corner - 1]) / max(1.0 + cosine[corner - 1], 1e-12)) + 1e-9  # noqa: E731  how far that corner's mitre sets the inside back
-    first = [] if inner and np.linalg.norm(points[inner[0]] - points[0]) <= back(inner[0]) else [0]
-    last = [] if inner and np.linalg.norm(points[inner[-1]] - points[-1]) <= back(inner[-1]) else [count - 1]
-    kept = first + inner + last
-    return np.array(kept if len(kept) >= 2 else [], dtype=np.int64)
+AWAY_SPAN = 64  # points, and segments, that away takes at a time: a block of points skips the blocks of segments too far off to matter
+
+
+def away(points, chain, closed: bool, less=0.0, limit: float = math.inf) -> np.ndarray:
+    """How far each point stands from a polyline: its least distance to any segment. With `less`, one length for
+    each segment, the least over the segments of the distance less that segment's length: 0 or more where the point
+    stands at least each segment's own length off it. A value over `limit` is not looked for and comes back as
+    `limit`: with one, a long polyline costs each point the segments near it and not all of them (the three edges
+    of a band on 20000 points: about 60 s without; the whole band 0.7 s with a limit of 0)."""
+    points, chain = np.asarray(points, dtype=np.float64).reshape(-1, 3), np.asarray(chain, dtype=np.float64)
+    a, b = (chain, np.roll(chain, -1, axis=0)) if closed else (chain[:-1], chain[1:])
+    ab = b - a
+    square, less = np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-300), np.broadcast_to(np.asarray(less, dtype=np.float64), (len(a),))
+    starts = np.arange(0, len(a), AWAY_SPAN)
+    low, high = (np.array([side(np.vstack([a[j:j + AWAY_SPAN], b[j:j + AWAY_SPAN]]), axis=0) for j in starts]) for side in (np.min, np.max))  # each block of segments' box
+    most = np.maximum.reduceat(less, starts)
+    least = np.full(len(points), float(limit))
+    for first in range(0, len(points), AWAY_SPAN):
+        block = points[first:first + AWAY_SPAN]
+        apart = np.linalg.norm(np.maximum(0.0, np.maximum(low - block.max(axis=0), block.min(axis=0) - high)), axis=1) - most  # no segment of a block reads under this
+        near = np.concatenate([np.arange(j, min(j + AWAY_SPAN, len(a))) for j in starts[apart <= limit]] or [np.zeros(0, dtype=np.int64)])
+        if len(near):
+            offset = block[:, None, :] - a[near][None]
+            offset = offset - np.clip(np.einsum("ksj,sj->ks", offset, ab[near]) / square[near], 0.0, 1.0)[:, :, None] * ab[near][None]
+            least[first:first + AWAY_SPAN] = np.minimum(least[first:first + AWAY_SPAN], (np.sqrt(np.einsum("ksj,ksj->ks", offset, offset)) - less[near][None]).min(axis=1))
+    return least
+
+
+class Band(NamedTuple):
+    """A band beside a polyline, as one closed shell, and the lines a frame is hung on it by."""
+    shell: Swept
+    outer: np.ndarray   # the band's edge next to the polyline
+    inner: np.ndarray   # its far edge
+    centre: np.ndarray  # the line midway between them: the polyline offset by back + depth / 2, clipped as the edges are
+    at: np.ndarray      # for each point of centre, the index of the polyline's point it is offset from
+
+
+def band(points, closed: bool, normal, inward, back, depth: float, thickness: float) -> Band:
+    """The band beside a polyline that lies in a plane: everything in that plane, on the side `inward` points to,
+    that stands from back to back + depth off the polyline, `thickness` across the plane; one closed shell, wound
+    outward. `normal` is the plane's unit normal; `inward` (one in-plane vector for each point) only says which
+    side; `back` is one distance, or one for each segment.
+
+    Each edge is the polyline offset and then clipped, as a polygon offset is. A point's offset stands where its two
+    segments' offset lines meet, a mitre; where their distances differ and the lines meet beside one segment but
+    past the end of the other (two segments that are nearly one line), it stands the greater distance off both. An
+    offset point that stands nearer any segment than that segment's own distance is left out, and its neighbours
+    close the edge there. So inside a turn tighter than the band reaches the far edge cuts the corner, and the band
+    narrows instead of folding; between two kept points the cut is a chord, which leaves the true corner out by
+    less than the points' spacing. Points along a straight run with nothing clipped beside them are left out too:
+    they add no shape.
+
+    Refuses, naming the point: fewer than 2 points (3 when closed), a segment shorter than 1e-9, a turn over
+    TURN_LIMIT; and a polyline that leaves an edge fewer than 2 points (3 when closed): it closes in on itself
+    nearer than the band reaches, everywhere."""
+    P, normal, inward, back = (np.asarray(v, dtype=np.float64) for v in (points, normal, inward, back))
+    count, least = len(P), 3 if closed else 2
+    if P.ndim != 2 or P.shape[1] != 3 or count < least or inward.shape != P.shape or back.shape not in ((), (count if closed else count - 1,)) or not (
+            np.isfinite(P).all() and np.isfinite(back).all() and (back >= 0).all() and depth > 0 and thickness > 0):
+        raise KitError(f"a band needs {least} points of three finite numbers, an inward for each, one distance of 0 or more or one for each segment, and a depth and thickness above 0; it has {count} points")
+    back = np.broadcast_to(back, (count if closed else count - 1,))
+    steps = (np.roll(P, -1, axis=0) - P)[:count if closed else count - 1]
+    lengths = np.linalg.norm(steps, axis=1)
+    if (lengths < 1e-9).any():
+        raise KitError(f"path point {int(np.argmax(lengths < 1e-9))}: the segment from it is shorter than 1e-9")
+    along = steps / lengths[:, None]
+    aside = np.cross(normal, along)                                                   # each segment's in-plane normal
+    into = lambda of: (np.roll(of, 1, axis=0), of) if closed else (np.concatenate([of[:1], of]), np.concatenate([of, of[-1:]]))  # noqa: E731  a point's segment before and after
+    (before, after), (arriving, leaving) = into(aside), into(along)
+    cosine = np.clip(np.einsum("ij,ij->i", before, after), -1.0, 1.0)
+    if (cosine < math.cos(math.radians(TURN_LIMIT))).any():
+        index = int(np.argmax(cosine < math.cos(math.radians(TURN_LIMIT))))
+        raise KitError(f"path point {index}: the path turns {math.degrees(math.acos(cosine[index])):.1f} degrees there, over {TURN_LIMIT:g}")
+    side = 1.0 if np.einsum("ij,ij->", before + after, inward) > 0 else -1.0
+    square = np.maximum(1.0 - cosine ** 2, 1e-18)
+    edges, valid, uneven = [], [], np.zeros(count, dtype=bool)
+    for further in (0.0, depth, depth / 2.0):
+        first, second = into(back + further)
+        even = (np.maximum(first, second) / (1.0 + cosine))[:, None] * (before + after)   # the greater distance off both segments
+        met = ((first - cosine * second) / square)[:, None] * before + ((second - cosine * first) / square)[:, None] * after  # first off one, second off the other
+        mitred = (first != second) & (np.einsum("ij,ij->i", met, arriving) * np.einsum("ij,ij->i", met, leaving) <= 0.0)  # beside both segments, or past the ends of both
+        edges.append(P + side * np.where(mitred[:, None], met, even))
+        valid.append(away(edges[-1], P, closed, back + further, limit=0.0) >= -1e-6 * np.maximum(first, second) - 1e-9)
+        uneven |= first != second
+    turns = (cosine < 1.0 - 1e-12) | uneven
+    if not closed:
+        turns[[0, -1]] = True
+    state = valid[0] * 4 + valid[1] * 2 + valid[2]
+    changes = (state != np.roll(state, 1)) | (state != np.roll(state, -1))
+    if not closed:
+        changes[0], changes[-1] = state[0] != state[1], state[-1] != state[-2]
+    kept = np.flatnonzero((turns | changes) & (valid[0] | valid[1]))
+    reached = np.concatenate([[0.0], np.cumsum(lengths)])
+    lines, maps = [], []
+    for edge, ok in zip(edges, valid):                                                 # a clipped point takes the nearest kept one along the polyline
+        own = kept[ok[kept]]
+        if len(own) < least:
+            raise KitError(f"path point {int(np.argmin(valid[1]))}: the section leaves a rib no room: it turns or closes in tighter than the rib reaches")
+        apart = np.linalg.norm(np.diff(edge[own], axis=0), axis=1) > 1e-9                # a point clipped exactly onto its neighbour is that neighbour
+        own = own[np.concatenate([[True], apart])]
+        if closed and np.linalg.norm(edge[own[0]] - edge[own[-1]]) <= 1e-9:
+            own = own[:-1]
+        after = np.searchsorted(reached[own], reached[kept])                            # the kept point of this edge at or after each kept point, and the one before
+        pair = np.stack([after - 1, after]) % len(own) if closed else np.clip(np.stack([after - 1, after]), 0, len(own) - 1)
+        gap = np.abs(reached[own][pair] - reached[kept][None, :])
+        lines.append((edge[own], own))
+        maps.append(pair[np.argmin(np.minimum(gap, reached[-1] - gap) if closed else gap, axis=0), np.arange(len(kept))])
+    ((outer, _), (inner, _), (centre, at)), (to_outer, to_inner, _) = lines, maps
+    half = normal * thickness / 2.0
+    A, B = len(outer), len(inner)                                                      # vertices: outer low, outer high, inner low, inner high
+    faces = []
+    for i, j in [(k, k + 1) for k in range(len(kept) - 1)] + ([(len(kept) - 1, 0)] if closed else []):
+        a0, a1, b0, b1 = to_outer[i], to_outer[j], 2 * A + to_inner[i], 2 * A + to_inner[j]
+        if a0 != a1:
+            faces.append((a0, a1, A + a1, A + a0))
+        if b0 != b1:
+            faces.append((b0, B + b0, B + b1, b1))
+        cap = ([a0] if a0 == a1 else [a0, a1]) + ([b1] if b0 == b1 else [b1, b0])
+        if len(cap) > 2:
+            faces.append(tuple(A + v if v < 2 * A else B + v for v in cap))
+            faces.append(tuple(cap[::-1]))
+    if not closed:
+        faces.append((to_outer[0], A + to_outer[0], 2 * A + B + to_inner[0], 2 * A + to_inner[0]))
+        faces.append((to_outer[-1], 2 * A + to_inner[-1], 2 * A + B + to_inner[-1], A + to_outer[-1]))
+    if side < 0:
+        faces = [face[::-1] for face in faces]
+    counts = np.array([len(face) for face in faces], dtype=np.int32)
+    shell = Swept(V=np.vstack([outer - half, outer + half, inner - half, inner + half]), faces=np.concatenate(faces).astype(np.int32), counts=counts,
+                  smooth=np.zeros(len(counts), dtype=bool), sharp=NO_SHARP.astype(np.int32))
+    return Band(shell=shell, outer=outer, inner=inner, centre=centre, at=at)
 
 
 def spans(flags, lengths, closed: bool, bridge: float, clearance: float) -> list:

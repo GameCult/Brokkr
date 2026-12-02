@@ -17,7 +17,47 @@
    "detail": null
   },
   {
-   "name": "ribs-fit-the-plate: every rib vertex stands the standoff, or the standoff and the depth, behind the plate's inner face along its plane, in its plane, on the side the normals face away from",
+   "name": "ribs-fit-the-plate: at every point of a rib's outer edge the nearer vertex stands the standoff behind the plate's inner face, along the plate's normal; every vertex in its plane, on the side the normals face away from",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "standoff-oblique-sections: on cones whose wall leans 0, 30, 45 and 60 degrees out of the rib's plane the rib comes the standoff from the plate's inner face and no nearer, and is the ring between the section's offsets",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "where walls that lean 45 and 20 degrees meet, the rib stands the standoff off each wall right into the corner: its edges are each wall's own, met in a mitre (mutant V1 runs one wall's edge into the other's standoff)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "negative-solidify-thickness: a wall of -0.06 grows outward, and the rib stands the standoff inside the designed surface, the plate's inner face",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "ribs-fold-at-crease: behind a crease of 49.4 degrees either side of a facet of 0.062 a rib of standoff 0.03 and depth 0.08 is made, clipped: one closed shell the area of the true offset, no vertex nearer the section than the rib starts or further than it reaches",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the creased rib takes holes along its clipped centre line, cut clean, and posts",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "inside a right angle no post stands nearer the corner than the rib's outer edge is set back, 0.09: twelve of the sixteen stations (mutant P1 posts all sixteen, four through the other wall)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a recess 0.8 of the plate deep is plate: the rib runs on under it (the ray looks 1.25 of the plate deep; mutant N5 looks 0.5)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a port in a narrow cage is open though the far wall stands 3.5 plates behind it: the rib stops either side (mutant N13 looks 5 plates deep and finds the far wall)",
    "ok": true,
    "detail": null
   },
@@ -127,7 +167,12 @@
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: a fold: ribs deeper than the pod's top turns",
+   "name": "refused, scene unchanged: ribs deeper than the pod is wide",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "planes-string-cap-below-64: 64 planes written at full precision, over 9000 characters, are taken",
    "ok": true,
    "detail": null
   },
@@ -165,10 +210,13 @@
  "hostErrors": [],
  "readings": {
   "cleared": 0.031,
-  "fit": 0.0052,
+  "creased": 0.0013,
+  "fit": 0.0011,
   "holed": 2.7e-08,
   "planar": 1.4e-07,
-  "stationed": 5.2e-07
+  "ring": 2.1e-06,
+  "stationed": 5.2e-07,
+  "stood": 5.3e-08
  },
  "ok": true
 }

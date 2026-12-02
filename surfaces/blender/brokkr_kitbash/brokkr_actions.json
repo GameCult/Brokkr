@@ -569,7 +569,7 @@
     },
     {
       "name": "brokkr_kitbash.ribs",
-      "doc": "Derive the frame under an armor cage from the cage itself, so it fits the armor by construction: a rib along each plane's section of the cage's surface, set the standoff behind the plate's inner face and reaching depth inward; lightening holes through the ribs; posts that stand the plate off them; longerons through the ribs. The plate's thickness is read from the cage's one Solidify. A rib stops where the plate is open (a port cut through it), runs behind an opening shorter than bridge (a panel break) and under a recess: openings are read from the cage as it is cut, so cut first. Inward is the side the cage's normals face away from. Makes one mesh object, a child of the cage, baked at this call: after the cage or its cuts change, delete it and run ribs again (its kit_ribs property keeps the request). Every plane and longeron is checked before anything is written. Reports ribs, thickness, sections [{plane, chains, pieces, length, open}], posts, holes, longerons [{index, stations}], faces, volume and nonManifoldEdges.",
+      "doc": "Derive the frame under an armor cage from the cage itself, so it fits the armor by construction: a rib along each plane's section of the cage's surface, set the standoff behind the plate's inner face (along the plate's normal, however it leans out of the plane) and reaching depth inward, clipped inside a crease tighter than that; lightening holes through the ribs; posts that stand the plate off them; longerons through the ribs. The plate's thickness is read from the cage's one Solidify. A rib stops where the plate is open (a port cut through it), runs behind an opening shorter than bridge (a panel break) and under a recess: openings are read from the cage as it is cut, so cut first. Inward is the side the cage's normals face away from. Makes one mesh object, a child of the cage, baked at this call: after the cage or its cuts change, delete it and run ribs again (its kit_ribs property keeps the request). Every plane and longeron is checked before anything is written. Reports ribs, thickness, sections [{plane, chains, pieces, length, open}], posts, holes, longerons [{index, stations}], faces, volume and nonManifoldEdges.",
       "changesScene": true,
       "editModeSafe": false,
       "result": "brokkr_mesh_polish_result",
@@ -595,7 +595,7 @@
           "type": "string",
           "required": true,
           "minLength": 2,
-          "maxLength": 8000,
+          "maxLength": 16000,
           "doc": "a JSON array of 1 to 64 planes, each {\"origin\": [x, y, z], \"normal\": [x, y, z]} in the cage's own frame; a rib runs where each cuts the surface"
         },
         {
@@ -604,7 +604,7 @@
           "minimum": 0,
           "maximum": 2,
           "default": 0.09,
-          "doc": "metres between the plate's inner face and the ribs"
+          "doc": "metres between the plate's inner face and the ribs, along the plate's own normal"
         },
         {
           "name": "depth",
@@ -675,7 +675,7 @@
           "type": "string",
           "default": "[]",
           "minLength": 2,
-          "maxLength": 4000,
+          "maxLength": 8000,
           "doc": "a JSON array of 0 to 16 longerons, each {\"origin\": [x, y, z], \"axis\": [x, y, z], \"toward\": [x, y, z]} in the cage's own frame: the half-plane from the line through origin along axis, on toward's side. The longeron runs through the rib of every plane, in the planes' order, where the half-plane crosses the rib's mid-depth line: exactly once a plane, and not in an opening"
         },
         {

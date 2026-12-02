@@ -1,6 +1,6 @@
 """Live proof, in a background Blender, of brokkr_kitbash.ribs through run_intent: ribs that stand a standoff behind a
-cage's plate and in their planes, that stop at a port, run behind a panel break and under a recess, that take their side
-from the cage's normals, longerons through the ribs of a cage a plane cuts twice, lightening holes through crossing
+cage's plate along the plate's own normal, however it leans, and in their planes, that follow a crease tighter than they
+reach, that stop at a port, run behind a panel break and under a recess, that take their side from the cage's normals, longerons through the ribs of a cage a plane cuts twice, lightening holes through crossing
 ribs, and the refusals. Not part of the unittest run: it needs Blender.
 
   blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/kitbash_ribs.py -- <out>
@@ -61,12 +61,24 @@ R = {"blender": bpy.app.version_string, "checks": [], "hostErrors": target.host_
 COUNT, SECTION = [0], ["setup"]
 STANDOFF, DEPTH, THICKNESS = 0.04, 0.06, 0.014
 SIZES = {"standoff": STANDOFF, "depth": DEPTH, "thickness": THICKNESS}
-# Metres between where a rib vertex stands behind the plate's inner face, along its plane, and the standoff (its outer
-# edge) or the standoff and depth (its inner edge). Shipped worst 0.0093 (the pod: the plate is 0.06 thick along its
-# own normal, which leans up to 30 degrees out of a rib's plane, and the rib is set 0.06 back along the plane);
-# least claimed mutant 0.065 (K12, the standoff taken from the outer face: the rib's outer edge is then inside the plate);
-# separation 3.5 each side.
-FIT = 0.018
+# Metres between the standoff and how near a rib's outer edge comes to the plate's inner face, at each point of the edge,
+# on the pod: a doubly curved wall that leans up to 30 degrees out of a rib's plane. Shipped worst 0.0011 (a facet's rib
+# is straight where the wall is curved); least claimed mutant 0.0036 (O2, the rib's half thickness, which a leaning plate
+# comes nearer, left out); the geometric mean, separation 1.8 each side. O3 (only the plate's thickness laid off along
+# its normal) reads 0.0067, O1 (both laid off along the plane, as before cut-kit-ribs.h2) 0.011, K12 (the standoff taken
+# from the outer face) 0.06.
+FIT = 0.002
+# The same on cages of flat facets, where it is exact: cones whose wall leans 0, 30, 45 and 60 degrees out of the plane, a
+# cylinder whose Solidify is negative, a hipped box, and a crease. Shipped worst 5.3e-08 (float32 meshes); least claimed mutant 0.006
+# (O2 at 60 degrees); the geometric mean, separation 340 each side. O3 reads 0.026, O1 0.036, S1 (a negative
+# thickness read as its size alone) 0.06.
+STOOD = 1.8e-5
+# A cone's rib or a hipped box's, over the ring between the section's two offsets times the thickness, less 1. Shipped worst 2.1e-06;
+# least claimed mutant 0.034 (O2); the geometric mean, separation 130 each side.
+RING = 2.7e-4
+# A rib inside a crease, over the true clipped offset's area times the thickness, less 1: tests/test_kitbash.py CREASED,
+# the same polyline. Shipped 0.0013; least claimed mutant 0.079 (C1, nothing clipped); separation 7.9 each side.
+CREASED = 0.0099
 # Metres a rib vertex stands off its plane beyond half the rib's thickness. Shipped worst 1.4e-07 (float32 meshes);
 # least claimed mutant 0.007 (KP, a rib twice as thick across its plane); separation 220 each side.
 PLANAR = 3.1e-5
@@ -186,6 +198,15 @@ def islands(bm):
     return found
 
 
+def nearest_by_column(surface, V):
+    """The least distance from a BVH to the vertices that share an x and y (to 1e-5), for each such column."""
+    found = {}
+    for v in V:
+        key = (round(float(v[0]), 5), round(float(v[1]), 5))
+        found[key] = min(found.get(key, 1.0), surface.find_nearest(Vector(v))[3])
+    return found
+
+
 def child_of(ribs, cage):
     return ribs is not None and ribs.parent == cage and np.array_equal(np.array(ribs.matrix_parent_inverse), np.eye(4)) and np.array_equal(np.array(ribs.matrix_basis), np.eye(4)) \
         and np.abs(np.array(ribs.matrix_world) - np.array(cage.matrix_world)).max() < 1e-6 and len(ribs.modifiers) == 0 and len(ribs.data.materials) == 0
@@ -241,20 +262,102 @@ try:
           and [s["open"] > 0.25 for s in report["sections"]] == [False, False, True, False, False] and all(s["open"] == 0.0 for k, s in enumerate(report["sections"]) if k != 2)
           and (shape["faces"], shape["nonManifoldEdges"], shape["shells"]) == (report["faces"], 0, 5) and abs(shape["volume"] - report["volume"]) < 1e-8
           and 0.5 < report["volume"] / (sum(s["length"] for s in report["sections"]) * DEPTH * THICKNESS) < 1.0, report)  # a rib inside a curve is shorter than the section it follows
-    behind = True
-    for v in points(fit):
+    behind, V = True, points(fit)
+    for v in V:
         plane = min(HEIGHTS, key=lambda z: abs(v[2] - z))
         reading("planar", abs(abs(v[2] - plane) - THICKNESS / 2))
         on, normal, _, _ = designed.find_nearest(Vector((v[0], v[1], plane)))
-        out = Vector((normal.x, normal.y, 0.0)).normalized()
-        hit, _, _, distance = inner.ray_cast(Vector((v[0], v[1], plane)), out)  # the inner face, outward of the vertex along its plane
-        if hit is None:  # or the vertex is in the plate, and the inner face is behind it
-            hit, _, _, distance = inner.ray_cast(Vector((v[0], v[1], plane)), -out)
-            behind, distance = False, -distance if hit is not None else 1.0
         behind = behind and (Vector((v[0], v[1], plane)) - on).dot(normal) < 0
-        reading("fit", min(abs(distance - STANDOFF), abs(distance - STANDOFF - DEPTH)))
-    check("ribs-fit-the-plate: every rib vertex stands the standoff, or the standoff and the depth, behind the plate's inner face along its plane, in its plane, on the side the normals face away from",
+    for least in nearest_by_column(inner, V).values():  # a column: the vertices of one point of an edge, half a thickness either side of the plane
+        if least < STANDOFF + 0.4 * DEPTH:  # the outer edge's; the inner edge's stand a depth further in
+            reading("fit", abs(least - STANDOFF))
+    check("ribs-fit-the-plate: at every point of a rib's outer edge the nearer vertex stands the standoff behind the plate's inner face, along the plate's normal; every vertex in its plane, on the side the normals face away from",
           behind and R["readings"]["fit"] < FIT and R["readings"]["planar"] < PLANAR, R["readings"])
+
+    # --- standoff-oblique-sections: cones, a negative Solidify, and a crease ----------------------------------------------------------
+    section("ribs-on-leaning-plates")
+    SIDES = 24
+
+    def frustum(name, lean, at):
+        """A cone's wall from z = 0.3 to 0.7 that leans `lean` degrees from its axis, radius 0.6 at z = 0.5, normals outward, a wall of 0.06 inward."""
+        rows = [[((0.6 + (z - 0.5) * math.tan(math.radians(lean))) * math.cos(a), (0.6 + (z - 0.5) * math.tan(math.radians(lean))) * math.sin(a), z)
+                 for a in (2 * math.pi * (k + 0.5) / SIDES for k in range(SIDES))] for z in (0.3, 0.7)]
+        return mesh_object(name, rows[0] + rows[1], [(k, (k + 1) % SIDES, SIDES + (k + 1) % SIDES, SIDES + k) for k in range(SIDES)], Matrix.Translation(at), wall=0.06)
+
+    def stood(cage, ribs, standoff=STANDOFF):
+        """How near the ribs come to the cage's plate as it is evaluated, less the standoff."""
+        plate = tree(cage)
+        return reading("stood", abs(min(plate.find_nearest(Vector(v))[3] for v in points(ribs)) - standoff))
+
+    leaned = []
+    for k, lean in enumerate((0, 30, 45, 60)):
+        cone = frustum(f"Cone{lean}", lean, (3.0 * k, 9.0, 0.0))
+        receipt, report = send("brokkr_kitbash.ribs", object_name=cone.name, ribs_name=f"ConeRibs{lean}", planes=flat([0.5]), **SIZES)
+        ribs = bpy.data.objects.get(f"ConeRibs{lean}")
+        slope = math.tan(math.radians(lean)) * math.cos(math.pi / SIDES)  # of a facet: the cone's own lean is its corners'
+        back = (0.06 + STANDOFF) * math.hypot(1.0, slope) + THICKNESS / 2 * slope  # along the plane, to the rib's outer edge
+        outer = 0.6 * math.cos(math.pi / SIDES) - back  # the inradius of the rib's outer edge, a regular polygon
+        ring = SIDES * math.tan(math.pi / SIDES) * (outer ** 2 - (outer - DEPTH) ** 2) * THICKNESS
+        readings = (stood(cone, ribs), reading("ring", abs(measure(ribs.data)["volume"] / ring - 1.0))) if ribs is not None else (1.0, 1.0)
+        leaned.append(receipt["status"] == "accepted" and child_of(ribs, cone) and (report["ribs"], report["thickness"], report["nonManifoldEdges"]) == (1, 0.06, 0)
+                      and readings[0] < STOOD and readings[1] < RING)
+    check("standoff-oblique-sections: on cones whose wall leans 0, 30, 45 and 60 degrees out of the rib's plane the rib comes the standoff from the plate's inner face and no nearer, and is the ring between the section's offsets",
+          leaned == [True] * 4, [leaned, R["readings"]])
+    # A hipped box: walls that lean 45 and 20 degrees meet at its four corners. No Solidify: Blender's even thickness is not even where a
+    # vertex's faces meet at unequal angles (a wall of 0.06 here is 0.057 and 0.066 thick), and this check is of the rib, against a plate that is exact.
+    hip = mesh_object("Hip", [(sx * (0.6 + (z - 0.5) * math.tan(math.radians(45))), sy * (0.5 + (z - 0.5) * math.tan(math.radians(20))), z) for z in (0.3, 0.7) for sx, sy in ((1, -1), (1, 1), (-1, 1), (-1, -1))],
+                      [(k, (k + 1) % 4, 4 + (k + 1) % 4, 4 + k) for k in range(4)], Matrix.Translation((15.0, 9.0, 0.0)))
+    receipt, report = send("brokkr_kitbash.ribs", object_name="Hip", ribs_name="HipRibs", planes=flat([0.5]), **SIZES)
+    ribs = bpy.data.objects.get("HipRibs")
+    wide, deep = (0.6 - STANDOFF * math.hypot(1.0, math.tan(math.radians(lean))) - THICKNESS / 2 * math.tan(math.radians(lean)) for lean in (45, 20))  # the rib's outer edge, from the middle
+    ring = 4.0 * (wide * (deep - 0.1) - (wide - DEPTH) * (deep - 0.1 - DEPTH)) * THICKNESS
+    check("where walls that lean 45 and 20 degrees meet, the rib stands the standoff off each wall right into the corner: its edges are each wall's own, met in a mitre (mutant V1 runs one wall's edge into the other's standoff)",
+          receipt["status"] == "accepted" and (report["ribs"], report["thickness"], report["nonManifoldEdges"]) == (1, 0.0, 0) and stood(hip, ribs) < STOOD
+          and reading("ring", abs(measure(ribs.data)["volume"] / ring - 1.0)) < RING, [receipt["message"], report, R["readings"]])
+    turned = frustum("Turned", 0, (12.0, 9.0, 0.0))
+    turned.modifiers["Solidify"].thickness = -0.06  # the plate grows outward of the designed surface
+    bpy.context.view_layer.update()
+    grown = max(math.hypot(v.co.x, v.co.y) for v in turned.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices)
+    receipt, report = send("brokkr_kitbash.ribs", object_name="Turned", ribs_name="TurnedRibs", planes=flat([0.5]), **SIZES)
+    check("negative-solidify-thickness: a wall of -0.06 grows outward, and the rib stands the standoff inside the designed surface, the plate's inner face",
+          receipt["status"] == "accepted" and grown > 0.65 and report["thickness"] == 0.06 and stood(turned, bpy.data.objects["TurnedRibs"]) < STOOD, [receipt["message"], report, grown, R["readings"]])
+    turn, facet, run = math.radians(49.4), 0.062, 0.3  # tests/test_kitbash.py test_a_band_follows_a_crease_tighter_than_it_reaches: the same section, in x and z
+    profile = [(-facet / 2 - run * math.cos(turn), -run * math.sin(turn)), (-facet / 2, 0.0), (facet / 2, 0.0), (facet / 2 + run * math.cos(turn), -run * math.sin(turn))]
+    creased = mesh_object("Creased", [(x, y, z) for y in (-0.3, 0.3) for x, z in profile], [(k, k + 1, k + 5, k + 4) for k in range(3)], Matrix.Translation((0.0, 12.0, 0.0)), wall=0.06)
+    CREASE = {"object_name": "Creased", "planes": json.dumps([{"origin": [0.0, 0.0, 0.0], "normal": [0.0, 1.0, 0.0]}]), "standoff": 0.03, "depth": 0.08, "thickness": THICKNESS}
+    receipt, report = send("brokkr_kitbash.ribs", ribs_name="CreaseRibs", **CREASE)
+    ribs = bpy.data.objects.get("CreaseRibs")
+    near, far, apex = 0.06 + 0.03, 0.06 + 0.03 + 0.08, facet / 2 / math.cos(turn)
+    area = 2.0 * ((run + apex) * (far - near) - math.tan(turn) * (far ** 2 - near ** 2) / 2.0)
+    V = points(ribs) if ribs is not None else np.zeros((1, 3))
+    off = core.away(V * (1.0, 0.0, 1.0), [(x, 0.0, z) for x, z in profile], False)
+    check("ribs-fold-at-crease: behind a crease of 49.4 degrees either side of a facet of 0.062 a rib of standoff 0.03 and depth 0.08 is made, clipped: one closed shell the area of the true offset, no vertex nearer the section than the rib starts or further than it reaches",
+          receipt["status"] == "accepted" and child_of(ribs, creased) and (report["ribs"], report["nonManifoldEdges"], report["sections"][0]["pieces"]) == (1, 0, 1)
+          and reading("creased", abs(measure(ribs.data)["volume"] / THICKNESS / area - 1.0)) < CREASED and stood(creased, ribs, 0.03) < STOOD
+          and float(off.min()) > near - 1e-6 and float(off.max()) < far + 1e-6, [receipt["message"], report, off.min(), off.max(), R["readings"]])
+    receipt, report = send("brokkr_kitbash.ribs", ribs_name="CreaseFrame", **CREASE, holes=0.1, posts=0.05)
+    check("the creased rib takes holes along its clipped centre line, cut clean, and posts", receipt["status"] == "accepted" and (report["holes"], report["posts"], report["nonManifoldEdges"]) == (3, 11, 0),
+          [receipt["message"], report])  # the centre line is 0.3 + 0.048 - 0.13 tan 49.4 = 0.196 a run: 0.39 holds three holes 0.1 apart; the section, 0.662, thirteen post stations, one each side of the facet clipped
+    angle = mesh_object("Angle", [(x, y, z) for y in (-0.3, 0.3) for x, z in ((-0.4, 0.0), (0.0, 0.0), (0.0, -0.4))], [(0, 1, 4, 3), (1, 2, 5, 4)], Matrix.Translation((3.0, 12.0, 0.0)), wall=0.05)
+    receipt, report = send("brokkr_kitbash.ribs", object_name="Angle", ribs_name="AngleRibs", planes=CREASE["planes"], **SIZES, posts=0.05)
+    check("inside a right angle no post stands nearer the corner than the rib's outer edge is set back, 0.09: twelve of the sixteen stations (mutant P1 posts all sixteen, four through the other wall)",
+          receipt["status"] == "accepted" and (report["ribs"], report["posts"], report["nonManifoldEdges"]) == (1, 12, 0) and abs(report["sections"][0]["length"] - 0.8) < 1e-6, [receipt["message"], report])
+
+    # --- plate-window-unpinned: how deep the ray that asks "is the plate here" looks ---------------------------------------------------
+    section("the-plate-window")
+    sunk = mesh_object("Sunk", [(-0.5, -0.2, 0.0), (0.5, -0.2, 0.0), (0.5, 0.2, 0.0), (-0.5, 0.2, 0.0)], [(0, 1, 2, 3)], Matrix.Translation((0.0, 15.0, 0.0)), wall=0.05)
+    send("brokkr_kitbash.cut_many", object_name="Sunk", cuts=json.dumps([{"name": "Deep", "part": "box", "params": "width=0.15; height=0.15; depth=0.04", "origin": [0.0, 0.0, 2.0],
+                                                                         "direction": [0.0, 0.0, -1.0], "up": [0.0, 1.0, 0.0]}]))
+    receipt, report = send("brokkr_kitbash.ribs", object_name="Sunk", ribs_name="SunkRibs", planes=json.dumps([{"origin": [0.0, 0.0, 0.0], "normal": [0.0, 1.0, 0.0]}]), **SIZES)
+    check("a recess 0.8 of the plate deep is plate: the rib runs on under it (the ray looks 1.25 of the plate deep; mutant N5 looks 0.5)",
+          receipt["status"] == "accepted" and [(s["pieces"], s["open"]) for s in report["sections"]] == [(1, 0.0)] and abs(report["sections"][0]["length"] - 1.0) < 1e-6, [receipt["message"], report])
+    tube = [(0.09 * math.cos(a), 0.09 * math.sin(a), z) for z in (0.0, 0.6) for a in (2 * math.pi * (k + 0.5) / 16 for k in range(16))]
+    narrow = mesh_object("Narrow", tube, [(k, (k + 1) % 16, 16 + (k + 1) % 16, 16 + k) for k in range(16)], Matrix.Translation((3.0, 15.0, 0.0)), wall=0.04)
+    send("brokkr_kitbash.cut_many", object_name="Narrow", cuts=json.dumps([{"name": "Slot", "part": "box", "params": "width=0.06; height=0.2; depth=0.07", "origin": [2.0, 0.0, 0.3], "direction": [-1.0, 0.0, 0.0]}]))
+    receipt, report = send("brokkr_kitbash.ribs", object_name="Narrow", ribs_name="NarrowRibs", planes=flat([0.3]), standoff=0.005, depth=0.015, thickness=THICKNESS)
+    check("a port in a narrow cage is open though the far wall stands 3.5 plates behind it: the rib stops either side (mutant N13 looks 5 plates deep and finds the far wall)",
+          receipt["status"] == "accepted" and [(s["chains"], s["pieces"]) for s in report["sections"]] == [(1, 1)] and 0.06 < report["sections"][0]["open"] < 0.06 + 4 * 0.02 + 2 * 0.01,
+          [receipt["message"], report])
 
     # --- ribs-stop-at-ports: a flat deck with a port, a panel break and a recess along one section ----------------------------------
     section("ribs-stop-at-ports")
@@ -365,7 +468,11 @@ try:
     refused("a plane with no normal", {**POD, "planes": json.dumps([{"origin": [0.0, 0.0, 0.5]}])}, "planes[0] must be an object of origin and normal, each three numbers")
     refused("a plane whose normal has no length", {**POD, "planes": json.dumps([{"origin": [0.0, 0.0, 0.5], "normal": [0.0, 0.0, 0.0]}])}, "planes[0].normal has no direction")
     refused("17 longerons", {**POD, "longerons": json.dumps([BEAMS[0]] * 17)}, "longerons must be a JSON array of 0 to 16 objects")
-    refused("a fold: ribs deeper than the pod's top turns", {**POD, "planes": flat([0.5, 1.5]), "standoff": 0.15, "depth": 0.3}, "the section folds there: the path turns tighter than the outline reaches")
+    refused("ribs deeper than the pod is wide", {**POD, "planes": flat([0.5, 1.5]), "standoff": 0.15, "depth": 0.3}, "the section leaves a rib no room: it turns or closes in tighter than the rib reaches: lower standoff or depth")
+    precise = json.dumps([{"origin": [0.012345678901234567, -0.012345678901234567, 0.3 + 0.012345678901234567 * k], "normal": [1.2345678901234567e-05, -1.2345678901234567e-05, 0.99999999987654321]} for k in range(64)])
+    receipt, report = send("brokkr_kitbash.ribs", **{**POD, "ribs_name": "Sixtyfour", "planes": precise})
+    check("planes-string-cap-below-64: 64 planes written at full precision, over 9000 characters, are taken", len(precise) > 9000 and receipt["status"] == "accepted" and len(report["sections"]) == 64,
+          [len(precise), receipt["message"]])
     refused("a cage that is not a mesh", {**POD, "object_name": "Nothing"}, "No mesh object named 'Nothing'")
     refused("a section too long for its step", {**POD, "planes": flat([0.3 + 0.01 * k for k in range(64)]), "step": 0.002}, "The sections are over 20000 points at step 0.002")
     pod.scale = (1.0, 1.0, 1.01)
@@ -382,7 +489,7 @@ try:
     bpy.context.view_layer.update()
     refused("a cage with two Solidifies", {"object_name": "Crate", "ribs_name": "New", "planes": GRID, **SIZES}, "'Crate' has 2 Solidify modifiers (Solidify, Second)")
     crate.modifiers.remove(extra)
-    check("every refusal left the cages' modifiers shown", all(m.show_viewport for o in (pod, deck, legs, crate, dish) for m in o.modifiers), None)
+    check("every refusal left the cages' modifiers shown", all(m.show_viewport for o in (pod, deck, legs, crate, dish, hip, creased, angle, sunk, narrow) for m in o.modifiers), None)
 except Exception:  # noqa: BLE001  whatever it was, it is a failed check with a name, not a missing result file
     check(f"no uncaught error in section: {SECTION[0]}", False, traceback.format_exc().splitlines()[-6:])
 finally:

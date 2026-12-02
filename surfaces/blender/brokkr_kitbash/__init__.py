@@ -37,7 +37,7 @@ cut_many, apply) first refuses one Blender does not evaluate (evaluable). A repo
 receipt is trimmed by fitted, the rows left off counted beside it: the scene keeps what they would have said.
 
 ribs derives the frame under an armor cage from the cage: ribs behind the plate along plane sections, stopped where
-the plate is open, with lightening holes, posts and longerons, all core.sweep. What it reads is the cage evaluated
+the plate is open (core.band), with lightening holes, posts and longerons (core.sweep). What it reads is the cage evaluated
 whole (where the plate is) and with its Solidify, Bevel and Booleans off (the surface as designed); it never reads
 a cutter. The ribs object is a bake of the cage at that call, and kit_ribs on it is the request, kept as a record:
 nothing reads it to decide geometry, and ribs is its one writer. The one Manifold Boolean in the package is the hole
@@ -975,7 +975,7 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
     object_name: bpy.props.StringProperty(name="Object", description="The cage: a mesh whose surface is the plate's designed face, usually subdivided and with one Solidify")
     ribs_name: bpy.props.StringProperty(name="Ribs", description="The new ribs object's name")
     planes: bpy.props.StringProperty(name="Planes", description="A JSON array of 1 to 64 planes, each {origin, normal} in the cage's own frame: a rib runs where each cuts the surface")
-    standoff: bpy.props.FloatProperty(name="Standoff", default=0.09, min=0.0, max=2.0, description="Metres between the plate's inner face and the ribs")
+    standoff: bpy.props.FloatProperty(name="Standoff", default=0.09, min=0.0, max=2.0, description="Metres between the plate's inner face and the ribs, along the plate's normal")
     depth: bpy.props.FloatProperty(name="Depth", default=0.09, min=0.005, max=2.0, description="How far a rib reaches inward from there")
     thickness: bpy.props.FloatProperty(name="Thickness", default=0.014, min=0.0005, max=1.0, description="A rib's thickness across its plane")
     step: bpy.props.FloatProperty(name="Step", default=0.01, min=0.001, max=1.0, description="Spacing of the points a section is followed by")
@@ -1011,15 +1011,14 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
         walls = [m for m in cage.modifiers if m.type == "SOLIDIFY" and m.show_viewport]
         if len(walls) > 1:
             raise Refused(f"{cage.name!r} has {len(walls)} Solidify modifiers ({', '.join(m.name for m in walls)}): its plate has one thickness, read from one; nothing changed.")
-        plate, offset = (abs(walls[0].thickness), walls[0].offset) if walls else (0.0, 0.0)
+        # a Solidify of negative thickness grows the other way: the same plate as its size with the offset turned over
+        plate, offset = (abs(walls[0].thickness), math.copysign(1.0, walls[0].thickness) * walls[0].offset) if walls else (0.0, 0.0)
         outer, inner = plate * (1.0 + offset) / 2.0, plate * (1.0 - offset) / 2.0  # the plate's two faces, out of and into the designed surface
-        near, mid = inner + self.standoff, inner + self.standoff + self.depth / 2.0
-        web = np.array([(-self.thickness / 2, near), (self.thickness / 2, near), (self.thickness / 2, near + self.depth), (-self.thickness / 2, near + self.depth)])
         whole = BVHTree.FromObject(cage, depsgraph)  # the plate as it is cut: where a ray into it finds nothing, it is open
         shown = [m for m in cage.modifiers if m.type in SHELL_MODIFIERS and m.show_viewport]
         surface, made, drilled, sections, webs, rods, beams, samples, holes = None, [], [], [], [], [], [], 0, 0
         try:
-            for modifier in shown:
+            for modifier in shown:  # this tags the cage, and Blender evaluates it whole again after the call: one evaluation a call, and no cheaper way to the designed surface (docs/kitbash.md, Ribs from a shell)
                 modifier.show_viewport = False
             _, designed = evaluated_of(context, cage)
             surface = bmesh.new()
@@ -1044,55 +1043,59 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
                     if samples > SAMPLES_LIMIT:
                         raise Refused(f"The sections are over {SAMPLES_LIMIT} points at step {self.step:.6g}: raise step, or give fewer planes; nothing changed.")
                     P = core.resample(points, closed, self.step)
-                    out = np.array([nearest.find_nearest(Vector(p))[1] for p in P], dtype=np.float64)
+                    between = ((P + np.roll(P, -1, axis=0)) / 2.0)[:len(P) if closed else len(P) - 1]  # the middle of each segment: a point of one facet, where a corner is a point of two
+                    out, facing = (np.array([nearest.find_nearest(Vector(p))[1] for p in at], dtype=np.float64) for at in (P, between))
                     flat = out - normal * (out @ normal)[:, None]
-                    if not (np.linalg.norm(flat, axis=1) > 1e-3).all():
+                    upright = np.sqrt(1.0 - np.minimum((facing @ normal) ** 2, 1.0))  # the cosine of how far the plate's normal leans out of the plane, a segment
+                    if not (np.linalg.norm(flat, axis=1) > 1e-3).all() or not (upright > 1e-3).all():
                         raise Refused(f"{where} lies along {cage.name!r}'s surface where it meets it: a rib needs a plane that crosses the plate; nothing changed.")
                     inward = -flat / np.linalg.norm(flat, axis=1)[:, None]
+                    # The plate is `inner` thick and the rib stands `standoff` off it along the plate's own normal: along the plane, where
+                    # the rib lies, both are longer by 1 / upright, and the rib's edge on the side the plate leans over is half a
+                    # thickness nearer still. One distance for each segment of the section.
+                    slope, back = 1.0 / upright, ((inner + self.standoff) + self.thickness / 2.0 * np.abs(facing @ normal)) / upright
                     ahead = np.roll(P, -1, axis=0) - np.roll(P, 1, axis=0) if closed else np.gradient(P, axis=0)
                     turn = np.cross(ahead, inward) @ normal  # which side of the section its normals stand on: one sign all the way along
                     if (turn > 0).any() and (turn < 0).any():
                         raise Refused(f"{where}: the normals of {cage.name!r} change sides along the section (some of its faces are flipped): "
                                       "recalculate its normals so they all face out of the plate; nothing changed.")
-                    if turn[0] < 0:  # every section runs the same way about its plane's normal, wherever its chain started
-                        P, out, inward = P[::-1], out[::-1], inward[::-1]
                     aside = np.roll(P, -1, axis=0) - P if closed else np.vstack([np.diff(P, axis=0), P[-2:-1] - P[-1:]])  # toward the next point; an open chain's last, toward the one before
                     aside = aside / np.linalg.norm(aside, axis=1)[:, None] * NUDGE
                     reach = LIFT + 1.25 * plate + 1e-4
                     opened = [whole.ray_cast(Vector(p + n * (outer + LIFT)), Vector(-n), reach)[0] is None for p, n in zip(P + aside, out)]
                     lengths = np.linalg.norm(np.diff(np.vstack([P, P[:1]]) if closed else P, axis=0), axis=1)
-                    row["lines"].append((P + inward * mid, closed))
+                    row["lines"].append((P + inward * (np.resize(back, len(P)) + self.depth / 2.0)[:, None], closed))  # about where a rib would run: only asked whether a longeron crosses it
                     for piece in core.spans(opened, lengths, closed, self.bridge, self.clearance):
                         ring = closed and len(piece) == len(P)
-                        piece = piece[core.cornered(P[piece], ring, near + self.depth)]  # swept corner to corner
-                        if len(piece) < 2:
-                            continue
                         try:
-                            rib = core.sweep(P[piece], web, inward[piece], closed=ring)
+                            rib = core.band(P[piece], ring, normal, inward[piece], back[piece if ring else piece[:-1]], self.depth, self.thickness)
                         except core.KitError as error:
                             raise Refused(f"{where}: {error}: lower standoff or depth; nothing changed.") from None
-                        centre = rib.V.reshape(len(piece), 4, 3).mean(axis=1)  # the rib's mid-depth line, as swept
-                        row["ribs"].append((centre, ring, P[piece], inward[piece]))
+                        row["ribs"].append({"band": rib, "ring": ring, "P": P[piece], "inward": inward[piece], "back": back[piece if ring else piece[:-1]], "slope": slope[piece if ring else piece[:-1]]})
                         row["pieces"] += 1
                         row["length"] += float(np.linalg.norm(np.diff(np.vstack([P[piece], P[piece][:1]]) if ring else P[piece], axis=0), axis=1).sum())
-                        webs.append((index, rib))
+                        webs.append((index, rib.shell))
                     row["open"] += float(lengths.sum())
                 row["open"] = round(max(row["open"] - row["length"], 0.0), 6)
                 sections.append(row)
             if not webs:
                 raise Refused(f"No rib: the plate of {cage.name!r} is open along every section; nothing changed.")
             for row in sections:  # posts stand on the kept runs only
-                for centre, ring, P, inward in row["ribs"] if self.posts > 0 else ():
-                    for point, segment, fraction in along(P, ring, self.posts):
-                        n = inward[segment] + (inward[(segment + 1) % len(P)] - inward[segment]) * fraction
-                        n, up = n / np.linalg.norm(n), planes[row["plane"]]["normal"]
-                        rods.append(core.sweep([point + n * (inner - outer) / 2.0, point + n * (near + 0.3 * self.depth)], core.circle(self.post_r, POST_SEGMENTS), up))
-                        rods.append(core.sweep([point + n * inner, point + n * (inner + self.post_r)], core.circle(2.4 * self.post_r, PAD_SEGMENTS), up))
+                for rib in row["ribs"] if self.posts > 0 else ():
+                    P, up = rib["P"], planes[row["plane"]]["normal"]
+                    for point, segment, fraction in along(P, rib["ring"], self.posts):
+                        n, back, slope = rib["inward"][segment] + (rib["inward"][(segment + 1) % len(P)] - rib["inward"][segment]) * fraction, rib["back"][segment], rib["slope"][segment]
+                        n = n / np.linalg.norm(n)
+                        foot = point + n * (back + 0.3 * self.depth)
+                        if core.away(foot, P, rib["ring"])[0] < back:  # inside a turn the rib was clipped at: a post there would end outside it
+                            continue
+                        rods.append(core.sweep([point + n * slope * (inner - outer) / 2.0, foot], core.circle(self.post_r, POST_SEGMENTS), up))
+                        rods.append(core.sweep([point + n * slope * inner, point + n * (slope * inner + self.post_r)], core.circle(2.4 * self.post_r, PAD_SEGMENTS), up))
             for index, longeron in enumerate(longerons):
                 where, stations, ups = f"longerons[{index}]", [], []
                 for row in sections:
                     try:
-                        hits = [(hit, rib) for rib in row["ribs"] for hit in core.crossings(rib[0], rib[1], longeron["origin"], longeron["axis"], longeron["toward"])]
+                        hits = [(hit, rib) for rib in row["ribs"] for hit in core.crossings(rib["band"].centre, rib["ring"], longeron["origin"], longeron["axis"], longeron["toward"])]
                         through = any(core.crossings(line, closed, longeron["origin"], longeron["axis"], longeron["toward"]) for line, closed in row["lines"])
                     except core.KitError as error:
                         raise Refused(f"{where}: {error}; nothing changed.") from None
@@ -1100,8 +1103,9 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
                         raise Refused(f"{where} " + (f"meets the ribs of planes[{row['plane']}] {len(hits)} times: its half-plane must cross them once" if hits else
                                                      f"crosses planes[{row['plane']}] where the plate is open and there is no rib" if through else
                                                      f"does not meet the ribs of planes[{row['plane']}]") + "; nothing changed.")
-                    ((segment, point), (centre, ring, P, inward)), = hits
-                    n = inward[segment] + (inward[(segment + 1) % len(P)] - inward[segment]) * float(np.linalg.norm(point - centre[segment]) / np.linalg.norm(centre[(segment + 1) % len(P)] - centre[segment]))
+                    ((segment, point), rib), = hits
+                    centre, inward = rib["band"].centre, rib["inward"][rib["band"].at]
+                    n = inward[segment] + (inward[(segment + 1) % len(centre)] - inward[segment]) * float(np.linalg.norm(point - centre[segment]) / np.linalg.norm(centre[(segment + 1) % len(centre)] - centre[segment]))
                     stations.append(point)
                     ups.append(-n / np.linalg.norm(n))  # up toward the plate
                 path = [stations[0] + (stations[0] - stations[1]) * 0.12] + stations + [stations[-1] + (stations[-1] - stations[-2]) * 0.12]
@@ -1111,8 +1115,8 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
                     raise Refused(f"{where}: {error}; nothing changed.") from None
             for index in sorted({index for index, _ in webs}) if self.holes > 0 else ():  # one Boolean a plane: a plane's webs never cross each other, two planes' do
                 normal = planes[index]["normal"]
-                drills = [core.sweep([point - normal * 2.0 * self.thickness, point + normal * 2.0 * self.thickness], core.circle(0.3 * self.depth, HOLE_SEGMENTS), inward[segment])
-                          for centre, ring, _, inward in sections[index]["ribs"] for point, segment, _ in along(centre, ring, self.holes)]
+                drills = [core.sweep([point - normal * 2.0 * self.thickness, point + normal * 2.0 * self.thickness], core.circle(0.3 * self.depth, HOLE_SEGMENTS), rib["inward"][0])
+                          for rib in sections[index]["ribs"] for point, _, _ in along(rib["band"].centre, rib["ring"], self.holes)]  # the centre line stands 0.5 of depth off both edges wherever it runs
                 if not drills:
                     continue
                 pair = []
@@ -1121,7 +1125,7 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
                     made.append(pair[-1])
                     write_mesh(pair[-1].data, core.joined(shells))
                 context.scene.collection.objects.link(pair[0])
-                modifier = pair[0].modifiers.new("Holes", "BOOLEAN")  # closed shells that do not cross: what Manifold takes, a hundred times sooner than Exact
+                modifier = pair[0].modifiers.new("Holes", "BOOLEAN")  # closed shells that do not cross: what Manifold takes, 26 times sooner than Exact (0.017 s against 0.44 s for the pod's 93 holes)
                 modifier.object, modifier.operation = pair[1], "DIFFERENCE"
                 modifier.solver = "MANIFOLD"
                 drilled.append((index, len(drills), measured(pair[0].data)["volume"], pair[0]))
