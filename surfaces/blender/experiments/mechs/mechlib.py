@@ -1777,14 +1777,15 @@ def local_dir(host, world):
     return (host.matrix_world.to_3x3().inverted() @ Vector(world)).normalized()
 
 
-def biped(cfg):
+def biped(cfg, upper=True):
     """A two-legged, two-armed skeleton whose pelvis is a mass at hip height: a saddle between the legs, each leg
     swinging on a slew ring on the saddle's side face (its roll is the hip's pitch; there is no hip yaw), a thigh,
     a shin and a levelled foot with rams across knee and ankle, then waist slew, chassis and arms as humanoid().
     cfg: pelvis (saddle params), hip_h, links [(length, width, depth) thigh, shin], leg_aims {side: (thigh dir,
     shin dir)} in the world, pin_r, bore, foot (width, length, drop), foot_part, waist_h, chassis, twist, arm,
     aims, guns; a leg's "hip_frame" is the slew ring's seat in the pelvis's frame, z out along the hip's axis; hip_cant: degrees the hip's axis is canted, its outboard end up, so the leg stands splayed (canted_hip).
-    The right leg's knee is re-solved (brokkr_kitbash.reach) so both soles stand on one plane."""
+    The right leg's knee is re-solved (brokkr_kitbash.reach) so both soles stand on one plane. Without `upper` it
+    stops at the waist ring: {pelvis, legs, waist}, for a mech whose upper body is not kit parts (seraph.py)."""
     sad = place("saddle", "Pelvis", **cfg["pelvis"])
     r, pin, legs = cfg["pelvis"]["ring_r"], cfg["pin_r"], {}
     (l1, w1, d1), (l2, w2, d2) = cfg["links"]
@@ -1820,6 +1821,8 @@ def biped(cfg):
         legs[side] = {"slew": slew, "hip_frame": hip_frame, "links": [th, sh], "foot": ft, "cross": cross, "sole_z": (ft.matrix_world @ Vector((0, 0, fd))).z, "rams": rams}
     ring = cfg["pelvis"]["top_r"]
     waist = attach(place("slew_ring", "Waist", mat="machine", r=ring, height=cfg["waist_h"], bolts=30, teeth=90), "base", sad, "top")
+    if not upper:
+        return dict(pelvis=sad, legs=legs, waist=waist)
     core = attach(place("chassis", "Core", ring_r=ring, **cfg["chassis"]), "bottom", waist, "top", cfg.get("twist", 0.0))
     return dict(pelvis=sad, legs=legs, waist=waist, core=core, arms=arms_on(core, cfg))
 
