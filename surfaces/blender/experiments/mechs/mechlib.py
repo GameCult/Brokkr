@@ -751,6 +751,8 @@ def cuts_action(name, cuts):
     component's frame (carried into the shell's by the stretch shell_action wrote into it; cutter sizes are metres
     as stated). The cutters stay as the shell's children, hidden from the render."""
     stretch = STRETCH[name]
+    if not cuts:
+        return
     cuts = [{**cut, **{key: list(stretch @ Vector(cut[key])) for key in ("origin", "direction", "up") if key in cut}} for cut in cuts]
     result = bpy.ops.brokkr_kitbash.cut_many(object_name=name, cuts=json.dumps(cuts))
     if "FINISHED" not in result:

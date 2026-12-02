@@ -305,7 +305,7 @@ def block_sheet(front, back):
                         *({"point": [i, j], "weight": 1.0} for i in (1, 2) for j in (1, 2))]}  # a closed loop of creases rounds into a disc unless its corners are pinned
 
 
-def chest(b):
+def chest(b, cuts=True):
     """CHEST PLATES. Origin at the middle of the chest; the plates' lower edge is z = -0.5. One breast shell,
     mirrored: a flat centre panel with clipped lower corners (the number goes on it) between two creases, a pectoral
     facet each side turning back to the flank at a second crease, a brow line across where the upper facets lean
@@ -325,7 +325,7 @@ def chest(b):
     name = b.name + ".breast"
     M.shell_action(name, breast, b, "khaki", thickness=0.026, levels=2, bevel=0.012)  # its first face folds at 0.035, and the cuts leave open edges from 0.032
     upper = {"direction": [0, -1.0, -1.0]}
-    M.cuts_action(name, [
+    M.cuts_action(name, [] if not cuts else [
         {"name": name + ".slot_a", "part": "box", "params": "width=0.2; height=0.3; depth=0.018", "origin": [-0.34, 2.9, 2.55], **upper},
         {"name": name + ".slot_b", "part": "box", "params": "width=0.2; height=0.3; depth=0.018", "origin": [-0.08, 2.9, 2.55], **upper},
         {"name": name + ".slot_c", "part": "slot", "params": "width=0.36; height=0.07; depth=0.016", "origin": [0.3, 2.8, 2.45], **upper},
@@ -337,7 +337,7 @@ def chest(b):
     block = b.name + ".pectoral"                                                                                           # the left pectoral block
     M.shell_action(block, block_sheet([[(-0.66, 1.62, -0.26), (-1.5, 1.2, -0.3)], [(-0.68, 1.5, 0.5), (-1.5, 1.1, 0.46)]],
                                       [[(-0.6, 1.1, -0.36), (-1.66, 0.56, -0.4)], [(-0.62, 0.9, 0.62), (-1.66, 0.4, 0.56)]]), b, "khaki", thickness=0.08, levels=2, bevel=0.012)
-    M.cuts_action(block, [{"name": block + ".panel", "part": "box", "params": "width=0.2; height=0.34; depth=0.03", "origin": [-1.28, 3, 0.12], "direction": [0, -1, 0]},
+    M.cuts_action(block, [] if not cuts else [{"name": block + ".panel", "part": "box", "params": "width=0.2; height=0.34; depth=0.03", "origin": [-1.28, 3, 0.12], "direction": [0, -1, 0]},
                           {"name": block + ".line", "part": "slab", "params": "gap=0.02; length=0.5; depth=0.025", "origin": [-0.9, 3, 0.12], "direction": [0, -1, 0], "up": [0, 0, 1]}])
     for j in range(5):
         k.box(T((-0.44 + 0.22 * j, 1.2, -0.58)), (0.13, 0.12, 0.14))
@@ -358,7 +358,7 @@ def chest(b):
         corrugated(d, [(s * 1.25, 0.5, -0.5), (s * 1.1, 0.62, -1.1), (s * 0.7, 0.5, -1.9)], 0.09)
 
 
-def pauldron(b, arm=True):
+def pauldron(b, arm=True, cuts=True):
     """SHOULDER PAULDRON, the mech's left: outboard is -x; origin at the shoulder's pivot. One cap shell: a crown
     along a fore-and-aft ridge and a steep outer face, two facets of one sheet creased at the shoulder line, a brow
     facet fore and aft; its lower edge stepped into tabs by notches cut through the rim; two panel lines and a slot
@@ -379,7 +379,7 @@ def pauldron(b, arm=True):
     name = b.name + ".cap"
     M.shell_action(name, cap, b, "khaki", thickness=0.025, levels=2, bevel=0.012)  # its first face folds at 0.033, and the cuts leave open edges from 0.0301
     side = {"direction": [1, 0, 0], "up": [0, 0, 1]}
-    M.cuts_action(name, [
+    M.cuts_action(name, [] if not cuts else [
         {"name": name + ".line_a", "part": "slab", "params": "gap=0.024; length=0.95; depth=0.016", "origin": [-3, 0.32, 0.42], **side},
         {"name": name + ".line_b", "part": "slab", "params": "gap=0.024; length=0.95; depth=0.016", "origin": [-3, 0.14, 0.42], **side},
         {"name": name + ".slot", "part": "box", "params": "width=0.16; height=0.42; depth=0.02", "origin": [-3, 0.66, 0.72], **side},
@@ -397,7 +397,7 @@ def pauldron(b, arm=True):
               "creases": [{"column": 1, "from": 0, "to": 3, "weight": 0.9}, {"ring": 1, "from": 0, "to": 2, "weight": 0.5}, {"ring": 2, "from": 0, "to": 2, "weight": 0.5}]}
     plate = b.name + ".shield"
     M.shell_action(plate, shield, b, "khaki", thickness=0.08, levels=3, bevel=0.012)
-    M.cuts_action(plate, [{"name": plate + ".bracket", "part": "slot", "params": "width=0.3; height=0.06; depth=0.03", "origin": [-0.62, 3, -0.2], "direction": [0, -1, 0]},
+    M.cuts_action(plate, [] if not cuts else [{"name": plate + ".bracket", "part": "slot", "params": "width=0.3; height=0.06; depth=0.03", "origin": [-0.62, 3, -0.2], "direction": [0, -1, 0]},
                           {"name": plate + ".bolt", "part": "cyl", "params": "r=0.05; depth=0.03", "origin": [-1.05, 3, 0.02], "direction": [0, -1, 0]}])
     if arm:
         upper_arm(b, Matrix.Translation((-0.55, 0, 0)))
