@@ -1997,7 +1997,8 @@ class SheetTests(unittest.TestCase):
 
 
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
-        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach", "brokkr_kitbash.close",
+        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach",
+        "brokkr_kitbash.joint", "brokkr_kitbash.slide", "brokkr_kitbash.joints", "brokkr_kitbash.close",
         "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.freeze", "brokkr_kitbash.thaw", "brokkr_kitbash.ribs",
         "brokkr_kitbash.shell", "brokkr_kitbash.hose"]
 
@@ -2120,7 +2121,8 @@ class OwnershipTests(unittest.TestCase):
                r"hide_render|hide_viewport|display_type",                # a cutter's visibility is setObjectVisibility's
                r"kit_parent_name|kit_parent\b|matrix_world_stored",      # obj.parent has no second owner
                r"SCREW|\"ARRAY\"|spin\(",                                # core makes every vertex: no modifier or bmesh op makes kit geometry
-               r"Kit Boolean |operand_type\s*=\s*[\"']OBJECT")           # cutters cut through one collection Boolean per operation, never a modifier each
+               r"Kit Boolean |operand_type\s*=\s*[\"']OBJECT",           # cutters cut through one collection Boolean per operation, never a modifier each
+               r"kit_axis|kit_order|kit_parent_joint")                   # a joint's axis is its parent socket's z and its order the parent tree: neither is stored
     CORE = r"^import bpy|^from bpy|^import bmesh"
     SCHEMAS = r"brokkr\.kit\.v0"
 
@@ -2273,16 +2275,31 @@ class OwnershipTests(unittest.TestCase):
 
     def test_only_write_connection_writes_the_roll(self):
         """one-writer. kit_roll is the one statement of a connection's roll, and write_connection its one writer: attach
-        and pose (roll, aim and reach) call it; set_params and the reports read the roll and never write it back.
-        Mutant R7 (attach keeps its own inline write beside write_connection)."""
+        and pose (roll, aim, reach, slide and joint) call it; set_params and the reports read the roll and never write
+        it back. Mutant R7 (attach keeps its own inline write beside write_connection). The joint record (kit_slide,
+        kit_min, kit_max, kit_mechanism, kit_compliance) is written there too and nowhere else: its names are read by
+        link and joint_record, cleared by detach, and no other function names them; the hose keeps no roll range of
+        its own, and no DOF kind is read from a socket type's name."""
         source = self.sources()["__init__.py"]
         writes = re.findall(r'[^\n]*(?:\[ROLL\]|\["kit_roll"\])\s*=(?!=)[^\n]*', source)
-        self.assertEqual(writes, ["    child[SOCKET], child[PARENT_SOCKET], child[ROLL] = stated"])
-        self.assertIn(writes[0], source.split("def write_connection(")[1].split("\n\n\n")[0])
+        self.assertEqual(writes, ["    child[SOCKET], child[PARENT_SOCKET], child[ROLL] = socket, parent_socket, roll"])
+        writer = source.split("def write_connection(")[1].split("\n\n\n")[0]
+        self.assertIn(writes[0], writer)
+        record = r"SLIDE|LIMIT_MIN|LIMIT_MAX|MECHANISM|COMPLIANCE|RECORD"
+        written = rf'\[(?:{record})\](?:, \w+\[\w+\])*\s*=(?!=)|\["kit_(?:slide|min|max|mechanism|compliance)"\]'
+        self.assertIsNone(re.search(written, source))
+        self.assertEqual(re.findall(r"[^\n]*\[key\] = [^\n]*", source), ["            child[key] = value"])
+        self.assertIn("            child[key] = value", writer)
+        named = [body.split("(")[0] for body in re.split(r"\n(?:def|class) ", source)[1:] if re.search(rf"\b(?:{record})\b", body)]
+        self.assertEqual(named, ["link", "joint_record", "mated", "write_connection", "BROKKR_KITBASH_OT_detach"])
+        for text in ("child[SLIDE] = slide", "obj[LIMIT_MIN], obj[LIMIT_MAX] = limits", 'obj["kit_compliance"] = text'):
+            self.assertIsNotNone(re.search(written, text))
+        self.assertNotIn('"range"', source)
+        self.assertNotIn('"pivot"', source)
         bodies = {body.split("(")[0]: body.split("\n\n\n")[0] for body in source.split("class BROKKR_KITBASH_OT_")[1:]}
         callers = [name for name, body in bodies.items() if "write_connection(" in body]
         self.assertEqual((callers, source.count("write_connection("), source.split("def pose(")[1].split("\n\n\n")[0].count("write_connection(")), (["attach"], 3, 1))
-        for name in ("roll", "aim", "reach"):
+        for name in ("roll", "aim", "reach", "slide", "joint"):
             self.assertEqual((bodies[name].count("pose(context, self.object_name, "), bool(re.search(r"\.parent\s*=(?!=)|\bseat\(|matrix_basis", bodies[name]))), (1, False), name)
         self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|matrix_basis", bodies["attach"]))
 
@@ -2301,7 +2318,7 @@ class OwnershipTests(unittest.TestCase):
         assigned = re.findall(rf"[^\n]*\[{keys}\][^\n=]*=(?!=)[^\n]*", source)
         self.assertEqual(assigned, ["        obj[CLOSE], obj[CLOSE_TO], obj[CLOSE_TO_SOCKET] = self.socket, other, self.other_socket"])
         self.assertIn(assigned[0], bodies["close"])
-        deleted = re.findall(r"[^\n]*\(SOCKET, PARENT_SOCKET, ROLL, CLOSE, CLOSE_TO, CLOSE_TO_SOCKET\)[^\n]*\n[^\n]*\n\s*del obj\[key\]", source)
+        deleted = re.findall(r"[^\n]*\(SOCKET, PARENT_SOCKET, ROLL, \*RECORD, CLOSE, CLOSE_TO, CLOSE_TO_SOCKET\)[^\n]*\n[^\n]*\n\s*del obj\[key\]", source)
         self.assertEqual((len(deleted), source.count("del obj["), "del obj[key]" in bodies["detach"]), (1, 2, True))  # detach's keys, and hold's kit_frozen
         self.assertEqual(source.count("CLOSE_TO]"), 1)  # the one subscript write above; every read goes through .get
         placing = r"matrix_basis|matrix_world\s*=(?!=)|matrix_parent_inverse|\.parent\s*=(?!=)|\bseat\(|\.location|\.rotation"
@@ -2312,7 +2329,7 @@ class OwnershipTests(unittest.TestCase):
 
     def test_the_patterns_bite(self):
         planted = ("value = eval(text)", "from brokkr_bridge import x", 'modifier.solver = "MANIFOLD"', "cutter.hide_render = True", 'obj["kit_parent"] = parent.name',
-                   'obj.modifiers.new("Turn", "SCREW")', 'modifier.operand_type = "OBJECT"')
+                   'obj.modifiers.new("Turn", "SCREW")', 'modifier.operand_type = "OBJECT"', 'child["kit_axis"] = list(axis)')
         self.assertIsNotNone(re.search(self.PACKAGE[6], 'obj.modifiers.new("Kit Boolean " + cutter.name, "BOOLEAN")'))
         for text in ('obj.modifiers.new("Bolts", "ARRAY")', "bmesh.ops.spin(bm, geom=geom)"):
             self.assertIsNotNone(re.search(self.PACKAGE[5], text))
