@@ -5,7 +5,8 @@
  "socketTypes": {
   "flange": {"match": "equal", "doc": "bolted pipe or duct face; size is the bore diameter"},
   "mount": {"match": "fits", "doc": "flat seat; size is the free diameter around the socket"},
-  "pivot": {"match": "equal", "doc": "pin joint; size is the pin diameter"}
+  "pivot": {"match": "equal", "doc": "pin joint; size is the pin diameter"},
+  "hose": {"match": "fits", "doc": "hose port; size is the widest bundle it takes"}
  },
  "parts": [
   {
@@ -173,7 +174,9 @@
     {"name": "base", "type": "pivot", "size": "0.9*body_r", "at": [0, "0.65*body_r", "0.8*body_r"], "z": "+y", "y": "+z"},
     {"name": "base_back", "type": "pivot", "size": "0.9*body_r", "at": [0, "-0.65*body_r", "0.8*body_r"], "z": "-y", "y": "+z"},
     {"name": "rod_end", "type": "pivot", "size": "0.9*body_r", "at": [0, "0.65*body_r", "3.8*body_r+body_len+extension"], "z": "+y", "y": "+z"},
-    {"name": "rod_end_back", "type": "pivot", "size": "0.9*body_r", "at": [0, "-0.65*body_r", "3.8*body_r+body_len+extension"], "z": "-y", "y": "+z"}
+    {"name": "rod_end_back", "type": "pivot", "size": "0.9*body_r", "at": [0, "-0.65*body_r", "3.8*body_r+body_len+extension"], "z": "-y", "y": "+z"},
+    {"name": "port_cap", "type": "hose", "size": "0.4*body_r", "at": ["1.45*body_r", 0, "1.75*body_r"], "z": "+x", "y": "+z"},
+    {"name": "port_rod", "type": "hose", "size": "0.4*body_r", "at": ["1.45*body_r", 0, "2.25*body_r+body_len"], "z": "+x", "y": "+z"}
    ]
   },
   {
