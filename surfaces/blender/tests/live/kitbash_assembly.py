@@ -59,6 +59,8 @@ target.configure_action_dirs("", str(WORK))
 target.reload_host_actions()
 R = {"blender": bpy.app.version_string, "checks": [], "hostErrors": target.host_actions()[1], "readings": {}}
 COUNT = [0]
+# the rows the add-on's action table names, in its order: what the host must load, whatever rows the table grows
+TABLE = [row["name"] for row in json.loads((SURFACE / "brokkr_kitbash" / "brokkr_actions.json").read_text(encoding="utf-8"))["actions"]]
 kit = core.load_kit("mechanical")
 # Metres (or a difference of unit vectors) between where a seated socket is and where its mate puts it, read from
 # the two world matrices. Shipped worst 1.5e-07 (float32 matrices, parts a few metres from the origin); least
@@ -176,8 +178,7 @@ def evaluated(obj):
 
 
 rows = [row["name"] for row in target.host_actions()[0] if row["name"].startswith("brokkr_kitbash.")]
-check("the kitbash rows load as host actions with no errors", not R["hostErrors"] and rows == [f"brokkr_kitbash.{n}" for n in (
-    "place_part", "set_params", "describe", "report", "attach", "detach", "roll", "aim", "reach", "close", "boolean", "cut", "cut_many", "apply", "ribs")], [R["hostErrors"], rows])
+check("the kitbash rows load as host actions with no errors", not R["hostErrors"] and rows == TABLE != [], [R["hostErrors"], rows])
 
 # --- attach -------------------------------------------------------------------------------------------------------------
 tank = place("Tank", "tank", location=[1.0, 2.0, 3.0], rotation=[0.3, -0.2, 0.5])                 # port size 0.088

@@ -49,6 +49,8 @@ target.reload_host_actions()
 R = {"blender": bpy.app.version_string, "checks": [], "hostErrors": target.host_actions()[1],
      "hostRows": [row["name"] for row in target.host_actions()[0]]}
 COUNT = [0]
+# the rows the add-on's action table names, in its order: what the host must load, whatever rows the table grows
+TABLE = [row["name"] for row in json.loads((SURFACE / "brokkr_kitbash" / "brokkr_actions.json").read_text(encoding="utf-8"))["actions"]]
 
 
 def check(name, ok, detail=None):
@@ -74,8 +76,7 @@ def extent(obj, axis=2):
 
 
 check("the kitbash rows load as host actions with no errors", not R["hostErrors"]
-      and [r for r in R["hostRows"] if r.startswith("brokkr_kitbash.")] == [f"brokkr_kitbash.{name}" for name in (
-          "place_part", "set_params", "describe", "report", "attach", "detach", "roll", "aim", "reach", "close", "boolean", "cut", "cut_many", "apply", "ribs")], [R["hostErrors"], R["hostRows"]])
+      and [r for r in R["hostRows"] if r.startswith("brokkr_kitbash.")] == TABLE != [], [R["hostErrors"], R["hostRows"]])
 
 # --- describe ---------------------------------------------------------------------------------------------------------
 kit = core.load_kit("mechanical")
