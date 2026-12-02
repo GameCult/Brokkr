@@ -17,6 +17,11 @@ both kits declare the socket's type with the same match rule. surface_frame is t
 met a surface. closure_residual is how far two sockets stand from meeting as a pin,
 whatever the roll: what closes a loop the tree of connections cannot state.
 
+The structure under an armor cage is swept, not kit parts: PROFILES are the sections (I, C, T, L, box), sweep takes
+an outline along a polyline with mitred joints (a rib, a longeron, a post are all one sweep), crossings finds where a
+section line meets a half-plane, resample spaces a section's points and spans says which runs of a section keep
+their frame where the plate over them is open. brokkr_kitbash.ribs is the bpy around them.
+
 A pin's roll is its one degree of freedom, and it is solved in closed form: roll_terms gives how a point or an axis
 of the child moves along a world direction as the roll turns (a cosine, a sine and a constant), aim_roll the roll
 that points an axis of the child at a direction, reach_roll the roll that brings a point of the child to a plane.
@@ -589,6 +594,214 @@ def build(part: dict, params: dict | None = None) -> Built:
                  shape=np.concatenate([np.full(len(s[2]), o) for s, o in zip(shells, owner)]).astype(np.int32),
                  sharp=np.concatenate([s[4] + o for s, o in zip(shells, offsets)]).astype(np.int32),
                  shell_count=len(shells), sockets=sockets, bevel=bevel, params=env)
+
+
+# --- structure: sections swept along paths --------------------------------------------------------------------
+
+PROFILES = {  # (w, h, t) -> the outline, counter-clockwise in (x across, y along up): flange width, height, wall
+    "I": lambda w, h, t: [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, -h / 2 + t), (t / 2, -h / 2 + t), (t / 2, h / 2 - t), (w / 2, h / 2 - t),
+                          (w / 2, h / 2), (-w / 2, h / 2), (-w / 2, h / 2 - t), (-t / 2, h / 2 - t), (-t / 2, -h / 2 + t), (-w / 2, -h / 2 + t)],
+    "C": lambda w, h, t: [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, -h / 2 + t), (-w / 2 + t, -h / 2 + t), (-w / 2 + t, h / 2 - t), (w / 2, h / 2 - t),
+                          (w / 2, h / 2), (-w / 2, h / 2)],
+    "T": lambda w, h, t: [(-t / 2, -h / 2), (t / 2, -h / 2), (t / 2, h / 2 - t), (w / 2, h / 2 - t), (w / 2, h / 2), (-w / 2, h / 2), (-w / 2, h / 2 - t), (-t / 2, h / 2 - t)],
+    "L": lambda w, h, t: [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, -h / 2 + t), (-w / 2 + t, -h / 2 + t), (-w / 2 + t, h / 2), (-w / 2, h / 2)],
+    "box": lambda w, h, t: [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)],
+}
+TURN_LIMIT = 150.0  # degrees a swept path may turn at one point: past it a mitre runs 3.9 times the section's width
+
+
+def profile(kind: str, w: float, h: float, t: float) -> np.ndarray:
+    """PROFILES[kind] at a width, height and wall, as an (M, 2) array. Refuses a kind PROFILES does not have, a size
+    that is not above 0, and a wall that leaves no section: as wide as the flange, or as thick as the height its
+    flanges share (two on an I and a C, one on a T and an L). A box has no wall."""
+    if kind not in PROFILES:
+        raise KitError(f"profile {kind!r} is not one of {', '.join(PROFILES)}")
+    limit = min(w, h / 2 if kind in ("I", "C") else h)
+    if not all(finite(v) and v > 0 for v in (w, h, t)) or (kind != "box" and not t < limit):
+        raise KitError(f"profile {kind!r} of width {w}, height {h}, wall {t}: every size must be above 0 and the wall under {limit:.6g}")
+    return np.array(PROFILES[kind](w, h, t), dtype=np.float64)
+
+
+def circle(r: float, segments: int) -> np.ndarray:
+    """A regular polygon of `segments` corners on radius r, counter-clockwise from +x: a rod's or a hole's outline."""
+    if not (finite(r) and r > 0) or not SEGMENTS[0] <= segments <= SEGMENTS[1]:
+        raise KitError(f"circle of radius {r} and {segments} segments: the radius must be above 0 and the segments {SEGMENTS[0]} to {SEGMENTS[1]}")
+    angle = 2.0 * math.pi * np.arange(segments) / segments
+    return np.stack([r * np.cos(angle), r * np.sin(angle)], axis=1)
+
+
+class Swept(NamedTuple):
+    """Closed shells that are no kit part: the five fields of a Built that a mesh is written from. Every face flat."""
+    V: np.ndarray
+    faces: np.ndarray
+    counts: np.ndarray
+    smooth: np.ndarray
+    sharp: np.ndarray
+
+
+def joined(shells: list) -> Swept:
+    """Several Swept as one, in order: shells beside each other, sharing no vertex."""
+    offsets = np.cumsum([0] + [len(s.V) for s in shells[:-1]])
+    return Swept(V=np.vstack([s.V for s in shells] or [np.zeros((0, 3))]).astype(np.float64),
+                 faces=np.concatenate([s.faces + o for s, o in zip(shells, offsets)] or [np.zeros(0)]).astype(np.int32),
+                 counts=np.concatenate([s.counts for s in shells] or [np.zeros(0)]).astype(np.int32),
+                 smooth=np.concatenate([s.smooth for s in shells] or [np.zeros(0)]).astype(bool),
+                 sharp=np.concatenate([s.sharp + o for s, o in zip(shells, offsets)] or [NO_SHARP]).astype(np.int32))
+
+
+def sweep(path, outline, ups, closed: bool = False) -> Swept:
+    """A closed 2D outline (counter-clockwise in x across, y up) swept along a polyline: one closed shell, wound
+    outward. At each path point the outline stands in the plane that bisects the turn: t is the unit bisector
+    tangent, y the unit projection of that point's up off t, x = y cross t (surface_frame's handedness, with t as its
+    z). The joint is mitred: the outline's component in the plane of the turn is stretched by 1 / cos(half the
+    turn), so the section keeps its size on both sides of a corner. Quads join ring to ring; an open path is capped
+    by the outline as an n-gon at each end. `ups` is one vector or one per point.
+
+    Refuses, naming the point's index: fewer than 2 points (3 when closed), a segment shorter than 1e-9, a turn over
+    TURN_LIMIT, an up along the tangent, and a fold: an outline point whose step from one ring to the next runs
+    against the path's own segment there (the path turns tighter than the outline is wide on the inside)."""
+    path, outline, ups = np.asarray(path, dtype=np.float64), np.asarray(outline, dtype=np.float64), np.asarray(ups, dtype=np.float64)
+    count, m = len(path), len(outline)
+    if path.ndim != 2 or path.shape[1] != 3 or count < (3 if closed else 2) or not np.isfinite(path).all():
+        raise KitError(f"a swept path needs {'3 points when closed' if closed else '2 points'} of three finite numbers; it has {count}")
+    if outline.ndim != 2 or outline.shape[1] != 2 or m < 3 or not np.isfinite(outline).all():
+        raise KitError("a swept outline is 3 or more points of two finite numbers")
+    ups = np.broadcast_to(ups, (count, 3)) if ups.shape == (3,) else ups
+    if ups.shape != (count, 3) or not np.isfinite(ups).all():
+        raise KitError(f"a sweep takes one up or one for each of its {count} points")
+    steps = (np.roll(path, -1, axis=0) - path)[:count if closed else count - 1]
+    lengths = np.linalg.norm(steps, axis=1)
+    if (lengths < 1e-9).any():
+        raise KitError(f"path point {int(np.argmax(lengths < 1e-9))}: the segment from it is shorter than 1e-9")
+    along = steps / lengths[:, None]
+    before = np.roll(along, 1, axis=0) if closed else np.vstack([along[:1], along])    # the segment into each point
+    after = along if closed else np.vstack([along, along[-1:]])                         # and the one out of it
+    cosine = np.clip(np.einsum("ij,ij->i", before, after), -1.0, 1.0)
+    turned = np.degrees(np.arccos(cosine))
+    if (turned > TURN_LIMIT).any():
+        index = int(np.argmax(turned > TURN_LIMIT))
+        raise KitError(f"path point {index}: the path turns {turned[index]:.1f} degrees there, over {TURN_LIMIT:g}")
+    tangent = before + after
+    tangent /= np.linalg.norm(tangent, axis=1)[:, None]
+    y = ups - tangent * np.einsum("ij,ij->i", ups, tangent)[:, None]
+    flat = np.linalg.norm(y, axis=1)
+    if not (flat > 1e-6 * np.linalg.norm(ups, axis=1)).all():
+        index = int(np.argmin(flat > 1e-6 * np.linalg.norm(ups, axis=1)))
+        raise KitError(f"path point {index}: up {ups[index].tolist()} runs along the path there (or is zero): give an up that crosses it")
+    y /= flat[:, None]
+    x = np.cross(y, tangent)
+    offsets = outline[None, :, 0, None] * x[:, None, :] + outline[None, :, 1, None] * y[:, None, :]          # (count, m, 3)
+    bend = after - before                                                                                     # in the turn's plane, across the bisector tangent
+    size = np.linalg.norm(bend, axis=1)
+    bend = np.divide(bend, size[:, None], out=np.zeros_like(bend), where=size[:, None] > 1e-12)
+    stretch = 1.0 / np.sqrt((1.0 + cosine) / 2.0) - 1.0                                                       # 1 / cos(half the turn) - 1
+    offsets = offsets + (stretch[:, None] * np.einsum("imk,ik->im", offsets, bend))[:, :, None] * bend[:, None, :]
+    V = path[:, None, :] + offsets
+    forward = np.einsum("imk,ik->im", (np.roll(V, -1, axis=0) - V)[:len(steps)], steps)
+    if (forward <= 0).any():
+        index = int(np.argmax((forward <= 0).any(axis=1)))
+        raise KitError(f"path point {index}: the section folds there: the path turns tighter than the outline reaches on the inside of the turn")
+    ring = np.arange(m)
+    quads = [np.stack([i * m + ring, i * m + (ring + 1) % m, j * m + (ring + 1) % m, j * m + ring], axis=1) for i, j in
+             ((i, (i + 1) % count) for i in range(len(steps)))]
+    faces, counts = [np.concatenate(quads).ravel()], [np.full(len(steps) * m, 4)]
+    if not closed:  # the first cap looks back along the path, the last along it
+        faces += [ring[::-1], (count - 1) * m + ring]
+        counts += [np.array([m, m])]
+    counts = np.concatenate(counts).astype(np.int32)
+    return Swept(V=V.reshape(-1, 3), faces=np.concatenate(faces).astype(np.int32), counts=counts, smooth=np.zeros(len(counts), dtype=bool), sharp=NO_SHARP.astype(np.int32))
+
+
+def crossings(points, closed: bool, origin, axis, toward) -> list:
+    """Where a polyline crosses a half-plane: the half of the plane through `origin` that holds `axis` and `toward`,
+    on toward's side of the line (origin, axis). [(segment index, point)], ordered along the axis: the points are the
+    same wherever the chain starts and whichever way it runs. A vertex on the plane counts for one of its two
+    segments. Refuses an axis of no length and a toward along it."""
+    points, origin, axis, toward = (np.asarray(v, dtype=np.float64) for v in (points, origin, axis, toward))
+    if not np.linalg.norm(axis) > 0:
+        raise KitError(f"axis {axis.tolist()} has no direction")
+    axis = axis / np.linalg.norm(axis)
+    side = toward - axis * (toward @ axis)
+    if not np.linalg.norm(side) > 1e-6 * np.linalg.norm(toward) or not np.linalg.norm(side) > 0:
+        raise KitError(f"toward {toward.tolist()} runs along the axis {np.round(axis, 6).tolist()} (or is zero): give a toward that crosses it")
+    side = side / np.linalg.norm(side)
+    normal = np.cross(axis, side)
+    height = (points - origin) @ normal
+    found = []
+    for i in range(len(points) if closed else len(points) - 1):
+        j = (i + 1) % len(points)
+        if (height[i] < 0) != (height[j] < 0):
+            point = points[i] + (points[j] - points[i]) * (height[i] / (height[i] - height[j]))
+            if (point - origin) @ side > 0:
+                found.append((i, point))
+    return sorted(found, key=lambda hit: (float((hit[1] - origin) @ axis), float((hit[1] - origin) @ side)))
+
+
+def resample(points, closed: bool, step: float) -> np.ndarray:
+    """Points along a polyline, evenly spaced by arc length and no more than `step` apart: an open one keeps both its
+    ends, a closed one starts at its first point and has at least 3."""
+    points = np.asarray(points, dtype=np.float64)
+    if not (finite(step) and step > 0) or len(points) < 2:
+        raise KitError(f"resample needs 2 or more points and a step above 0; got {len(points)} and {step}")
+    loop = np.vstack([points, points[:1]]) if closed else points
+    lengths = np.linalg.norm(np.diff(loop, axis=0), axis=1)
+    reach = np.concatenate([[0.0], np.cumsum(lengths)])
+    if not reach[-1] > 0:
+        raise KitError("resample: the polyline has no length")
+    pieces = max(3 if closed else 1, int(math.ceil(reach[-1] / step - 1e-9)))
+    at = reach[-1] * np.arange(pieces if closed else pieces + 1) / pieces
+    return np.stack([np.interp(at, reach, loop[:, k]) for k in range(3)], axis=1)
+
+
+def spans(flags, lengths, closed: bool, bridge: float, clearance: float) -> list:
+    """The runs of a chain that keep their frame, as arrays of point indices in chain order. flags[i] says point i is
+    open (no plate over it); lengths[i] is the segment from point i to the next (N of them when closed, N - 1 when
+    not). An open run is as long as the chain between the kept points either side of it: one shorter than `bridge`
+    is closed (a panel break: the frame runs behind it); beside any other, the kept points nearer than `clearance`
+    are dropped. A run of fewer than 2 points is none. A closed chain's run may cross its start; with nothing open
+    its one run is every point, and only then is the run itself closed."""
+    flags, lengths = np.array(flags, dtype=bool), np.asarray(lengths, dtype=np.float64)
+    count = len(flags)
+    if len(lengths) != (count if closed else count - 1):
+        raise KitError(f"spans: {count} points {'closed' if closed else 'open'} have {count if closed else count - 1} segments, not {len(lengths)}")
+
+    def runs(wanted):
+        """Maximal runs of flags == wanted as (first, length in points), a closed chain's run across its start as one."""
+        found, i = [], 0
+        while i < count:
+            if flags[i] == wanted:
+                j = i
+                while j + 1 < count and flags[j + 1] == wanted:
+                    j += 1
+                found.append([i, j - i + 1])
+                i = j + 1
+            else:
+                i += 1
+        if closed and len(found) > 1 and found[0][0] == 0 and found[-1][0] + found[-1][1] == count:
+            found[0] = [found[-1][0], found[-1][1] + found[0][1]]
+            found.pop()
+        return found
+
+    def arc(first, segments):
+        return float(sum(lengths[(first + k) % len(lengths)] for k in range(segments)))
+
+    if flags.all():
+        return []
+    for first, size in runs(True):
+        inside = closed or (first > 0 and first + size < count)  # an open chain's own end is not a break to bridge
+        if inside and arc((first - 1) % count, size + 1) < bridge:
+            flags[[(first + k) % count for k in range(size)]] = False
+    if not flags.any():
+        return [np.arange(count)]
+    kept = []
+    for first, size in runs(False):
+        indices = [(first + k) % count for k in range(size)]
+        cut_before, cut_after = closed or first > 0, closed or first + size < count
+        along = np.concatenate([[0.0], np.cumsum([lengths[i % len(lengths)] for i in indices[:-1]])]) if size > 1 else np.zeros(1)
+        keep = [k for k in range(size) if (not cut_before or along[k] >= clearance) and (not cut_after or along[-1] - along[k] >= clearance)]
+        if len(keep) >= 2:
+            kept.append(np.array([indices[k] for k in keep]))
+    return kept
 
 
 # --- reports -------------------------------------------------------------------------------------------------
