@@ -157,9 +157,9 @@
   "solid": 0.027
  },
  "costs": {
-  "shell": 0.0035,
-  "evaluation": 0.0017,
-  "rebuildUnderCuts": 0.92
+  "shell": 0.0036,
+  "evaluation": 0.0018,
+  "rebuildUnderCuts": 0.97
  },
  "creaseRibs": "Operator brokkr_kitbash.ribs finished.",
  "ok": true

@@ -70,6 +70,8 @@ CRISP = 18.0
 # Degrees: the largest dihedral angle across a subdivided edge that carries no crease. Shipped 5.8; least claimed
 # mutant 51 (C1, a Subdivision that only splits, SIMPLE: every cage edge stays an edge); the geometric mean, separation
 # 3 each side. S1 reads 6.5 here, 1.13 of shipped: CRISP claims it.
+# W1 (the weights written at the creases' own indices, not at the edges found by vertex pair) reads 25 here and is
+# claimed by the exact check below, crease_edge edge for edge: it has no bound to sit under.
 SOFT = 17.0
 # Metres from a corner of a sheet whose rim is 0 to the nearest vertex of its subdivided surface: with corners preserved
 # the surface keeps the cage's corner. Shipped 0 (read as 1e-7, what a float32 mesh is good to); least claimed mutant
@@ -85,6 +87,10 @@ EVEN = 1.5e-3
 
 
 def check(name, ok, detail=None):
+    try:
+        json.dumps(detail, default=str)
+    except TypeError:  # a detail keyed by vertex pairs: the result file takes it as text, so a failed check is written and not a crash
+        detail = repr(detail)
     R["checks"].append({"name": name, "ok": bool(ok), "detail": None if ok else detail})
 
 
@@ -211,6 +217,7 @@ try:
           stack(pauldron) == ["Kit Subsurf", "Kit Solidify", "Kit Bevel"] and (smooth.levels, smooth.render_levels, smooth.use_creases, smooth.boundary_smooth) == (3, 3, True, "PRESERVE_CORNERS")
           and (wall.use_even_offset, wall.use_rim, wall.offset) == (True, True, -1.0) and abs(wall.thickness - WALL) < 1e-7 and abs(pauldron.modifiers["Kit Bevel"].width - 0.004) < 1e-7,
           stack(pauldron))
+    # W1 dies here: the mesh's edges are not in the order core.sheet lists its creases, so the weights must be looked up by pair
     expected = {tuple(pair): round(weight, 6) for pair, weight in zip(built.creases.tolist(), built.weights.tolist())}
     check("crease_edge on the cage is the sheet's creases, edge for edge, and crease_vert is all zero", crease_weights(pauldron) == expected and len(expected) == 25
           and pauldron.data.attributes.get("crease_vert") is not None and max(d.value for d in pauldron.data.attributes["crease_vert"].data) == 0.0, crease_weights(pauldron))

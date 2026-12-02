@@ -1335,7 +1335,7 @@ class BROKKR_KITBASH_OT_shell(PolishOperator):
         ends = np.zeros(2 * len(mesh.edges), dtype=np.int32)
         mesh.edges.foreach_get("vertices", ends)
         ends = np.sort(ends.reshape(-1, 2), axis=1).astype(np.int64)
-        order = np.argsort(ends[:, 0] * len(built.V) + ends[:, 1])  # core.sheet lists its creases low vertex first, sorted: the edges in that order
+        order = np.argsort(ends[:, 0] * len(built.V) + ends[:, 1])  # the mesh lists its edges in calc_edges' order, not by vertex pair: each of core.sheet's creases is found by its pair
         at = np.searchsorted((ends[:, 0] * len(built.V) + ends[:, 1])[order], built.creases[:, 0] * len(built.V) + built.creases[:, 1])
         edge_weights, point_weights = np.zeros(len(mesh.edges), dtype=np.float32), np.zeros(len(built.V), dtype=np.float32)
         edge_weights[order[at]] = built.weights
