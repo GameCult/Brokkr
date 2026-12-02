@@ -177,6 +177,41 @@
    "detail": null
   },
   {
+   "name": "refused, scene unchanged: reach a little past the top it names",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "reach to the top of the circle, typed back from the range the refusal named, is taken: the socket stands at the top",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: reach with the socket the part hangs by: it lies on the pin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: aim at the pin's own direction as the scene holds it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: aim at the pin's own direction to 6 decimals",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: aim at the pin's own direction to 4 decimals",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: aim at the pin's own direction reversed, to 4 decimals",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "refused, scene unchanged: reach with a socket the part does not have",
    "ok": true,
    "detail": null
@@ -201,6 +236,8 @@
  "readings": {
   "aimed": 3.3e-07,
   "aimed short": 0.0,
+  "edge reached": 2.6e-08,
+  "edge typed past": 3.2e-07,
   "reach other root": 74.0,
   "reached": 2.1e-07,
   "roll": 8.4e-06,
