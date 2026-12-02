@@ -107,6 +107,96 @@
    "detail": null
   },
   {
+   "name": "refused, scene unchanged: cut_many whose second ray misses places none",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut_many with a name twice",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut_many with a name an object has",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut_many whose last cutter has a bad param",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut_many of text that is not JSON",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut_many of no cutters",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut_many of a cutter with no direction",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut_many of a cutter with a key cut does not have",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut_many of an origin of two numbers",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut_many of a roll of 400",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: an axis that points into the surface",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut_many whose report would not fit a receipt places none",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cut_many places three cutters in one action, each as cut would: parented under an identity inverse, its basis the surface frame at its own ray on the uncut cage, in the difference collection in order",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a slab with an axis stands on the axis, not on the wall's normal, which leans from it there",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cut takes the same axis",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a slot's three floors each take a part: at the centre and a third of the width to each side, all on the slot's one floor plane",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a second part on a side floor",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a fourth eye on a floor that is taken",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "boolean on the cage, which is not a kit part, adds a second modifier after the difference and reports the object, what cuts it and the evaluated mesh",
    "ok": true,
    "detail": null
@@ -239,7 +329,7 @@
  ],
  "hostErrors": [],
  "readings": {
-  "floored": 1.8e-07,
+  "floored": 2.6e-07,
   "framed": 5.1e-07,
   "recast": 0.0
  },

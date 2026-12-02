@@ -254,7 +254,7 @@
     },
     {
       "name": "brokkr_kitbash.cut",
-      "doc": "Cut a mesh, a kit part or any other, where a ray meets it: places a part of the cutters kit (box, cyl, slot or slab; brokkr_kitbash.describe with kit cutters) on the surface there, parented to the target, and adds it to the target's difference Boolean. The ray is cast at the target without its cuts. The cutter's floor socket (type mount, at the bottom of the recess, facing out) takes a part by brokkr_kitbash.attach; move the cut with setObjectTransform on the cutter, resize it with set_params, hide the cutter with setObjectVisibility. Does not evaluate the Boolean itself (boolean does, and reports it). Reports the cutter with its sockets, and booleans.",
+      "doc": "Cut a mesh, a kit part or any other, where a ray meets it: places a part of the cutters kit (box, cyl, slot or slab; brokkr_kitbash.describe with kit cutters) on the surface there, parented to the target, and adds it to the target's difference Boolean. The ray is cast at the target without its cuts. The cutter's floor socket (type mount, at the bottom of the recess, facing out) takes a part by brokkr_kitbash.attach; move the cut with setObjectTransform on the cutter, resize it with set_params, hide the cutter with setObjectVisibility. Blender evaluates the changed target after the action: one Boolean evaluation a cut; brokkr_kitbash.cut_many places several cutters for one. Reports the cutter with its sockets, and booleans.",
       "changesScene": true,
       "editModeSafe": false,
       "result": "brokkr_mesh_polish_result",
@@ -367,6 +367,53 @@
           "maximum": 360,
           "default": 0,
           "doc": "degrees about the surface normal, right-handed"
+        },
+        {
+          "name": "axis_x",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "default": 0,
+          "doc": "the cutter's z, in the target's own frame, in place of the surface normal (a panel break that must not lean with a sloping surface); all zero: the surface normal; refused when it points into the surface"
+        },
+        {
+          "name": "axis_y",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "default": 0
+        },
+        {
+          "name": "axis_z",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "default": 0
+        }
+      ]
+    },
+    {
+      "name": "brokkr_kitbash.cut_many",
+      "doc": "Cut a mesh at several rays in one action, as brokkr_kitbash.cut does at one: all the cutters are placed or none, every ray is cast at the target without its cuts, and Blender evaluates the target's Boolean once after the action instead of once a cut. Reports object, the cutters' names and booleans; brokkr_kitbash.report gives a cutter's sockets.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "the mesh that is cut: a kit part or any mesh, not scaled"
+        },
+        {
+          "name": "cuts",
+          "type": "string",
+          "required": true,
+          "minLength": 2,
+          "maxLength": 16000,
+          "doc": "a JSON array of 1 to 64 cutters, each {\"name\", \"part\", \"origin\": [x, y, z], \"direction\": [x, y, z]} and optionally \"params\" (name=value; ...), \"up\": [x, y, z] (default 0, 0, 1), \"roll\" (degrees) and \"axis\": [x, y, z], with the meanings of brokkr_kitbash.cut's fields"
         }
       ]
     },

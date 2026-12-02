@@ -278,7 +278,7 @@ kit part, where a ray meets it, and what it places is itself a kit part, of the 
 | --- | --- | --- |
 | `box` | `width` (x), `height` (y), `count`, `pitch` | `floor` (mount, size the smaller side) |
 | `cyl` | `r`, `count`, `pitch` | `floor` (mount, size `2*r`) |
-| `slot` | `width` (x, end to end), `height` (across; less than `width`), `count`, `pitch` | `floor` (mount, size `height`) |
+| `slot` | `width` (x, end to end), `height` (across; less than `width`), `count`, `pitch` | `floor`, `floor_l`, `floor_r` (mount, size `height`) |
 | `slab` | `gap` (x), `length` (y) | none |
 
 A cutter's frame has its origin where the ray met the surface, `z` along the surface normal (turned to face
@@ -288,6 +288,10 @@ spans `z` from `-depth` to `+lift`: `depth` below the hit point and `lift` above
 cut cleanly across the whole cutter (raise `lift` for a wide cutter on a tight curve). A `depth` beyond the wall's
 thickness opens a hole. `count` copies stand `pitch` apart along `y`, centred on the frame: a row of gills (roll
 90 turns the row along `x`). A `slab` is a panel break: a thin slab standing on the normal, long along `y`.
+
+`axis` (default all zero: the surface normal) states the cutter's `z` instead. A slab on a sloping roof leans
+with the roof's normal; with an axis it stands where it is told, and the break's plane has the normal
+`up` cross `axis`. An axis that points into the surface is refused.
 
 The ray and `up` are given in the target's own frame, and the ray is cast at the target evaluated with its `Kit`
 Booleans off: a second cut on the ray of a through bay lands on the surface as designed, not on the far wall
@@ -299,20 +303,25 @@ recess size, and nothing else stores either. `setObjectTransform` on the cutter 
 resizes it, and deleting the cutter removes the cut. `cut` does not hide the cutter: `setObjectVisibility` does,
 and a hidden cutter still cuts.
 
-`box`, `cyl` and `slot` carry one socket, `floor`: on the bottom of the recess at `z = -depth`, at the frame's
-centre, facing out of the recess. Machinery attaches there with the ordinary `attach` (a vent's `back`, a
+`box`, `cyl` and `slot` carry a socket, `floor`: on the bottom of the recess at `z = -depth`, at the frame's
+centre, facing out of the recess. A `slot` carries two more on the same floor, `floor_l` and `floor_r`, a third
+of its width to each side: a visor with three eyes. Machinery attaches there with the ordinary `attach` (a vent's `back`, a
 sensor's `mount`), is a child of the cutter, and so follows the cut when the cutter moves and is seated again
 when `set_params` changes its `depth`. With an even `count` and a `pitch` wider than the copies, the centre lies
 between the two middle copies: use an odd count, or a cutter of its own, for a recess that carries a part. A
 socket holds one part.
 
-`cut` reports `{object, cutter, booleans}`, the cutter as `report` would give it, with its `floor` in the world.
-It does not evaluate the Boolean (its own work is a few milliseconds), but Blender evaluates the changed target
-after the action as after any other: on the shell above each cut cost 1.4 to 1.9 s, one cutter to eight. On a pod
-with a Bevel under the Boolean and 15 cutters (two of them slabs through the whole shell) one evaluation took
-5.4 s, and the 15 cuts took 113 s in a script that also hid each cutter before the next cut, which made Blender
-evaluate the pod twice an action; the same cuts as one joined cutter, evaluated once, took 4.7 s. Cutting a shell
-through actions costs an evaluation a cut.
+`cut` reports `{object, cutter, booleans}`, the cutter as `report` would give it, with its floors in the world.
+Its own work is a few milliseconds and it evaluates no Boolean, but Blender evaluates a changed target after
+every action, so each `cut` costs one Boolean evaluation of the target: on the shell above 1.4 to 1.9 s, one
+cutter to eight. `cut_many` takes a JSON array of cutters (`name`, `part`, `origin`, `direction`, and optionally
+`params`, `up`, `roll`, `axis`), checks them all and casts every ray before it writes anything, places all of
+them or none, and costs one evaluation for the lot. On a pod with a Bevel under the Boolean (6500 faces once
+cut; one evaluation 5.2 s), 13 cutters placed by one `cut_many` took 4.9 s, and 15 placed by 15 `cut` actions
+took 113 s; the same cuts as one joined cutter, evaluated once and baked, took 4.6 s (Blender 5.3 on Starfire).
+Any later action that changes the target or a cutter (hiding the cutters, attaching a part to a floor) costs an
+evaluation again while the target is visible. `cut_many` reports `{object, cutters, booleans}` with the cutters
+by name.
 
 ## Expressions
 
@@ -340,7 +349,8 @@ vertices overflow.
 | `brokkr_kitbash.detach` | `object_name` | Clears the part's connection and the closure it states; it stays where it stands. Refuses a part that has neither. |
 | `brokkr_kitbash.close` | `object_name` (the closing part), `socket`, `other_name`, `other_socket` | States that the closing part's socket meets the other part's, closing a loop. Accepted only when they already meet; moves nothing. Reports the closing part. |
 | `brokkr_kitbash.boolean` | `object_name` (any mesh), `cutter`, `operation` (`DIFFERENCE`, `UNION` or `INTERSECT`; default `DIFFERENCE`) | Adds the cutter to the collection of the target's one live Exact Boolean for the operation, above the Bevel. Refuses a cutter that is the target, is not a mesh, or already cuts it, and a scaled target. Reports the part (or `object` for a mesh that is not one), `booleans: [{cutter, operation}]` (difference, union, intersect; each in the order added) and `evaluated`. |
-| `brokkr_kitbash.cut` | `object_name` (any mesh), `cutter_name`, `part` (`box`, `cyl`, `slot`, `slab`), `params`, `origin_x/y/z`, `direction_x/y/z`, `up_x/y/z` (default 0, 0, 1), `roll` (degrees, default 0) | Places a `cutters` part where the ray meets the target, parented to it, and adds it to the target's difference Boolean. Refuses a ray that misses or has no direction, a name an object has, an `up` along the surface normal and a scaled target. Reports `object`, the `cutter` with its `floor` socket, and `booleans`. |
+| `brokkr_kitbash.cut` | `object_name` (any mesh), `cutter_name`, `part` (`box`, `cyl`, `slot`, `slab`), `params`, `origin_x/y/z`, `direction_x/y/z`, `up_x/y/z` (default 0, 0, 1), `roll` (degrees, default 0), `axis_x/y/z` (default 0, 0, 0: the surface normal) | Places a `cutters` part where the ray meets the target, parented to it, and adds it to the target's difference Boolean. Refuses a ray that misses or has no direction, a name an object has, an `up` along the cutter's axis, an `axis` into the surface and a scaled target. Reports `object`, the `cutter` with its floor sockets, and `booleans`. |
+| `brokkr_kitbash.cut_many` | `object_name` (any mesh), `cuts` (a JSON array of 1 to 64 cutters) | `cut` for several cutters in one action: all placed or none, one evaluation of the target afterwards. Reports `object`, `cutters` (names) and `booleans`. |
 | `brokkr_kitbash.apply` | `object_name` | Bakes the evaluated mesh into the kit part and clears its modifiers and the collections its Booleans held. Refuses a part with no modifiers and a mesh another object shares. Reports the part, `faces`, `volume`, `nonManifoldEdges` and the `cutters` it no longer refers to. |
 
 `params` is `name=value; name=value`; a param left out takes the part's default (`place_part`) or keeps its stored
@@ -442,5 +452,5 @@ part of `mechanical` also joins the part and socket list in `test_the_kit_is_the
 frame `cut` gives a cutter. `MateTests` covers the mate arithmetic and what may mate, within a kit and across two. The operators are exercised in a real Blender by
 `tests/live/kitbash.py` (placing and re-parameterising) and `tests/live/kitbash_assembly.py` (attach, detach,
 `set_params` on assemblies, a braced leg closed by `close`, boolean and apply) and `tests/live/kitbash_shell.py`
-(`cut` on a cage that is not a kit part, a part on a cutter's floor, the three Boolean modifiers, an object in no
+(`cut` and `cut_many` on a cage that is not a kit part, a part on a cutter's floor, the three Boolean modifiers, an object in no
 collection).

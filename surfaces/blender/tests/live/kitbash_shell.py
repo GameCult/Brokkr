@@ -1,7 +1,7 @@
 """Live proof, in a background Blender, of brokkr_kitbash shell cuts through run_intent: cut on a mesh that is not a kit
 part (a subdivided, solidified cage), the one Boolean modifier per operation and its collection, a cast at the surface
 without its cuts, machinery on a cutter's floor socket and what moves when the cutter moves or is resized, boolean on
-any mesh, the refusals, an object in no collection, and the order of a set_params report's closures. Not part of the
+any mesh, the refusals, cut_many, a cutter's axis, a slot's three floors, an object in no collection, and the order of a set_params report's closures. Not part of the
 unittest run: it needs Blender.
 
   blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/kitbash_shell.py -- <out>
@@ -207,7 +207,7 @@ for name, part, origin, direction, params, more in CUTS:
     check(f"cut reports {name} as a cutters part with its sockets in the world, and what cuts the cage, without evaluating it", report
           and report["object"] == "Cage" and report["cutter"]["object"] == name and report["cutter"]["kit"] == "cutters" and "evaluated" not in report
           and report["booleans"] == [{"cutter": n, "operation": "DIFFERENCE"} for n in [c[0] for c in CUTS][:len(frames)]]
-          and [s["name"] for s in report["cutter"]["sockets"]] == ([] if part == "slab" else ["floor"])
+          and [s["name"] for s in report["cutter"]["sockets"]] == {"slab": [], "slot": ["floor", "floor_l", "floor_r"]}.get(part, ["floor"])
           and (part == "slab" or np.abs(np.array(report["cutter"]["sockets"][0]["matrix"]) - wanted @ core.build(kits["cutters"]["parts"][part], report["cutter"]["params"]).sockets[0]["matrix"]).max() < 1e-4),
           report)
     shown, _ = evaluated(cage)
@@ -275,6 +275,72 @@ check("set_params depth=0.04 on the cutter deepens the cut and seats the vent on
       [receipt["message"], sunk.tolist(), after, deeper])
 R["cage"]["deeper"] = deeper
 
+# --- cut_many: several cutters for one evaluation, all or none; an axis; a slot's three floors -----------------------------------
+def uncut_cast(origin, direction):
+    shown = [m for m in cage.modifiers if m.name.startswith("Kit ")]
+    for m in shown:
+        m.show_viewport = False
+    try:
+        return cast(cage, origin, direction)
+    finally:
+        for m in shown:
+            m.show_viewport = True
+
+
+MANY = [{"name": "Visor", "part": "slot", "params": "width=0.6; height=0.14; depth=0.02; lift=0.2", "origin": [0.6, 3.0, 0.5], "direction": [0.0, -1.0, 0.0]},
+        {"name": "Seam", "part": "slab", "params": "length=0.4; depth=0.1", "origin": [-0.5, -3.0, -0.7], "direction": [0.0, 1.0, 0.0], "up": [1.0, 0.0, 0.0], "axis": [0.0, -1.0, 0.0]},
+        {"name": "Port", "part": "cyl", "params": "r=0.05", "origin": [-0.6, 3.0, -0.5], "direction": [0.0, -2.0, 0.0], "up": [1.0, 0.0, 0.0], "roll": 45.0}]
+wanted = {}
+for spec in MANY:
+    hit, normal = uncut_cast(spec["origin"], spec["direction"])
+    wanted[spec["name"]] = core.surface_frame(hit, spec.get("axis", normal), spec.get("up", (0.0, 0.0, 1.0)), spec.get("roll", 0.0))
+    if "axis" in spec:
+        lean = float(np.degrees(np.arccos(np.clip(normal @ np.array(spec["axis"]), -1.0, 1.0))))
+refused("cut_many whose second ray misses places none", "brokkr_kitbash.cut_many", {"object_name": "Cage", "cuts": json.dumps([MANY[0], {**MANY[1], "origin": [0.0, -3.0, 5.0]}])},
+        "The ray from (0.0, -3.0, 5.0) along (0.0, 1.0, 0.0) misses 'Cage'")
+refused("cut_many with a name twice", "brokkr_kitbash.cut_many", {"object_name": "Cage", "cuts": json.dumps([MANY[0], {**MANY[1], "name": "Visor"}])}, "An object named 'Visor' exists in this call")
+refused("cut_many with a name an object has", "brokkr_kitbash.cut_many", {"object_name": "Cage", "cuts": json.dumps([MANY[0], {**MANY[1], "name": "Bay"}])}, "An object named 'Bay' exists;")
+refused("cut_many whose last cutter has a bad param", "brokkr_kitbash.cut_many", {"object_name": "Cage", "cuts": json.dumps(MANY[:2] + [{**MANY[2], "params": "r=9"}])}, "param 'r' = 9.0 is outside")
+refused("cut_many of text that is not JSON", "brokkr_kitbash.cut_many", {"object_name": "Cage", "cuts": "[{"}, "cuts is not JSON")
+refused("cut_many of no cutters", "brokkr_kitbash.cut_many", {"object_name": "Cage", "cuts": "[]"}, "cuts must be a JSON array of 1 to 64 cutters")
+refused("cut_many of a cutter with no direction", "brokkr_kitbash.cut_many", {"object_name": "Cage", "cuts": json.dumps([{k: v for k, v in MANY[0].items() if k != "direction"}])},
+        "cuts[0] must be an object with name, part, origin and direction")
+refused("cut_many of a cutter with a key cut does not have", "brokkr_kitbash.cut_many", {"object_name": "Cage", "cuts": json.dumps([{**MANY[0], "operation": "UNION"}])}, "cuts[0] must be an object")
+refused("cut_many of an origin of two numbers", "brokkr_kitbash.cut_many", {"object_name": "Cage", "cuts": json.dumps([{**MANY[0], "origin": [0.0, 1.0]}])}, "cuts[0].origin must be three numbers")
+refused("cut_many of a roll of 400", "brokkr_kitbash.cut_many", {"object_name": "Cage", "cuts": json.dumps([{**MANY[0], "roll": 400}])}, "cuts[0].roll must be a number from -360 to 360")
+refused("an axis that points into the surface", "brokkr_kitbash.cut_many", {"object_name": "Cage", "cuts": json.dumps([{**MANY[1], "axis": [0.0, 1.0, 0.0]}])}, "'Seam': the axis (0.0, 1.0, 0.0) points into the surface")
+addon = sys.modules["brokkr_kitbash"]
+limit = addon.REPORT_LIMIT
+addon.REPORT_LIMIT = 300
+refused("cut_many whose report would not fit a receipt places none", "brokkr_kitbash.cut_many", {"object_name": "Cage", "cuts": json.dumps(MANY)}, "over the 300 a receipt carries: cut fewer at once")
+addon.REPORT_LIMIT = limit
+receipt, report = send("brokkr_kitbash.cut_many", object_name="Cage", cuts=json.dumps(MANY))
+placed = [bpy.data.objects.get(spec["name"]) for spec in MANY]
+check("cut_many places three cutters in one action, each as cut would: parented under an identity inverse, its basis the surface frame at its own ray on the uncut cage, in the difference collection in order",
+      receipt["status"] == "accepted" and all(placed) and report == {"object": "Cage", "cutters": ["Visor", "Seam", "Port"], "booleans": report["booleans"]}
+      and [row["cutter"] for row in report["booleans"]] == ["Bay", "Recess", "Gills", "Break", "Bay2", "Visor", "Seam", "Port"]
+      and all(c.parent == cage and np.array_equal(np.array(c.matrix_parent_inverse), np.eye(4))
+              and reading("framed", np.abs(np.array(c.matrix_basis) - wanted[c.name]).max()) < FRAMED for c in placed)
+      and stack(cage) == ["Subsurf", "Solidify", "Kit Difference"] and all(m.show_viewport for m in cage.modifiers) and evaluated(cage)[0]["nonManifoldEdges"] == 0,
+      [receipt["message"], report])
+seam = bpy.data.objects["Seam"]
+check("a slab with an axis stands on the axis, not on the wall's normal, which leans from it there", lean > 5.0
+      and reading("framed", np.abs(np.array(seam.matrix_basis)[:3, 2] - [0.0, -1.0, 0.0]).max()) < FRAMED, [lean, np.array(seam.matrix_basis).tolist()])
+receipt, report = send("brokkr_kitbash.cut", object_name="Cage", cutter_name="Seam2", part="slab", params="length=0.3; depth=0.1", origin_x=0.5, origin_y=-3.0, origin_z=-0.7,
+                       direction_x=0.0, direction_y=1.0, direction_z=0.0, up_x=1.0, up_y=0.0, up_z=0.0, axis_x=0.0, axis_y=-1.0, axis_z=0.0)
+check("cut takes the same axis", receipt["status"] == "accepted" and reading("framed", np.abs(np.array(bpy.data.objects["Seam2"].matrix_basis)[:3, 2] - [0.0, -1.0, 0.0]).max()) < FRAMED, receipt["message"])
+visor = bpy.data.objects["Visor"]
+eyes = {}
+for socket, x in (("floor", 0.0), ("floor_l", -0.2), ("floor_r", 0.2)):
+    eye = place(f"Eye_{socket}", "vent", "width=0.2; height=0.15")                               # back size 0.135; each floor's is 0.14
+    receipt, report = send("brokkr_kitbash.attach", object_name=eye.name, socket="back", parent_name="Visor", parent_socket=socket)
+    there = world @ wanted["Visor"] @ np.array(Matrix.Translation((x, 0.0, -0.02)))
+    eyes[socket] = receipt["status"] == "accepted" and held(report) and eye.parent == visor \
+        and reading("floored", max(np.abs(frame(eye, "back")[:3, 3] - there[:3, 3]).max(), np.abs(frame(eye, "back")[:3, 2] + there[:3, 2]).max())) < FLOORED
+check("a slot's three floors each take a part: at the centre and a third of the width to each side, all on the slot's one floor plane", all(eyes.values()) and len(eyes) == 3, eyes)
+refused("a second part on a side floor", "brokkr_kitbash.attach", {"object_name": "Nozzle", "socket": "mount", "parent_name": "Visor", "parent_socket": "floor_l"}, "'Nozzle' on 'Visor'")
+refused("a fourth eye on a floor that is taken", "brokkr_kitbash.attach", {"object_name": "Big", "socket": "back", "parent_name": "Visor", "parent_socket": "floor_l"}, "'Big' on 'Visor'")
+
 # --- boolean on any mesh, and the order of the three operations -----------------------------------------------------------------
 lump_at = world @ [0.0, 0.0, 1.0, 1.0]
 send("createObject", objectType="MESH", name="Lump", location=lump_at[:3].tolist(), size=0.2)
@@ -282,7 +348,7 @@ receipt, report = send("brokkr_kitbash.boolean", object_name="Cage", cutter="Lum
 check("boolean on the cage, which is not a kit part, adds a second modifier after the difference and reports the object, what cuts it and the evaluated mesh",
       receipt["status"] == "accepted" and stack(cage) == ["Subsurf", "Solidify", "Kit Difference", "Kit Union"]
       and sorted(report) == ["booleans", "evaluated", "object"] and report["object"] == "Cage" and report["evaluated"] == evaluated(cage)[0]
-      and report["booleans"] == [{"cutter": n, "operation": "DIFFERENCE"} for n in ("Bay", "Recess", "Gills", "Break", "Bay2")] + [{"cutter": "Lump", "operation": "UNION"}]
+      and report["booleans"] == [{"cutter": n, "operation": "DIFFERENCE"} for n in ("Bay", "Recess", "Gills", "Break", "Bay2", "Visor", "Seam", "Port", "Seam2")] + [{"cutter": "Lump", "operation": "UNION"}]
       and report["evaluated"]["volume"] > deeper["volume"], [receipt["message"], report])
 refused("cut-refusals: a cutter already in the target's union collection", "brokkr_kitbash.boolean", {"object_name": "Cage", "cutter": "Lump"},
         "'Lump' already cuts 'Cage' (its Kit Union modifier's collection)")
@@ -306,7 +372,7 @@ refused("apply on the cage, which is not a kit part", "brokkr_kitbash.apply", {"
 # --- cut-refusals -----------------------------------------------------------------------------------------------------------
 RAY = {"object_name": "Cage", "cutter_name": "New", "part": "box", "origin_x": 3.0, "origin_y": 0.0, "origin_z": 0.1, "direction_x": -1.0, "direction_y": 0.0, "direction_z": 0.0}
 refused("a ray that misses", "brokkr_kitbash.cut", {**RAY, "origin_z": 5.0}, "The ray from (3.0, 0.0, 5.0) along (-1.0, 0.0, 0.0) misses 'Cage'")
-refused("a ray of no direction", "brokkr_kitbash.cut", {**RAY, "direction_x": 0.0}, "The ray's direction is zero")
+refused("a ray of no direction", "brokkr_kitbash.cut", {**RAY, "direction_x": 0.0}, "'New': the ray's direction is zero")
 refused("a cutter name an object has", "brokkr_kitbash.cut", {**RAY, "cutter_name": "Bay"}, "An object named 'Bay' exists")
 refused("a param the cutter part does not have", "brokkr_kitbash.cut", {**RAY, "params": "radius=0.1"}, "kit 'cutters' part 'box' has no param 'radius'")
 refused("a slot wider across than along", "brokkr_kitbash.cut", {**RAY, "part": "slot", "params": "width=0.05; height=0.1"}, "every size must be above 0")

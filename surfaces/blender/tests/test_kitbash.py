@@ -569,9 +569,9 @@ class CuttersKitTests(unittest.TestCase):
             draws.append({p["name"]: rng.randint(p["min"], p["max"]) if p["type"] == "integer" else rng.uniform(p["min"], p["max"]) for p in part["params"]})
         return part, draws
 
-    def test_the_kit_is_four_cutters_and_three_floors(self):
+    def test_the_kit_is_four_cutters_and_their_floors(self):
         self.assertEqual({name: [(s["name"], s["type"]) for s in part["sockets"]] for name, part in self.kit["parts"].items()},
-                         {"box": [("floor", "mount")], "cyl": [("floor", "mount")], "slot": [("floor", "mount")], "slab": []})
+                         {"box": [("floor", "mount")], "cyl": [("floor", "mount")], "slot": [("floor", "mount"), ("floor_l", "mount"), ("floor_r", "mount")], "slab": []})
         self.assertEqual(self.kit["socketTypes"]["mount"], core.load_kit("mechanical")["socketTypes"]["mount"])
         self.assertTrue(all(part["bevel"] is None for part in self.kit["parts"].values()))
 
@@ -594,7 +594,8 @@ class CuttersKitTests(unittest.TestCase):
                 self.assertAlmostEqual(float(b.V[:, 2].min()), -depth, places=12)
                 self.assertAlmostEqual(float(b.V[:, 2].max()), lift, places=12)
                 for socket in b.sockets:
-                    self.assertEqual(socket["matrix"][:, 3].tolist(), [0.0, 0.0, -depth, 1.0])
+                    side = {"floor": 0.0, "floor_l": -1.0, "floor_r": 1.0}[socket["name"]] * b.params.get("width", 0.0) / 3
+                    self.assertEqual(socket["matrix"][:, 3].tolist(), [side, 0.0, -depth, 1.0])
                     self.assertEqual(socket["matrix"][:3, :3].tolist(), np.eye(3).tolist())
                     self.assertGreater(socket["size"], 0.0)
         self.assertGreater(built, 60)
@@ -615,6 +616,17 @@ class CuttersKitTests(unittest.TestCase):
                 self.assertAlmostEqual(float(b.V[:, 1].max() - b.V[:, 1].min()), (count - 1) * 0.09 + 0.06, places=12)
                 seat = socket_seat(b, floor)
                 self.assertTrue(seat < 1e-12 if count % 2 else abs(seat - 0.015) < 1e-12, f"{name} x{count}: {seat}")  # even: 0.015 from each middle copy
+
+    def test_a_slot_has_three_floors_on_its_bottom(self):
+        """A visor carries three eyes: floor_l and floor_r lie a third of the width to each side, on the slot's own
+        bottom, each the size of the slot's height. Mutant B4 (the two side floors swapped)."""
+        part = self.kit["parts"]["slot"]
+        for given in ({"width": 0.66, "height": 0.12, "depth": 0.045}, {"width": 0.3, "height": 0.25}, {"width": 0.3, "height": 0.05, "count": 3, "pitch": 0.2}):
+            b = core.build(part, given)
+            self.assertEqual([(s["name"], round(float(s["matrix"][0, 3]), 12), s["size"]) for s in b.sockets],
+                             [("floor", 0.0, given["height"]), ("floor_l", round(-given["width"] / 3, 12), given["height"]), ("floor_r", round(given["width"] / 3, 12), given["height"])])
+            for socket in b.sockets:
+                self.assertLess(socket_seat(b, dict(socket, matrix=socket["matrix"] @ core.FLIP)), 1e-12, socket["name"])
 
     def test_a_slot_is_a_stadium_of_its_width(self):
         """Mutant S9 (the end tubes at x = +-width/2): the slot is width + height long and the rounds stand off the box."""
@@ -936,7 +948,7 @@ class MateTests(unittest.TestCase):
 
 
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
-        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.close", "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.apply"]
+        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.close", "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.apply"]
 
 
 class HostFileTests(unittest.TestCase):
@@ -995,6 +1007,12 @@ class HostFileTests(unittest.TestCase):
                     {**cut, "up_z": -1001}, {**cut, "cutter_name": ""}, {**cut, "operation": "UNION"}, {**cut, "params": "a=1;" * 1000 + "b"}):
             with self.assertRaises(at.IntentInvalid, msg=str(bad)):
                 at.validate(bad, host)
+        self.assertEqual([at.validate(cut, host)[k] for k in ("axis_x", "axis_y", "axis_z")], [0, 0, 0])
+        many = {**envelope, "action": "brokkr_kitbash.cut_many", "object_name": "Cage", "cuts": '[{"name": "Bay", "part": "box", "origin": [3, 0, 0], "direction": [-1, 0, 0]}]'}
+        self.assertEqual(at.validate(many, host)["cuts"], many["cuts"])
+        for bad in ({**cut, "axis_y": 1001}, {**many, "cuts": ""}, {**many, "cuts": "[" + " " * 16000}, {k: v for k, v in many.items() if k != "cuts"}, {**many, "cutter_name": "Bay"}):
+            with self.assertRaises(at.IntentInvalid, msg=str(bad)):
+                at.validate(bad, host)
         for row in self.document["actions"][4:]:
             self.assertTrue(all(field["type"] in ("string", "number") for field in row["fields"]), row["name"])
 
@@ -1032,12 +1050,16 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(source.count("evaluated_get("), 1)
         self.assertIn("evaluated_get(", source.split("def evaluated_of(")[1].split("\n\n\n")[0])
         callers = [body.split("(")[0] for body in source.split("class BROKKR_KITBASH_OT_")[1:] if "evaluated_of(" in body]
-        self.assertEqual(callers, ["boolean", "cut", "apply"])
+        self.assertEqual(callers, ["boolean", "apply"])
         self.assertEqual(source.count("evaluated_of("), 4)
-        cut = source.split("class BROKKR_KITBASH_OT_cut")[1].split("class BROKKR_KITBASH_OT_")[0]
-        self.assertLess(cut.index("modifier.show_viewport = False"), cut.index("evaluated_of("))
-        self.assertLess(cut.index("evaluated_of("), cut.index("modifier.show_viewport = True"))
-        self.assertNotIn("view_layer.update", cut)  # an update after the cutter joins would evaluate the Boolean
+        place = source.split("def place_cutters(")[1].split("\n\n\n")[0]  # cut and cut_many place through it: one evaluation, with the Booleans off
+        self.assertEqual(place.count("evaluated_of("), 1)
+        self.assertLess(place.index("modifier.show_viewport = False"), place.index("evaluated_of("))
+        self.assertLess(place.index("evaluated_of("), place.index("modifier.show_viewport = True"))
+        self.assertLess(place.index("report(booleans(target)"), place.index("bpy.data.meshes.new("))  # every refusal before any write
+        for body in (place, *(source.split(f"class BROKKR_KITBASH_OT_{name}(")[1].split("class BROKKR_KITBASH_OT_")[0] for name in ("cut", "cut_many"))):
+            self.assertNotIn("view_layer.update", body)  # an update after a cutter joins would evaluate the Boolean
+            self.assertEqual(body.count("place_cutters("), 0 if body is place else 1)
         self.assertEqual(source.count("to_mesh("), 1)
 
     def test_only_attach_writes_the_roll(self):

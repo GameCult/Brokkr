@@ -415,6 +415,7 @@
   "brokkr_kitbash.close",
   "brokkr_kitbash.boolean",
   "brokkr_kitbash.cut",
+  "brokkr_kitbash.cut_many",
   "brokkr_kitbash.apply"
  ],
  "placed": {
