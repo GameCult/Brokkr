@@ -10,6 +10,8 @@ Tools here (seraph_body uses each more than once):
   solid(name, points, faces, frame, ...)   a closed cage, subdivided: the mass. Its mesh is in its own frame.
   ellipsoid / slab                          cutters (hidden objects) in a mass's frame
   carve(obj, cutters)                       wells: an exact Boolean difference, applied
+  fuse(obj, others)                         masses made one closed mass: an exact Boolean union, applied
+  facet_lift(bm, proud)                     a faceted mass's facets each moved along their own normal (plate(facets=True))
   plate(name, mass, keep, ...)              the mass's surface lifted `proud`, kept inside the half-spaces `keep`
                                             [(normal, d): kept where n.p <= d] and on the named side of each traced
                                             line (`curtains`), walled `wall` inward, cut by `cutters`, chamfered
@@ -157,18 +159,57 @@ class Curtain:
         return 1.0 if d[k, 0] * off[k, 1] - d[k, 1] * off[k, 0] > 0 else -1.0
 
 
-def plate(name, mass, keep, proud=0.06, wall=0.08, mat="khaki", cutters=(), bevel=0.018, flat=True, curtains=()):
+def fuse(obj, others, flat=True):
+    """Masses made one closed mass: an exact Boolean union, applied, coplanar pieces dissolved; `others` are removed."""
+    for o in others:
+        mod = obj.modifiers.new("Fuse", "BOOLEAN")
+        mod.operation, mod.solver, mod.object = "UNION", "EXACT", o
+    M.bake(obj)
+    for o in others:
+        bpy.data.objects.remove(o, do_unlink=True)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(0.5), verts=bm.verts[:], edges=bm.edges[:])
+    bm.to_mesh(obj.data)
+    bm.free()
+    for p in obj.data.polygons:
+        p.use_smooth = not flat
+    return obj
+
+
+def facet_lift(bm, proud):
+    """Every facet of a faceted mass moved `proud` along its own normal: each vertex goes to where its facets'
+    offset planes meet (the least move that does it), so a flat face stays flat and parallel, which a move along
+    the vertex's mean normal does not give at a clipped corner."""
+    import numpy as np
+    bm.normal_update()
+    moves = []
+    for v in bm.verts:
+        ns = []
+        for f in v.link_faces:
+            if not any((f.normal - n).length < 1e-3 for n in ns):
+                ns.append(f.normal.copy())
+        N = np.array([list(n) for n in ns])
+        moves.append(Vector(np.linalg.pinv(N) @ np.full(len(ns), proud)) if len(ns) else Vector())
+    for v, d in zip(bm.verts, moves):
+        v.co += d
+
+
+def plate(name, mass, keep, proud=0.06, wall=0.08, mat="khaki", cutters=(), bevel=0.018, flat=True, curtains=(), facets=False):
     """The mass's surface inside `keep`, as a plate of its own: the surface is lifted `proud` first and cut after,
     so a cut stands where it was asked for on the lifted face. `mass` is a solid() as built (before any carve:
-    pass the uncarved mesh's object, or a copy). `curtains` are [(Curtain, pixel)]: the plate is what lies on the
+    pass the uncarved mesh's object, or a copy). `facets` lifts a faceted mass facet by facet (facet_lift). `curtains` are [(Curtain, pixel)]: the plate is what lies on the
     pixel's side of each traced line as the camera sees it. Its wall is a Kit Solidify and its chamfer a Kit Bevel
     (`bevel` wide: 0.04 and up reads as a chamfered edge at figure scale), the names brokkr_kitbash.cut and
     surface.Skin look for. Returns the object, or None where nothing of the surface is kept."""
     bm = bmesh.new()
     bm.from_mesh(mass.data)
     bm.normal_update()
-    for v in bm.verts:
-        v.co += v.normal * proud
+    if facets:
+        facet_lift(bm, proud)
+    else:
+        for v in bm.verts:
+            v.co += v.normal * proud
     for n, d in keep:
         n = Vector(n)
         bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-5, plane_co=n * (d / n.length_squared), plane_no=n, clear_outer=True)
