@@ -3255,5 +3255,781 @@
    }
   }
  },
- "_doc_skeleton": "skeleton: joints marked by hand on the sheet (pixels of the sheet scaled to skeleton.unit wide), the mech's own left and right; ground is the soles' line, top the figure's highest point in that view. skeleton.py reads it."
+ "_doc_skeleton": "skeleton: joints marked by hand on the sheet (pixels of the sheet scaled to skeleton.unit wide), the mech's own left and right; ground is the soles' line, top the figure's highest point in that view. skeleton.py reads it.",
+ "r3": {
+  "sheet": "26.webp",
+  "unit": 1024,
+  "hero": [
+   100,
+   0,
+   480,
+   720
+  ],
+  "rear": [
+   672,
+   10,
+   852,
+   440
+  ],
+  "skeleton": {
+   "unit": 1024,
+   "height_m": 4.2,
+   "note": "R-3 marks four views. front, rear and side are the sheet's elevations; skel3d.three_view() triangulates them into the standing pose (the side view gives every joint its depth). hero is posed apart (a stride): skel3d.posed() lifts its marks onto the standing pose's segment lengths. top is the head's top, not the whip's.",
+   "views": {
+    "front": {
+     "box": [
+      490,
+      10,
+      672,
+      440
+     ],
+     "ground": 400,
+     "top": 33,
+     "joints": {
+      "head": [
+       592,
+       46
+      ],
+      "neck": [
+       590,
+       68
+      ],
+      "shoulder_r": [
+       540,
+       84
+      ],
+      "shoulder_l": [
+       632,
+       88
+      ],
+      "elbow_r": [
+       528,
+       150
+      ],
+      "elbow_l": [
+       642,
+       148
+      ],
+      "wrist_l": [
+       655,
+       208
+      ],
+      "wrist_r": [
+       518,
+       228
+      ],
+      "waist": [
+       590,
+       165
+      ],
+      "hip_r": [
+       552,
+       187
+      ],
+      "hip_l": [
+       627,
+       187
+      ],
+      "knee_r": [
+       546,
+       252
+      ],
+      "knee_l": [
+       623,
+       252
+      ],
+      "ankle_r": [
+       543,
+       362
+      ],
+      "ankle_l": [
+       628,
+       362
+      ],
+      "toe_r": [
+       540,
+       398
+      ],
+      "toe_l": [
+       632,
+       398
+      ]
+     }
+    },
+    "rear": {
+     "box": [
+      672,
+      10,
+      852,
+      440
+     ],
+     "ground": 400,
+     "top": 33,
+     "joints": {
+      "shoulder_l": [
+       712,
+       95
+      ],
+      "shoulder_r": [
+       822,
+       95
+      ],
+      "elbow_l": [
+       708,
+       152
+      ],
+      "elbow_r": [
+       826,
+       150
+      ],
+      "wrist_l": [
+       702,
+       210
+      ],
+      "waist": [
+       762,
+       165
+      ],
+      "hip_l": [
+       737,
+       187
+      ],
+      "hip_r": [
+       797,
+       187
+      ],
+      "knee_l": [
+       733,
+       255
+      ],
+      "knee_r": [
+       800,
+       255
+      ],
+      "ankle_l": [
+       722,
+       362
+      ],
+      "ankle_r": [
+       808,
+       362
+      ]
+     }
+    },
+    "side": {
+     "box": [
+      852,
+      10,
+      1016,
+      440
+     ],
+     "ground": 398,
+     "top": 33,
+     "joints": {
+      "head": [
+       948,
+       47
+      ],
+      "neck": [
+       945,
+       68
+      ],
+      "shoulder_r": [
+       938,
+       88
+      ],
+      "elbow_r": [
+       924,
+       140
+      ],
+      "wrist_r": [
+       962,
+       212
+      ],
+      "waist": [
+       927,
+       162
+      ],
+      "hip_r": [
+       930,
+       186
+      ],
+      "knee_r": [
+       950,
+       252
+      ],
+      "ankle_r": [
+       928,
+       365
+      ],
+      "toe_r": [
+       986,
+       395
+      ]
+     }
+    },
+    "hero": {
+     "box": [
+      60,
+      0,
+      480,
+      720
+     ],
+     "ground": 697,
+     "top": 25,
+     "joints": {
+      "head": [
+       325,
+       50
+      ],
+      "neck": [
+       322,
+       92
+      ],
+      "shoulder_r": [
+       245,
+       125
+      ],
+      "shoulder_l": [
+       378,
+       135
+      ],
+      "elbow_r": [
+       166,
+       222
+      ],
+      "elbow_l": [
+       388,
+       247
+      ],
+      "wrist_r": [
+       152,
+       350
+      ],
+      "wrist_l": [
+       438,
+       340
+      ],
+      "waist": [
+       318,
+       262
+      ],
+      "hip_r": [
+       240,
+       303
+      ],
+      "hip_l": [
+       372,
+       308
+      ],
+      "knee_r": [
+       228,
+       440
+      ],
+      "knee_l": [
+       370,
+       440
+      ],
+      "ankle_r": [
+       198,
+       628
+      ],
+      "ankle_l": [
+       362,
+       628
+      ],
+      "toe_r": [
+       192,
+       705
+      ],
+      "toe_l": [
+       405,
+       690
+      ]
+     }
+    }
+   }
+  },
+  "flow": {
+   "unit": 1024,
+   "note": "R-3's flow lines, traced by hand on the sheet (about 3 px), per view. `spine` and `prow_front` on the side view are the character line: the stooped run from the waist through the neck to the head, and the prow's front hung ahead of it. Limb lines run joint to joint. r3_sheets.py scores each against the build's edges at that view's solved camera (fitshell.along).",
+   "character": [
+    "spine",
+    "prow_front"
+   ],
+   "lines": {
+    "side": {
+     "spine": [
+      [
+       927,
+       162
+      ],
+      [
+       933,
+       130
+      ],
+      [
+       940,
+       98
+      ],
+      [
+       945,
+       68
+      ],
+      [
+       948,
+       47
+      ]
+     ],
+     "prow_front": [
+      [
+       957,
+       80
+      ],
+      [
+       968,
+       92
+      ],
+      [
+       978,
+       106
+      ],
+      [
+       981,
+       130
+      ],
+      [
+       980,
+       158
+      ],
+      [
+       973,
+       176
+      ]
+     ],
+     "pack_back": [
+      [
+       895,
+       62
+      ],
+      [
+       893,
+       100
+      ],
+      [
+       893,
+       145
+      ]
+     ],
+     "thigh": [
+      [
+       930,
+       186
+      ],
+      [
+       940,
+       220
+      ],
+      [
+       950,
+       252
+      ]
+     ],
+     "shin": [
+      [
+       950,
+       252
+      ],
+      [
+       940,
+       300
+      ],
+      [
+       928,
+       365
+      ]
+     ],
+     "calf_back": [
+      [
+       893,
+       266
+      ],
+      [
+       886,
+       295
+      ],
+      [
+       890,
+       325
+      ],
+      [
+       904,
+       342
+      ]
+     ],
+     "forearm": [
+      [
+       924,
+       140
+      ],
+      [
+       945,
+       180
+      ],
+      [
+       962,
+       212
+      ],
+      [
+       988,
+       245
+      ]
+     ]
+    },
+    "front": {
+     "prow_r": [
+      [
+       556,
+       82
+      ],
+      [
+       561,
+       120
+      ],
+      [
+       568,
+       160
+      ],
+      [
+       576,
+       213
+      ]
+     ],
+     "prow_l": [
+      [
+       613,
+       82
+      ],
+      [
+       609,
+       120
+      ],
+      [
+       605,
+       160
+      ],
+      [
+       602,
+       213
+      ]
+     ],
+     "face_r": [
+      [
+       566,
+       100
+      ],
+      [
+       572,
+       150
+      ],
+      [
+       579,
+       200
+      ]
+     ],
+     "face_l": [
+      [
+       603,
+       100
+      ],
+      [
+       601,
+       150
+      ],
+      [
+       598,
+       200
+      ]
+     ],
+     "leg_r": [
+      [
+       552,
+       187
+      ],
+      [
+       546,
+       252
+      ],
+      [
+       543,
+       362
+      ]
+     ],
+     "leg_l": [
+      [
+       627,
+       187
+      ],
+      [
+       623,
+       252
+      ],
+      [
+       628,
+       362
+      ]
+     ],
+     "arm_r": [
+      [
+       540,
+       84
+      ],
+      [
+       528,
+       150
+      ],
+      [
+       518,
+       228
+      ]
+     ],
+     "arm_l": [
+      [
+       632,
+       88
+      ],
+      [
+       642,
+       148
+      ],
+      [
+       655,
+       208
+      ]
+     ]
+    },
+    "hero": {
+     "face_r": [
+      [
+       312,
+       105
+      ],
+      [
+       315,
+       150
+      ],
+      [
+       321,
+       210
+      ],
+      [
+       324,
+       268
+      ]
+     ],
+     "face_l": [
+      [
+       372,
+       150
+      ],
+      [
+       366,
+       210
+      ],
+      [
+       358,
+       268
+      ]
+     ],
+     "hull_side": [
+      [
+       262,
+       95
+      ],
+      [
+       280,
+       150
+      ],
+      [
+       300,
+       220
+      ],
+      [
+       318,
+       290
+      ]
+     ],
+     "arm_r": [
+      [
+       245,
+       125
+      ],
+      [
+       166,
+       222
+      ],
+      [
+       152,
+       350
+      ]
+     ],
+     "arm_l": [
+      [
+       378,
+       135
+      ],
+      [
+       388,
+       247
+      ],
+      [
+       438,
+       340
+      ]
+     ],
+     "leg_r": [
+      [
+       240,
+       303
+      ],
+      [
+       228,
+       440
+      ],
+      [
+       198,
+       628
+      ]
+     ],
+     "leg_l": [
+      [
+       372,
+       308
+      ],
+      [
+       370,
+       440
+      ],
+      [
+       362,
+       628
+      ]
+     ]
+    }
+   }
+  },
+  "components": {
+   "unit": 1024,
+   "note": "crop: the inset or region of the sheet; views: the objects (name prefixes) r3.py renders alone, and the azimuth and elevation it renders them from. An inset gives a part's detail, not its orientation: the build's part stands as the full views have it.",
+   "crops": {
+    "head": [
+     8,
+     728,
+     183,
+     918
+    ],
+    "laser": [
+     190,
+     728,
+     364,
+     918
+    ],
+    "hand": [
+     370,
+     728,
+     510,
+     918
+    ],
+    "knee": [
+     515,
+     728,
+     665,
+     918
+    ],
+    "backpack": [
+     670,
+     728,
+     845,
+     918
+    ],
+    "foot": [
+     850,
+     728,
+     1016,
+     918
+    ],
+    "torso": [
+     240,
+     70,
+     420,
+     360
+    ]
+   },
+   "labels": {
+    "head": "SENSOR TURRET: weapons_sensor.r3_sensor_turret",
+    "laser": "RIGHT ARM WEAPON: weapons_forearm.r3_forearm + weapons_energy.r3_laser",
+    "hand": "LEFT MANIPULATOR: hands.utility_hand on r3_parts.forearm",
+    "knee": "KNEE ASSEMBLY: joints.clevis_knee, four-bar; r3_parts.thigh, shin",
+    "backpack": "REAR EQUIPMENT: r3_parts.backpack",
+    "foot": "FOOT DESIGN: r3_parts.foot + joints.ankle_strut",
+    "torso": "hero view, trunk: r3_parts.torso, pelvis"
+   },
+   "views": {
+    "head": [
+     [
+      "Head."
+     ],
+     20,
+     4
+    ],
+    "laser": [
+     [
+      "Laser."
+     ],
+     -50,
+     5
+    ],
+    "hand": [
+     [
+      "Hand.",
+      "ForearmL."
+     ],
+     60,
+     5
+    ],
+    "knee": [
+     [
+      "KneeR.",
+      "ThighR.",
+      "ShinR."
+     ],
+     -115,
+     4
+    ],
+    "backpack": [
+     [
+      "Backpack."
+     ],
+     180,
+     8
+    ],
+    "foot": [
+     [
+      "FootR.",
+      "AnkleR."
+     ],
+     -25,
+     14
+    ],
+    "torso": [
+     [
+      "Torso.",
+      "Pelvis."
+     ],
+     -30,
+     -6
+    ]
+   }
+  }
+ }
 }
