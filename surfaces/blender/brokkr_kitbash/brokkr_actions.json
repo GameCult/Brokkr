@@ -781,6 +781,111 @@
           "doc": "evaluate the wall (Kit Subsurf and Kit Solidify alone) and report folded, the number of its inner faces that fold over"
         }
       ]
+    },
+    {
+      "name": "brokkr_kitbash.hose",
+      "doc": "Route a bundle of hoses between two sockets, around every mesh Blender evaluates in the scene. start and end are 'Object:socket' on a kit part (a hose or flange socket no narrower than the bundle) or 'Object' alone, an empty whose z the hose leaves along. A leg runs between each pair of waypoints (a fitting's lead end, each clamp, the pin point): it is searched on a voxel grid of its ends' box plus 0.25 m (at most 524288 voxels), pulled taut with room for its bends where a way has it, and the whole polyline is rounded, each corner by the largest arc its measured room allows. That polyline is a seed: one refused for want of straight between its corners is refined in continuous space (vertices dropped, moved and added, each change proven clear), and before a route is refused the legs are searched again on two more grid origins and at half the step. The refusal then names the steps and origins tried and the first seed's refusal, and says this shows no route was found, not that none exists; it says the bundle is too stiff only where that is proven at a port. The innermost hose's bend radius is at least bend outside diameters, and a fitting keeps a straight of 8 radii (a ferrule, then 1.5 outside diameters). The centre line keeps the bundle's half width plus clearance from every other mesh, other hoses included, outside those leads. sag hangs the middle of each free span by that many outside diameters, never by more than half the room measured along the span; a route the sag breaks is made taut instead (sag in the report reads 0). clamps is a JSON array of up to 8 {\"socket\": \"Object:socket\"}, mount sockets in order along the hose: the bundle runs straight over each, along the socket's y, and gets a pad and a strap. A hose may cross one pin (a pivot connection between its ends' parts): joint is then {\"socket\": \"Object:socket\", \"standoff\": metres, \"range\": [lo, hi]}, a socket on that pin's axis whose z runs along it; the hose passes through the point standoff beyond it, so each side's straights move with their own part and only the bend at that point changes. The whole range from lo to hi is measured without posing anything, each side against the other side's parts: a roll every 5 degrees answers for the rolls about it by what a point can move within them, and more are measured between where that falls short; another hose through the same pin is kept clear of where it stands, not across the rolls (follow-up aetheria-release:follow_up:hose-motion-clearance-from-skinning owes that check). Every line is measured so that nothing thinner than a spacing can stand between two readings, whatever the step. The hose is one mesh object, a child of the start's object, and a bake of the scene at the call: after a part moves or rolls, run hose again on its name to rebuild it in place. Where it crosses a pin it is meant to be skinned between the bones on either side; no weights are written. Refuses before it writes anything, naming the leg, corner, point or roll. Reports object, rebuilt, hoses, length, lengthChange (over the range, of the centre line as each roll rounds it), floor, clearance (least beyond the bundle, outside the leads; readings stop at capped), voxels per leg, seed {step, offset, refined} (the grid that gave the route, and whether its polyline was refined), sag per leg in metres, rolls (how many were measured), worstRoll, worstClearance (least over the range, each reading less what its point can move within its roll's bin), faces, volume, nonManifoldEdges and radii {least, corners}.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "the hose's name: no object's name, or a hose's, which is then rebuilt"
+        },
+        {
+          "name": "start",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 96,
+          "doc": "'Object:socket' (a hose or flange socket of a kit part), or 'Object' (an empty: the hose leaves along its z)"
+        },
+        {
+          "name": "end",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 96,
+          "doc": "as start"
+        },
+        {
+          "name": "count",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "default": 1,
+          "doc": "hoses in the bundle, side by side"
+        },
+        {
+          "name": "radius",
+          "type": "number",
+          "minimum": 0.003,
+          "maximum": 0.1,
+          "default": 0.01,
+          "doc": "a hose's outside radius"
+        },
+        {
+          "name": "spread",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5,
+          "default": 0,
+          "doc": "centre to centre between hoses; 0: 2.6 radii"
+        },
+        {
+          "name": "clearance",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5,
+          "default": 0.01,
+          "doc": "free space kept between the bundle and every other mesh"
+        },
+        {
+          "name": "bend",
+          "type": "number",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 4,
+          "doc": "least bend radius of the innermost hose, in outside diameters"
+        },
+        {
+          "name": "step",
+          "type": "number",
+          "minimum": 0.005,
+          "maximum": 0.2,
+          "default": 0.02,
+          "doc": "voxel size of the search; a way narrower than the bundle plus two voxels is not found"
+        },
+        {
+          "name": "sag",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 8,
+          "default": 1,
+          "doc": "how far the middle of each free span hangs, in outside diameters; 0: taut"
+        },
+        {
+          "name": "clamps",
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4000,
+          "doc": "a JSON array of 0 to 8 {\"socket\": \"Object:socket\"}, mount sockets in order along the hose",
+          "default": "[]"
+        },
+        {
+          "name": "joint",
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4000,
+          "doc": "empty, or a JSON object {\"socket\": \"Object:socket\", \"standoff\": 0 to 10, \"range\": [lo, hi]}: the pin the hose crosses",
+          "default": ""
+        }
+      ]
     }
   ]
 }

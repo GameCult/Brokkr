@@ -1,0 +1,553 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "the actuator's ports sit on its boss faces, facing out",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-behind-armour: three hoses route from the thigh's ram to the shin's, round the plate and through the pin point",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the hose is one object, the start's child under an identity parent inverse, and carries its request",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "every hose and collar is a closed shell",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "each hose starts on the port's face, side by side across it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the straight way from the port to the pin point is through the plate",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-behind-armour: the hose's surface keeps the clearance from every other mesh outside its leads",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the hose passes the pin's axis: its vertices come within the bundle of the point 0.08 beyond the shin's pin face",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the report states sag for both legs, no more than the sag asked for",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "sag 0 routes taut and no longer than the sagged hose",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a rebuild at the same pose reports what the first call did",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-through-range: the range passes and reports the length's change",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a range that swings the shin's hose into the thigh's parts, naming the sagged attempt and the taut one",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the refusal names both attempts, each by its roll and its side",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the plate stands in the single hose's swing, over 0.03 from where it stands now",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: range-sampled-not-swept: a 1 mm plate the hose crosses between two rolls 5 degrees apart",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the refusal names a roll between -20 and -15 for each attempt",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "short of the plate the same hose passes its range",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "at step 0.2 one taut hose routes and keeps the clearance from every other mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "at step 0.2 the bundle routes and keeps the clearance from every other mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "after a roll the hose rebuilds in place on its name",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the rebuilt hose keeps the clearance at the new pose",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-through-range: roll then rebuild gives the same report as a fresh hose",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "second-bundle: a second hose routes through the same knee at the default step, its range measured against the parts and not against where the first hose stood",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the first hose's route also stands at step 0.0125, beside the second",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the first hose's route also stands at step 0.03, beside the second",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the first hose's route also stands at step 0.04, beside the second",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "Feed routes at step 0.1275: no bend under the floor, the clearance kept",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "Return routes at step 0.0225: no bend under the floor, the clearance kept",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "Return routes at step 0.04: no bend under the floor, the clearance kept",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "Return routes at step 0.115: no bend under the floor, the clearance kept",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "Return routes at step 0.1425: no bend under the floor, the clearance kept",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "Return routes at step 0.155: no bend under the floor, the clearance kept",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "Return routes at step 0.2: no bend under the floor, the clearance kept",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "some of those routes come from a refined seed and some from another grid origin, and the report says which",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a bend the search finds no route for on the knee, by what its first seed lacked",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-behind-armour: the second hose keeps the clearance from the first",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a pin point another hose already passes",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a bundle proven too stiff to leave its port under a wall",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the same hose at bend 1 routes under the wall",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-clamps-ports: a hose runs from the tank's flange over two clamps to the ram's port",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "three hoses with four collars each, two straps and two pads",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-clamps-ports: each hose passes each clamp point straight along the socket's y",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the bundle runs straight for two outside diameters each side of a clamp point: no ring of a bend stands nearer",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the clamped hose reports the clearance it keeps (its pads stand on their seats)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a bundle wider than the port",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a hose runs from a flange to an empty",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "h4: the straight past the plate is refused by route.verify, naming the point; nothing changed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "h4: no hose this suite made stands nearer another mesh than CLEAR",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "with the plate 0.018 under it the same straight is made",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a name taken by a mesh that is no hose",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a socket the part does not have",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: an object that does not exist",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a pivot as an end",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a mesh that is no empty as an end",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a clamp on a pivot",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: clamps that are not rows of socket",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: nine clamps",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a pin crossed with no joint",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a joint where no pin is crossed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: two pins crossed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a joint socket off the crossed pin's axis",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: the current roll outside the range",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a range over a full turn",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a grid past the voxel limit",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a scaled part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a hidden end",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "readings": {
+  "clamped": 4.6e-08,
+  "clear": 0.031,
+  "kept": 0.028,
+  "slack": 0.017
+ },
+ "reports": {
+  "feed": {
+   "object": "Feed",
+   "rebuilt": false,
+   "hoses": 3,
+   "length": 1.642855,
+   "lengthChange": 0.034539,
+   "floor": 0.0636,
+   "clearance": 0.024995,
+   "capped": 0.1522,
+   "voxels": [
+    79488,
+    53406
+   ],
+   "seed": {
+    "step": 0.02,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": false
+   },
+   "sag": [
+    0.001879,
+    0.009076
+   ],
+   "rolls": 9,
+   "worstRoll": -20.0,
+   "worstClearance": 0.025166,
+   "faces": 3378,
+   "volume": 0.000577468,
+   "nonManifoldEdges": 0,
+   "radii": {
+    "least": 0.134032,
+    "corners": [
+     0.297307,
+     0.134032,
+     28.760693,
+     0.232497,
+     3.487729,
+     0.140588
+    ]
+   }
+  },
+  "return": {
+   "object": "Return",
+   "rebuilt": false,
+   "hoses": 3,
+   "length": 1.679265,
+   "lengthChange": 0.032203,
+   "floor": 0.0636,
+   "clearance": 0.026679,
+   "capped": 0.1522,
+   "voxels": [
+    82110,
+    92820
+   ],
+   "seed": {
+    "step": 0.02,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": false
+   },
+   "sag": [
+    0.008745,
+    0.00844
+   ],
+   "rolls": 9,
+   "worstRoll": -20.0,
+   "worstClearance": 0.027159,
+   "faces": 5466,
+   "volume": 0.000589265,
+   "nonManifoldEdges": 0,
+   "radii": {
+    "least": 0.082543,
+    "corners": [
+     0.082543,
+     4.587721,
+     0.136709,
+     0.183407,
+     0.094636,
+     9.943722,
+     0.104249
+    ]
+   }
+  },
+  "seeds": [
+   {
+    "step": 0.1275,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": false
+   },
+   {
+    "step": 0.0225,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": false
+   },
+   {
+    "step": 0.04,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": true
+   },
+   {
+    "step": 0.115,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": true
+   },
+   {
+    "step": 0.1425,
+    "offset": [
+     0.31,
+     0.67,
+     0.13
+    ],
+    "refined": false
+   },
+   {
+    "step": 0.155,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": true
+   },
+   {
+    "step": 0.1,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": false
+   }
+  ],
+  "line": {
+   "object": "Line",
+   "rebuilt": false,
+   "hoses": 3,
+   "length": 2.100069,
+   "lengthChange": null,
+   "floor": 0.0636,
+   "clearance": 0.010959,
+   "capped": 0.1522,
+   "voxels": [
+    49815,
+    34992,
+    43011
+   ],
+   "seed": {
+    "step": 0.02,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": false
+   },
+   "sag": [
+    0.00942,
+    0.012,
+    0.011996
+   ],
+   "rolls": null,
+   "worstRoll": null,
+   "worstClearance": null,
+   "faces": 2510,
+   "volume": 0.000777105,
+   "nonManifoldEdges": 0,
+   "radii": {
+    "least": 0.100091,
+    "corners": [
+     0.109706,
+     4.289628,
+     0.100091,
+     1.739264,
+     2.896538,
+     1.739264,
+     1.672436,
+     7.389576,
+     10.858347
+    ]
+   }
+  }
+ },
+ "ok": true
+}
