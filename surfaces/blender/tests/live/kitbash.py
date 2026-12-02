@@ -51,9 +51,15 @@ R = {"blender": bpy.app.version_string, "checks": [], "hostErrors": target.host_
 COUNT = [0]
 # the rows the add-on's action table names, in its order: what the host must load, whatever rows the table grows
 TABLE = [row["name"] for row in json.loads((SURFACE / "brokkr_kitbash" / "brokkr_actions.json").read_text(encoding="utf-8"))["actions"]]
+# the operators the add-on registered: each is an action the table must have a row for, so a row lost from the table is seen
+OPERATORS = sorted(f"brokkr_kitbash.{name}" for name in dir(bpy.ops.brokkr_kitbash))
 
 
 def check(name, ok, detail=None):
+    try:
+        json.dumps(detail, default=str)
+    except TypeError:  # a detail keyed by tuples: the result file takes it as text, so a failed check is written and not a crash
+        detail = repr(detail)
     R["checks"].append({"name": name, "ok": bool(ok), "detail": None if ok else detail})  # what was seen, when it was not what was promised
 
 
@@ -76,7 +82,7 @@ def extent(obj, axis=2):
 
 
 check("the kitbash rows load as host actions with no errors", not R["hostErrors"]
-      and [r for r in R["hostRows"] if r.startswith("brokkr_kitbash.")] == TABLE != [], [R["hostErrors"], R["hostRows"]])
+      and [r for r in R["hostRows"] if r.startswith("brokkr_kitbash.")] == TABLE != [] and sorted(TABLE) == OPERATORS, [R["hostErrors"], R["hostRows"], OPERATORS])
 
 # --- describe ---------------------------------------------------------------------------------------------------------
 kit = core.load_kit("mechanical")
@@ -255,7 +261,7 @@ check("exportGltf of all eleven parts succeeds", receipt["status"] == "accepted"
 R["placed"] = {name: {"faces": report["faces"], "shells": report["shells"], "bevel": report["bevel"], "sockets": [s["name"] for s in report["sockets"]]}
                for name, report in placed.items() if report}
 R["ok"] = all(c["ok"] for c in R["checks"])
-Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")
 for c in R["checks"]:
     print("CHECK", "ok  " if c["ok"] else "FAIL", c["name"], "" if c["ok"] else c["detail"], flush=True)
+Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")
 sys.exit(0 if R["ok"] else 1)

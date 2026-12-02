@@ -68,11 +68,11 @@ WALL = 0.06
 # mean, separation 2.8 each side.
 CRISP = 18.0
 # Degrees: the largest dihedral angle across a subdivided edge that carries no crease. Shipped 5.8; least claimed
-# mutant 51 (C1, a Subdivision that only splits, SIMPLE: every cage edge stays an edge); the geometric mean, separation
-# 3 each side. S1 reads 6.5 here, 1.13 of shipped: CRISP claims it.
-# W1 (the weights written at the creases' own indices, not at the edges found by vertex pair) reads 25 here and is
-# claimed by the exact check below, crease_edge edge for edge: it has no bound to sit under.
-SOFT = 17.0
+# mutant 25 (W1, the weights written at the creases' own indices, not at the edges found by vertex pair: a crease
+# lands on an edge that should have none); the geometric mean, separation 2.07 each side. C1 (a Subdivision that only
+# splits, SIMPLE: every cage edge stays an edge) reads 51 here. S1 reads 6.5, 1.13 of shipped: CRISP claims it. W1 is
+# also caught by the exact check below, crease_edge edge for edge.
+SOFT = 12.0
 # Metres from a corner of a sheet whose rim is 0 to the nearest vertex of its subdivided surface: with corners preserved
 # the surface keeps the cage's corner. Shipped 0 (read as 1e-7, what a float32 mesh is good to); least claimed mutant
 # 0.15 (S5, boundary_smooth ALL: the corner rounds off); the geometric mean, separation 900 each side.
@@ -84,6 +84,11 @@ SOLID = 0.0313
 # Metres between the thickness and the distance from a vertex of the wall's inner face to the designed surface. Shipped
 # 0.0001 (a float32 mesh under three levels of subdivision); least claimed mutant 0.024 (S6: the inner face is subdivided again and pulls in); the geometric mean, separation 15 each side.
 EVEN = 1.5e-3
+# Metres: the thickness at which the wedge of shell-fold folds, (W / 2^levels) / tan(phi) of its narrower facet. The
+# wall is built at FOLD / FOLD_STEP (no inner face turned) and at FOLD x FOLD_STEP (some turned). Least claimed mutant:
+# F1, the wider facet's reach taken (max for min in core.fold_depths), which reads 0.25, 3.3 of shipped; FOLD_STEP is
+# the 1.2 separation the margin rule asks on each side of the onset.
+FOLD, FOLD_STEP = 0.075, 1.2
 
 
 def check(name, ok, detail=None):
@@ -208,7 +213,7 @@ try:
           and sorted(stored) == ["bevel", "levels", "offset", "sheet", "thickness"] and stored["sheet"] == PAULDRON
           and (stored["levels"], stored["offset"]) == (3, -1.0) and abs(stored["thickness"] - WALL) < 1e-7, [receipt["message"], stored])
     check("shell reports cage facts: rings, points, quads, creased edges, the subdivided count, an upward facing, no children",
-          report and sorted(report) == ["cageFaces", "children", "corners", "creases", "facing", "levels", "object", "offset", "points", "rebuilt", "rings", "subdividedFaces", "thickness"]
+          report and sorted(report) == ["cageFaces", "children", "corners", "creases", "facing", "fold", "levels", "object", "offset", "points", "rebuilt", "rings", "subdividedFaces", "thickness"]
           and (report["object"], report["rebuilt"], report["rings"], report["points"], report["cageFaces"], report["creases"], report["corners"], report["subdividedFaces"], report["levels"],
                report["thickness"], report["offset"], report["children"]) == ("Pauldron", False, 6, 6, 25, 25, 0, 1600, 3, 0.06, -1.0, [])
           and report["facing"][2] > 0.5 and abs(np.linalg.norm(report["facing"]) - 1.0) < 1e-5, report)
@@ -246,6 +251,35 @@ try:
         reading("corner", max(1e-7, min((v.co - Vector(corner_at)).length for v in surface.verts)))
     surface.free()
     check("shell-crisp: a sheet whose rim is soft keeps its four corners", R["readings"]["corner"] < CORNER, R["readings"])
+
+    # --- shell-fold: the receipt's fold onset, against the evaluated wall ---------------------------------------------------------
+    section("shell-fold")
+    # a ridge of two flat facets 0.3 and 1.0 wide, each tilted 45 degrees, full crease, levels 2: the narrower facet binds, (0.3 / 4) / tan 45 = 0.075
+    wedge = {"rings": [[[-1.0 * math.sqrt(0.5), y, -1.0 * math.sqrt(0.5)], [0.0, y, 0.0], [0.3 * math.sqrt(0.5), y, -0.3 * math.sqrt(0.5)]] for y in (0.0, 0.5, 1.0)],
+             "creases": [{"column": 1, "from": 0, "to": 2, "weight": 1.0}]}
+
+    def folded(name, thickness, offset=-1.0):
+        """(the receipt's fold, inner faces of the evaluated wall whose normal runs with their outer face's)."""
+        _, told = send("brokkr_kitbash.shell", object_name=name, sheet=json.dumps(wedge), thickness=thickness, offset=offset, levels=2)
+        wall_mesh = evaluated(bpy.data.objects[name])
+        wall_mesh.faces.ensure_lookup_table()
+        count = len(bpy.data.objects[name].data.polygons) * 4 ** 2  # Solidify lists the outer faces, then their inner twins in the same order, then the rim
+        turned = sum(1 for k in range(count) if wall_mesh.faces[k].normal.dot(wall_mesh.faces[count + k].normal) > 0)
+        wall_mesh.free()
+        return told["fold"], turned
+
+    under, over = folded("FoldUnder", FOLD / FOLD_STEP), folded("FoldOver", FOLD * FOLD_STEP)
+    reading("foldUnder", under[1])
+    reading("foldOver", over[1], least=True)
+    check("shell-fold: the receipt names the fold onset of a creased ridge by its narrower facet, the margin and the edge, and the evaluated wall folds over it and not under it",
+          abs(under[0]["onset"] - FOLD) < 1e-6 and abs(under[0]["margin"] - FOLD_STEP) < 1e-3 and abs(over[0]["margin"] - 1 / FOLD_STEP) < 1e-3
+          and under[0]["edge"] in ([[0, 1], [1, 1]], [[1, 1], [2, 1]]) and under[0]["weight"] == 1.0 and under[1] == 0 and over[1] > 0, [under, over])
+    outward = folded("FoldOut", 0.3, offset=1.0)
+    half = folded("FoldHalf", FOLD / FOLD_STEP, offset=0.0)
+    check("shell-fold: a ridge under a wall grown outward has no fold to name, and a wall half behind the surface holds twice the thickness",
+          outward == (None, 0) and abs(half[0]["onset"] - 2 * FOLD) < 1e-6 and half[1] == 0, [outward, half])
+    for name in ("FoldUnder", "FoldOver", "FoldOut", "FoldHalf"):
+        bpy.data.objects.remove(bpy.data.objects[name])
 
     # --- shell-solid ------------------------------------------------------------------------------------------------------------
     section("shell-solid")

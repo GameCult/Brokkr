@@ -56,6 +56,10 @@ T0 = time.time()
 
 
 def check(name, ok, detail=None):
+    try:
+        json.dumps(detail, default=str)
+    except TypeError:  # a detail keyed by tuples: the result file takes it as text, so a failed check is written and not a crash
+        detail = repr(detail)
     R["checks"].append({"name": name, "ok": bool(ok), "detail": detail})
 
 
@@ -332,7 +336,7 @@ check("and leaves the skin as body made it, with no chain bones", ball_weights()
       and not any("rig_chain" in b for b in bpy.data.objects["Ball.rig"].data.bones), None)
 
 R["ok"] = all(c["ok"] for c in R["checks"])
-Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")
 for c in R["checks"]:
     print("CHECK", "ok  " if c["ok"] else "FAIL", c["name"], "" if c["ok"] else c["detail"], flush=True)
+Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")
 sys.exit(0 if R["ok"] else 1)

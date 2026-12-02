@@ -1558,6 +1558,34 @@ class SheetTests(unittest.TestCase):
         with self.assertRaisesRegex(core.KitError, r"\.to must be a whole number from 0 to 3, not 4"):
             core.sheet({**closed, "creases": [{"ring": 0, "from": 0, "to": 4, "weight": 1}]})
 
+    def test_fold_depths_are_the_narrower_facets_first_row_over_the_tangent(self):
+        """A ridge of two flat facets 1.0 and 0.3 wide, each tilted 45 degrees: the crease's fold depth is
+        (0.3 / 2^levels) / tan 45, the narrower facet's (F1: the wider facet's reach reads 0.25 at levels 2); the
+        facets fall away from their normals, a ridge, and turned over they are a valley; coplanar facets never fold."""
+        h = math.sqrt(0.5)
+
+        def wedge(sign, flat=False):
+            return core.sheet({"rings": [[[-h, y, 0.0 if flat else -sign * h], [0.0, y, 0.0], [0.3 * h, y, 0.0 if flat else -sign * 0.3 * h]] for y in (0.0, 0.5, 1.0)],
+                               "creases": [{"column": 1, "from": 0, "to": 2, "weight": 1.0}]})
+
+        pairs, depths, ridges, weights = core.fold_depths(wedge(1), 2)
+        crease = [k for k, pair in enumerate(pairs.tolist()) if pair in ([1, 4], [4, 7])]
+        self.assertEqual(len(pairs), 4)  # the two crease edges and the middle ring's edge on each facet: an edge of the rim has one quad and no fold
+        self.assertEqual(len(crease), 2)
+        for k in crease:
+            self.assertAlmostEqual(depths[k], 0.075, places=12)
+            self.assertTrue(ridges[k])
+            self.assertEqual(weights[k], 1.0)
+        self.assertTrue(all(math.isinf(depths[k]) and weights[k] == 0.0 for k in range(len(pairs)) if k not in crease))  # an edge inside a flat facet
+        self.assertAlmostEqual(core.fold_depths(wedge(1), 3)[1][crease[0]], 0.0375, places=12)  # a level more halves the first row
+        valley = core.fold_depths(wedge(-1), 2)
+        self.assertAlmostEqual(valley[1][crease[0]], 0.075, places=12)
+        self.assertFalse(valley[2][crease[0]])
+        self.assertTrue(np.isinf(core.fold_depths(wedge(1, flat=True), 2)[1]).all())
+        steep = core.sheet({"rings": [[[-0.5, y, -math.sqrt(0.75)], [0.0, y, 0.0], [0.5, y, -math.sqrt(0.75)]] for y in (0.0, 1.0)]})  # facets 60 degrees off level, no crease stated
+        self.assertAlmostEqual(core.fold_depths(steep, 1)[1][0], 0.5 / math.tan(math.radians(60)), places=12)
+        self.assertEqual(core.fold_depths(steep, 1)[3][0], 0.0)
+
 
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
         "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach", "brokkr_kitbash.close",

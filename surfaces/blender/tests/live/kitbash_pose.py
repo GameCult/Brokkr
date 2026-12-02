@@ -84,6 +84,10 @@ EDGE, PAST = 1e-5, 3.2e-5
 
 
 def check(name, ok, detail=None):
+    try:
+        json.dumps(detail, default=str)
+    except TypeError:  # a detail keyed by tuples: the result file takes it as text, so a failed check is written and not a crash
+        detail = repr(detail)
     R["checks"].append({"name": name, "ok": bool(ok), "detail": None if ok else detail})  # what was seen, when it was not what was promised
 
 
@@ -304,8 +308,8 @@ refused("an axis that is not one of the six, by the action table", "brokkr_kitba
 
 R["ok"] = all(c["ok"] for c in R["checks"])
 R["readings"] = {name: float(f"{value:.2g}") for name, value in sorted(R["readings"].items())}
-Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")
 for c in R["checks"]:
     print("CHECK", "ok  " if c["ok"] else "FAIL", c["name"], "" if c["ok"] else c["detail"], flush=True)
+Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")
 print("READINGS", R["readings"], flush=True)
 sys.exit(0 if R["ok"] else 1)

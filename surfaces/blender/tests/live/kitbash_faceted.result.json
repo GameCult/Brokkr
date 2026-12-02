@@ -37,6 +37,16 @@
    "detail": null
   },
   {
+   "name": "shell-fold: the receipt names the fold onset of a creased ridge by its narrower facet, the margin and the edge, and the evaluated wall folds over it and not under it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "shell-fold: a ridge under a wall grown outward has no fold to name, and a wall half behind the surface holds twice the thickness",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "shell-solid: the plate is a closed wall of even thickness behind the designed surface, its rim filled",
    "ok": true,
    "detail": null
@@ -152,14 +162,16 @@
   "corner": 1.8e-07,
   "crisp": 52.0,
   "even": 0.0001,
+  "foldOver": 8.0,
+  "foldUnder": 0.0,
   "ribsAcrossTheCrease": 1.0,
   "soft": 5.8,
   "solid": 0.027
  },
  "costs": {
-  "shell": 0.0036,
-  "evaluation": 0.0018,
-  "rebuildUnderCuts": 0.97
+  "shell": 0.0074,
+  "evaluation": 0.0015,
+  "rebuildUnderCuts": 1.1
  },
  "creaseRibs": "Operator brokkr_kitbash.ribs finished.",
  "ok": true

@@ -61,6 +61,8 @@ R = {"blender": bpy.app.version_string, "checks": [], "hostErrors": target.host_
 COUNT = [0]
 # the rows the add-on's action table names, in its order: what the host must load, whatever rows the table grows
 TABLE = [row["name"] for row in json.loads((SURFACE / "brokkr_kitbash" / "brokkr_actions.json").read_text(encoding="utf-8"))["actions"]]
+# the operators the add-on registered: each is an action the table must have a row for, so a row lost from the table is seen
+OPERATORS = sorted(f"brokkr_kitbash.{name}" for name in dir(bpy.ops.brokkr_kitbash))
 kit = core.load_kit("mechanical")
 # Metres (or a difference of unit vectors) between where a seated socket is and where its mate puts it, read from
 # the two world matrices. Shipped worst 1.5e-07 (float32 matrices, parts a few metres from the origin); least
@@ -86,6 +88,10 @@ NUDGE = 3.2e-4
 
 
 def check(name, ok, detail=None):
+    try:
+        json.dumps(detail, default=str)
+    except TypeError:  # a detail keyed by tuples: the result file takes it as text, so a failed check is written and not a crash
+        detail = repr(detail)
     R["checks"].append({"name": name, "ok": bool(ok), "detail": None if ok else detail})  # what was seen, when it was not what was promised
 
 
@@ -178,7 +184,7 @@ def evaluated(obj):
 
 
 rows = [row["name"] for row in target.host_actions()[0] if row["name"].startswith("brokkr_kitbash.")]
-check("the kitbash rows load as host actions with no errors", not R["hostErrors"] and rows == TABLE != [], [R["hostErrors"], rows])
+check("the kitbash rows load as host actions with no errors", not R["hostErrors"] and rows == TABLE != [] and sorted(TABLE) == OPERATORS, [R["hostErrors"], rows, OPERATORS])
 
 # --- attach -------------------------------------------------------------------------------------------------------------
 tank = place("Tank", "tank", location=[1.0, 2.0, 3.0], rotation=[0.3, -0.2, 0.5])                 # port size 0.088
@@ -709,8 +715,8 @@ check("and each face keeps its own slot: the cutter's brass faces are brass, the
 
 R["ok"] = all(c["ok"] for c in R["checks"])
 R["readings"] = {name: float(f"{value:.2g}") for name, value in sorted(R["readings"].items())}
-Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")
 for c in R["checks"]:
     print("CHECK", "ok  " if c["ok"] else "FAIL", c["name"], "" if c["ok"] else c["detail"], flush=True)
+Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")
 print("READINGS", R["readings"], flush=True)
 sys.exit(0 if R["ok"] else 1)

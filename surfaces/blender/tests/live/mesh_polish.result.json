@@ -125,7 +125,7 @@
     "undoLabel": "Brokkr test/driver: brokkr_mesh_polish.repair live-2",
     "lookPath": "",
     "hostResult": "{\"object\":\"Ball\",\"changes\":{\"welded\":3406,\"facesCollapsedByWeld\":0,\"degenerateFacesRemoved\":0,\"looseEdgesRemoved\":0,\"looseVertsRemoved\":0,\"shellsRemoved\":0,\"holesFilled\":0,\"windingFlipped\":0,\"customNormalsDropped\":false},\"before\":{\"triangles\":2208,\"vertices\":4512,\"boundaryEdges\":0,\"nonManifoldEdges\":0,\"shells\":1,\"windingAgainstNormals\":1104},\"after\":{\"triangles\":2208,\"vertices\":1106,\"boundaryEdges\":0,\"nonManifoldEdges\":0,\"shells\":1,\"windingAgainstNormals\":1104}}",
-    "observedAt": "2026-12-01T01:10:29.202522+00:00"
+    "observedAt": "2026-12-02T11:45:23.730020+00:00"
    }
   },
   {
@@ -231,21 +231,21 @@
      "Ball"
     ],
     "explainedByLight": {
-     "before": 0.9718638595466577,
-     "after": 0.0005166823179215685
+     "before": 0.971864311889026,
+     "after": 0.0005166699920249318
     },
     "before": {
      "upDownLuminanceRatio": 2.562451830544031,
      "occlusionCorrelation": 0.0
     },
     "after": {
-     "upDownLuminanceRatio": 1.0166067038538378,
+     "upDownLuminanceRatio": 1.0166056941702677,
      "occlusionCorrelation": 0.0
     },
     "gain": {
-     "min": 0.9857558709602762,
-     "median": 1.457103285957073,
-     "max": 3.0649151172981792,
+     "min": 0.9857550779013501,
+     "median": 1.4570952973825366,
+     "max": 3.0649084607569628,
      "clamped": 0.0
     }
    }
@@ -374,21 +374,21 @@
       "Twins"
      ],
      "explainedByLight": {
-      "before": 0.9999597575085393,
-      "after": 0.028075104342772272
+      "before": 0.9999597575085379,
+      "after": 0.028075104345557378
      },
      "before": {
       "upDownLuminanceRatio": 1.0000084632254227,
       "occlusionCorrelation": 0.983967648279407
      },
      "after": {
-      "upDownLuminanceRatio": 0.9999964767503613,
-      "occlusionCorrelation": 0.40471079036691976
+      "upDownLuminanceRatio": 0.9999964767501422,
+      "occlusionCorrelation": 0.4047107903549991
      },
      "gain": {
-      "min": 0.9999809983875252,
-      "median": 1.0000990920451596,
-      "max": 5.493916964800697,
+      "min": 0.9999809983874741,
+      "median": 1.0000990920454487,
+      "max": 5.493916964791895,
       "clamped": 0.0
      }
     },
@@ -572,15 +572,15 @@
       5.656854
      ],
      "mirrorError": {
-      "X": 1.8120748396336225e-08,
+      "X": 1.8120748391154895e-08,
       "Y": 0.1508370330678463,
-      "Z": 1.8363068583553207e-08
+      "Z": 1.836306858436306e-08
      }
     },
     "knobPivot": [
      1.407290284305418e-09,
      1.0,
-     -1.8218171415895767e-09
+     -1.8218169195449718e-09
     ],
     "knobReach": 3.0,
     "parent": "Block.body"
@@ -653,72 +653,6 @@
    "name": "a bound miss is denied by Brokkr's table before the operator runs",
    "ok": true,
    "detail": "max_gain must be between 1 and 8."
-  },
-  {
-   "name": "hull fourth.glb: repair turns no face and keeps the shading normals' sides",
-   "ok": true,
-   "detail": {
-    "polygons": 28426,
-    "polygonsAfter": 28420,
-    "turned": null,
-    "againstBefore": 388,
-    "againstAfter": 387,
-    "changes": {
-     "welded": 6437,
-     "facesCollapsedByWeld": 2,
-     "degenerateFacesRemoved": 4,
-     "looseEdgesRemoved": 0,
-     "looseVertsRemoved": 0,
-     "shellsRemoved": 0,
-     "holesFilled": 0,
-     "windingFlipped": 0,
-     "customNormalsDropped": false
-    }
-   }
-  },
-  {
-   "name": "hull sub.glb: repair turns no face and keeps the shading normals' sides",
-   "ok": true,
-   "detail": {
-    "polygons": 10406,
-    "polygonsAfter": 10406,
-    "turned": 0,
-    "againstBefore": 64,
-    "againstAfter": 64,
-    "changes": {
-     "welded": 2454,
-     "facesCollapsedByWeld": 0,
-     "degenerateFacesRemoved": 0,
-     "looseEdgesRemoved": 0,
-     "looseVertsRemoved": 0,
-     "shellsRemoved": 0,
-     "holesFilled": 0,
-     "windingFlipped": 0,
-     "customNormalsDropped": false
-    }
-   }
-  },
-  {
-   "name": "hull third.glb: repair turns no face and keeps the shading normals' sides",
-   "ok": true,
-   "detail": {
-    "polygons": 23341,
-    "polygonsAfter": 23340,
-    "turned": null,
-    "againstBefore": 189,
-    "againstAfter": 189,
-    "changes": {
-     "welded": 3810,
-     "facesCollapsedByWeld": 0,
-     "degenerateFacesRemoved": 1,
-     "looseEdgesRemoved": 0,
-     "looseVertsRemoved": 0,
-     "shellsRemoved": 0,
-     "holesFilled": 0,
-     "windingFlipped": 0,
-     "customNormalsDropped": false
-    }
-   }
   }
  ],
  "hostErrors": [],
@@ -744,21 +678,21 @@
     "Ball"
    ],
    "explainedByLight": {
-    "before": 0.9718638595466577,
-    "after": 0.0005166823179215685
+    "before": 0.971864311889026,
+    "after": 0.0005166699920249318
    },
    "before": {
     "upDownLuminanceRatio": 2.562451830544031,
     "occlusionCorrelation": 0.0
    },
    "after": {
-    "upDownLuminanceRatio": 1.0166067038538378,
+    "upDownLuminanceRatio": 1.0166056941702677,
     "occlusionCorrelation": 0.0
    },
    "gain": {
-    "min": 0.9857558709602762,
-    "median": 1.457103285957073,
-    "max": 3.0649151172981792,
+    "min": 0.9857550779013501,
+    "median": 1.4570952973825366,
+    "max": 3.0649084607569628,
     "clamped": 0.0
    }
   },
@@ -804,21 +738,21 @@
     "Twins"
    ],
    "explainedByLight": {
-    "before": 0.9999597575085393,
-    "after": 0.028075104342772272
+    "before": 0.9999597575085379,
+    "after": 0.028075104345557378
    },
    "before": {
     "upDownLuminanceRatio": 1.0000084632254227,
     "occlusionCorrelation": 0.983967648279407
    },
    "after": {
-    "upDownLuminanceRatio": 0.9999964767503613,
-    "occlusionCorrelation": 0.40471079036691976
+    "upDownLuminanceRatio": 0.9999964767501422,
+    "occlusionCorrelation": 0.4047107903549991
    },
    "gain": {
-    "min": 0.9999809983875252,
-    "median": 1.0000990920451596,
-    "max": 5.493916964800697,
+    "min": 0.9999809983874741,
+    "median": 1.0000990920454487,
+    "max": 5.493916964791895,
     "clamped": 0.0
    }
   },
@@ -880,15 +814,15 @@
     5.656854
    ],
    "mirrorError": {
-    "X": 1.8120748396336225e-08,
+    "X": 1.8120748391154895e-08,
     "Y": 0.1508370330678463,
-    "Z": 1.8363068583553207e-08
+    "Z": 1.836306858436306e-08
    }
   },
   "knobPivot": [
    1.407290284305418e-09,
    1.0,
-   -1.8218171415895767e-09
+   -1.8218169195449718e-09
   ],
   "knobReach": 3.0,
   "parent": "Block.body"
@@ -908,61 +842,6 @@
   "inkInsideBefore": 192,
   "inkInsideAfter": 0
  },
- "hulls": {
-  "fourth.glb": {
-   "polygons": 28426,
-   "polygonsAfter": 28420,
-   "turned": null,
-   "againstBefore": 388,
-   "againstAfter": 387,
-   "changes": {
-    "welded": 6437,
-    "facesCollapsedByWeld": 2,
-    "degenerateFacesRemoved": 4,
-    "looseEdgesRemoved": 0,
-    "looseVertsRemoved": 0,
-    "shellsRemoved": 0,
-    "holesFilled": 0,
-    "windingFlipped": 0,
-    "customNormalsDropped": false
-   }
-  },
-  "sub.glb": {
-   "polygons": 10406,
-   "polygonsAfter": 10406,
-   "turned": 0,
-   "againstBefore": 64,
-   "againstAfter": 64,
-   "changes": {
-    "welded": 2454,
-    "facesCollapsedByWeld": 0,
-    "degenerateFacesRemoved": 0,
-    "looseEdgesRemoved": 0,
-    "looseVertsRemoved": 0,
-    "shellsRemoved": 0,
-    "holesFilled": 0,
-    "windingFlipped": 0,
-    "customNormalsDropped": false
-   }
-  },
-  "third.glb": {
-   "polygons": 23341,
-   "polygonsAfter": 23340,
-   "turned": null,
-   "againstBefore": 189,
-   "againstAfter": 189,
-   "changes": {
-    "welded": 3810,
-    "facesCollapsedByWeld": 0,
-    "degenerateFacesRemoved": 1,
-    "looseEdgesRemoved": 0,
-    "looseVertsRemoved": 0,
-    "shellsRemoved": 0,
-    "holesFilled": 0,
-    "windingFlipped": 0,
-    "customNormalsDropped": false
-   }
-  }
- },
+ "hulls": {},
  "ok": true
 }

@@ -1134,6 +1134,43 @@ def sheet(document: Any) -> Sheet:
                  corners=np.array([key for key, _ in pinned], dtype=np.int64), corner_weights=np.array([w for _, w in pinned], dtype=np.float64), rings=R, points=N)
 
 
+def fold_depths(built: Sheet, levels: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Where an even wall on a shell's cage would fold, from the cage alone: for every cage edge between two quads,
+    (pairs (E, 2) of vertex indices, depth (E,), ridge (E,), weight (E,)). depth is the wall depth on the edge's
+    concave side at which the wall's far face first folds over itself beside the edge when the edge is a full
+    crease between flat facets: (W / 2^levels) / tan(phi), W the lesser perpendicular reach of the two quads from
+    the edge (the narrower facet binds) and phi half the angle between their normals; infinite where they are
+    coplanar. ridge: the facets fall away from their normals, so the concave side is behind the surface (a wall
+    grown inward); else it is in front. weight is the edge's crease, 0 where it has none: under a full crease a
+    softer edge folds later than its depth, never sooner."""
+    quads = built.faces.reshape(-1, 4)
+    V = built.V
+    normals = np.cross(V[quads[:, 2]] - V[quads[:, 0]], V[quads[:, 3]] - V[quads[:, 1]])
+    normals /= np.linalg.norm(normals, axis=1)[:, None]
+    centres = V[quads].mean(axis=1)
+    sides = {}
+    for face, quad in enumerate(quads):
+        for k in range(4):
+            a, b = int(quad[k]), int(quad[(k + 1) % 4])
+            sides.setdefault((min(a, b), max(a, b)), []).append((face, int(quad[(k + 2) % 4]), int(quad[(k + 3) % 4])))
+    creased = {(int(a), int(b)): float(w) for (a, b), w in zip(built.creases, built.weights)}
+    pairs, depths, ridges, weights = [], [], [], []
+    for (a, b), faces in sorted(sides.items()):
+        if len(faces) != 2:
+            continue
+        along = V[b] - V[a]
+        along /= np.linalg.norm(along)
+        reach = min(float(np.linalg.norm((V[v] - V[a]) - along * ((V[v] - V[a]) @ along))) for _, c, d in faces for v in (c, d))
+        (f0, _, _), (f1, _, _) = faces
+        middle = 0.5 * (V[a] + V[b])
+        phi = 0.5 * math.acos(float(np.clip(normals[f0] @ normals[f1], -1.0, 1.0)))
+        pairs.append((a, b))
+        depths.append(reach / 2 ** levels / math.tan(phi) if phi > 1e-9 else math.inf)
+        ridges.append(bool(normals[f0] @ (centres[f1] - middle) + normals[f1] @ (centres[f0] - middle) < 0))
+        weights.append(creased.get((a, b), 0.0))
+    return np.array(pairs, dtype=np.int64).reshape(-1, 2), np.array(depths), np.array(ridges, dtype=bool), np.array(weights)
+
+
 # --- reports -------------------------------------------------------------------------------------------------
 
 def rows(matrix) -> list[list[float]]:

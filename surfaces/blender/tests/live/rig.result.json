@@ -197,8 +197,8 @@
      },
      {
       "bone": "spine_04",
-      "before": 0.106817,
-      "after": 0.074496
+      "before": 0.107081,
+      "after": 0.07411
      }
     ],
     "shrunkMax": 0.6571,
@@ -210,7 +210,7 @@
   {
    "name": "exportGltf accepted",
    "ok": true,
-   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-rig-live-l9ustbpi\\whale.glb (301188 bytes)."
+   "detail": "Exported glTF to C:\\Users\\Meta\\AppData\\Local\\Temp\\brokkr-rig-live-s67r7hee\\whale.glb (301168 bytes)."
   },
   {
    "name": "VRMC_springBone is in extensions and extensionsUsed",
@@ -630,8 +630,8 @@
    },
    {
     "bone": "spine_04",
-    "before": 0.106817,
-    "after": 0.074496
+    "before": 0.107081,
+    "after": 0.07411
    }
   ],
   "shrunkMax": 0.6571,

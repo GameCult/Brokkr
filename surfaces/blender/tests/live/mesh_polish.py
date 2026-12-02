@@ -47,6 +47,10 @@ RATIO_BOUND, DEFICIT_BOUND, SHADE_BOUND = 1.906, 0.136, 0.684  # each derived wh
 
 
 def check(name, ok, detail=None):
+    try:
+        json.dumps(detail, default=str)
+    except TypeError:  # a detail keyed by tuples: the result file takes it as text, so a failed check is written and not a crash
+        detail = repr(detail)
     R["checks"].append({"name": name, "ok": bool(ok), "detail": detail})
 
 
@@ -421,7 +425,7 @@ for path in sorted(Path(HULLS).glob("*.glb")) if HULLS else []:
         bpy.data.objects.remove(hull)
 
 R["ok"] = all(c["ok"] for c in R["checks"])
-Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")
 for c in R["checks"]:
     print("CHECK", "ok  " if c["ok"] else "FAIL", c["name"], "" if c["ok"] else c["detail"], flush=True)
+Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")
 sys.exit(0 if R["ok"] else 1)

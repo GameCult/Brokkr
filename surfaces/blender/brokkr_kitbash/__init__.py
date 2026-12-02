@@ -1355,7 +1355,16 @@ class BROKKR_KITBASH_OT_shell(PolishOperator):
         corners = built.V[built.faces.reshape(-1, 4)]
         facing = np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]).sum(axis=0)  # twice the quads' vector areas, summed
         cancels = np.linalg.norm(facing) <= 1e-9 * np.linalg.norm(np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]), axis=1).sum()
+        pairs, depths, ridges, weights = core.fold_depths(built, self.levels)
+        behind, front = 0.5 * (1.0 - self.offset), 0.5 * (1.0 + self.offset)  # the wall's share behind the designed surface, and in front of it
+        with np.errstate(divide="ignore"):
+            onsets = depths / np.where(ridges, behind, front)  # the thickness at which each cage edge's concave side holds its fold depth
+        first = int(onsets.argmin()) if len(onsets) and np.isfinite(onsets.min()) else None
+        fold = None if first is None else {
+            "onset": round(float(onsets[first]), 6), "margin": round(float(onsets[first]) / self.thickness, 4),
+            "edge": [[int(v) // built.points, int(v) % built.points] for v in pairs[first]], "weight": round(float(weights[first]), 6)}
         return {"object": obj.name, "rebuilt": rebuilt, "rings": built.rings, "points": built.points, "cageFaces": cage_faces, "creases": len(built.creases),
+                "fold": fold,
                 "corners": len(built.corners), "subdividedFaces": cage_faces * 4 ** self.levels,
                 "facing": None if cancels else [round(float(v), 6) for v in facing / np.linalg.norm(facing)],
                 "thickness": round(self.thickness, 6), "offset": round(self.offset, 6), "levels": self.levels, "children": sorted(child.name for child in obj.children)}
