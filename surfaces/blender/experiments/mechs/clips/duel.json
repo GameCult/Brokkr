@@ -2,8 +2,8 @@
  "doc": "Two chassis face each other on offset lanes, advance, turn their torsos to track each other, and trade fire. Seconds; starts are (x, y, heading in degrees, 0 facing +y). Each actor walks its gait clip (`change` laid over it) and then stands. shots: who fires which weapon when (L, R: the arm's; battery: the torso's missiles). hits: who is struck when, how hard (1: a main gun), by which shot (its index): the effect flies from that shot to that hit. A hit at or over stagger.threshold makes its target step back.",
  "length": 13.0,
  "actors": {
-  "breaker": {"gait": "walk", "change": {"steps": 6}, "start": [-4.5, -17.0, 0], "target": "seraph", "track": 1.5, "aim": 4.5},
-  "seraph": {"gait": "walk", "change": {"steps": 4, "first": "R"}, "start": [4.5, 17.0, 180], "target": "breaker", "track": 1.5, "aim": 4.5}
+  "breaker": {"gait": "walk", "change": {"steps": 6}, "start": [-4.5, -14.5, 0], "target": "seraph", "track": 1.5, "aim": 4.5},
+  "seraph": {"gait": "walk", "change": {"steps": 4, "first": "R"}, "start": [4.5, 14.5, 180], "target": "breaker", "track": 1.5, "aim": 4.5}
  },
  "shots": [{"by": "breaker", "weapon": "R", "at": 7.3}, {"by": "breaker", "weapon": "L", "at": 7.6},
            {"by": "seraph", "weapon": "R", "at": 8.6}, {"by": "seraph", "weapon": "L", "at": 8.9, "beam": 0.6}, {"by": "seraph", "weapon": "battery", "at": 9.3},
