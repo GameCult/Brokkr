@@ -1,0 +1,372 @@
+{
+ "walker_shoulder": {
+  "sheet": "23.webp",
+  "box": [
+   540,
+   150,
+   860,
+   420
+  ]
+ },
+ "walker_knee": {
+  "sheet": "23.webp",
+  "box": [
+   380,
+   470,
+   600,
+   700
+  ]
+ },
+ "walker_shin": {
+  "sheet": "23.webp",
+  "box": [
+   690,
+   440,
+   960,
+   760
+  ]
+ },
+ "walker_foot": {
+  "sheet": "23.webp",
+  "box": [
+   730,
+   740,
+   1000,
+   930
+  ]
+ },
+ "breaker_hip": {
+  "sheet": "24.webp",
+  "box": [
+   0,
+   790,
+   250,
+   985
+  ]
+ },
+ "breaker_lowerleg": {
+  "sheet": "24.webp",
+  "box": [
+   255,
+   790,
+   510,
+   985
+  ]
+ },
+ "breaker_foot": {
+  "sheet": "24.webp",
+  "box": [
+   515,
+   790,
+   755,
+   985
+  ]
+ },
+ "breaker_elbow": {
+  "sheet": "24.webp",
+  "box": [
+   790,
+   580,
+   1024,
+   755
+  ]
+ },
+ "mcr3_hip": {
+  "sheet": "25.webp",
+  "box": [
+   5,
+   805,
+   203,
+   990
+  ]
+ },
+ "mcr3_knee": {
+  "sheet": "25.webp",
+  "box": [
+   208,
+   805,
+   365,
+   990
+  ]
+ },
+ "mcr3_ankle": {
+  "sheet": "25.webp",
+  "box": [
+   370,
+   805,
+   545,
+   990
+  ]
+ },
+ "mcr3_hand": {
+  "sheet": "25.webp",
+  "box": [
+   822,
+   608,
+   1020,
+   775
+  ]
+ },
+ "r3_hand": {
+  "sheet": "26.webp",
+  "box": [
+   372,
+   728,
+   508,
+   918
+  ]
+ },
+ "r3_knee": {
+  "sheet": "26.webp",
+  "box": [
+   516,
+   728,
+   663,
+   918
+  ]
+ },
+ "r3_foot": {
+  "sheet": "26.webp",
+  "box": [
+   850,
+   728,
+   1010,
+   918
+  ]
+ },
+ "r3_hip": {
+  "sheet": "26.webp",
+  "box": [
+   170,
+   260,
+   340,
+   430
+  ]
+ },
+ "r3_shoulder": {
+  "sheet": "26.webp",
+  "box": [
+   180,
+   90,
+   300,
+   220
+  ]
+ },
+ "paladin_hip": {
+  "sheet": "27.webp",
+  "box": [
+   392,
+   742,
+   633,
+   930
+  ]
+ },
+ "paladin_knee": {
+  "sheet": "27.webp",
+  "box": [
+   638,
+   742,
+   815,
+   930
+  ]
+ },
+ "paladin_ankle": {
+  "sheet": "27.webp",
+  "box": [
+   818,
+   742,
+   1020,
+   930
+  ]
+ },
+ "paladin_hand": {
+  "sheet": "27.webp",
+  "box": [
+   207,
+   742,
+   388,
+   930
+  ]
+ },
+ "chimera_pelvis": {
+  "sheet": "28.webp",
+  "box": [
+   822,
+   740,
+   1020,
+   990
+  ]
+ },
+ "chimera_shoulder": {
+  "sheet": "28.webp",
+  "box": [
+   225,
+   50,
+   440,
+   340
+  ]
+ },
+ "chimera_knee": {
+  "sheet": "28.webp",
+  "box": [
+   470,
+   430,
+   650,
+   610
+  ]
+ },
+ "chimera_hand": {
+  "sheet": "28.webp",
+  "box": [
+   630,
+   370,
+   760,
+   490
+  ]
+ },
+ "kestrel_shoulder": {
+  "sheet": "29.webp",
+  "box": [
+   525,
+   555,
+   720,
+   720
+  ]
+ },
+ "kestrel_hand": {
+  "sheet": "29.webp",
+  "box": [
+   880,
+   555,
+   1020,
+   720
+  ]
+ },
+ "kestrel_knee": {
+  "sheet": "29.webp",
+  "box": [
+   525,
+   750,
+   660,
+   985
+  ]
+ },
+ "kestrel_lowerleg": {
+  "sheet": "29.webp",
+  "box": [
+   665,
+   750,
+   775,
+   985
+  ]
+ },
+ "kestrel_foot_rear": {
+  "sheet": "29.webp",
+  "box": [
+   905,
+   750,
+   1020,
+   985
+  ]
+ },
+ "seraph_hip": {
+  "sheet": "30.webp",
+  "box": [
+   232,
+   815,
+   428,
+   995
+  ]
+ },
+ "seraph_knee": {
+  "sheet": "30.webp",
+  "box": [
+   436,
+   815,
+   598,
+   995
+  ]
+ },
+ "seraph_foot": {
+  "sheet": "30.webp",
+  "box": [
+   606,
+   815,
+   818,
+   995
+  ]
+ },
+ "seraph_elbow": {
+  "sheet": "30.webp",
+  "box": [
+   520,
+   190,
+   650,
+   330
+  ]
+ },
+ "seraph_fist": {
+  "sheet": "30.webp",
+  "box": [
+   700,
+   215,
+   790,
+   310
+  ]
+ },
+ "seraph_fists_rear": {
+  "sheet": "30.webp",
+  "box": [
+   700,
+   200,
+   1015,
+   310
+  ]
+ },
+ "spectre_leg": {
+  "sheet": "31.webp",
+  "box": [
+   615,
+   722,
+   810,
+   925
+  ]
+ },
+ "spectre_foot": {
+  "sheet": "31.webp",
+  "box": [
+   818,
+   722,
+   1020,
+   925
+  ]
+ },
+ "spectre_hip": {
+  "sheet": "31.webp",
+  "box": [
+   360,
+   250,
+   480,
+   370
+  ]
+ },
+ "spectre_knee": {
+  "sheet": "31.webp",
+  "box": [
+   240,
+   380,
+   420,
+   560
+  ]
+ },
+ "breaker_shoulder": {
+  "sheet": "24.webp",
+  "box": [
+   470,
+   20,
+   650,
+   230
+  ]
+ },
+ "_doc": "Joint and hand crops of the nine concept sheets, in pixels of the 1024-wide sheet: what joint_sheet.py lays beside each mechanism."
+}
