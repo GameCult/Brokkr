@@ -559,21 +559,24 @@ class ParamTests(unittest.TestCase):
 
 @unittest.skipIf(np is None, "numpy is not installed")
 class MechanicalKitTests(unittest.TestCase):
-    PARTS = ["nozzle", "tank", "ribbed_cylinder", "strut", "actuator", "pipe_fitting", "radiator_stack", "vent", "plate", "reducer", "bracket"]
+    PARTS = ["nozzle", "tank", "ribbed_cylinder", "strut", "actuator", "ram_barrel", "ram_rod", "pipe_fitting", "radiator_stack", "vent", "plate", "reducer", "bracket"]
 
     @classmethod
     def setUpClass(cls):
         cls.kit = core.load_kit("mechanical")
 
-    def test_the_kit_is_the_eleven_parts_and_four_socket_types(self):
+    def test_the_kit_is_the_thirteen_parts_and_five_socket_types(self):
         self.assertEqual(list(self.kit["parts"]), self.PARTS)
-        self.assertEqual({k: v["match"] for k, v in self.kit["socketTypes"].items()}, {"flange": "equal", "mount": "fits", "pivot": "equal", "hose": "fits"})
+        self.assertEqual({k: (v["match"], v.get("dof")) for k, v in self.kit["socketTypes"].items()},
+                         {"flange": ("equal", None), "mount": ("fits", None), "pivot": ("equal", "revolute"), "slide": ("equal", "prismatic"), "hose": ("fits", None)})
         self.assertEqual({name: [(s["name"], s["type"]) for s in part["sockets"]] for name, part in self.kit["parts"].items()}, {
             "nozzle": [("mount", "flange")],
             "tank": [("port_a", "flange"), ("port_b", "flange"), ("saddle", "mount"), ("lug_a", "mount"), ("lug_b", "mount"), ("lug_a_back", "mount"), ("lug_b_back", "mount")],
             "ribbed_cylinder": [("end_a", "flange"), ("end_b", "flange")],
             "strut": [("end_a", "pivot"), ("end_a_back", "pivot"), ("end_b", "pivot"), ("end_b_back", "pivot")],
             "actuator": [("base", "pivot"), ("base_back", "pivot"), ("rod_end", "pivot"), ("rod_end_back", "pivot"), ("port_cap", "hose"), ("port_rod", "hose")],
+            "ram_barrel": [("base", "pivot"), ("base_back", "pivot"), ("bore", "slide"), ("port_cap", "hose"), ("port_rod", "hose")],
+            "ram_rod": [("piston", "slide"), ("rod_end", "pivot"), ("rod_end_back", "pivot")],
             "pipe_fitting": [("a", "flange"), ("b", "flange"), ("c", "flange")],
             "radiator_stack": [("base", "mount")], "vent": [("back", "mount")], "plate": [("back", "mount"), ("front", "mount")],
             "reducer": [("big", "flange"), ("small", "flange")], "bracket": [("mount", "mount"), ("pivot", "pivot"), ("pivot_back", "pivot")]})
@@ -1410,6 +1413,189 @@ class PoseTests(unittest.TestCase):
 
 
 @unittest.skipIf(np is None, "numpy is not installed")
+class JointRecordTests(unittest.TestCase):
+    """What a connection's joint record rests on in core: the socket type's dof, mate and residual with a slide,
+    within, and aim_roll and reach_roll inside limits. Bounds sit at the geometric mean of the shipped worst reading
+    and the least claimed mutant's (lodur:ruling:deterministic-bound-margin); a reading that is exact is asserted
+    equal."""
+    PAIRS = MateTests.PAIRS
+    SLIDES = (-0.04, 0.025, 0.3)
+    SLID = 2.4e-8    # metres from the point `slide` along the parent socket's z. shipped 9.7e-16; least mutant 0.6 (J1); separation 6.2e14
+    RAM = 1.9e-8     # a socket of barrel and rod against the actuator's. shipped 0, taken as one float step; least mutant 1.6 (J1); separation 7.2e15
+    BEATEN = 1.2e-8  # how far a roll inside the limits may pass the dot aim reports. shipped 1.1e-16; least mutant 1.26 (J2), J3 reads 1.99; separation 1.1e16
+
+    @classmethod
+    def setUpClass(cls):
+        cls.kit = core.load_kit("mechanical")
+
+    def slide_readings(self):
+        """Read from the two world frames, not through core.residual: how far the child socket's origin stands from
+        the point `slide` along the parent socket's z, the normals, and the residual at the stated slide."""
+        rng, parts, worst = random.Random("slide"), self.kit["parts"], {"slid": 0.0, "normal": 0.0, "residual": 0.0}
+        for parent, parent_params, parent_socket, child, child_params, child_socket in self.PAIRS:
+            sp, sc = core.joint(parts[parent], core.build(parts[parent], parent_params), parent_socket,
+                                parts[child], core.build(parts[child], child_params), child_socket)
+            world = np.eye(4)
+            world[:3, :3] = core._rotation([rng.uniform(-180, 180) for _ in range(3)])
+            world[:3, 3] = [rng.uniform(-5, 5) for _ in range(3)]
+            for roll in (0.0, 30.0, -115.0):
+                self.assertEqual(core.mate(sp, sc, roll, 0.0).tolist(), core.mate(sp, sc, roll).tolist())  # slide 0 is the mate there was
+                for slide in self.SLIDES:
+                    placed = world @ core.mate(sp, sc, roll, slide)
+                    a, b = world @ sp["matrix"], placed @ sc["matrix"]
+                    worst["slid"] = max(worst["slid"], float(np.linalg.norm(b[:3, 3] - a[:3, 3] - slide * a[:3, 2])))
+                    worst["normal"] = max(worst["normal"], float(np.abs(a[:3, 2] + b[:3, 2]).max()))
+                    worst["residual"] = max(worst["residual"], core.residual(world, sp, placed, sc, roll, slide))
+                    self.assertAlmostEqual(core.residual(world, sp, placed, sc, roll, 0.0), abs(slide) * float(np.abs(a[:3, 2]).max()), places=12)  # read at another slide it stands that far off
+        return worst
+
+    def test_a_slide_stands_the_child_along_the_parent_socket_z(self):
+        """slide-mates. Mutant J1 (the slide applied after FLIP, so along the child's side of the joint: the child
+        stands -slide along the parent socket's z)."""
+        worst = self.slide_readings()
+        self.assertLess(worst["slid"], self.SLID)
+        self.assertLess(worst["normal"], MateTests.NORMAL)
+        self.assertLess(worst["residual"], MateTests.RESIDUAL)
+
+    def ram_reading(self):
+        parts, worst = self.kit["parts"], 0.0
+        for body_r, body_len, extension in ((0.06, 0.4, 0.0), (0.05, 0.2, 0.15), (0.12, 1.0, 0.8), (0.09, 0.55, 0.31)):
+            barrel = core.build(parts["ram_barrel"], {"body_r": body_r, "body_len": body_len})
+            rod = core.build(parts["ram_rod"], {"body_r": body_r, "length": body_len + 1.1 * body_r})
+            whole = {s["name"]: s["matrix"] for s in core.build(parts["actuator"], {"body_r": body_r, "body_len": body_len, "extension": extension}).sockets}
+            sp, sc = core.joint(parts["ram_barrel"], barrel, "bore", parts["ram_rod"], rod, "piston")
+            self.assertIsNone(core.mate_refusal(self.kit["socketTypes"], sp, sc))
+            placed = core.mate(sp, sc, 0.0, extension)
+            for socket in barrel.sockets:
+                if socket["name"] != "bore":
+                    worst = max(worst, float(np.abs(socket["matrix"] - whole[socket["name"]]).max()))
+            for socket in rod.sockets[1:]:
+                worst = max(worst, float(np.abs(placed @ socket["matrix"] - whole[socket["name"]]).max()))
+        return worst
+
+    def test_a_rod_in_its_barrel_is_the_actuator_at_that_extension(self):
+        """slide-mates, on the kit: ram_rod's piston on ram_barrel's bore at slide e puts every socket where the
+        actuator has it at extension e. Slide 0 is closed. Mutant J1."""
+        self.assertEqual([(s["name"], s["type"]) for s in core.build(self.kit["parts"]["ram_barrel"]).sockets],
+                         [("base", "pivot"), ("base_back", "pivot"), ("bore", "slide"), ("port_cap", "hose"), ("port_rod", "hose")])
+        self.assertEqual([(s["name"], s["type"]) for s in core.build(self.kit["parts"]["ram_rod"]).sockets],
+                         [("piston", "slide"), ("rod_end", "pivot"), ("rod_end_back", "pivot")])
+        self.assertLess(self.ram_reading(), self.RAM)
+
+    def test_a_socket_type_states_its_dof(self):
+        """dof-by-type, the format. A type states revolute or prismatic or nothing (rigid); anything else is refused
+        naming the type."""
+        doc = document()
+        doc["socketTypes"] = {"mount": {"match": "fits", "doc": ""}, "pin": {"match": "equal", "doc": "", "dof": "revolute"}, "bore": {"match": "equal", "dof": "prismatic", "doc": ""}}
+        self.assertEqual({name: entry.get("dof") for name, entry in core.check_kit(doc)["socketTypes"].items()}, {"mount": None, "pin": "revolute", "bore": "prismatic"})
+        self.assertNotIn("dof", core.check_kit(doc)["socketTypes"]["mount"])
+        for odd in ("hinge", "", None, ["revolute"], "rigid"):
+            doc["socketTypes"]["pin"]["dof"] = odd
+            with self.assertRaisesRegex(core.KitError, r"kit 't' socket type 'pin': dof must be 'revolute' or 'prismatic'"):
+                core.check_kit(doc)
+        doc["socketTypes"]["pin"] = {"match": "equal", "doc": "", "axis": "z"}
+        with self.assertRaisesRegex(core.KitError, r"socket type 'pin' has no key 'axis'"):
+            core.check_kit(doc)
+        types = {kit: core.load_kit(kit)["socketTypes"] for kit in ("mechanical", "frame", "cutters")}
+        self.assertEqual({(kit, name): entry["dof"] for kit, found in types.items() for name, entry in found.items() if "dof" in entry},
+                         {("mechanical", "pivot"): "revolute", ("mechanical", "slide"): "prismatic", ("frame", "pivot"): "revolute"})
+        self.assertEqual(core.describe(self.kit, "ram_rod")["socketTypes"]["slide"]["dof"], "prismatic")
+
+    def test_two_kits_mate_a_type_only_when_its_dof_agrees(self):
+        """dof-by-type, across kits. Mutant J6 (mate_refusal ignores dof across kits): a pivot another kit declares
+        without dof mates."""
+        types, frame = self.kit["socketTypes"], core.load_kit("frame")["socketTypes"]
+        socket = lambda name, kind, size: {"name": name, "type": kind, "size": size, "matrix": np.eye(4)}  # noqa: E731
+        self.assertIsNone(core.mate_refusal(frame, socket("p", "pivot", 0.05), socket("c", "pivot", 0.05), types, ("frame", "mechanical")))
+        self.assertIsNone(core.mate_refusal(types, socket("p", "pivot", 0.05), socket("c", "pivot", 0.05), frame, ("mechanical", "frame")))
+        rigid = {**types, "pivot": {"match": "equal", "doc": ""}}
+        self.assertRegex(core.mate_refusal(types, socket("p", "pivot", 0.05), socket("c", "pivot", 0.05), rigid, ("mechanical", "odd")),
+                         r"kit 'mechanical' declares socket type 'pivot' with dof revolute and kit 'odd' with dof none \(rigid\); parts of two kits mate by socket types both declare alike")
+        self.assertRegex(core.mate_refusal(rigid, socket("p", "pivot", 0.05), socket("c", "pivot", 0.05), types, ("odd", "mechanical")),
+                         r"kit 'odd' declares socket type 'pivot' with dof none \(rigid\) and kit 'mechanical' with dof revolute")
+        sliding = {**types, "pivot": {"match": "equal", "doc": "", "dof": "prismatic"}}
+        self.assertIn("with dof revolute and kit 'odd' with dof prismatic", core.mate_refusal(types, socket("p", "pivot", 0.05), socket("c", "pivot", 0.05), sliding, ("mechanical", "odd")))
+        self.assertIsNone(core.mate_refusal(rigid, socket("p", "pivot", 0.05), socket("c", "pivot", 0.05), None))  # one kit: its own type
+
+    def test_within_is_the_value_s_representative_inside_the_limits(self):
+        """limits-everywhere, the one rule. Mutant J2 (within without the 360 k shift): -170 has no representative in
+        150..210."""
+        self.assertEqual(core.within(190.0, 150.0, 210.0, True), 190.0)
+        self.assertEqual(core.within(-170.0, 150.0, 210.0, True), 190.0)
+        self.assertEqual(core.within(550.0, 150.0, 210.0, True), 190.0)
+        self.assertIsNone(core.within(-170.0, 150.0, 210.0, False))
+        self.assertIsNone(core.within(100.0, 150.0, 210.0, True))
+        self.assertIsNone(core.within(-100.0, 150.0, 210.0, True))
+        self.assertEqual(core.within(180.0, -180.0, 180.0, True), 180.0)    # a value inside is itself
+        self.assertEqual(core.within(-180.0, -180.0, 180.0, True), -180.0)
+        self.assertEqual(core.within(270.0, -180.0, 180.0, True), -90.0)
+        self.assertEqual(core.within(-350.0, 0.0, 20.0, True), 10.0)
+        self.assertEqual(core.within(0.12, 0.0, 0.3, False), 0.12)
+        self.assertIsNone(core.within(0.31, 0.0, 0.3, False))
+        self.assertIsNone(core.within(-0.001, 0.0, 0.3, False))
+        self.assertEqual(core.within(float(np.float32(0.3)), 0.0, 0.3, False), 0.3)    # a float32 field's 0.3 is 1.2e-08 over: the end
+        self.assertEqual(core.within(float(np.float32(-20.1)), -20.1, 90.0, True), -20.1)
+        self.assertEqual(core.within(-1e-7, 0.0, 0.3, False), 0.0)
+        self.assertIsNone(core.within(0.3 + 3e-6, 0.0, 0.3, False))                    # 3 slacks over
+
+    def aim_readings(self):
+        """Over PoseTests' joints, each under limits drawn about it: how far a roll on a quarter-degree grid inside
+        the limits passes the dot aim_roll reports there, and how far the reported dot is from the one read back."""
+        worst, pose = {"beaten": -math.inf, "read": 0.0, "ends": 0, "cases": 0}, PoseTests()
+        pose.kit = self.kit
+        for world, sp, sc, rng in pose.joints("aim-limits"):
+            for name, axis in core.AXES.items():
+                if abs(np.array(axis) @ sc["matrix"][:3, 2]) == 1.0:
+                    continue
+                d, lo = pose.direction(rng), rng.uniform(-360.0, 300.0)
+                hi = lo + rng.uniform(5.0, min(360.0, 360.0 - lo))
+                roll, dot = core.aim_roll(world, sp, sc, axis, d, (lo, hi))
+                turned = lambda r: float(d @ (world @ core.mate(sp, sc, r))[:3, :3] @ np.array(axis))  # noqa: E731
+                self.assertTrue(lo <= roll <= hi, (roll, lo, hi))
+                worst["read"] = max(worst["read"], abs(dot - turned(roll)))
+                worst["beaten"] = max(worst["beaten"], max(turned(float(r)) for r in np.arange(lo, hi, 0.25)) - dot)
+                worst["ends"] += roll in (lo, hi)
+                worst["cases"] += 1
+        return worst
+
+    def test_aim_inside_limits_takes_the_best_roll_they_hold(self):
+        """limits-everywhere, aim. The free roll's representative when the limits hold one (150..210 and a free roll
+        of -170: 190), else the end with the larger dot. Mutant J3 (the end nearer the free roll by angle, read along
+        the line and not round the circle: 100..185 and a free roll of -170 takes 100)."""
+        ident = {"name": "s", "matrix": np.eye(4)}
+        toward = lambda roll: (-math.sin(math.radians(roll)), math.cos(math.radians(roll)), 0.0)  # noqa: E731  the child's y stands there at that roll
+        aim = lambda free, limits: tuple(round(v, 9) for v in core.aim_roll(np.eye(4), ident, ident, (0.0, 1.0, 0.0), toward(free), limits))  # noqa: E731
+        self.assertEqual(aim(-170.0, None), (-170.0, 1.0))
+        self.assertEqual(aim(-170.0, (150.0, 210.0)), (190.0, 1.0))
+        self.assertEqual(aim(-170.0, (100.0, 185.0)), (185.0, round(math.cos(math.radians(5.0)), 9)))
+        self.assertEqual(aim(-170.0, (-90.0, 20.0)), (-90.0, round(math.cos(math.radians(80.0)), 9)))
+        self.assertEqual(aim(90.0, (-20.0, 200.0)), (90.0, 1.0))
+        self.assertEqual(aim(0.0, (170.0, 190.0)), (170.0, round(math.cos(math.radians(170.0)), 9)))  # a tie takes lo
+        with self.assertRaisesRegex(core.KitError, "lies along the pin"):
+            core.aim_roll(np.eye(4), ident, ident, (0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 90.0))
+        worst = self.aim_readings()
+        self.assertEqual(worst["cases"], 80)
+        self.assertGreater(worst["ends"], 20)  # the limits bind in a share of the cases
+        self.assertLess(worst["read"], PoseTests.AIMED)
+        self.assertLess(worst["beaten"], self.BEATEN)
+
+    def test_reach_inside_limits_takes_a_root_they_hold(self):
+        """limits-everywhere, reach. Mutant J4 (the nearer root whatever the limits)."""
+        ident = {"name": "s", "matrix": np.eye(4)}
+        reach = lambda current, limits: tuple(round(v, 9) for v in core.reach_roll(np.eye(4), ident, ident, (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), 0.5, current, limits))  # noqa: E731
+        self.assertEqual(reach(0.0, None), (-30.0, 0.0))                 # the roots are -30 and -150
+        self.assertEqual(reach(0.0, (-160.0, -100.0)), (-150.0, 0.0))    # the nearer root is outside
+        self.assertEqual(reach(0.0, (200.0, 220.0)), (210.0, 0.0))       # as its representative
+        self.assertEqual(reach(0.0, (-180.0, 180.0)), (-30.0, 0.0))      # both inside: the nearer
+        self.assertEqual(reach(-170.0, (-180.0, 180.0)), (-150.0, 0.0))
+        self.assertEqual(reach(300.0, (180.0, 360.0)), (330.0, 0.0))
+        with self.assertRaisesRegex(core.KitError, r"socket 's' on parent socket 's': the rolls that bring the point to 0\.500000 m, -150 and -30, are outside the joint's limits 0 to 90$"):
+            reach(0.0, (0.0, 90.0))
+        with self.assertRaisesRegex(core.KitError, "it reaches -1.000000 m to 1.000000 m"):
+            core.reach_roll(np.eye(4), ident, ident, (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), 1.5, 0.0, (0.0, 90.0))
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
 class StructureTests(unittest.TestCase):
     """core's sweep, band, crossings, resample and spans: what brokkr_kitbash.ribs builds a frame from. Every reading is
     exact arithmetic, so each assertion is the built value and names the mutant it kills."""
@@ -1811,7 +1997,8 @@ class SheetTests(unittest.TestCase):
 
 
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
-        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach", "brokkr_kitbash.close",
+        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach",
+        "brokkr_kitbash.joint", "brokkr_kitbash.slide", "brokkr_kitbash.joints", "brokkr_kitbash.close",
         "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.freeze", "brokkr_kitbash.thaw", "brokkr_kitbash.ribs",
         "brokkr_kitbash.shell", "brokkr_kitbash.hose"]
 
@@ -1934,7 +2121,8 @@ class OwnershipTests(unittest.TestCase):
                r"hide_render|hide_viewport|display_type",                # a cutter's visibility is setObjectVisibility's
                r"kit_parent_name|kit_parent\b|matrix_world_stored",      # obj.parent has no second owner
                r"SCREW|\"ARRAY\"|spin\(",                                # core makes every vertex: no modifier or bmesh op makes kit geometry
-               r"Kit Boolean |operand_type\s*=\s*[\"']OBJECT")           # cutters cut through one collection Boolean per operation, never a modifier each
+               r"Kit Boolean |operand_type\s*=\s*[\"']OBJECT",           # cutters cut through one collection Boolean per operation, never a modifier each
+               r"kit_axis|kit_order|kit_parent_joint")                   # a joint's axis is its parent socket's z and its order the parent tree: neither is stored
     CORE = r"^import bpy|^from bpy|^import bmesh"
     SCHEMAS = r"brokkr\.kit\.v0"
 
@@ -2087,16 +2275,31 @@ class OwnershipTests(unittest.TestCase):
 
     def test_only_write_connection_writes_the_roll(self):
         """one-writer. kit_roll is the one statement of a connection's roll, and write_connection its one writer: attach
-        and pose (roll, aim and reach) call it; set_params and the reports read the roll and never write it back.
-        Mutant R7 (attach keeps its own inline write beside write_connection)."""
+        and pose (roll, aim, reach, slide and joint) call it; set_params and the reports read the roll and never write
+        it back. Mutant R7 (attach keeps its own inline write beside write_connection). The joint record (kit_slide,
+        kit_min, kit_max, kit_mechanism, kit_compliance) is written there too and nowhere else: its names are read by
+        link and joint_record, cleared by detach, and no other function names them; the hose keeps no roll range of
+        its own, and no DOF kind is read from a socket type's name."""
         source = self.sources()["__init__.py"]
         writes = re.findall(r'[^\n]*(?:\[ROLL\]|\["kit_roll"\])\s*=(?!=)[^\n]*', source)
-        self.assertEqual(writes, ["    child[SOCKET], child[PARENT_SOCKET], child[ROLL] = stated"])
-        self.assertIn(writes[0], source.split("def write_connection(")[1].split("\n\n\n")[0])
+        self.assertEqual(writes, ["    child[SOCKET], child[PARENT_SOCKET], child[ROLL] = socket, parent_socket, roll"])
+        writer = source.split("def write_connection(")[1].split("\n\n\n")[0]
+        self.assertIn(writes[0], writer)
+        record = r"SLIDE|LIMIT_MIN|LIMIT_MAX|MECHANISM|COMPLIANCE|RECORD"
+        written = rf'\[(?:{record})\](?:, \w+\[\w+\])*\s*=(?!=)|\["kit_(?:slide|min|max|mechanism|compliance)"\]'
+        self.assertIsNone(re.search(written, source))
+        self.assertEqual(re.findall(r"[^\n]*\[key\] = [^\n]*", source), ["            child[key] = value"])
+        self.assertIn("            child[key] = value", writer)
+        named = [body.split("(")[0] for body in re.split(r"\n(?:def|class) ", source)[1:] if re.search(rf"\b(?:{record})\b", body)]
+        self.assertEqual(named, ["link", "joint_record", "mated", "write_connection", "BROKKR_KITBASH_OT_detach"])
+        for text in ("child[SLIDE] = slide", "obj[LIMIT_MIN], obj[LIMIT_MAX] = limits", 'obj["kit_compliance"] = text'):
+            self.assertIsNotNone(re.search(written, text))
+        self.assertNotIn('"range"', source)
+        self.assertNotIn('"pivot"', source)
         bodies = {body.split("(")[0]: body.split("\n\n\n")[0] for body in source.split("class BROKKR_KITBASH_OT_")[1:]}
         callers = [name for name, body in bodies.items() if "write_connection(" in body]
         self.assertEqual((callers, source.count("write_connection("), source.split("def pose(")[1].split("\n\n\n")[0].count("write_connection(")), (["attach"], 3, 1))
-        for name in ("roll", "aim", "reach"):
+        for name in ("roll", "aim", "reach", "slide", "joint"):
             self.assertEqual((bodies[name].count("pose(context, self.object_name, "), bool(re.search(r"\.parent\s*=(?!=)|\bseat\(|matrix_basis", bodies[name]))), (1, False), name)
         self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|matrix_basis", bodies["attach"]))
 
@@ -2115,7 +2318,7 @@ class OwnershipTests(unittest.TestCase):
         assigned = re.findall(rf"[^\n]*\[{keys}\][^\n=]*=(?!=)[^\n]*", source)
         self.assertEqual(assigned, ["        obj[CLOSE], obj[CLOSE_TO], obj[CLOSE_TO_SOCKET] = self.socket, other, self.other_socket"])
         self.assertIn(assigned[0], bodies["close"])
-        deleted = re.findall(r"[^\n]*\(SOCKET, PARENT_SOCKET, ROLL, CLOSE, CLOSE_TO, CLOSE_TO_SOCKET\)[^\n]*\n[^\n]*\n\s*del obj\[key\]", source)
+        deleted = re.findall(r"[^\n]*\(SOCKET, PARENT_SOCKET, ROLL, \*RECORD, CLOSE, CLOSE_TO, CLOSE_TO_SOCKET\)[^\n]*\n[^\n]*\n\s*del obj\[key\]", source)
         self.assertEqual((len(deleted), source.count("del obj["), "del obj[key]" in bodies["detach"]), (1, 2, True))  # detach's keys, and hold's kit_frozen
         self.assertEqual(source.count("CLOSE_TO]"), 1)  # the one subscript write above; every read goes through .get
         placing = r"matrix_basis|matrix_world\s*=(?!=)|matrix_parent_inverse|\.parent\s*=(?!=)|\bseat\(|\.location|\.rotation"
@@ -2126,7 +2329,7 @@ class OwnershipTests(unittest.TestCase):
 
     def test_the_patterns_bite(self):
         planted = ("value = eval(text)", "from brokkr_bridge import x", 'modifier.solver = "MANIFOLD"', "cutter.hide_render = True", 'obj["kit_parent"] = parent.name',
-                   'obj.modifiers.new("Turn", "SCREW")', 'modifier.operand_type = "OBJECT"')
+                   'obj.modifiers.new("Turn", "SCREW")', 'modifier.operand_type = "OBJECT"', 'child["kit_axis"] = list(axis)')
         self.assertIsNotNone(re.search(self.PACKAGE[6], 'obj.modifiers.new("Kit Boolean " + cutter.name, "BOOLEAN")'))
         for text in ('obj.modifiers.new("Bolts", "ARRAY")', "bmesh.ops.spin(bm, geom=geom)"):
             self.assertIsNotNone(re.search(self.PACKAGE[5], text))

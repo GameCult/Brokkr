@@ -303,10 +303,12 @@ def check_kit(document: Any) -> dict:
     for name, entry in document["socketTypes"].items():
         where = f"{here} socket type {name!r}"
         _name(name, where, set())
-        _keys(entry, where, ("match", "doc"))
+        _keys(entry, where, ("match", "doc"), ("dof",))
         if entry["match"] not in ("equal", "fits"):
             raise KitError(f"{where}: match must be 'equal' or 'fits'")
-        types[name] = {"match": entry["match"], "doc": _text(entry["doc"], f"{where} doc")}
+        if "dof" in entry and entry["dof"] not in DOFS:
+            raise KitError(f"{where}: dof must be 'revolute' or 'prismatic' (a type that states none is rigid)")
+        types[name] = {"match": entry["match"], "doc": _text(entry["doc"], f"{where} doc"), **({"dof": entry["dof"]} if "dof" in entry else {})}
     parts, part_names = {}, set()
     for index, part in enumerate(document["parts"]):
         name = _name(part.get("name") if isinstance(part, dict) else None, f"{here} part {index}", part_names)
@@ -1219,17 +1221,42 @@ def surface_frame(point, normal, up, roll_degrees: float = 0.0) -> np.ndarray:
     return frame @ _roll(roll_degrees)
 
 
-def mate(parent_socket: dict, child_socket: dict, roll_degrees: float = 0.0) -> np.ndarray:
-    """The child's 4x4 in its parent's frame that seats child_socket on parent_socket: origins together, normals
-    opposed, the child turned roll_degrees about the parent socket's z (right-handed; at 0 the two ys line up)."""
-    return parent_socket["matrix"] @ _roll(roll_degrees) @ FLIP @ np.linalg.inv(child_socket["matrix"])
+def _slid(metres: float) -> np.ndarray:
+    move = np.eye(4)
+    move[2, 3] = metres
+    return move
 
 
-def residual(parent_world, parent_socket: dict, child_world, child_socket: dict, roll_degrees: float) -> float:
+def mate(parent_socket: dict, child_socket: dict, roll_degrees: float = 0.0, slide: float = 0.0) -> np.ndarray:
+    """The child's 4x4 in its parent's frame that seats child_socket on parent_socket: normals opposed, the child
+    turned roll_degrees about the parent socket's z (right-handed; at 0 the two ys line up) and its socket's origin
+    `slide` metres along that z from the parent socket's (0: origins together). A turn about z and a move along it
+    commute, so one connection carries both."""
+    return parent_socket["matrix"] @ _slid(slide) @ _roll(roll_degrees) @ FLIP @ np.linalg.inv(child_socket["matrix"])
+
+
+def residual(parent_world, parent_socket: dict, child_world, child_socket: dict, roll_degrees: float, slide: float = 0.0) -> float:
     """How far a child stands from where mate puts it: the largest absolute entry of the difference between the
     frame its socket should have in the world and the frame it has."""
-    wanted = np.asarray(parent_world, dtype=np.float64) @ parent_socket["matrix"] @ _roll(roll_degrees) @ FLIP
+    wanted = np.asarray(parent_world, dtype=np.float64) @ parent_socket["matrix"] @ _slid(slide) @ _roll(roll_degrees) @ FLIP
     return float(np.abs(wanted - np.asarray(child_world, dtype=np.float64) @ child_socket["matrix"]).max())
+
+
+DOFS = ("revolute", "prismatic")  # what a socket type's dof may state: the child turns about the parent socket's z, or slides along it
+# How far past an end of its limits a joint's value may stand and still be inside them, as a fraction of the larger
+# of 1 and the ends' sizes. A rule: an action's roll and slide are float32 fields and limits are JSON doubles, so a
+# value typed as an end of its own limits stands up to 6e-08 of itself off that end; 1e-06 is 17 of those.
+LIMIT_SLACK = 1e-6
+
+
+def within(value: float, lo: float, hi: float, revolute: bool) -> float | None:
+    """The representative of a joint's value inside its limits [lo, hi], or None when it has none: the value itself
+    on a prismatic joint; on a revolute one the value itself when it is inside, else value + 360 k, the least at or
+    above lo. A value within LIMIT_SLACK of an end is that end."""
+    slack = LIMIT_SLACK * max(1.0, abs(lo), abs(hi))
+    if revolute and not lo - slack <= value <= hi + slack:
+        value += 360.0 * math.ceil((lo - slack - value) / 360.0)
+    return min(max(value, lo), hi) if lo - slack <= value <= hi + slack else None
 
 
 def roll_terms(parent_world, parent_socket: dict, child_socket: dict, local, w: float, direction) -> tuple[float, float, float]:
@@ -1263,26 +1290,36 @@ def _wrapped(degrees: float) -> float:
     return 180.0 - (180.0 - degrees) % 360.0
 
 
-def aim_roll(parent_world, parent_socket: dict, child_socket: dict, axis, direction) -> tuple[float, float]:
+def aim_roll(parent_world, parent_socket: dict, child_socket: dict, axis, direction, limits=None) -> tuple[float, float]:
     """(roll in degrees in (-180, 180], the dot it achieves) that turns the child's own `axis` as far toward the
     world `direction` as its pin lets it: roll = atan2(B, A), dot = C + hypot(A, B), for unit vectors. Refuses an
-    axis or a direction along the pin (hypot(A, B) at most AIM_FLOOR), which no roll turns."""
+    axis or a direction along the pin (hypot(A, B) at most AIM_FLOOR), which no roll turns. With `limits` (lo, hi)
+    the roll is its representative inside them (within); when the free roll has none, the end of the limits whose
+    dot is the larger (the dot is a sinusoid of the roll: over an interval of at most a turn it peaks at its
+    optimum or at an end; a tie takes lo), and the dot is that end's."""
     direction = np.asarray(direction, dtype=np.float64)
     direction = direction / np.linalg.norm(direction)
     A, B, C = roll_terms(parent_world, parent_socket, child_socket, axis, 0.0, direction)
     if math.hypot(A, B) <= AIM_FLOOR:
         raise KitError(f"socket {child_socket['name']!r} on parent socket {parent_socket['name']!r}: the axis {tuple(float(v) for v in axis)} of the part "
                        f"or the direction {tuple(round(float(v), 6) for v in direction)} lies along the pin, so no roll turns one toward the other")
-    return _wrapped(math.degrees(math.atan2(B, A))), C + math.hypot(A, B)
+    roll = _wrapped(math.degrees(math.atan2(B, A)))
+    if limits is None:
+        return roll, C + math.hypot(A, B)
+    inside = within(roll, *limits, True)
+    if inside is not None:
+        return inside, C + math.hypot(A, B)
+    return max(((end, A * math.cos(math.radians(end)) + B * math.sin(math.radians(end)) + C) for end in limits), key=lambda found: found[1])
 
 
-def reach_roll(parent_world, parent_socket: dict, child_socket: dict, point, direction, height: float, current_roll: float) -> tuple[float, float]:
+def reach_roll(parent_world, parent_socket: dict, child_socket: dict, point, direction, height: float, current_roll: float, limits=None) -> tuple[float, float]:
     """(roll in degrees in (-180, 180], residual |direction . p - height| in metres) that brings the child's own
     `point` to the plane direction . x = height, for a unit direction: atan2(B, A) +- acos((height - C) / hypot(A, B)),
     of the two the one nearer current_roll round the circle (a tie takes the smaller roll). A height up to REACH_EDGE
     past the top or bottom of the circle is taken as the top or bottom. Refuses a height farther out, naming the
     range the point reaches, and a point no roll moves along the direction (it lies on the pin, or the direction
-    does)."""
+    does). With `limits` (lo, hi) only a root with a representative inside them (within) is taken, as that
+    representative; with none inside it refuses, naming both roots and the limits."""
     direction = np.asarray(direction, dtype=np.float64)
     direction = direction / np.linalg.norm(direction)
     A, B, C = roll_terms(parent_world, parent_socket, child_socket, point, 1.0, direction)
@@ -1295,6 +1332,12 @@ def reach_roll(parent_world, parent_socket: dict, child_socket: dict, point, dir
                        f"it reaches {C - swing:.6f} m to {C + swing:.6f} m")
     middle, spread = math.degrees(math.atan2(B, A)), math.degrees(math.acos(max(-1.0, min(1.0, (height - C) / swing))))
     roots = sorted({_wrapped(middle - spread), _wrapped(middle + spread)})
+    if limits is not None:
+        inside = [found for found in (within(root, *limits, True) for root in roots) if found is not None]
+        if not inside:
+            raise KitError(f"{here}: the rolls that bring the point to {height:.6f} m, {' and '.join(f'{root:.6g}' for root in roots)}, are outside "
+                           f"the joint's limits {limits[0]:.6g} to {limits[1]:.6g}")
+        roots = inside
     roll = min(roots, key=lambda root: (round(abs(_wrapped(root - current_roll)), 9), root))
     return roll, abs(A * math.cos(math.radians(roll)) + B * math.sin(math.radians(roll)) + C - height)
 
@@ -1316,7 +1359,7 @@ def mate_refusal(kit_types: dict, parent_socket: dict, child_socket: dict, child
     agree as that type's match says ('equal': within 1 percent of the larger; 'fits': the child at most the parent).
     kit_types is the socketTypes of the parent's kit. For parts of two kits, child_types is the socketTypes of the
     child's and `kits` the two kits' names: socket types are a vocabulary kits share, and the two sockets mate only
-    when the child's kit declares the type with the same match."""
+    when the child's kit declares the type with the same match and the same dof."""
     p, c = parent_socket, child_socket
     both = f"socket {c['name']!r} ({c['type']}, size {c['size']:.6g}) and parent socket {p['name']!r} ({p['type']}, size {p['size']:.6g})"
     if p["type"] != c["type"]:
@@ -1325,6 +1368,10 @@ def mate_refusal(kit_types: dict, parent_socket: dict, child_socket: dict, child
         theirs = child_types.get(c["type"], {}).get("match")
         return (f"{both}: kit {kits[0]!r} declares socket type {p['type']!r} with match {kit_types[p['type']]['match']!r} and kit {kits[1]!r} "
                 f"{'with match ' + repr(theirs) if theirs else 'does not declare it'}; parts of two kits mate by socket types both declare alike")
+    if child_types is not None and child_types[c["type"]].get("dof") != kit_types[p["type"]].get("dof"):
+        ours, theirs = (types[p["type"]].get("dof", "none (rigid)") for types in (kit_types, child_types))
+        return (f"{both}: kit {kits[0]!r} declares socket type {p['type']!r} with dof {ours} and kit {kits[1]!r} with dof {theirs}; "
+                "parts of two kits mate by socket types both declare alike")
     if kit_types[p["type"]]["match"] == "equal":
         if abs(p["size"] - c["size"]) > EQUAL * max(p["size"], c["size"]) * (1 + SLACK):
             return f"{both} are {p['type']} sockets, which mate at equal sizes (within 1 percent)"
