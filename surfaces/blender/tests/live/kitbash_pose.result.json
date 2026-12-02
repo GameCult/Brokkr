@@ -1,0 +1,248 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "roll, aim and reach load as host actions after detach, with no errors",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the chain stands: tank, bracket, strut, actuator",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a brace closes on the actuator's rod pin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and a second closure, named to sort first, holds far from it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "roll 65 turns the strut where it hangs: one intent, its parent, sockets and parent inverse as they were, its roll stated and seated",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and the actuator follows through its own connection, which nothing rewrote (roll 65)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "roll -160 turns the strut where it hangs: one intent, its parent, sockets and parent inverse as they were, its roll stated and seated",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and the actuator follows through its own connection, which nothing rewrote (roll -160)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "roll 35 turns the strut where it hangs: one intent, its parent, sockets and parent inverse as they were, its roll stated and seated",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and the actuator follows through its own connection, which nothing rewrote (roll 35)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the rolls above opened the brace's closure and reported it before the one that holds, whatever its name",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "rolled back to where the brace met it, the closure holds again: read from where the parts stand",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a roll lists the closures its own part is an end of first, before a broken one elsewhere",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and a roll of the part a closure names opens it; no roll seats or rewrites a closure",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "aim points the strut's +z at (1.0, 0.0, 0.0) as far as its pin lets it: the dot it reports is the dot the scene reads, and no roll on a 1-degree grid passes it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and it is stated and seated as roll's: the connection holds at the aimed roll, the actuator with it, closures reported (+z)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "aim points the strut's -x at (0.0, -3.0, 4.0) as far as its pin lets it: the dot it reports is the dot the scene reads, and no roll on a 1-degree grid passes it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and it is stated and seated as roll's: the connection holds at the aimed roll, the actuator with it, closures reported (-x)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "aim points the strut's +z at (0.2, 0.1, -2.0) as far as its pin lets it: the dot it reports is the dot the scene reads, and no roll on a 1-degree grid passes it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and it is stated and seated as roll's: the connection holds at the aimed roll, the actuator with it, closures reported (+z)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "reach brings the strut's end_b to 4.23 m along (0.0, 0.0, 1.0) from roll -38, by the nearer of the two rolls that do",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and it is stated and seated as roll's ((0.0, 0.0, 1.0), from -38)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "reach brings the strut's end_b to 4.23 m along (0.0, 0.0, 1.0) from roll -118, by the nearer of the two rolls that do",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and it is stated and seated as roll's ((0.0, 0.0, 1.0), from -118)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "reach brings the strut's end_b to 0.885 m along (1.0, 2.0, -0.5) from roll 135, by the nearer of the two rolls that do",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and it is stated and seated as roll's ((1.0, 2.0, -0.5), from 135)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: roll of a part nobody attached",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: aim of a part nobody attached",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: reach of a part nobody attached",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: roll of a part whose parent was cleared",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: roll of a mesh that is not a kit part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: aim of the axis along the pin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: aim at no direction",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: reach past the circle the socket turns on, naming what it reaches",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and the range it names is the one core solves",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: reach a little past the top it names",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "reach to the top of the circle, typed back from the range the refusal named, is taken: the socket stands at the top",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: reach with the socket the part hangs by: it lies on the pin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: aim at the pin's own direction as the scene holds it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: aim at the pin's own direction to 6 decimals",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: aim at the pin's own direction to 4 decimals",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: aim at the pin's own direction reversed, to 4 decimals",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: reach with a socket the part does not have",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: reach along no direction",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a roll past a turn, by the action table",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: an axis that is not one of the six, by the action table",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "readings": {
+  "aimed": 3.3e-07,
+  "aimed short": 0.0,
+  "edge reached": 2.6e-08,
+  "edge typed past": 3.2e-07,
+  "reach other root": 74.0,
+  "reached": 2.1e-07,
+  "roll": 8.4e-06,
+  "seated": 1.1e-06,
+  "turned": 0.55
+ },
+ "ok": true
+}

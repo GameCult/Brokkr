@@ -175,6 +175,140 @@
       ]
     },
     {
+      "name": "brokkr_kitbash.roll",
+      "doc": "Turn an attached kit part to a roll about its parent socket's normal, in place: its parent and both sockets stay, and what is attached to it follows. Refuses a part that is not attached. Reports the part and closures, every closure in the scene as {part, to, holds}, its own first: a roll can open one and never seats one.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "an attached part"
+        },
+        {
+          "name": "roll",
+          "type": "number",
+          "required": true,
+          "minimum": -360,
+          "maximum": 360,
+          "doc": "degrees about the parent socket's normal, right-handed; at 0 the two sockets' up axes line up"
+        }
+      ]
+    },
+    {
+      "name": "brokkr_kitbash.aim",
+      "doc": "Turn an attached kit part about its pin until one of its own axes points as near a world direction as the pin lets it. The roll is solved exactly, not searched. Refuses an axis or a direction that lies along the pin (within about 0.06 degrees), and a zero direction. Reports the part, aimed: {roll, dot} (dot 1 when the axis reaches the direction) and closures as roll does.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "an attached part"
+        },
+        {
+          "name": "axis",
+          "type": "string",
+          "required": true,
+          "enum": [
+            "+x",
+            "-x",
+            "+y",
+            "-y",
+            "+z",
+            "-z"
+          ],
+          "doc": "an axis of the part's own frame"
+        },
+        {
+          "name": "direction_x",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "required": true,
+          "doc": "the world direction to aim at, any length"
+        },
+        {
+          "name": "direction_y",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "required": true
+        },
+        {
+          "name": "direction_z",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "brokkr_kitbash.reach",
+      "doc": "Turn an attached kit part about its pin until one of its sockets' origins stands at a height along a world direction (by default world z): of the two rolls that do it, the one nearer the roll it has. Solved exactly. Refuses a height the socket cannot reach, naming the range it can (either end of the range is taken), and a socket that lies on the pin. Reports the part, reached: {roll, residual} and closures as roll does.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "an attached part"
+        },
+        {
+          "name": "socket",
+          "type": "string",
+          "required": true,
+          "chars": "id",
+          "minLength": 1,
+          "maxLength": 32,
+          "doc": "the socket of the part that is brought to the plane; brokkr_kitbash.report lists a part's sockets"
+        },
+        {
+          "name": "direction_x",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "default": 0,
+          "doc": "the world direction the height is measured along, any length"
+        },
+        {
+          "name": "direction_y",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "default": 0
+        },
+        {
+          "name": "direction_z",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "default": 1
+        },
+        {
+          "name": "height",
+          "type": "number",
+          "required": true,
+          "minimum": -1000,
+          "maximum": 1000,
+          "doc": "metres along the unit direction, in the world"
+        }
+      ]
+    },
+    {
       "name": "brokkr_kitbash.close",
       "doc": "Close a loop: state that a socket of a kit part meets a socket of a part of any kit whose socket types agree, where attach cannot (the part already has its parent). Accepted only when the two sockets already meet, origins together and normals opposed, any roll; it moves nothing. Attach the parts with the rolls that make them meet first; brokkr_kitbash.report shows the closure and whether it holds.",
       "changesScene": true,

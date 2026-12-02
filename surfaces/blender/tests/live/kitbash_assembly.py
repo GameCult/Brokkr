@@ -177,7 +177,7 @@ def evaluated(obj):
 
 rows = [row["name"] for row in target.host_actions()[0] if row["name"].startswith("brokkr_kitbash.")]
 check("the kitbash rows load as host actions with no errors", not R["hostErrors"] and rows == [f"brokkr_kitbash.{n}" for n in (
-    "place_part", "set_params", "describe", "report", "attach", "detach", "close", "boolean", "cut", "cut_many", "apply")], [R["hostErrors"], rows])
+    "place_part", "set_params", "describe", "report", "attach", "detach", "roll", "aim", "reach", "close", "boolean", "cut", "cut_many", "apply")], [R["hostErrors"], rows])
 
 # --- attach -------------------------------------------------------------------------------------------------------------
 tank = place("Tank", "tank", location=[1.0, 2.0, 3.0], rotation=[0.3, -0.2, 0.5])                 # port size 0.088
