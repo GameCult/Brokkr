@@ -1,4 +1,5 @@
-"""Kitbash parts: place parametric machine parts from a kit, mate them socket to socket, cut them, and bake them.
+"""Kitbash parts: place parametric machine parts from a kit, mate them socket to socket, cut them and any other
+mesh, and bake them.
 
 A host add-on for Brokkr beside brokkr_mesh_polish and brokkr_rig (it imports the polish package's operator base,
 Refused and mesh_object, and nothing from Brokkr): brokkr_actions.json beside this file lists the operators agents
@@ -25,6 +26,11 @@ collection holds the cutters. One Boolean over a collection of eight cutters cos
 modifiers cost seven times that (docs/kitbash.md). Which cutters cut a target is stored nowhere else: the
 collection's name is a label, and it is linked to no scene.
 
+cut cuts a mesh where a ray meets it. The cut is a placed part of the cutters kit, parented to the target under an
+identity parent inverse: its matrix_basis is the recess frame and its params the recess size, so moving or resizing
+the cutter object moves the cut and its floor socket together, and nothing else stores either. Machinery attaches
+to the floor socket with the ordinary attach.
+
 Connections are a tree. A loop (a brace from one branch to another) is closed by a closure: three ID properties
 on the closing part, kit_close_socket, kit_close_to (a pointer to the other part) and kit_close_to_socket. close
 writes them, only when the two sockets already meet, and writes nothing else; detach clears them. Nothing here
@@ -39,7 +45,8 @@ import math
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 try:
     from brokkr_mesh_polish import RESULT, PolishOperator, Refused, mesh_object
@@ -54,6 +61,7 @@ SOCKET, PARENT_SOCKET, ROLL, BAKED = "kit_socket", "kit_parent_socket", "kit_rol
 CLOSE, CLOSE_TO, CLOSE_TO_SOCKET = "kit_close_socket", "kit_close_to", "kit_close_to_socket"
 HELD = 1e-5  # a connection or a closure holds when its residual is at most this (as RIGID)
 BEVEL = "Kit Bevel"
+CUTTERS = "cutters"  # the kit whose parts cut places
 OPERATIONS = ("DIFFERENCE", "UNION", "INTERSECT")  # a target's Boolean modifiers, "Kit " + operation.title(), in the order they are evaluated
 BEVEL_SEGMENTS, BEVEL_ANGLE = 2, math.radians(30.0)
 REPORT_LIMIT = 16000  # characters of a result Brokkr copies into a receipt before it truncates
@@ -583,6 +591,65 @@ class BROKKR_KITBASH_OT_boolean(PolishOperator):
         return report
 
 
+class BROKKR_KITBASH_OT_cut(PolishOperator):
+    """Cut a mesh object, a kit part or any other, where a ray meets it: places a part of the cutters kit on the
+    surface there (z the surface normal, y the projection of up, turned by roll), parented to the target, and adds it
+    to the target's difference Boolean; the cutter's floor socket is where machinery attaches"""
+    bl_idname = "brokkr_kitbash.cut"
+    bl_label = "Cut At Ray"
+    object_name: bpy.props.StringProperty(name="Object", description="The mesh that is cut: a kit part or any mesh")
+    cutter_name: bpy.props.StringProperty(name="Cutter", description="The new cutter object's name")
+    part: bpy.props.EnumProperty(name="Part", default="box", items=[("box", "Box", ""), ("cyl", "Cylinder", ""), ("slot", "Slot", ""), ("slab", "Slab", "")])
+    params: bpy.props.StringProperty(name="Params", description="name=value; name=value ... the rest take the cutter part's defaults")
+    origin_x: bpy.props.FloatProperty(name="Origin X", description="The ray's origin, in the target's own frame")
+    origin_y: bpy.props.FloatProperty(name="Origin Y")
+    origin_z: bpy.props.FloatProperty(name="Origin Z")
+    direction_x: bpy.props.FloatProperty(name="Direction X", description="The ray's direction, in the target's own frame")
+    direction_y: bpy.props.FloatProperty(name="Direction Y")
+    direction_z: bpy.props.FloatProperty(name="Direction Z")
+    up_x: bpy.props.FloatProperty(name="Up X", default=0.0, description="Which way the cutter's y points, in the target's own frame")
+    up_y: bpy.props.FloatProperty(name="Up Y", default=0.0)
+    up_z: bpy.props.FloatProperty(name="Up Z", default=1.0)
+    roll: bpy.props.FloatProperty(name="Roll", default=0.0, min=-360.0, max=360.0, description="Degrees about the surface normal, right-handed")
+
+    @kit_work
+    def work(self, context):
+        target = mesh_object(self.object_name)
+        rigid(target)
+        if self.cutter_name in bpy.data.objects:
+            raise Refused(f"An object named {self.cutter_name!r} exists; nothing changed.")
+        part = core.part(core.load_kit(CUTTERS), self.part)
+        built = core.build(part, core.parse_params(self.params))
+        origin, direction = Vector((self.origin_x, self.origin_y, self.origin_z)), Vector((self.direction_x, self.direction_y, self.direction_z))
+        if direction.length == 0.0:
+            raise Refused("The ray's direction is zero; nothing changed.")
+        cuts = [m for m in (target.modifiers.get("Kit " + operation.title()) for operation in OPERATIONS) if m is not None and m.show_viewport]
+        try:  # the surface as designed, not as already cut: a second cut on the ray of a through bay lands where the first did
+            for modifier in cuts:
+                modifier.show_viewport = False
+            depsgraph, _ = evaluated_of(context, target)
+            hit, normal, _, _ = BVHTree.FromObject(target, depsgraph).ray_cast(origin, direction.normalized())
+        finally:
+            for modifier in cuts:
+                modifier.show_viewport = True
+        if hit is None:
+            raise Refused(f"The ray from {tuple(round(v, 6) for v in origin)} along {tuple(round(v, 6) for v in direction)} misses {target.name!r}; nothing changed.")
+        if normal.dot(direction) > 0:
+            normal = -normal
+        frame = core.surface_frame(hit, normal, (self.up_x, self.up_y, self.up_z), self.roll)
+        mesh = bpy.data.meshes.new(self.cutter_name)
+        write_mesh(mesh, built)
+        cutter = bpy.data.objects.new(self.cutter_name, mesh)
+        context.scene.collection.objects.link(cutter)
+        sync_bevel(cutter, built.bevel)
+        cutter[KIT], cutter[PART], cutter[PARAMS] = part["kit"], part["name"], json.dumps(built.params)
+        cutter.parent = target
+        cutter.matrix_world = target.matrix_world @ Matrix(frame.tolist())  # read by the report below; no depsgraph update, which would evaluate the Boolean
+        seat(cutter, frame)
+        operation_collection(target, "DIFFERENCE", True).objects.link(cutter)
+        return {"object": target.name, "cutter": part_report(cutter, part, built), "booleans": booleans(target)}
+
+
 class BROKKR_KITBASH_OT_apply(PolishOperator):
     """Bake a kit part: its mesh becomes its evaluated mesh (Booleans and Bevel applied), every modifier goes with
     the collections its Booleans held, its material slots stay, and it is marked baked; its sockets and connections
@@ -651,7 +718,8 @@ class BROKKR_KITBASH_OT_report(PolishOperator):
 
 
 classes = (BROKKR_KITBASH_OT_place_part, BROKKR_KITBASH_OT_set_params, BROKKR_KITBASH_OT_describe, BROKKR_KITBASH_OT_report,
-           BROKKR_KITBASH_OT_attach, BROKKR_KITBASH_OT_detach, BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_apply)
+           BROKKR_KITBASH_OT_attach, BROKKR_KITBASH_OT_detach, BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_cut,
+           BROKKR_KITBASH_OT_apply)
 
 
 def register():

@@ -1,0 +1,279 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "the cage is a closed wall before it is cut",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cut places the box cutter Bay on the cage where the ray meets it: parented under an identity inverse, its basis the surface frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cut reports Bay as a cutters part with its sockets in the world, and what cuts the cage, without evaluating it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cut places the cyl cutter Recess on the cage where the ray meets it: parented under an identity inverse, its basis the surface frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cut reports Recess as a cutters part with its sockets in the world, and what cuts the cage, without evaluating it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cut places the slot cutter Gills on the cage where the ray meets it: parented under an identity inverse, its basis the surface frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cut reports Gills as a cutters part with its sockets in the world, and what cuts the cage, without evaluating it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cut places the slab cutter Break on the cage where the ray meets it: parented under an identity inverse, its basis the surface frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cut reports Break as a cutters part with its sockets in the world, and what cuts the cage, without evaluating it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "four cuts give the cage one Boolean modifier after its own, over one collection of the four cutters in the order they came",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the evaluated cage stays a closed wall and loses volume with each cut",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "report lists the cutters as kit parts and not the cage",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a second cut on the through bay's ray lands where the first did, on the surface as it was before any cut, though the ray now passes through the bay",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a mechanical vent attaches to the round recess's floor: its back on the hit point taken depth down the normal, facing in, and the connection holds",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a vent larger than the recess's floor",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a flange on a floor",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a second part on the floor",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a part on a slab, which has no floor",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: detach of a cutter, which is placed and not attached",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectTransform on the cutter moves the cut and the vent on its floor together: the vent still holds, and the cage is cut elsewhere",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params depth=0.04 on the cutter deepens the cut and seats the vent on the new floor, 0.02 further down the normal",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "boolean on the cage, which is not a kit part, adds a second modifier after the difference and reports the object, what cuts it and the evaluated mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut-refusals: a cutter already in the target's union collection",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a cut's own cutter given to boolean again",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a part cut by union, then intersect, then difference carries the three modifiers as difference, union, intersect, above its Bevel, and lists its cutters so",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "apply removes the three collections its modifiers held and leaves every cutter in the scene",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: apply on the cage, which is not a kit part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a ray that misses",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a ray of no direction",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a cutter name an object has",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a param the cutter part does not have",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a slot wider across than along",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a target that is not a mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: an up along the hit normal",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a scaled target",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: boolean on a scaled target",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a cut on a plain cube with up +y and roll 90: the cutter's y points along -x, its floor 0.02 under the top face",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "closures-ends-first: set_params on a part whose own closure holds lists it before another part's closure that is open, though that one sorts first by holds and by name",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a part deleted with the Delete operator that a closure points to is still in the file",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut-orphan: attach onto a deleted part's name",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: attach of a deleted part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params on a deleted part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: report of a deleted part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut on a deleted part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: boolean on a deleted part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: boolean with a deleted part as the cutter",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: close onto a deleted part",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "readings": {
+  "floored": 1.8e-07,
+  "framed": 5.1e-07,
+  "recast": 0.0
+ },
+ "cage": {
+  "uncut": {
+   "faces": 1344,
+   "volume": 0.387534911,
+   "nonManifoldEdges": 0
+  },
+  "Bay": {
+   "faces": 1340,
+   "volume": 0.382961784,
+   "nonManifoldEdges": 0
+  },
+  "Recess": {
+   "faces": 1373,
+   "volume": 0.382415225,
+   "nonManifoldEdges": 0
+  },
+  "Gills": {
+   "faces": 1591,
+   "volume": 0.381816176,
+   "nonManifoldEdges": 0
+  },
+  "Break": {
+   "faces": 1596,
+   "volume": 0.381252326,
+   "nonManifoldEdges": 0
+  },
+  "deeper": {
+   "faces": 1597,
+   "volume": 0.380943949,
+   "nonManifoldEdges": 0
+  }
+ },
+ "ok": true
+}

@@ -222,7 +222,7 @@ class CheckKitTests(unittest.TestCase):
         for name in ("../x", "mechanical.v0", "Mechanical", "", "a/b", "x" * 33, 3):
             with self.assertRaisesRegex(core.KitError, "must be 1 to 32 of"):
                 core.load_kit(name)
-        with self.assertRaisesRegex(core.KitError, "no kit named 'absent'; kits: mechanical"):
+        with self.assertRaisesRegex(core.KitError, "no kit named 'absent'; kits: cutters, mechanical"):
             core.load_kit("absent")
         with self.assertRaisesRegex(core.KitError, "has no part 'wing'; its parts: nozzle, tank"):
             core.part(core.load_kit("mechanical"), "wing")
@@ -553,6 +553,150 @@ class MechanicalKitTests(unittest.TestCase):
 
 
 @unittest.skipIf(np is None, "numpy is not installed")
+class CuttersKitTests(unittest.TestCase):
+    """The cutters kit: what brokkr_kitbash.cut places. A cutter spans z from -depth to +lift; its floor socket is the
+    bottom of the recess seen from outside, so its z is +z where the cutter's own bottom face looks along -z."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.kit = core.load_kit("cutters")
+
+    def draws(self, name):
+        part = self.kit["parts"][name]
+        rng = random.Random(f"cutters.{name}")
+        draws = [{p["name"]: p[key] for p in part["params"]} for key in ("default", "min", "max")]
+        for _ in range(16):
+            draws.append({p["name"]: rng.randint(p["min"], p["max"]) if p["type"] == "integer" else rng.uniform(p["min"], p["max"]) for p in part["params"]})
+        return part, draws
+
+    def test_the_kit_is_four_cutters_and_three_floors(self):
+        self.assertEqual({name: [(s["name"], s["type"]) for s in part["sockets"]] for name, part in self.kit["parts"].items()},
+                         {"box": [("floor", "mount")], "cyl": [("floor", "mount")], "slot": [("floor", "mount")], "slab": []})
+        self.assertEqual(self.kit["socketTypes"]["mount"], core.load_kit("mechanical")["socketTypes"]["mount"])
+        self.assertTrue(all(part["bevel"] is None for part in self.kit["parts"].values()))
+
+    def test_every_cutter_holds_everywhere(self):
+        """cutters-kit. Mutant S3 (the floor socket at z=+depth): the floor is not on the cutter's bottom."""
+        built = refused = 0
+        for name in self.kit["parts"]:
+            part, draws = self.draws(name)
+            for given in draws:
+                if name == "slot" and given["width"] <= given["height"]:
+                    with self.assertRaisesRegex(core.KitError, r"part 'slot' shape 0 \(repeat\) of \(box\): every size must be above 0"):
+                        core.build(part, given)
+                    refused += 1
+                    continue
+                b = core.build(part, given)
+                built += 1
+                self.assertTrue(closed_and_oriented(b), f"{name} {given}")
+                self.assertGreater(signed_volume(b), 0.0)
+                depth, lift = b.params["depth"], b.params["lift"]
+                self.assertAlmostEqual(float(b.V[:, 2].min()), -depth, places=12)
+                self.assertAlmostEqual(float(b.V[:, 2].max()), lift, places=12)
+                for socket in b.sockets:
+                    self.assertEqual(socket["matrix"][:, 3].tolist(), [0.0, 0.0, -depth, 1.0])
+                    self.assertEqual(socket["matrix"][:3, :3].tolist(), np.eye(3).tolist())
+                    self.assertGreater(socket["size"], 0.0)
+        self.assertGreater(built, 60)
+        self.assertGreater(refused, 0)
+
+    def test_the_floor_is_the_bottom_of_every_copy(self):
+        """Every copy's bottom face lies in the floor socket's plane looking the other way, the row is centred on the
+        frame, and the socket's origin is on a copy's bottom whenever the count is odd."""
+        for name, size in (("box", {"width": 0.1, "height": 0.06}), ("cyl", {"r": 0.03}), ("slot", {"width": 0.1, "height": 0.06})):
+            part = self.kit["parts"][name]
+            for count in (1, 2, 3, 4, 7, 64):
+                b = core.build(part, {**size, "count": count, "pitch": 0.09, "depth": 0.03})
+                floor = dict(b.sockets[0], matrix=b.sockets[0]["matrix"] @ core.FLIP)  # the bottom face looks along -z
+                self.assertEqual(b.shell_count, count * (3 if name == "slot" else 1))
+                bottoms = [b.V[face] for face in faces_of(b) if np.abs(b.V[face][:, 2] + 0.03).max() < 1e-12]
+                self.assertEqual(len(bottoms), b.shell_count)
+                self.assertAlmostEqual(float(b.V[:, 1].max() + b.V[:, 1].min()), 0.0, places=12)
+                self.assertAlmostEqual(float(b.V[:, 1].max() - b.V[:, 1].min()), (count - 1) * 0.09 + 0.06, places=12)
+                seat = socket_seat(b, floor)
+                self.assertTrue(seat < 1e-12 if count % 2 else abs(seat - 0.015) < 1e-12, f"{name} x{count}: {seat}")  # even: 0.015 from each middle copy
+
+    def test_a_slot_is_a_stadium_of_its_width(self):
+        """Mutant S9 (the end tubes at x = +-width/2): the slot is width + height long and the rounds stand off the box."""
+        b = core.build(self.kit["parts"]["slot"], {"width": 0.3, "height": 0.05, "depth": 0.02, "lift": 0.05})
+        self.assertAlmostEqual(float(b.V[:, 0].max()), 0.15, places=12)
+        self.assertAlmostEqual(float(b.V[:, 0].min()), -0.15, places=12)
+        self.assertAlmostEqual(float(np.abs(b.V[:, 1]).max()), 0.025, places=12)
+        corners = {(round(float(x), 9), round(float(y), 9)) for x, y in b.V[:8, :2]}  # shape 0, the box
+        self.assertEqual(corners, {(-0.125, -0.025), (0.125, -0.025), (0.125, 0.025), (-0.125, 0.025)})
+        rounds = {(round(float(x), 9), round(float(y), 9)) for x, y in b.V[8:, :2]}
+        self.assertTrue(corners <= rounds)  # each round's quarter points are the box's corners: one outline
+        gon = 0.5 * 32 * 0.025 ** 2 * math.sin(2 * math.pi / 32)
+        self.assertAlmostEqual(signed_volume(b), (0.25 * 0.05 + 2 * gon) * 0.07, places=12)  # shells counted where they overlap: the stadium and one more 32-gon
+
+    def test_a_slab_has_no_socket_and_stands_on_the_normal(self):
+        b = core.build(self.kit["parts"]["slab"], {"depth": 0.1})
+        self.assertEqual((b.sockets, len(b.counts)), ([], 6))
+        self.assertEqual([round(float(b.V[:, k].max() - b.V[:, k].min()), 12) for k in range(3)], [0.02, 2.0, 0.15])
+        with self.assertRaisesRegex(core.KitError, "part 'slab' has no param 'count'"):
+            core.build(self.kit["parts"]["slab"], {"count": 2})
+
+    def test_a_floor_takes_a_part_of_the_mechanical_kit(self):
+        """cross-kit-types: a mechanical vent's back on a cutter's floor, and what does not fit."""
+        mechanical = core.load_kit("mechanical")
+        names = ("cutters", "mechanical")
+        recess = core.build(self.kit["parts"]["box"], {"width": 0.3, "height": 0.25})
+        vent = core.build(mechanical["parts"]["vent"], {"width": 0.2, "height": 0.15})
+        floor, back = core.joint(self.kit["parts"]["box"], recess, "floor", mechanical["parts"]["vent"], vent, "back")
+        self.assertIsNone(core.mate_refusal(self.kit["socketTypes"], floor, back, mechanical["socketTypes"], names))
+        seated = core.mate(floor, back) @ back["matrix"]
+        self.assertLess(float(np.abs(seated[:3, 3] - [0.0, 0.0, -0.02]).max()), 1e-12)
+        self.assertLess(float(np.abs(seated[:3, 2] + [0.0, 0.0, 1.0]).max()), 1e-12)  # the vent's back faces the floor: the vent breathes out of the recess
+        big = core.build(mechanical["parts"]["vent"], {"width": 0.8, "height": 0.6})
+        self.assertIn("it is larger", core.mate_refusal(self.kit["socketTypes"], floor, big.sockets[0], mechanical["socketTypes"], names))
+        nozzle = core.build(mechanical["parts"]["nozzle"])
+        self.assertIn("are of different types", core.mate_refusal(self.kit["socketTypes"], floor, nozzle.sockets[0], mechanical["socketTypes"], names))
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class SurfaceFrameTests(unittest.TestCase):
+    """surface-frame: the frame brokkr_kitbash.cut gives a cutter. Bounds: a shipped reading is float rounding (worst
+    4.4e-16 over the draws) and the least mutant's is 0.31 (S4, the roll dropped, at roll 18); 1e-9 separates them by
+    2e6 and 3e8 (lodur:ruling:deterministic-bound-margin, geometric mean 1.2e-8)."""
+    EXACT = 1.2e-8
+
+    def test_z_is_the_normal_y_is_up_s_projection_and_the_frame_is_right_handed(self):
+        rng = random.Random("surface-frame")
+        for _ in range(64):
+            point, normal, up = ([rng.uniform(-3, 3) for _ in range(3)] for _ in range(3))
+            frame = core.surface_frame(point, normal, up)
+            turn, n = frame[:3, :3], np.array(normal) / np.linalg.norm(normal)
+            self.assertLess(np.abs(turn.T @ turn - np.eye(3)).max(), self.EXACT)
+            self.assertLess(abs(np.linalg.det(turn) - 1.0), self.EXACT)
+            self.assertLess(np.abs(frame[:3, 2] - n).max(), self.EXACT)
+            self.assertLess(np.abs(frame[:3, 3] - point).max(), self.EXACT)
+            self.assertGreater(float(frame[:3, 1] @ up), 0.0)
+            self.assertLess(abs(float(np.cross(n, up) @ frame[:3, 1])), self.EXACT * 10)  # y lies in the plane of up and the normal
+            self.assertEqual(frame[3].tolist(), [0.0, 0.0, 0.0, 1.0])
+        self.assertLess(np.abs(core.surface_frame((1, 2, 3), (0, 0, 5), (0, 2, 9)) - [[1, 0, 0, 1], [0, 1, 0, 2], [0, 0, 1, 3], [0, 0, 0, 1]]).max(), self.EXACT)
+
+    def test_roll_turns_the_frame_about_the_normal_right_handed(self):
+        """Mutant S4 (surface_frame without the roll)."""
+        rng = random.Random("surface-roll")
+        for roll in (18.0, 90.0, -37.0, 180.0, 360.0):
+            point, normal, up = ([rng.uniform(-3, 3) for _ in range(3)] for _ in range(3))
+            flat, turned = core.surface_frame(point, normal, up), core.surface_frame(point, normal, up, roll)
+            read = math.degrees(math.atan2(np.cross(flat[:3, 1], turned[:3, 1]) @ flat[:3, 2], flat[:3, 1] @ turned[:3, 1]))
+            self.assertLess(abs((read - roll + 180.0) % 360.0 - 180.0), 1e-6)
+            self.assertLess(np.abs(turned[:, 2:] - flat[:, 2:]).max(), self.EXACT)
+        quarter = core.surface_frame((0, 0, 0), (0, 0, 1), (0, 1, 0), 90.0)
+        self.assertLess(np.abs(quarter[:3, 1] - [-1.0, 0.0, 0.0]).max(), self.EXACT)  # as mate's roll: y turns toward -x
+
+    def test_a_zero_normal_and_an_up_along_the_normal_are_refused(self):
+        with self.assertRaisesRegex(core.KitError, r"normal \(0, 0, 0\) has no direction"):
+            core.surface_frame((0, 0, 0), (0, 0, 0), (0, 0, 1))
+        for up in ((0, 0, 1), (0, 0, -4), (0, 0, 0), (1e-7, 0, 1)):
+            with self.assertRaisesRegex(core.KitError, r"up \[.*\] runs along the surface normal \[0\.0, 0\.0, 1\.0\]"):
+                core.surface_frame((0, 0, 0), (0, 0, 2), up)
+        core.surface_frame((0, 0, 0), (0, 0, 2), (1e-5, 0, 1))
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
 class MateTests(unittest.TestCase):
     """core.mate, residual, mate_refusal and joint. The four bounds sit at the geometric mean of the shipped worst
     reading and the least claimed mutant's (lodur:ruling:deterministic-bound-margin); a shipped reading of exactly
@@ -792,7 +936,7 @@ class MateTests(unittest.TestCase):
 
 
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
-        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.close", "brokkr_kitbash.boolean", "brokkr_kitbash.apply"]
+        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.close", "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.apply"]
 
 
 class HostFileTests(unittest.TestCase):
@@ -843,6 +987,14 @@ class HostFileTests(unittest.TestCase):
                     {k: v for k, v in close.items() if k != "other_socket"}):
             with self.assertRaises(at.IntentInvalid, msg=str(bad)):
                 at.validate(bad, host)
+        cut = {**envelope, "action": "brokkr_kitbash.cut", "object_name": "Cage", "cutter_name": "Bay", "part": "box",
+               "origin_x": 3, "origin_y": 0, "origin_z": 0.5, "direction_x": -1, "direction_y": 0, "direction_z": 0}
+        admitted = at.validate(cut, host)
+        self.assertEqual([admitted[k] for k in ("up_x", "up_y", "up_z", "roll", "params")], [0, 0, 1, 0, ""])
+        for bad in ({**cut, "part": "sphere"}, {**cut, "roll": 361}, {**cut, "origin_x": 1e4}, {k: v for k, v in cut.items() if k != "direction_z"},
+                    {**cut, "up_z": -1001}, {**cut, "cutter_name": ""}, {**cut, "operation": "UNION"}, {**cut, "params": "a=1;" * 1000 + "b"}):
+            with self.assertRaises(at.IntentInvalid, msg=str(bad)):
+                at.validate(bad, host)
         for row in self.document["actions"][4:]:
             self.assertTrue(all(field["type"] in ("string", "number") for field in row["fields"]), row["name"])
 
@@ -863,7 +1015,7 @@ class OwnershipTests(unittest.TestCase):
         return {p.name: p.read_text(encoding="utf-8") for p in sorted((SURFACE / "brokkr_kitbash").rglob("*")) if p.suffix in (".py", ".json")}
 
     def test_no_pattern_matches(self):
-        self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "mechanical.v0.json"])
+        self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "cutters.v0.json", "mechanical.v0.json"])
         for pattern in self.PACKAGE:
             for name, text in self.sources().items():
                 self.assertIsNone(re.search(pattern, text), f"{pattern} in {name}")
@@ -873,14 +1025,19 @@ class OwnershipTests(unittest.TestCase):
         for path in schemas:
             self.assertIsNone(re.search(self.SCHEMAS, path.read_text(encoding="utf-8", errors="replace")), path.name)
 
-    def test_only_boolean_and_apply_evaluate_a_modifier_stack(self):
-        """An Exact Boolean costs about a second a part: report, attach, detach and set_params read stored state only."""
+    def test_only_cut_boolean_and_apply_evaluate_a_modifier_stack(self):
+        """An Exact Boolean costs from tenths of a second to seconds: report, attach, detach and set_params read stored
+        state only, and cut evaluates its target with the Booleans off."""
         source = self.sources()["__init__.py"]
         self.assertEqual(source.count("evaluated_get("), 1)
         self.assertIn("evaluated_get(", source.split("def evaluated_of(")[1].split("\n\n\n")[0])
         callers = [body.split("(")[0] for body in source.split("class BROKKR_KITBASH_OT_")[1:] if "evaluated_of(" in body]
-        self.assertEqual(callers, ["boolean", "apply"])
-        self.assertEqual(source.count("evaluated_of("), 3)
+        self.assertEqual(callers, ["boolean", "cut", "apply"])
+        self.assertEqual(source.count("evaluated_of("), 4)
+        cut = source.split("class BROKKR_KITBASH_OT_cut")[1].split("class BROKKR_KITBASH_OT_")[0]
+        self.assertLess(cut.index("modifier.show_viewport = False"), cut.index("evaluated_of("))
+        self.assertLess(cut.index("evaluated_of("), cut.index("modifier.show_viewport = True"))
+        self.assertNotIn("view_layer.update", cut)  # an update after the cutter joins would evaluate the Boolean
         self.assertEqual(source.count("to_mesh("), 1)
 
     def test_only_attach_writes_the_roll(self):

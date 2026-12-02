@@ -1,7 +1,8 @@
 """The kit format: what a kit document may say, and the geometry and socket frames a part and its params produce.
 
 numpy and the standard library only, no Blender: tests/test_kitbash.py runs this file as it is. A kit is data
-(kits/<name>.v0.json beside this file). A part is a list of shapes (tube, box, lathe, and a repeat of one of
+(kits/<name>.v0.json beside this file: mechanical, the machine parts, and cutters, the parts brokkr_kitbash.cut
+places to cut a mesh, each with its recess floor as a socket). A part is a list of shapes (tube, box, lathe, and a repeat of one of
 them, a step apart or turned about an axis) whose numbers may be expressions over the part's params, and a list of
 sockets, each a frame on one of the part's flat faces. A lathe profile point may be marked sharp: its ring of edges
 is then a crease (Built.sharp). An expression is parsed with ast.parse and walked against a
@@ -12,7 +13,8 @@ whitelist; nothing in a kit is ever run as Python.
 
 Two sockets mate through mate (the child's matrix under its parent), mate_refusal (what may mate) and residual
 (how far a placed child stands from its mate). Socket types are a vocabulary kits share: parts of two kits mate when
-both kits declare the socket's type with the same match rule. closure_residual is how far two sockets stand from meeting as a pin,
+both kits declare the socket's type with the same match rule. surface_frame is the frame a cutter takes where a ray
+met a surface. closure_residual is how far two sockets stand from meeting as a pin,
 whatever the roll: what closes a loop the tree of connections cannot state.
 
 Every refusal is a KitError whose message names the kit, part and field.
@@ -607,6 +609,22 @@ def _roll(degrees: float) -> np.ndarray:
     turn = np.eye(4)
     turn[:3, :3] = _rotation((0.0, 0.0, degrees))
     return turn
+
+
+def surface_frame(point, normal, up, roll_degrees: float = 0.0) -> np.ndarray:
+    """The 4x4 frame at a point of a surface: z the unit normal, y the unit projection of `up` off z, x = y cross z,
+    then turned roll_degrees about z (right-handed, as mate's roll). Refuses a zero normal and an up along it."""
+    point, z, up = (np.asarray(v, dtype=np.float64) for v in (point, normal, up))
+    if not np.isfinite(z).all() or not np.linalg.norm(z) > 0:
+        raise KitError(f"normal {normal} has no direction")
+    z = z / np.linalg.norm(z)
+    y = up - z * (up @ z)
+    if not np.isfinite(y).all() or not np.linalg.norm(y) > 1e-6 * np.linalg.norm(up):
+        raise KitError(f"up {up.tolist()} runs along the surface normal {np.round(z, 6).tolist()} (or is zero): give an up that crosses it")
+    y = y / np.linalg.norm(y)
+    frame = np.eye(4)
+    frame[:3, 0], frame[:3, 1], frame[:3, 2], frame[:3, 3] = np.cross(y, z), y, z, point
+    return frame @ _roll(roll_degrees)
 
 
 def mate(parent_socket: dict, child_socket: dict, roll_degrees: float = 0.0) -> np.ndarray:

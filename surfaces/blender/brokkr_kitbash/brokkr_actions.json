@@ -109,7 +109,7 @@
     },
     {
       "name": "brokkr_kitbash.attach",
-      "doc": "Seat a socket of a kit part on a socket of another part of its kit and parent it there: origins together, normals opposed. Refuses sockets of different types or sizes that do not match, an occupied socket, a child that has a parent, and a loop. Reports the child with its connection.",
+      "doc": "Seat a socket of a kit part on a socket of a part of any kit whose socket types agree and parent it there: origins together, normals opposed. Refuses sockets of different types or sizes that do not match, an occupied socket, a child that has a parent, and a loop. Reports the child with its connection.",
       "changesScene": true,
       "editModeSafe": false,
       "result": "brokkr_mesh_polish_result",
@@ -176,7 +176,7 @@
     },
     {
       "name": "brokkr_kitbash.close",
-      "doc": "Close a loop: state that a socket of a kit part meets a socket of another part of its kit, where attach cannot (the part already has its parent). Accepted only when the two sockets already meet, origins together and normals opposed, any roll; it moves nothing. Attach the parts with the rolls that make them meet first; brokkr_kitbash.report shows the closure and whether it holds.",
+      "doc": "Close a loop: state that a socket of a kit part meets a socket of a part of any kit whose socket types agree, where attach cannot (the part already has its parent). Accepted only when the two sockets already meet, origins together and normals opposed, any roll; it moves nothing. Attach the parts with the rolls that make them meet first; brokkr_kitbash.report shows the closure and whether it holds.",
       "changesScene": true,
       "editModeSafe": false,
       "result": "brokkr_mesh_polish_result",
@@ -219,7 +219,7 @@
     },
     {
       "name": "brokkr_kitbash.boolean",
-      "doc": "Cut a kit part with another mesh object through a live Boolean modifier (Exact, self-intersection on) above its Bevel. Evaluates the part once, about a second: reports the result's faces, volume and non-manifold edges. The cutter is not changed; hide it with setObjectVisibility.",
+      "doc": "Cut a mesh, a kit part or any other, with another mesh object: the cutter joins the collection of the target's one live Boolean modifier for the operation (Exact, self-intersection on; difference, then union, then intersect, above its Bevel). Evaluates the target once, from a few tenths of a second to a few seconds: reports the result's faces, volume and non-manifold edges. The cutter is not changed; hide it with setObjectVisibility.",
       "changesScene": true,
       "editModeSafe": false,
       "result": "brokkr_mesh_polish_result",
@@ -230,7 +230,7 @@
           "required": true,
           "minLength": 1,
           "maxLength": 63,
-          "doc": "the kit part that is cut"
+          "doc": "the mesh that is cut: a kit part or any mesh"
         },
         {
           "name": "cutter",
@@ -249,6 +249,124 @@
             "INTERSECT"
           ],
           "default": "DIFFERENCE"
+        }
+      ]
+    },
+    {
+      "name": "brokkr_kitbash.cut",
+      "doc": "Cut a mesh, a kit part or any other, where a ray meets it: places a part of the cutters kit (box, cyl, slot or slab; brokkr_kitbash.describe with kit cutters) on the surface there, parented to the target, and adds it to the target's difference Boolean. The ray is cast at the target without its cuts. The cutter's floor socket (type mount, at the bottom of the recess, facing out) takes a part by brokkr_kitbash.attach; move the cut with setObjectTransform on the cutter, resize it with set_params, hide the cutter with setObjectVisibility. Does not evaluate the Boolean itself (boolean does, and reports it). Reports the cutter with its sockets, and booleans.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "the mesh that is cut: a kit part or any mesh, not scaled"
+        },
+        {
+          "name": "cutter_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "the new cutter object's name; refused when an object has it"
+        },
+        {
+          "name": "part",
+          "type": "string",
+          "required": true,
+          "enum": [
+            "box",
+            "cyl",
+            "slot",
+            "slab"
+          ],
+          "doc": "a part of the cutters kit"
+        },
+        {
+          "name": "params",
+          "type": "string",
+          "maxLength": 4000,
+          "default": "",
+          "doc": "name=value; name=value ... depth below the surface, lift above it, and the part's own; the rest take its defaults"
+        },
+        {
+          "name": "origin_x",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "required": true,
+          "doc": "the ray's origin, in the target's own frame"
+        },
+        {
+          "name": "origin_y",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "required": true
+        },
+        {
+          "name": "origin_z",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "required": true
+        },
+        {
+          "name": "direction_x",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "required": true,
+          "doc": "the ray's direction, in the target's own frame; any length but zero"
+        },
+        {
+          "name": "direction_y",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "required": true
+        },
+        {
+          "name": "direction_z",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "required": true
+        },
+        {
+          "name": "up_x",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "default": 0,
+          "doc": "which way the cutter's y points, in the target's own frame; refused along the surface normal"
+        },
+        {
+          "name": "up_y",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "default": 0
+        },
+        {
+          "name": "up_z",
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "default": 1
+        },
+        {
+          "name": "roll",
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360,
+          "default": 0,
+          "doc": "degrees about the surface normal, right-handed"
         }
       ]
     },
