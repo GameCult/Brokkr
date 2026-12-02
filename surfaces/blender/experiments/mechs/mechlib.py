@@ -665,16 +665,25 @@ def shell(name, rings, host, closed=True, thickness=0.05, levels=2, mat="plate_w
     return obj
 
 
-def shell_action(name, sheet, host, mat, thickness=0.05, offset=-1.0, levels=3, bevel=0.0):
-    """A faceted, hollow plate by brokkr_kitbash.shell: `sheet` is its document ({rings, closed, mirror, creases, rim,
-    flip}) in the host's frame. The shell is parented to the host under identity matrices and given `mat`. Cut it
-    with cuts_action, frame it with ribs_action. The action owns the cage: nothing here builds geometry."""
+def shell_action(name, sheet, build, mat, thickness=0.05, offset=-1.0, levels=3, bevel=0.0):
+    """A faceted, hollow plate by brokkr_kitbash.shell on a Build's host: `sheet` is its document ({rings, closed,
+    mirror, creases, rim, flip}) in the component's frame. The shell is parented to build.host and stands at
+    build.to_host, as Build.done puts a Geo. A to_host that scales or mirrors is refused: the kitbash actions cut and
+    rib only an unscaled object. Cut it with cuts_action, frame it with ribs_action. The action owns the cage:
+    nothing here builds geometry."""
+    to_host = Matrix.Identity(4) if build.to_host is None else Matrix(build.to_host)
+    turn = to_host.to_3x3()
+    if max(abs(v) for row in (turn @ turn.transposed() - Matrix.Identity(3)) for v in row) > 1e-6 or turn.determinant() < 0:
+        raise SystemExit(f"shell {name}: the build's to_host scales or mirrors (determinant {turn.determinant():.4g}); brokkr_kitbash cuts and ribs only an "
+                         "unscaled shell. Write the sheet at its size and on its side, and give the Build a to_host that only turns and moves.")
     result = bpy.ops.brokkr_kitbash.shell(object_name=name, sheet=json.dumps(sheet), thickness=thickness, offset=offset, levels=levels, bevel=bevel)
     if "FINISHED" not in result:
         raise SystemExit(f"shell {name}: {result}")
     obj = bpy.data.objects[name]
-    if host is not None:
-        obj.parent = host
+    if build.host is not None:
+        obj.parent = build.host
+    obj.matrix_parent_inverse = Matrix.Identity(4)
+    obj.matrix_local = to_host
     assign(obj, mat)
     update()
     return obj
