@@ -1,0 +1,266 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "the pod is cut by a port, a panel break and a recess",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "ribs makes one mesh object under the cage: a child under identity matrices, no modifier, no material, and kit_ribs the request",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "ribs reports the frame: one rib a plane, the plate's thickness read from the Solidify, the port's plane open along it, closed shells",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "ribs-fit-the-plate: at every point of a rib's outer edge the nearer vertex stands the standoff behind the plate's inner face, along the plate's normal; every vertex in its plane, on the side the normals face away from",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "standoff-oblique-sections: on cones whose wall leans 0, 30, 45 and 60 degrees out of the rib's plane the rib comes the standoff from the plate's inner face and no nearer, and is the ring between the section's offsets",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "where walls that lean 45 and 20 degrees meet, the rib stands the standoff off each wall right into the corner: its edges are each wall's own, met in a mitre (mutant V1 runs one wall's edge into the other's standoff)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "negative-solidify-thickness: a wall of -0.06 grows outward, and the rib stands the standoff inside the designed surface, the plate's inner face",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "ribs-fold-at-crease: behind a crease of 49.4 degrees either side of a facet of 0.062 a rib of standoff 0.03 and depth 0.08 is made, clipped: one closed shell the area of the true offset, no vertex nearer the section than the rib starts or further than it reaches",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a post behind the crease's facet that would end outside a shallow rib, short of where the rib's edges meet, is left out: ten of the thirteen stations (mutant P1 posts eleven)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the creased rib takes holes along its clipped centre line, cut clean, and posts",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "inside a right angle no post stands nearer the corner than the rib's outer edge is set back, 0.09: twelve of the sixteen stations (mutant P1 posts all sixteen, four through the other wall)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a plane tilted 64 degrees through a prism of 24 flat sides: every facet leans differently out of the plane, and the rib stands the standoff off each (the finding: 0.007 short)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "spheres of radius 1 and 0.6 cut 60 degrees off the middle, standoffs 0.04 and 0.01: a wall curved both ways, leaning 60 degrees, and the rib and its posts stand the standoff off it (the finding: 0.020 short, and at radius 0.6 and standoff 0.01 through the inner face)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: at radius 0.6 a standoff of 0.04 has no rib in that plane: 0.1 inside the wall the sphere is 0.5, and the plane passes 0.52 from its middle",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a standoff greater than the plate's inner radius: the offset surface has passed through itself everywhere",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "solidify-default-unbounded: a box whose Solidify is not even is 0.0424 thick, not its 0.06, and the rib stands the standoff off the inner face it has (read as 0.06: 0.0176 over)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a cage subdivided after its Solidify is taken as that thick behind every face: a rib, clear of the plate",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a recess 0.8 of the plate deep is plate: the rib runs on under it (the ray looks 1.25 of the plate deep; mutant N5 looks 0.5)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a port in a narrow cage is open though the far wall stands 3.5 plates behind it: the rib stops either side (mutant N13 looks 5 plates deep and finds the far wall)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "ribs-stop-at-ports: no rib, post or hole stands within the clearance of the port; behind the panel break the rib is one piece; under the recess it runs on",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "with no bridge the panel break splits both ribs",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "ribs-from-normals: a dish whose normals face its hollow side gets its rib on the other, the round side, though its section's middle lies in the hollow; a cage with no Solidify has a plate of no thickness",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a cage with a flipped region, naming the plane",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "longerons-through-ribs: a cage every plane cuts into two chains gets a longeron through each leg's ribs: every station on its half-plane, at its plane's height, on the rib's mid-depth line",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a longeron whose half-plane meets no rib",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a longeron whose half-plane meets two ribs",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a longeron with one plane",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a longeron whose wall leaves no section",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a longeron through the pod's port",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the pod takes ribs, holes, posts and four longerons clear of its port in one call",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "posts-under-the-plate: a post starts inside the plate, half its thickness under the outer face where it stands square and deeper where it leans, and no vertex of a frame stands outside the outer face: a flat deck, a crease, a right angle, the pod, a cone leaning 60 degrees, the same cone with a wall of 0.02 (and the spheres above)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "holes-manifold: five ribs that cross each get their eleven holes, cut a plane at a time: closed shells, and the volume gone is the holes' own",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: holes that overlap",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a name an object has",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a plane that misses the cage",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: 65 planes",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: no plane",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: planes that are not JSON",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a plane with no normal",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a plane whose normal has no length",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: 17 longerons",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: ribs deeper than the pod is wide",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "planes-string-cap-below-64: 64 planes written at full precision, over 9000 characters, are taken",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a cage that is not a mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a section too long for its step",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a scaled cage",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a cage Blender does not evaluate",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a cage with two Solidifies",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "every refusal left the cages' modifiers shown",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "readings": {
+  "cleared": 0.031,
+  "creased": 2.3e-07,
+  "fit": 7.5e-05,
+  "holed": 5.5e-08,
+  "planar": 1.4e-07,
+  "ring": 2.1e-06,
+  "round": 9.7e-08,
+  "stationed": 5.2e-07,
+  "stood": 6.4e-08,
+  "sunk": 0.0047,
+  "tilted": 2.1e-05,
+  "uneven": 8.3e-09
+ },
+ "ok": true
+}
