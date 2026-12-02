@@ -1,0 +1,146 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "host file admitted",
+   "ok": true,
+   "detail": [
+    "brokkr_mesh_polish.audit",
+    "brokkr_mesh_polish.repair",
+    "brokkr_mesh_polish.orient",
+    "brokkr_mesh_polish.delight",
+    "brokkr_mesh_polish.scrub_markings",
+    "brokkr_mesh_polish.cut_parts",
+    "brokkr_mesh_polish.pick",
+    "brokkr_reference.solve_camera"
+   ]
+  },
+  {
+   "name": "fixture: the scene covers part of the frame and touches no edge",
+   "ok": true,
+   "detail": 0.1361375
+  },
+  {
+   "name": "camera_of(the truth camera) draws each corner where Blender does, within 0.01 px",
+   "ok": true,
+   "detail": 6.941722509168358e-05
+  },
+  {
+   "name": "compute only: accepted, the record in the receipt, no object made",
+   "ok": true,
+   "detail": [
+    "Operator brokkr_reference.solve_camera finished.",
+    "free"
+   ]
+  },
+  {
+   "name": "auto takes the free model on a view cropped off-axis",
+   "ok": true,
+   "detail": {
+    "upright": {
+     "rms": 1.380259942769221,
+     "left_out": 1.5572430492976839,
+     "lens": 48.08928208959338
+    },
+    "rolled": {
+     "rms": 0.6797349192884168,
+     "left_out": 0.8350092431422779,
+     "lens": 48.499059377417225
+    },
+    "free": {
+     "rms": 0.03555833513434369,
+     "left_out": 0.04252972975472319,
+     "lens": 50.02266319807241
+    }
+   }
+  },
+  {
+   "name": "solve_camera with camera_name: accepted, a camera object, the render size set to the box",
+   "ok": true,
+   "detail": "Operator brokkr_reference.solve_camera finished."
+  },
+  {
+   "name": "the record: lens within 1 mm of 50, place within 0.1 m, rms under 0.2 px, lens not at a bound",
+   "ok": true,
+   "detail": [
+    50.02266319807241,
+    0.004567543465755453,
+    0.03555833513434369
+   ]
+  },
+  {
+   "name": "the centre is solved: the truth's shifts within 0.005 of a frame width",
+   "ok": true,
+   "detail": [
+    0.079900361597538,
+    -0.051553647965192795
+   ]
+  },
+  {
+   "name": "Blender's projection through the stood camera draws each corner within 0.5 px of its mark",
+   "ok": true,
+   "detail": 0.03400179965902824
+  },
+  {
+   "name": "the re-render's silhouette matches the first: 1 - IoU under 0.0105",
+   "ok": true,
+   "detail": 0.00016831152933971527
+  },
+  {
+   "name": "a second run updates the same camera: one object, the lens held at 85, the frame 400 by 300",
+   "ok": true,
+   "detail": [
+    "Operator brokkr_reference.solve_camera finished.",
+    85.0
+   ]
+  },
+  {
+   "name": "five points: failed, naming the count",
+   "ok": true,
+   "detail": "Error: 5 points are named in both world and pixels; six are needed"
+  },
+  {
+   "name": "camera_name of a mesh object: failed, nothing changed",
+   "ok": true,
+   "detail": "Error: 'Known' is an object that is not a camera."
+  },
+  {
+   "name": "a box of no width: failed, naming it",
+   "ok": true,
+   "detail": "Error: box [0.0, 0.0, 0.0, 600.0] has no width: it is u0, v0, u1, v1 with u1 past u0 and v1 past v0"
+  }
+ ],
+ "hostErrors": [],
+ "hostRows": [
+  "brokkr_mesh_polish.audit",
+  "brokkr_mesh_polish.repair",
+  "brokkr_mesh_polish.orient",
+  "brokkr_mesh_polish.delight",
+  "brokkr_mesh_polish.scrub_markings",
+  "brokkr_mesh_polish.cut_parts",
+  "brokkr_mesh_polish.pick",
+  "brokkr_reference.solve_camera"
+ ],
+ "record": {
+  "lens": 50.02266319807241,
+  "lens_band": [
+   50.02266319807241,
+   50.02266319807241
+  ],
+  "lens_at_bound": null,
+  "rms": 0.03555833513434369,
+  "median": 0.036713200453055594,
+  "left_out": 0.04252972975472319,
+  "model": "free",
+  "c": [
+   336.07971210679585,
+   258.7570824524072
+  ],
+  "azimuth": 137.66552423487752,
+  "elevation": 19.81349852084873,
+  "distance": 11.315569478894277,
+  "roll": -1.8445361216036547
+ },
+ "iouMiss": 0.00016831152933971527,
+ "ok": true
+}

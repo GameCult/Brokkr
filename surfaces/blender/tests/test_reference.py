@@ -1,0 +1,339 @@
+"""Reference camera tests. No Blender: brokkr_reference/core.py on seeded points drawn through known cameras, and
+the host action file against Brokkr's own checker.
+
+Run: python3 -m unittest discover -s surfaces/blender/tests -v     (needs numpy; skipped without it)
+The operator and a camera stood in a scene are exercised in a real Blender by tests/live/reference.py.
+
+Bounds follow lodur:ruling:deterministic-bound-margin: a reading here is the same on every run, so a bound a mutant
+claims sits at the geometric mean of the shipped reading and that mutant's, and says both. The other numbers are
+tolerances round a known truth that no mutant claims. The mutants, each run once on a scratch copy:
+  M1 plain squares for the pseudo-Huber loss            test_one_point_60_px_off_does_not_turn_the_camera
+  M2 auto chooses by in-sample rms                      test_auto_takes_the_model_that_predicts_left_out_points
+  M3 the lens walk restarts from the grid               test_the_band_is_walked_from_the_last_solve
+  M4 no bound on the focal length                       SolveTests.setUpClass (OverflowError), before test_long_lenses_stay_finite_and_inside_the_range
+  M5 shift_y's sign flipped in blender()                test_blender_params_draw_the_same_pixels
+  M6 the turned group is not turned                     test_a_turned_torso_is_recovered_as_twist
+  M7 square holds the yaw along y only                  test_square_solves_elevations_along_both_axes
+  M13 the walk stops after 20 steps each way            test_a_wide_band_is_walked_to_its_end
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import math
+import re
+import sys
+import types
+import unittest
+from pathlib import Path
+
+SURFACE = Path(__file__).resolve().parents[1]
+package = types.ModuleType("brokkr_bridge")
+package.__path__ = [str(SURFACE / "brokkr_bridge")]
+sys.modules.setdefault("brokkr_bridge", package)
+from brokkr_bridge import action_table as at  # noqa: E402
+
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover
+    np = None
+
+if np is not None:
+    spec = importlib.util.spec_from_file_location("brokkr_reference_core", SURFACE / "brokkr_reference" / "core.py")
+    core = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(core)
+
+BOX = [100.0, 50.0, 1100.0, 800.0]
+NAMES = [f"p{i}" for i in range(13)]
+
+
+def cloud():
+    """Thirteen points in a box 3 m wide, 5 m long and 2 m tall."""
+    return np.random.default_rng(3).uniform([-1.5, -2.5, 0.0], [1.5, 2.5, 2.0], (13, 3))
+
+
+def camera(points, azimuth, elevation, lens, centre=None):
+    """A camera `lens` mm long looking at the points' middle from far enough off that they fill most of the box."""
+    f = lens * (BOX[2] - BOX[0]) / 36.0
+    a, e = math.radians(azimuth), math.radians(elevation)
+    off = 1.3 * np.ptp(points, axis=0).max() * f / (BOX[2] - BOX[0])
+    C = points.mean(0) + off * np.array([-math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e)])
+    return {"C": C, "R": core._rotation(a + math.pi, -e, 0.0), "f": f, "c": centre or [(BOX[0] + BOX[2]) / 2, (BOX[1] + BOX[3]) / 2], "box": BOX}
+
+
+def marks(cam, points, noise=1.0, build=0.0, drawn=None):
+    """(world, pixels): the points as a build has them (`build` metres of error) and as the image draws them."""
+    r = np.random.default_rng(5)
+    P = core.project(cam, points if drawn is None else drawn) + r.normal(0, noise, (len(points), 2))
+    W = points + r.normal(0, build, points.shape) if build else points
+    return dict(zip(NAMES, W.tolist())), dict(zip(NAMES, P.tolist()))
+
+
+def place_error(solved, cam):
+    return float(np.linalg.norm(np.array(solved["C"]) - cam["C"]))
+
+
+@unittest.skipIf(np is None, "numpy")
+class SolveTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.points = cloud()
+        cls.oblique = camera(cls.points, 35, 20, 50)
+        cls.world, cls.pixels = marks(cls.oblique, cls.points)
+        cls.auto = core.solve(cls.world, cls.pixels, BOX)
+
+    def test_an_oblique_50_mm_view_is_recovered(self):
+        """recovers-oblique: 1 px of marking noise on 13 points. Read 50.22 mm, 0.031 m, 34.99 and 20.08 degrees, rms 1.17."""
+        s = self.auto
+        self.assertAlmostEqual(s["lens"], 50.0, delta=1.0)
+        self.assertLess(place_error(s, self.oblique), 0.1)
+        self.assertAlmostEqual(s["azimuth"], 35.0, delta=0.3)
+        self.assertAlmostEqual(s["elevation"], 20.0, delta=0.3)
+        self.assertTrue(0.8 < s["rms"] < 1.6, s["rms"])
+        self.assertEqual(s["lens_at_bound"], None)
+        self.assertEqual(sorted(s["residuals"]), sorted(NAMES))
+        self.assertEqual(json.loads(json.dumps(s)), s)
+
+    def test_one_point_60_px_off_does_not_turn_the_camera(self):
+        """M1. Azimuth off by 0.262 degrees shipped, 1.186 with plain squares: bound 0.557. Place off by 0.0411 m
+        shipped, 0.1401: bound 0.0759. Median miss 1.43 px shipped, 2.82: bound 2.01."""
+        pixels = dict(self.pixels, p4=[self.pixels["p4"][0] + 60, self.pixels["p4"][1]])
+        s = core.solve(self.world, pixels, BOX, model="upright")
+        self.assertLess(abs(s["azimuth"] - 35.0), 0.557)
+        self.assertLess(place_error(s, self.oblique), 0.0759)
+        self.assertLess(s["median"], 2.01)
+        self.assertEqual(s["worst"][0], "p4")
+
+    def test_auto_takes_the_model_that_predicts_left_out_points(self):
+        """M2: on a centred view the free model fits the marks closest (rms 1.10 against upright's 1.17) and predicts
+        a left-out one worst (1.95 against 1.49); on a view cropped off-centre it is the only one that predicts."""
+        self.assertEqual(self.auto["model"], "upright")
+        tried = self.auto["tried"]
+        self.assertLess(tried["free"]["rms"], tried["upright"]["rms"])
+        self.assertLess(tried["upright"]["left_out"], tried["free"]["left_out"])
+        cropped = camera(self.points, 35, 20, 50, centre=[640.0, 400.0])
+        s = core.solve(*marks(cropped, self.points), BOX)
+        self.assertEqual(s["model"], "free")
+        self.assertAlmostEqual(s["c"][0], 640.0, delta=5.0)
+
+    def test_the_band_is_an_equal_error_band(self):
+        """band-is-equal-error: a build 4 cm off. Every lens in the band refits within BAND of the best rms, and one
+        step past each end does not."""
+        world, pixels = marks(self.oblique, self.points, build=0.04)
+        s = core.solve(world, pixels, BOX, model="upright")
+        low, high = s["lens_band"]
+        self.assertLess(low, s["lens"] * 0.95)
+        self.assertGreater(high, s["lens"] * 1.05)
+        for lens in (low, math.sqrt(low * s["lens"]), math.sqrt(high * s["lens"]), high):
+            self.assertLessEqual(core.solve(world, pixels, BOX, model="upright", lens=lens)["rms"], core.BAND * s["rms"] + 1e-6, lens)
+        for lens in (low * math.exp(-core.STEP), high * math.exp(core.STEP)):
+            self.assertGreater(core.solve(world, pixels, BOX, model="upright", lens=lens)["rms"], core.BAND * s["rms"], lens)
+        held = core.solve(world, pixels, BOX, model="upright", lens=low)
+        self.assertEqual((held["lens"], held["lens_band"], held["lens_at_bound"]), (low, [low, low], None))
+
+    def test_the_band_is_walked_from_the_last_solve(self):
+        """M3: each step of the walk is one solve started at the one before; restarting from the grid costs 16 per
+        step. lm calls: 34 shipped (16 starts, 13 left-out solves, 3 lenses inside the band and one past each end),
+        109 restarted, separation 3.2: bound 61."""
+        world, pixels = marks(self.oblique, self.points, build=0.04)
+        calls, lm = [0], core.lm
+
+        def counted(*args, **kwargs):
+            calls[0] += 1
+            return lm(*args, **kwargs)
+        core.lm = counted
+        try:
+            s = core.solve(world, pixels, BOX, model="upright")
+        finally:
+            core.lm = lm
+        self.assertGreater(s["lens_band"][1] / s["lens_band"][0], math.exp(2.5 * core.STEP))  # a band of steps to walk
+        self.assertLess(calls[0], 61)
+
+    def test_a_wide_band_is_walked_to_its_end(self):
+        """M13: a 135 mm view of a build 8 cm off cannot tell 72 mm from the bound, 32 steps above its best lens
+        (159.3 mm). The band's long end is 4000 mm shipped and 1177 (the best times e^2) when the walk stops after
+        20 steps, separation 3.4: bound 2170."""
+        s = core.solve(*marks(camera(self.points, 35, 20, 135), self.points, build=0.08), BOX, model="upright")
+        self.assertGreater(s["lens_band"][1], 2170)
+        self.assertEqual((s["lens_band"][1], s["lens_at_bound"]), (core.LENS_MM[1], None))  # the band reaches the bound; the best lens does not
+
+    def test_long_lenses_stay_finite_and_inside_the_range(self):
+        """long-lens-bounded, M4: with no bound the 400 mm view on a build 4 cm off runs log f to OverflowError and
+        the orthographic one reads 20208 mm; so does one start of the oblique solve in setUpClass, which is where
+        the mutant run died (every test of this class with it)."""
+        for lens in (135, 400):
+            cam = camera(self.points, 35, 20, lens)
+            for build in (0.0, 0.04):
+                s = core.solve(*marks(cam, self.points, build=build), BOX, model="upright")
+                low, high = s["lens_band"]
+                self.assertTrue(core.LENS_MM[0] <= low <= s["lens"] <= high <= core.LENS_MM[1], (lens, build, s["lens"], s["lens_band"]))
+                self.assertTrue(low <= lens <= high or build == 0.0, (lens, build, s["lens_band"]))
+                self.assertTrue(all(math.isfinite(v) for v in s["C"]))
+                self.assertEqual(s["lens_at_bound"], "long" if s["lens"] == core.LENS_MM[1] else None)
+        far = camera(self.points, 35, 20, 1e5)  # orthographic to any marking
+        s = core.solve(*marks(far, self.points, noise=0.0), BOX, model="upright")
+        self.assertEqual((s["lens"], s["lens_at_bound"], s["lens_band"][1]), (core.LENS_MM[1], "long", core.LENS_MM[1]))
+        self.assertLess(s["rms"], 1.0)
+        self.assertAlmostEqual(s["azimuth"], 35.0, delta=0.3)
+
+    def test_a_turned_torso_is_recovered_as_twist(self):
+        """torso-turn, M6: five points drawn turned 12 degrees about a pivot. Twist off by 0.05 degrees shipped and
+        by 12 untwisted: bound 0.77. rms 1.16 px shipped, 23.5: bound 5.2."""
+        turned, pivot = NAMES[:5], (0.2, -0.3)
+        drawn = core._turned(self.points, np.array([n in turned for n in NAMES]), math.radians(12), pivot)
+        world, pixels = marks(self.oblique, self.points, drawn=drawn)
+        s = core.solve(world, pixels, BOX, model="upright", turned=turned, pivot=pivot)
+        self.assertLess(abs(s["twist"] - 12.0), 0.77)
+        self.assertLess(s["rms"], 5.2)
+
+    def test_square_solves_elevations_along_both_axes(self):
+        """square-quarter-turns, M7: a rear elevation (the camera behind, looking along +y) and a side elevation
+        (looking along x) at 300 mm. The side view's rms is 1.19 px shipped and 193.9 with the yaw held to y only:
+        bound 15.2."""
+        for azimuth in (180, 90):
+            cam = camera(self.points, azimuth, 0, 300)
+            s = core.solve(*marks(cam, self.points), BOX, model="square")
+            self.assertLess(s["rms"], 15.2, azimuth)
+            self.assertAlmostEqual(abs(s["azimuth"]), azimuth, delta=0.05)
+            look = -np.array(s["R"][2])
+            self.assertLess(min(abs(look[0]), abs(look[1])), 1e-9)  # straight along a world axis
+
+    def test_refusals_name_their_cause(self):
+        """refusals"""
+        few = {k: self.pixels[k] for k in NAMES[:5]}
+        cases = (((self.world, few, BOX), {}, "5 points"), ((dict(self.world, p3=[0.0, float("nan"), 1.0]), self.pixels, BOX), {}, "'p3'"),
+                 ((self.world, self.pixels, [100, 50, 100, 800]), {}, "no width"), ((self.world, self.pixels, [100, 50, 1100, 50]), {}, "no height"),
+                 ((self.world, self.pixels, BOX), {"model": "x"}, "unknown model 'x'"), ((self.world, self.pixels, BOX), {"lens": 5000.0}, "5000"))
+        for args, kwargs, said in cases:
+            with self.assertRaises(core.ReferenceFitError) as caught:
+                core.solve(*args, **kwargs)
+            self.assertIn(said, str(caught.exception))
+        self.assertTrue(issubclass(core.ReferenceFitError, ValueError))
+
+    def test_marks_that_decide_no_camera_are_refused(self):
+        """refusals: marks with no extent, in a line or in a plane are refused by which they are before any solve
+        (one pixel for every name was a bare ValueError, one world point a record of NaN). A plane is enough once
+        the lens is held and the centre is not solved."""
+        solved, lm = [], core.lm
+        core.lm = lambda *args, **kwargs: solved.append(1) or lm(*args, **kwargs)
+        self.addCleanup(setattr, core, "lm", lm)
+        plane = np.c_[self.points[:, :2], np.zeros(13)]
+        on_plane = dict(zip(NAMES, plane.tolist())), dict(zip(NAMES, core.project(self.oblique, plane).tolist()))
+        line = dict(zip(NAMES, np.outer(np.arange(13.0), [1.0, 2.0, 0.5]).tolist()))
+        cases = (((self.world, {k: [500.0, 400.0] for k in NAMES}), {}, "1 different pixels"),
+                 (({k: [1.0, 2.0, 3.0] for k in NAMES}, self.pixels), {}, "1 different world points"),
+                 ((self.world, {**self.pixels, **{k: self.pixels["p0"] for k in NAMES[:9]}}), {}, "5 different pixels are marked; six are needed ('p0' and 'p1'"),
+                 ((self.world, {k: [100.0 + 10 * i, 200.0 + 5 * i] for i, k in enumerate(NAMES)}), {}, "pixels lie on one line"),
+                 ((line, self.pixels), {}, "world points lie on one line"),
+                 (on_plane, {}, "one plane"), (on_plane, {"model": "upright"}, "one plane"), (on_plane, {"model": "free", "lens": 50.0}, "one plane"))
+        for args, kwargs, said in cases:
+            with self.assertRaises(core.ReferenceFitError) as caught:
+                core.solve(*args, BOX, **kwargs)
+            self.assertIn(said, str(caught.exception))
+        self.assertEqual(solved, [])
+        held = core.solve(*on_plane, BOX, model="upright", lens=50.0)
+        self.assertLess(held["rms"], 1e-3)
+        self.assertAlmostEqual(held["azimuth"], 35.0, delta=0.01)
+        self.assertNotIn("NaN", json.dumps(held))
+
+
+@unittest.skipIf(np is None, "numpy")
+class CameraTests(unittest.TestCase):
+    CAM = {"C": [3.0, -7.0, 2.5], "f": 1400.0, "c": [640.0, 395.0], "box": BOX}
+
+    def setUp(self):
+        self.cam = dict(self.CAM, R=core._rotation(0.4, -0.2, 0.05).tolist())
+        self.points = cloud()
+
+    def blender_pixels(self, params, points):
+        """Where Blender's camera draws world points, from its own definitions: the sensor spans the frame's width,
+        shifts are in frame widths, and the frame's middle is the optical axis moved by the shift."""
+        M = np.array(params["matrix_world"])
+        q = (points - M[:3, 3]) @ M[:3, :3]
+        w, h = params["resolution"]
+        x = q[:, 0] / -q[:, 2] * params["lens"] / params["sensor_width"] - params["shift_x"]
+        y = q[:, 1] / -q[:, 2] * params["lens"] / params["sensor_width"] - params["shift_y"]
+        return np.stack([(x + 0.5) * w, h / 2 - y * w], 1)
+
+    def test_blender_params_draw_the_same_pixels(self):
+        """blender-round-trip, M5: the centre is 30 px below the box's middle, so a flipped shift_y moves every
+        point 72 px at this width."""
+        for width in (1200, 777):
+            params = core.blender(self.cam, width)
+            self.assertEqual(params["resolution"], [width, round(width * 0.75)])
+            ours = core.in_frame(self.cam, core.project(self.cam, self.points), width)
+            self.assertLess(np.abs(self.blender_pixels(params, self.points) - ours).max(), 1e-6)
+
+    def test_camera_of_reads_blender_back(self):
+        back = core.camera_of(core.blender(self.cam, 1200), BOX)
+        for key in ("C", "R", "f", "c", "box"):
+            self.assertLess(np.abs(np.array(back[key]) - np.array(self.cam[key])).max(), 1e-9, key)
+        framed = core.camera_of(core.blender(self.cam, 1200))  # no box: the frame itself, in its own pixels
+        self.assertEqual(framed["box"], [0.0, 0.0, 1200.0, 900.0])
+        self.assertLess(np.abs(core.project(framed, self.points) - core.in_frame(self.cam, core.project(self.cam, self.points), 1200)).max(), 1e-6)
+        with self.assertRaises(core.ReferenceFitError):
+            core.camera_of(dict(core.blender(self.cam, 1200), sensor_fit="VERTICAL"))
+
+    def test_a_lifted_pixel_lies_on_its_plane_and_draws_back(self):
+        point = core.lift(self.cam, [500.0, 300.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0])
+        self.assertAlmostEqual(point[2], 1.0, places=9)
+        self.assertLess(np.abs(core.project(self.cam, point[None])[0] - [500.0, 300.0]).max(), 1e-6)
+
+    def test_field_parsers(self):
+        self.assertEqual(core.points("a=1,2,3; b = 4, 5.5 ,6;", 3, "world"), {"a": [1.0, 2.0, 3.0], "b": [4.0, 5.5, 6.0]})
+        self.assertEqual(core.numbers("100, 50,1100,800", 4, "box"), BOX)
+        for text, size, said in (("a=1,2", 3, "'a'"), ("a=1,2,3; a=4,5,6", 3, "twice"), ("=1,2", 2, "no name"), ("a=1,nan", 2, "'a'"), ("a=1,x", 2, "'a'")):
+            with self.assertRaises(core.ReferenceFitError) as caught:
+                core.points(text, size, "world")
+            self.assertIn(said, str(caught.exception))
+
+
+class HostFileTests(unittest.TestCase):
+    def setUp(self):
+        self.document = json.loads((SURFACE / "brokkr_reference" / "brokkr_actions.json").read_text(encoding="utf-8"))
+        self.host = [{**row, "host": "brokkr_reference"} for row in self.document["actions"]]
+        self.envelope = {"schema": "brokkr.blender.command_intent.v0", "commandId": "t-1", "requestedBy": "test/driver", "action": "brokkr_reference.solve_camera"}
+
+    def test_brokkr_admits_the_file(self):
+        """rows-check: Brokkr's own host-file checker."""
+        at.check_host(self.document, at.table()["charsets"])
+
+    def test_the_row_names_the_operator_and_properties_the_add_on_defines(self):
+        source = (SURFACE / "brokkr_reference" / "__init__.py").read_text(encoding="utf-8")
+        (row,) = self.document["actions"]
+        self.assertIn(f'bl_idname = "{row["name"]}"', source)
+        self.assertEqual(row.get("result"), "brokkr_mesh_polish_result")
+        body = source.split(f'bl_idname = "{row["name"]}"')[1].split("def work")[0]
+        for field in row["fields"]:
+            self.assertIn(f"    {field['name']}: bpy.props.", body, field["name"])
+        self.assertEqual(body.count(": bpy.props."), len(row["fields"]))
+
+    def test_a_valid_intent_is_admitted_and_a_bound_miss_is_refused(self):
+        fields = {"world": "a=0,0,0", "pixels": "a=1,2", "box": "0,0,10,10"}
+        admitted = at.validate({**self.envelope, **fields}, self.host)
+        self.assertEqual((admitted["model"], admitted["lens"], admitted["width"]), ("auto", 0, 1000))
+        for bad in ({"lens": 4001}, {"model": "fisheye"}, {"width": 8}, {"world": ""}):
+            with self.assertRaises(at.IntentInvalid):
+                at.validate({**self.envelope, **fields, **bad}, self.host)
+
+
+class OwnershipTests(unittest.TestCase):
+    """The negative patterns of the cut: the arithmetic needs no Blender, the images and sheets stay with whoever
+    marked them, and no other package reaches into this one."""
+
+    def test_core_does_not_import_blender(self):
+        self.assertIsNone(re.search(r"import bpy|mathutils", (SURFACE / "brokkr_reference" / "core.py").read_text(encoding="utf-8")))
+
+    def test_the_package_reads_no_image_or_sheet(self):
+        for path in (SURFACE / "brokkr_reference").glob("*"):
+            if path.is_file():
+                self.assertIsNone(re.search(r"concepts\.json|PIL|Image\.open", path.read_text(encoding="utf-8")), path.name)
+
+    def test_no_other_package_names_this_one(self):
+        for package in ("brokkr_kitbash", "brokkr_rig", "brokkr_bridge", "brokkr_mesh_polish"):
+            for path in (SURFACE / package).rglob("*.py"):
+                self.assertNotIn("brokkr_reference", path.read_text(encoding="utf-8"), str(path))
+
+
+if __name__ == "__main__":
+    unittest.main()
