@@ -15,7 +15,9 @@ params).
 
 A connection belongs to the child: its parent pointer (under an identity parent inverse) and three more ID
 properties, kit_socket, kit_parent_socket and kit_roll. Its matrix_basis is derived from them and both parts'
-params by core.mate; attach and set_params write it, and a report says how far the child stands from it. kit_baked
+params by core.mate; attach and set_params write it, and a report says how far the child stands from it.
+write_connection is the one writer of a connection. roll, aim and reach rewrite an attached part's roll through it,
+in place: roll states the roll, aim and reach solve it in closed form (core.aim_roll, core.reach_roll). kit_baked
 says apply replaced the mesh with the evaluated one: the params then only place the part's sockets. Placing a
 loose part, hiding a cutter, materials and export are Brokkr's own rows (setObjectTransform, setObjectVisibility,
 assignMaterial, exportGltf).
@@ -229,6 +231,15 @@ def seat(child, basis) -> None:
     """Write an attached child's derived matrix_basis, under an identity parent inverse."""
     child.matrix_parent_inverse = Matrix.Identity(4)
     child.matrix_basis = Matrix(np.asarray(basis).tolist())
+
+
+def write_connection(child, parent, sockets, stated) -> None:
+    """State a connection and seat it: the child's parent, its derived matrix_basis and its three properties.
+    `sockets` is mated()'s answer for `stated`. attach, roll, aim and reach write a connection here and nowhere
+    else."""
+    child.parent = parent
+    seat(child, core.mate(*sockets, stated[2]))
+    child[SOCKET], child[PARENT_SOCKET], child[ROLL] = stated
 
 
 def connection_report(obj, part, built):
@@ -563,9 +574,7 @@ class BROKKR_KITBASH_OT_attach(PolishOperator):
         sockets = mated(parent, parent_part, parent_built, child, part, built, stated)
         free(parent, self.parent_socket)
         free(child, self.socket)
-        child.parent = parent
-        seat(child, core.mate(*sockets, stated[2]))
-        child[SOCKET], child[PARENT_SOCKET], child[ROLL] = stated
+        write_connection(child, parent, sockets, stated)
         context.view_layer.update()
         return part_report(child, part, built)
 
@@ -591,6 +600,97 @@ class BROKKR_KITBASH_OT_detach(PolishOperator):
             if key in obj:
                 del obj[key]
         return part_report(obj, part, built)
+
+
+def pose(context, name: str, solve) -> dict:
+    """Give an attached part a new roll where it hangs: its parent and both sockets stay, and what is attached to
+    it follows. `solve(child, built, sockets, stated)` answers (the roll, what to add to the report), or refuses.
+    Refuses a part that states no connection or has no parent, and what mated() refuses. The report is the part's
+    and, as set_params', every closure in the scene with the part's own first: a roll can open one, and never
+    seats one."""
+    child = mesh_object(name)
+    part, built = built_part(child)
+    stated = link(child)
+    if stated is None:
+        raise Refused(f"{child.name!r} is not attached (it has no {SOCKET} property): attach gives it a connection to pose; nothing changed.")
+    if child.parent is None:
+        raise Refused(f"{child.name!r} states a connection and has no parent: detach it to clear the connection; nothing changed.")
+    sockets = mated(child.parent, *built_part(child.parent), child, part, built, stated)
+    try:
+        roll, solved = solve(child, built, sockets, stated)
+    except core.KitError as error:
+        raise Refused(f"{child.name!r} on {child.parent.name!r}: {error}; nothing changed.") from None
+    write_connection(child, child.parent, sockets, (stated[0], stated[1], float(roll)))
+    context.view_layer.update()
+    report = {**part_report(child, part, built), **solved}
+    report["closures"] = scene_closures(context, report, (child,))
+    return report
+
+
+def unit(operator) -> np.ndarray:
+    """An operator's direction_x, direction_y and direction_z as a unit vector; zero is refused."""
+    direction = np.array([operator.direction_x, operator.direction_y, operator.direction_z], dtype=np.float64)
+    if not np.linalg.norm(direction) > 0:
+        raise Refused("The direction is zero: give direction_x, direction_y and direction_z a world direction; nothing changed.")
+    return direction / np.linalg.norm(direction)
+
+
+class BROKKR_KITBASH_OT_roll(PolishOperator):
+    """Turn an attached kit part to a roll about its parent socket's normal, in place: its parent and sockets stay
+    and what hangs from it follows"""
+    bl_idname = "brokkr_kitbash.roll"
+    bl_label = "Roll Kit Part"
+    object_name: bpy.props.StringProperty(name="Object", description="An attached part")
+    roll: bpy.props.FloatProperty(name="Roll", default=0.0, min=-360.0, max=360.0,
+                                  description="Degrees about the parent socket's normal, right-handed; at 0 the two sockets' ys line up")
+
+    @kit_work
+    def work(self, context):
+        return pose(context, self.object_name, lambda child, built, sockets, stated: (self.roll, {}))
+
+
+class BROKKR_KITBASH_OT_aim(PolishOperator):
+    """Turn an attached kit part about its pin until one of its own axes points as near a world direction as the
+    pin lets it: the roll is solved, not searched"""
+    bl_idname = "brokkr_kitbash.aim"
+    bl_label = "Aim Kit Part"
+    object_name: bpy.props.StringProperty(name="Object", description="An attached part")
+    axis: bpy.props.EnumProperty(name="Axis", description="An axis of the part's own frame", default="+z",
+                                 items=[(name, name, "") for name in core.AXES])
+    direction_x: bpy.props.FloatProperty(name="Direction X", default=0.0, description="World direction, any length")
+    direction_y: bpy.props.FloatProperty(name="Direction Y", default=0.0)
+    direction_z: bpy.props.FloatProperty(name="Direction Z", default=0.0)
+
+    @kit_work
+    def work(self, context):
+        def solve(child, built, sockets, stated):
+            roll, dot = core.aim_roll(child.parent.matrix_world, *sockets, core.AXES[self.axis], unit(self))
+            return roll, {"aimed": {"roll": round(roll, 6), "dot": round(dot, 9)}}
+        return pose(context, self.object_name, solve)
+
+
+class BROKKR_KITBASH_OT_reach(PolishOperator):
+    """Turn an attached kit part about its pin until one of its sockets stands at a height along a world direction:
+    of the two rolls that do it, the one nearer the roll it has"""
+    bl_idname = "brokkr_kitbash.reach"
+    bl_label = "Reach With Kit Part"
+    object_name: bpy.props.StringProperty(name="Object", description="An attached part")
+    socket: bpy.props.StringProperty(name="Socket", description="The socket of the part whose origin is brought to the plane")
+    direction_x: bpy.props.FloatProperty(name="Direction X", default=0.0, description="World direction, any length")
+    direction_y: bpy.props.FloatProperty(name="Direction Y", default=0.0)
+    direction_z: bpy.props.FloatProperty(name="Direction Z", default=1.0)
+    height: bpy.props.FloatProperty(name="Height", default=0.0, min=-1000.0, max=1000.0,
+                                    description="Metres along the unit direction, in the world: the plane is direction . x = height")
+
+    @kit_work
+    def work(self, context):
+        def solve(child, built, sockets, stated):
+            found = [s for s in built.sockets if s["name"] == self.socket]
+            if not found:
+                raise Refused(f"{child.name!r} has no socket {self.socket!r}; its sockets: {', '.join(s['name'] for s in built.sockets)}; nothing changed.")
+            roll, residual = core.reach_roll(child.parent.matrix_world, *sockets, found[0]["matrix"][:3, 3], unit(self), self.height, stated[2])
+            return roll, {"reached": {"roll": round(roll, 6), "residual": round(residual, 9)}}
+        return pose(context, self.object_name, solve)
 
 
 class BROKKR_KITBASH_OT_close(PolishOperator):
@@ -788,8 +888,8 @@ class BROKKR_KITBASH_OT_report(PolishOperator):
 
 
 classes = (BROKKR_KITBASH_OT_place_part, BROKKR_KITBASH_OT_set_params, BROKKR_KITBASH_OT_describe, BROKKR_KITBASH_OT_report,
-           BROKKR_KITBASH_OT_attach, BROKKR_KITBASH_OT_detach, BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_cut, BROKKR_KITBASH_OT_cut_many,
-           BROKKR_KITBASH_OT_apply)
+           BROKKR_KITBASH_OT_attach, BROKKR_KITBASH_OT_detach, BROKKR_KITBASH_OT_roll, BROKKR_KITBASH_OT_aim, BROKKR_KITBASH_OT_reach,
+           BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_cut, BROKKR_KITBASH_OT_cut_many, BROKKR_KITBASH_OT_apply)
 
 
 def register():

@@ -6,7 +6,7 @@ actuators, housings and plumbing an agent assembles offline under a hand-fit arm
 add-on in Brokkr's sense (`install.md`, "Host add-on actions"), a sibling of `brokkr_mesh_polish` and `brokkr_rig`:
 it imports the polish package's operator base, `Refused` and `mesh_object`, and nothing from `brokkr_bridge`.
 Enable `brokkr_mesh_polish` first; `brokkr_kitbash` refuses to register without it. `brokkr_actions.json` beside
-its `__init__.py` lists the nine operators agents may run. Every action writes a JSON report to
+its `__init__.py` lists the fourteen operators agents may run. Every action writes a JSON report to
 `brokkr_mesh_polish_result`, returned in the receipt's `hostResult`.
 
 Who owns what:
@@ -136,8 +136,8 @@ Nothing else stores it: no parent name, no world matrix, no empties. The child's
 matrix_basis = S_parent @ Rz(roll) @ FLIP @ inverse(S_child)        FLIP = half a turn about y
 ```
 
-with `S` each socket's frame in its own part at that part's stored params (`core.mate`). `attach` and `set_params`
-write it; nothing else should.
+with `S` each socket's frame in its own part at that part's stored params (`core.mate`). `attach`, `set_params`,
+`roll`, `aim` and `reach` write it; nothing else should.
 
 **What may mate** (`core.mate_refusal`): two sockets of one type whose sizes agree as the type's
 `match` says: `equal` within 1 percent of the larger, `fits` with the child at most the parent. Socket types are a
@@ -155,8 +155,8 @@ refuses, changing nothing:
 - a part that is not a kit part, or is scaled in the world.
 
 A part may carry a child on every socket but the one it hangs by. Connections are a tree: tank, then a tee on
-its port, then a nozzle on each free flange of the tee. Nothing moves a part but `attach` and `set_params`,
-through that tree.
+its port, then a nozzle on each free flange of the tee. Nothing moves a part but `attach`, `set_params` and the
+three that pose a hinge, through that tree.
 
 **A closure** states the one thing a tree cannot: that a part's second socket also meets something. A brace
 hangs from its own bracket by one pin (a connection); its other pin meets the leg's rod (a closure), and the
@@ -185,6 +185,34 @@ which gives the point where the free pins meet. Each member's roll is then the a
 `z`, from that socket's `y` to the direction of the meeting point. `report` gives every socket's world frame to
 read these from.
 
+**Posing a hinge.** The roll is a connection's one degree of freedom, and three actions change it where the part
+hangs: its parent and both sockets stay, the part is seated again at the new roll, and what is attached to it
+follows through parenting. None of them detaches anything. `roll` states the roll. `aim` and `reach` solve it:
+with everything but the roll held, a point or an axis of the child moves on a circle as the roll turns, so along
+a world direction `d` it reads
+
+```text
+d . p(roll) = A cos(roll) + B sin(roll) + C
+```
+
+with `A`, `B` and `C` from the parent's world frame, the two sockets and the point or axis in the child's own
+frame (`core.roll_terms`). `aim` turns one of the child's own axes (`+x` to `-z`) as far toward `d` as the pin
+lets it: `roll = atan2(B, A)`, and the dot it reaches is `C + hypot(A, B)`, reported as `aimed: {roll, dot}`; a
+dot under 1 says the pin does not let the axis reach the direction. `reach` brings the origin of one of the
+child's sockets to the plane `d . x = height`: `roll = atan2(B, A) ± acos((height - C) / hypot(A, B))`, of the two
+the one nearer the roll the part has (a tie takes the smaller), reported as `reached: {roll, residual}`. Both are
+exact: nothing is searched. The roll they write is in (-180, 180] and is stored as `kit_roll`; the direction or
+plane it was solved for is stored nowhere, so a parent that moves afterwards carries the part with it and nothing
+re-aims it.
+
+They refuse, changing nothing: a part that states no connection (`attach` it first), one whose parent was
+cleared, a connection `attach` would refuse now (sockets that no longer mate), a zero direction, an `aim` whose
+axis or direction lies along the pin (no roll turns one toward the other), and a `reach` to a height the socket's
+circle does not cross, naming the range it does. A leg is posed with them from the hip down: `aim` the yoke's
+front at where the leg should point, `reach` the last link's clevis to the ground plus the foot's drop, `aim`
+the foot's sole at the ground. Each reports `closures` as `set_params` does, the part's own first: a roll moves
+everything below the part, can open a closure anywhere there, and never seats one.
+
 A part's report carries `closure`: `null`, or
 
 ```json
@@ -201,7 +229,7 @@ after which the two sockets may no longer mate (a pin of another size), naming t
 moves a socket (an actuator's `extension` under a closed brace) is accepted and opens the closure: the report
 of `set_params` lists every closure in the scene as `closures: [{part, to, holds}]`, those its own part is an
 end of first, then those that do not hold, then the rest, so the caller sees which
-ones it opened and can solve the rolls again, `detach` and `attach` the members, and find the closure holding.
+ones it opened and can solve the rolls again, turn the members with `roll` or `reach`, and find the closure holding.
 `detach` clears the closing part's closure together with its connection.
 
 **`set_params` keeps an assembly together.** Sockets move with params (an actuator's `rod_end` with `extension`, a
@@ -347,6 +375,9 @@ vertices overflow.
 | `brokkr_kitbash.report` | `object_name` (default: every kit part) | Each part as the scene has it: kit, part, params, faces, shells, each socket's world frame, `connection`, `closure` and `baked`. Changes nothing and evaluates no modifier. |
 | `brokkr_kitbash.attach` | `object_name` (the child), `socket`, `parent_name`, `parent_socket`, `roll` (degrees, -360 to 360, default 0) | Seats the child's socket on the parent's and parents it there; the two parts are of one kit or of two whose socket types agree. Reports the child. |
 | `brokkr_kitbash.detach` | `object_name` | Clears the part's connection and the closure it states; it stays where it stands. Refuses a part that has neither. |
+| `brokkr_kitbash.roll` | `object_name`, `roll` (degrees, -360 to 360) | Turns an attached part to that roll where it hangs. Refuses a part that is not attached. Reports the part and `closures` as `set_params` does. |
+| `brokkr_kitbash.aim` | `object_name`, `axis` (`+x`, `-x`, `+y`, `-y`, `+z` or `-z`, the part's own), `direction_x`, `direction_y`, `direction_z` (world, any length) | Solves the roll that turns the axis as far toward the direction as the pin lets it, and turns the part to it. Refuses an axis or direction along the pin. Reports the part, `aimed: {roll, dot}` and `closures`. |
+| `brokkr_kitbash.reach` | `object_name`, `socket` (one of the part's), `height` (metres, -1000 to 1000), `direction_x`, `direction_y`, `direction_z` (world; default 0, 0, 1) | Solves the roll that brings the socket's origin to `height` along the direction, the nearer of the two, and turns the part to it. Refuses a height out of reach, naming the range. Reports the part, `reached: {roll, residual}` and `closures`. |
 | `brokkr_kitbash.close` | `object_name` (the closing part), `socket`, `other_name`, `other_socket` | States that the closing part's socket meets the other part's, closing a loop. Accepted only when they already meet; moves nothing. Reports the closing part. |
 | `brokkr_kitbash.boolean` | `object_name` (any mesh), `cutter`, `operation` (`DIFFERENCE`, `UNION` or `INTERSECT`; default `DIFFERENCE`) | Adds the cutter to the collection of the target's one live Exact Boolean for the operation, above the Bevel. Refuses a cutter that is the target, is not a mesh, or already cuts it, and a scaled target. Reports the part (or `object` for a mesh that is not one), `booleans: [{cutter, operation}]` (difference, union, intersect; each in the order added) and `evaluated`. |
 | `brokkr_kitbash.cut` | `object_name` (any mesh), `cutter_name`, `part` (`box`, `cyl`, `slot`, `slab`), `params`, `origin_x/y/z`, `direction_x/y/z`, `up_x/y/z` (default 0, 0, 1), `roll` (degrees, default 0), `axis_x/y/z` (default 0, 0, 0: the surface normal) | Places a `cutters` part where the ray meets the target, parented to it, and adds it to the target's difference Boolean. Refuses a ray that misses or has no direction, a name an object has, an `up` along the cutter's axis, an `axis` into the surface and a scaled target. Reports `object`, the `cutter` with its floor sockets, and `booleans`. |
@@ -449,8 +480,9 @@ seated on a face that faces its `z`, and no build passes 20000 faces. Choose par
 builds: a `min` or `max` in an expression keeps a derived length positive where two params could cross. A new
 part of `mechanical` also joins the part and socket list in `test_the_kit_is_the_eleven_parts_and_three_socket_types`.
 `CuttersKitTests` holds `cutters` to the same, with each floor on its cutter's bottom, and `SurfaceFrameTests` the
-frame `cut` gives a cutter. `MateTests` covers the mate arithmetic and what may mate, within a kit and across two. The operators are exercised in a real Blender by
-`tests/live/kitbash.py` (placing and re-parameterising) and `tests/live/kitbash_assembly.py` (attach, detach,
-`set_params` on assemblies, a braced leg closed by `close`, boolean and apply) and `tests/live/kitbash_shell.py`
+frame `cut` gives a cutter. `MateTests` covers the mate arithmetic and what may mate, within a kit and across two,
+`PoseTests` the closed-form rolls. The operators are exercised in a real Blender by
+`tests/live/kitbash.py` (placing and re-parameterising), `tests/live/kitbash_assembly.py` (attach, detach,
+`set_params` on assemblies, a braced leg closed by `close`, boolean and apply), `tests/live/kitbash_shell.py`
 (`cut` and `cut_many` on a cage that is not a kit part, a part on a cutter's floor, the three Boolean modifiers, an object in no
-collection).
+collection) and `tests/live/kitbash_pose.py` (roll, aim and reach).

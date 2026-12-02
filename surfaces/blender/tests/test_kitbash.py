@@ -2,7 +2,8 @@
 corner of its params, and the host action file against Brokkr's own checker.
 
 Run: python3 -m unittest discover -s surfaces/blender/tests -v     (needs numpy; skipped without it)
-The operators are exercised in a real Blender by tests/live/kitbash.py and tests/live/kitbash_assembly.py.
+The operators are exercised in a real Blender by tests/live/kitbash.py, tests/live/kitbash_assembly.py and
+tests/live/kitbash_pose.py.
 
 Bounds follow lodur:ruling:deterministic-bound-margin: a deterministic reading is exact here, so each assertion is
 the built value, and each names the mutant it kills.
@@ -947,8 +948,145 @@ class MateTests(unittest.TestCase):
             core.joint(parts["tank"], tank, "port_b", parts["pipe_fitting"], fitting, "d")
 
 
+@unittest.skipIf(np is None, "numpy is not installed")
+class PoseTests(unittest.TestCase):
+    """core.roll_terms, aim_roll and reach_roll: a pin's roll solved in closed form, read back through core.mate. The
+    bounds sit at the geometric mean of the shipped worst reading and the least claimed mutant's
+    (lodur:ruling:deterministic-bound-margin)."""
+    PAIRS = MateTests.PAIRS
+    AIMED = 2.1e-8     # shipped 2.2e-16; least mutant 1.91 (R1, atan2(A, B)); R6 (roll_terms' B with its sign flipped) reads 1.97; separation 8.6e15
+    BEATEN = 5.0e-9    # how far a roll on the 1-degree grid may pass the solved dot. shipped 0, taken as one float step; least mutant 0.114 (R8, the dot reported without its hypot); separation 5.1e14
+    REACHED = 6.6e-8   # metres off the plane. shipped 1.8e-15; least mutant 2.44 (R6); separation 1.4e15
+    NEARER = 2.2e-6    # degrees the chosen root may stand farther from the current roll than the other. shipped 0, taken as 2.8e-14; least mutant 172 (R2, the farther root)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.kit = core.load_kit("mechanical")
+
+    def joints(self, seed):
+        """Each PAIRS joint under four seeded random parent frames: (parent world, parent socket, child socket, rng)."""
+        rng, parts = random.Random(seed), self.kit["parts"]
+        for parent, parent_params, parent_socket, child, child_params, child_socket in self.PAIRS:
+            sp, sc = core.joint(parts[parent], core.build(parts[parent], parent_params), parent_socket,
+                                parts[child], core.build(parts[child], child_params), child_socket)
+            for _ in range(4):
+                world = np.eye(4)
+                world[:3, :3] = core._rotation([rng.uniform(-180, 180) for _ in range(3)])
+                world[:3, 3] = [rng.uniform(-5, 5) for _ in range(3)]
+                yield world, sp, sc, rng
+
+    @staticmethod
+    def direction(rng):
+        d = np.array([rng.gauss(0, 1) for _ in range(3)])
+        return d / np.linalg.norm(d)
+
+    def aim_readings(self):
+        worst = {"aimed": 0.0, "terms": 0.0, "beaten": 0.0, "least": math.inf, "cases": 0}
+        for world, sp, sc, rng in self.joints("aim"):
+            for name, axis in core.AXES.items():
+                if abs(np.array(axis) @ sc["matrix"][:3, 2]) == 1.0:
+                    continue  # the socket's own normal: the pin
+                d = self.direction(rng)
+                roll, dot = core.aim_roll(world, sp, sc, axis, 3.0 * d)  # any length
+                A, B, C = core.roll_terms(world, sp, sc, axis, 0.0, d)
+                turned = lambda r: float(d @ (world @ core.mate(sp, sc, r))[:3, :3] @ np.array(axis))  # noqa: E731
+                self.assertTrue(-180.0 < roll <= 180.0, roll)
+                worst["aimed"] = max(worst["aimed"], abs(dot - turned(roll)))
+                worst["terms"] = max(worst["terms"], abs(dot - (C + math.hypot(A, B))))
+                worst["beaten"] = max(worst["beaten"], max(turned(float(r)) for r in range(-180, 180)) - dot)
+                worst["least"] = min(worst["least"], math.hypot(A, B))
+                worst["cases"] += 1
+        return worst
+
+    def test_aim_is_the_roll_no_other_roll_beats(self):
+        """aim-closed-form. The dot aim_roll reports is the axis's world dot after core.mate at that roll, is C + hypot(A, B),
+        and no roll on a 1-degree grid passes it. Mutants R1 (atan2(A, B)) and R6 (B's sign flipped: a left-handed roll)."""
+        ident = {"name": "s", "matrix": np.eye(4)}
+        roll, dot = core.aim_roll(np.eye(4), ident, ident, (0.0, 1.0, 0.0), (1.0, 0.0, 0.0))  # the child's y stands at (-sin, cos, 0)
+        self.assertEqual((round(roll, 9), round(dot, 12)), (-90.0, 1.0))
+        roll, dot = core.aim_roll(np.eye(4), ident, ident, (1.0, 0.0, 0.0), (1.0, 1.0, 5.0))    # its x at (-cos, -sin, 0): the pin lets it reach 0.272 of the way
+        self.assertEqual((round(roll, 9), round(dot, 12)), (-135.0, round(math.sqrt(2.0 / 27.0), 12)))
+        worst = self.aim_readings()
+        self.assertEqual(worst["cases"], 80)
+        self.assertLess(worst["aimed"], self.AIMED)
+        self.assertLess(worst["terms"], self.AIMED)
+        self.assertLess(worst["beaten"], self.BEATEN)
+
+    def reach_readings(self):
+        worst = {"reached": 0.0, "residual": 0.0, "nearer": 0.0, "cases": 0}
+        for world, sp, sc, rng in self.joints("reach"):
+            for _ in range(3):
+                point, d = [rng.uniform(-1, 1) for _ in range(3)], self.direction(rng)
+                A, B, C = core.roll_terms(world, sp, sc, point, 1.0, d)
+                swing, middle = math.hypot(A, B), math.degrees(math.atan2(B, A))
+                for part in (-0.999, -0.4, 0.0, 0.6, 0.999):
+                    height, current = C + part * swing, rng.uniform(-360, 360)
+                    roll, residual = core.reach_roll(world, sp, sc, point, 2.0 * d, height, current)
+                    stands = float(d @ (world @ core.mate(sp, sc, roll) @ np.array([*point, 1.0]))[:3])
+                    apart = lambda r: abs((r - current + 180.0) % 360.0 - 180.0)  # noqa: E731
+                    self.assertTrue(-180.0 < roll <= 180.0, roll)
+                    worst["reached"] = max(worst["reached"], abs(stands - height))
+                    worst["residual"] = max(worst["residual"], abs(residual - abs(stands - height)))
+                    worst["nearer"] = max(worst["nearer"], apart(roll) - apart(2.0 * middle - roll))  # the other root mirrors it about the middle
+                    worst["cases"] += 1
+                for beyond in (-1.01, 1.01):
+                    with self.assertRaisesRegex(core.KitError, re.escape(f"it reaches {C - swing:.6g} m to {C + swing:.6g} m")):
+                        core.reach_roll(world, sp, sc, point, d, C + beyond * swing, 0.0)
+        return worst
+
+    def test_reach_lands_on_the_plane_by_the_nearer_root(self):
+        """reach-closed-form. The chosen roll puts the point on the plane, it is the root nearer the current roll (a tie takes
+        the smaller), and a height past the circle is refused with the range. Mutants R2 (the farther root) and R6."""
+        ident = {"name": "s", "matrix": np.eye(4)}
+        reach = lambda height, current: tuple(round(v, 9) for v in core.reach_roll(np.eye(4), ident, ident, (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), height, current))  # noqa: E731
+        self.assertEqual(reach(0.5, 0.0), (-30.0, 0.0))      # the point stands at x = -sin(roll): rolls -30 and -150
+        self.assertEqual(reach(0.5, 170.0), (-150.0, 0.0))
+        self.assertEqual(reach(0.5, -90.0), (-150.0, 0.0))   # a tie
+        self.assertEqual(reach(0.5, 90.0), (-150.0, 0.0))    # and the tie across the circle
+        self.assertEqual(reach(0.5, 330.0), (-30.0, 0.0))    # the current roll is read round the circle
+        with self.assertRaisesRegex(core.KitError, r"no roll brings the point to 1\.5 m along \(1\.0, 0\.0, 0\.0\); it reaches -1 m to 1 m"):
+            reach(1.5, 0.0)
+        worst = self.reach_readings()
+        self.assertEqual(worst["cases"], 300)
+        self.assertLess(worst["reached"], self.REACHED)
+        self.assertLess(worst["residual"], self.REACHED)
+        self.assertLess(worst["nearer"], self.NEARER)
+
+    def floor_readings(self):
+        """(the largest hypot(A, B) of an axis or a direction along the pin, the least of an axis 1 degree off it)."""
+        along, least = 0.0, math.inf
+        for world, sp, sc, rng in self.joints("floor"):
+            pin_local, pin_world = sc["matrix"][:3, 2], (world @ sp["matrix"])[:3, 2]
+            side = (world @ sp["matrix"])[:3, 0]
+            near = math.cos(math.radians(1.0)) * pin_world + math.sin(math.radians(1.0)) * side
+            for axis, d, refused in ((pin_local, self.direction(rng), True), ((1.0, 0.0, 0.0) if abs(pin_local[0]) < 0.5 else (0.0, 1.0, 0.0), pin_world, True),
+                                     ((1.0, 0.0, 0.0) if abs(pin_local[0]) < 0.5 else (0.0, 1.0, 0.0), near, False)):
+                A, B, _ = core.roll_terms(world, sp, sc, axis, 0.0, d)
+                if refused:
+                    along = max(along, math.hypot(A, B))
+                    with self.assertRaisesRegex(core.KitError, "lies along the pin, so no roll turns one toward the other"):
+                        core.aim_roll(world, sp, sc, axis, d)
+                else:
+                    least = min(least, math.hypot(A, B))
+                    core.aim_roll(world, sp, sc, axis, d)
+        return along, least
+
+    def test_aim_along_the_pin_is_refused(self):
+        """aim-floor. An axis along the pin, or a direction along it, is refused; a direction 1 degree off it is solved.
+        AIM_FLOOR sits between the two readings by the margin rule. Mutant R5 (no floor: aim along the pin returns a roll)."""
+        along, least = self.floor_readings()
+        self.assertLess(along * 1.2, core.AIM_FLOOR)
+        self.assertGreater(least, core.AIM_FLOOR * 1.2)
+        self.assertLess(least, 0.0175)  # sin(1 degree): the least case the floor is set against
+        self.assertGreater(min(self.aim_readings()["least"], least), core.AIM_FLOOR * 1.2)
+        ident = {"name": "s", "matrix": np.eye(4)}
+        with self.assertRaisesRegex(core.KitError, r"socket 's' on parent socket 's': the axis \(0\.0, 0\.0, 1\.0\) of the part or the direction \(1\.0, 0\.0, 0\.0\) lies along the pin"):
+            core.aim_roll(np.eye(4), ident, ident, (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))
+
+
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
-        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.close", "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.apply"]
+        "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach", "brokkr_kitbash.close",
+        "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.apply"]
 
 
 class HostFileTests(unittest.TestCase):
@@ -1016,6 +1154,22 @@ class HostFileTests(unittest.TestCase):
         for row in self.document["actions"][4:]:
             self.assertTrue(all(field["type"] in ("string", "number") for field in row["fields"]), row["name"])
 
+    def test_the_pose_rows_take_scalars_inside_their_bounds(self):
+        host = [{**row, "host": "brokkr_kitbash"} for row in self.document["actions"]]
+        envelope = {"schema": "brokkr.blender.command_intent.v0", "commandId": "t-1", "requestedBy": "test/driver", "object_name": "Strut"}
+        roll = {**envelope, "action": "brokkr_kitbash.roll", "roll": -360}
+        aim = {**envelope, "action": "brokkr_kitbash.aim", "axis": "-y", "direction_x": 0, "direction_y": 0.5, "direction_z": -1}
+        reach = {**envelope, "action": "brokkr_kitbash.reach", "socket": "end_b", "height": 0.3}
+        self.assertEqual(at.validate(roll, host)["roll"], -360)
+        self.assertEqual(at.validate(aim, host)["axis"], "-y")
+        admitted = at.validate(reach, host)
+        self.assertEqual((admitted["direction_x"], admitted["direction_y"], admitted["direction_z"], admitted["height"]), (0, 0, 1, 0.3))
+        for bad in ({**roll, "roll": 361}, {k: v for k, v in roll.items() if k != "roll"}, {**aim, "axis": "x"},
+                    {k: v for k, v in aim.items() if k != "direction_z"}, {**aim, "roll": 10}, {**reach, "height": 1e4},
+                    {**reach, "socket": "end b"}, {k: v for k, v in reach.items() if k != "height"}, {**reach, "direction_z": "up"}):
+            with self.assertRaises(at.IntentInvalid, msg=str(bad)):
+                at.validate(bad, host)
+
 
 class OwnershipTests(unittest.TestCase):
     """The negative patterns of the cut: expressions are walked and never run, the bridge stays out, core needs no
@@ -1062,12 +1216,26 @@ class OwnershipTests(unittest.TestCase):
             self.assertEqual(body.count("place_cutters("), 0 if body is place else 1)
         self.assertEqual(source.count("to_mesh("), 1)
 
-    def test_only_attach_writes_the_roll(self):
-        """kit_roll is the one statement of a connection's roll: set_params and the reports read it and never write it back."""
+    def test_only_write_connection_writes_the_roll(self):
+        """one-writer. kit_roll is the one statement of a connection's roll, and write_connection its one writer: attach
+        and pose (roll, aim and reach) call it; set_params and the reports read the roll and never write it back.
+        Mutant R7 (attach keeps its own inline write beside write_connection)."""
         source = self.sources()["__init__.py"]
         writes = re.findall(r'[^\n]*(?:\[ROLL\]|\["kit_roll"\])\s*=(?!=)[^\n]*', source)
-        self.assertEqual(writes, ["        child[SOCKET], child[PARENT_SOCKET], child[ROLL] = stated"])
-        self.assertIn(writes[0], source.split("class BROKKR_KITBASH_OT_attach")[1].split("class BROKKR_KITBASH_OT_")[0])
+        self.assertEqual(writes, ["    child[SOCKET], child[PARENT_SOCKET], child[ROLL] = stated"])
+        self.assertIn(writes[0], source.split("def write_connection(")[1].split("\n\n\n")[0])
+        bodies = {body.split("(")[0]: body.split("\n\n\n")[0] for body in source.split("class BROKKR_KITBASH_OT_")[1:]}
+        callers = [name for name, body in bodies.items() if "write_connection(" in body]
+        self.assertEqual((callers, source.count("write_connection("), source.split("def pose(")[1].split("\n\n\n")[0].count("write_connection(")), (["attach"], 3, 1))
+        for name in ("roll", "aim", "reach"):
+            self.assertEqual((bodies[name].count("pose(context, self.object_name, "), bool(re.search(r"\.parent\s*=(?!=)|\bseat\(|matrix_basis", bodies[name]))), (1, False), name)
+        self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|matrix_basis", bodies["attach"]))
+
+    def test_no_roll_is_searched(self):
+        """A roll is solved, never scanned: no loop in the package steps a roll."""
+        for name in ("__init__.py", "core.py"):
+            self.assertIsNone(re.search(r"for [^\n]* in range\([^\n]*\):\s*\n[^\n]*roll", self.sources()[name]), name)
+        self.assertIsNotNone(re.search(r"for [^\n]* in range\([^\n]*\):\s*\n[^\n]*roll", "for k in range(72):\n    reroll(child, k * 5)"))
 
     def test_only_close_writes_a_closure(self):
         """A closure is the closing part's three properties: close assigns them, detach deletes them, nothing else does
@@ -1085,7 +1253,7 @@ class OwnershipTests(unittest.TestCase):
         self.assertIsNone(re.search(placing, bodies["close"]))
         for text in ("child.matrix_basis = basis", "obj.matrix_world = world", "obj.parent = other", "seat(obj, basis)"):
             self.assertIsNotNone(re.search(placing, text))
-        self.assertIsNotNone(re.search(placing, bodies["attach"]))
+        self.assertIsNotNone(re.search(placing, source.split("def write_connection(")[1].split("\n\n\n")[0]))
 
     def test_the_patterns_bite(self):
         planted = ("value = eval(text)", "from brokkr_bridge import x", 'modifier.solver = "MANIFOLD"', "cutter.hide_render = True", 'obj["kit_parent"] = parent.name',
