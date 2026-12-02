@@ -370,6 +370,56 @@ view layer: an object disabled in viewports that nothing evaluated depends on, o
 layer shows. A disabled object that an evaluated object needs (a parent of one, a cutter of one) is evaluated
 all the same, and is cut.
 
+## Ribs from a shell
+
+`ribs` derives the frame under an armor cage from the cage, so the frame fits the armor by construction. It
+takes planes in the cage's own frame and makes, as one mesh object under the cage:
+
+- a rib along each plane's section of the cage's surface: `thickness` across the plane, set `standoff` behind
+  the plate's inner face and reaching `depth` further in;
+- lightening holes through each rib every `holes` of its length (radius 0.3 of `depth`; 0 for none);
+- posts every `posts` that stand the plate off the rib: a rod from the middle of the plate into the rib, and a pad
+  on the plate's inner face (0 for none);
+- longerons through the ribs: each `{origin, axis, toward}` is the half-plane from the line through `origin`
+  along `axis`, on `toward`'s side. Where it crosses a plane's rib, at the rib's mid-depth, is a station; the
+  longeron runs through the stations in the planes' order and 0.12 of the end gaps past the end ribs, a section
+  `longeron` (`I`, `C`, `T`, `L` or `box`; `longeron_w`, `longeron_h`, `longeron_t`) with its up toward the plate.
+
+Ribs, posts and longerons are one sweep of an outline along a path with mitred corners (`core.sweep`).
+
+The cage is read twice. Evaluated with its Solidify, Bevel and Boolean modifiers off it is the surface as
+designed: each plane cuts that surface into sections, and a section may be several chains (two legs in one cage).
+Evaluated whole it is the plate as it is cut: at points `step` apart along a section, a ray from just outside the
+plate's outer face asks whether the plate is there. Where it is not, the plate is open. An opening shorter than
+`bridge` along the section is a panel break, and the rib runs behind it; at any other the rib stops `clearance`
+short, and no post or hole stands there. A recess that does not go through is plate. `ribs` reads no cutter: cut
+the cage first, in any way, and the ribs follow what the plate became.
+
+The plate's thickness and which way it grows are read from the cage's one Solidify (a cage with none has a plate
+of no thickness; one with two is refused). Inward is the side the cage's normals face away from, not a guess from
+the section's shape: a cage whose normals change sides along a section is refused, and one whose normals all
+face inward gets its frame outside. A rib is swept through the section's own corners, so its faces lie the
+standoff from the cage's facets, and an end that would fold over the corner beside it ends at that corner.
+
+Everything is checked before the ribs object is written, and a refusal names the plane or longeron: a plane that
+misses the cage or lies along its surface; a section that turns tighter than the rib reaches in, so that the rib
+would fold (lower `standoff` or `depth`); a longeron that meets a plane's ribs twice, not at all, or in an opening;
+holes that overlap or leave the rib; a cage that is scaled or that Blender does not evaluate; more than 64 planes or
+16 longerons.
+
+The ribs object is a bake of the cage at the call: a child of the cage under identity matrices, with no modifier
+and no material. Its `kit_ribs` property is the request as JSON. After the cage or its cuts change, delete the
+object and run `ribs` again. The holes are cut with one Manifold Boolean a plane, on that plane's ribs alone
+(ribs of one plane never cross; ribs of two planes do), and each cut is checked: closed, and the volume gone is
+the holes' own. Manifold is used here and nowhere else because these shells are built closed and apart; a target's
+live Booleans stay Exact.
+
+On a pod (2560 faces subdivided, a wall of 0.06, a port, a panel break and a recess; one whole evaluation
+1.35 s), five ribs with 93 holes, 51 posts and four longerons took 1.60 s and the five ribs alone
+1.44 s, medians of 3 interleaved with that evaluation (Blender 5.3 on Starfire). Each figure holds one whole
+evaluation of the cage, which Blender makes after any action that touched it (`ribs` shows the cage's modifiers
+again when it is done); the rest, 0.25 s and 0.09 s, is the action's own work.
+
 ## Expressions
 
 Every numeric field of a shape or socket, and `bevel`, is a number or a string over the part's params:
@@ -402,6 +452,7 @@ vertices overflow.
 | `brokkr_kitbash.cut` | `object_name` (any mesh), `cutter_name`, `part` (`box`, `cyl`, `slot`, `slab`), `params`, `origin_x/y/z`, `direction_x/y/z`, `up_x/y/z` (default 0, 0, 1), `roll` (degrees, default 0), `axis_x/y/z` (default 0, 0, 0: the surface normal) | Places a `cutters` part where the ray meets the target, parented to it, and adds it to the target's difference Boolean. Refuses a ray that misses or has no direction, a name an object has, an `up` along the cutter's axis, an `axis` into the surface and a scaled target. Reports `object`, the `cutter` with its floor sockets, and `booleans` (with `booleansOmitted`, as `boolean`). |
 | `brokkr_kitbash.cut_many` | `object_name` (any mesh), `cuts` (a JSON array of 1 to 64 cutters) | `cut` for several cutters in one action: all placed or none, one evaluation of the target afterwards. Reports `object`, `cutters` (names) and `booleans` (with `booleansOmitted`, as `boolean`). |
 | `brokkr_kitbash.apply` | `object_name` | Bakes the evaluated mesh into the kit part and clears its modifiers and the collections its Booleans held. Refuses a part with no modifiers, a mesh another object shares and a part Blender does not evaluate. Reports the part, `faces`, `volume`, `nonManifoldEdges` and the `cutters` it no longer refers to. |
+| `brokkr_kitbash.ribs` | `object_name` (the cage), `ribs_name`, `planes` (a JSON array of 1 to 64 `{origin, normal}`), `standoff`, `depth`, `thickness`, `step`, `holes`, `posts`, `post_r`, `bridge`, `clearance`, `longerons` (a JSON array of 0 to 16 `{origin, axis, toward}`), `longeron`, `longeron_w`, `longeron_h`, `longeron_t` | Derives ribs, lightening holes, posts and longerons from the cage as it is cut, as one mesh object under it. Refuses before it writes anything, naming the plane or longeron. Reports `object`, `ribs`, `thickness`, `sections: [{plane, chains, pieces, length, open}]`, `posts`, `holes`, `longerons: [{index, stations}]` (trimmed to a receipt, with `longeronsOmitted`), `faces`, `volume` and `nonManifoldEdges`. |
 
 `params` is `name=value; name=value`; a param left out takes the part's default (`place_part`) or keeps its stored
 value (`set_params`). A value outside its bounds is refused with the bounds in the message.
