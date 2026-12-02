@@ -333,7 +333,9 @@ weights are semi-sharp: on the pauldron below, 1.0 holds 52 degrees across the s
 while every edge that carries no crease stays under 6. Runs are partial on purpose: a facet edge that dies out
 halfway along a plate is a run that stops there. An edge has one weight; two runs that give it different ones are
 refused, naming both. On a mirrored sheet a run names authored indices and lands on both halves, and a ring run
-from point 0 joins across the middle. `rim` 1 keeps the outline as drawn, corners included; with `rim` 0 the
+from point 0 joins across the middle. A vertex where exactly two creased edges meet is smoothed along them, so a
+closed loop of runs (a raised face's border) rounds into a disc unless each of its corners is also a `point`;
+where three or more meet, or a run ends on the rim, the corner holds by itself. `rim` 1 keeps the outline as drawn, corners included; with `rim` 0 the
 outline rounds between the corners, which stay (the Subdivision preserves them).
 
 ```json
