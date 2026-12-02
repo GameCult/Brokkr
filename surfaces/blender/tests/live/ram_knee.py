@@ -9,11 +9,10 @@ Run it with private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USE
 without them). <out> is an absolute path; writes <out>.result.json and <out>.r3_<angle>.png (the bell crank at 0,
 -62.5 and -125) and exits 1 when a check failed.
 
-The oracle is ram.Signed, three rays by majority. Its ray count is held by tests/fixtures/ram_rays.json: the rocker
-plates as Imagination's jointlib builds them and points beside their bars that stand on the first ray short of an
-edge or a vertex. One ray reads them inside a plate they stand clear of; the oracle as it is made reads none inside.
-The same mesh is four closed bars joined into one, a side's two overlapping: the oracle reads it bar by bar, and no
-point of a grid inside the bars, nor of the fixture's 29 inside points, reads outside.
+The oracle is ram.Signed: a point is inside a part where the winding number of the part's faces about it is 0.5 or
+more. tests/fixtures/ram_plates.json holds the rocker plates as Imagination's jointlib builds them, four closed bars
+joined into one mesh, a side's two overlapping, and 29 points inside them: none reads outside. Nor does a point where
+two welded boxes overlap, or inside a cube with a face left open.
 
 A clearance verdict is a sign, the gate's own. FLAT follows lodur:ruling:deterministic-bound-margin. The checks run
 inside one try: an uncaught error is a failed check that names its section, and the result file is always written.
@@ -306,57 +305,45 @@ try:
     # plates and none is inside; where the plate is under the point the reading is the 0.0225
     ys, zs = np.meshgrid(np.linspace(0.1, 0.9, 96), np.linspace(0.1, 0.7, 72))
     plane = np.stack([np.full(ys.size, X_C), ys.ravel(), zs.ravel()], axis=1)
-    three, one = Signed(shells)("rocker.plate", plane), Signed(shells, rays=1)("rocker.plate", plane)
+    off_plates = Signed(shells)("rocker.plate", plane)
     def off(a, b):       # each grid point's distance from the segment a -> b, across the axis
         a, b = np.array(a), np.array(b)
         t = np.clip(((plane[:, 1:] - a) @ (b - a)) / ((b - a) @ (b - a)), 0.0, 1.0)
         return np.linalg.norm(plane[:, 1:] - a - t[:, None] * (b - a), axis=1)
     under = (off(CRANK["rocker"], CRANK["p"]) < W_ROCKER - 0.005) | (off(CRANK["rocker"], CRANK["d"]) < W_ARM - 0.005)
-    RES["readings"]["FLAT"] = float(np.abs(three[under] - (SLAB_R[0] - X_C)).max())
-    RES["readings"]["one ray: samples signed inside, of %d" % len(plane)] = int((one < 0).sum())
-    check("three-rays: on a plane 0.0225 off the rocker plates no sample reads inside or nearer, and under a plate each reads the 0.0225",
-          (three >= SLAB_R[0] - X_C - FLAT).all() and under.sum() > 500 and RES["readings"]["FLAT"] < FLAT, [float(three.min()), int(under.sum()), RES["readings"]["FLAT"]])
-    # against shells whose inside is known in closed form: a box and a disc, random points, each ray's edges and vertices among them
+    RES["readings"]["FLAT"] = float(np.abs(off_plates[under] - (SLAB_R[0] - X_C)).max())
+    check("off-the-plates: on a plane 0.0225 off the rocker plates no sample reads inside or nearer, and under a plate each reads the 0.0225",
+          (off_plates >= SLAB_R[0] - X_C - FLAT).all() and under.sum() > 500 and RES["readings"]["FLAT"] < FLAT, [float(off_plates.min()), int(under.sum()), RES["readings"]["FLAT"]])
+    # against a shell whose inside is known in closed form: a box, random points
     rng = np.random.default_rng(7)
     cloud = rng.uniform((-0.2, -0.2, 0.2), (0.2, 0.2, 1.25), (4000, 3))
     core = Signed({"core": [box((0, 0, 0.725), (0.26, 0.28, 0.85))]})("core", cloud)
     exact = np.maximum.reduce([np.abs(cloud[:, 0]) - 0.13, np.abs(cloud[:, 1]) - 0.14, np.abs(cloud[:, 2] - 0.725) - 0.425])
-    check("three-rays: 4000 random points about a box are signed as the box signs them", ((core < 0) == (exact < 0)).all(), int(((core < 0) != (exact < 0)).sum()))
+    check("box: 4000 random points about a box are signed as the box signs them", ((core < 0) == (exact < 0)).all(), int(((core < 0) != (exact < 0)).sum()))
 
-    # the ray count: the jointlib rocker plates, and points beside a bar, in its bounding box, aimed along the first ray at an edge or a vertex
-    fixture = json.loads((SURFACE / "tests" / "fixtures" / "ram_rays.json").read_text(encoding="utf-8"))
-    plates, aimed = {"plates": [(np.array(fixture["verts"]), fixture["faces"])]}, np.array(fixture["points"])
-    made, single = Signed(plates)("plates", aimed), Signed(plates, rays=1)("plates", aimed)
-    RES["readings"]["jointlib plates: points one ray signs inside, of %d" % len(aimed)] = int((single < 0).sum())
-    RES["readings"]["jointlib plates: points the oracle signs inside"] = int((made < 0).sum())
-    # one ray reads all 14 inside; the oracle as made reads none. The bound on one ray's count is the geometric mean of 1 and 14
-    check("ray-count: beside the jointlib rocker plates' bars, points on the first ray short of an edge or a vertex read outside by the oracle as it is made, inside by one ray",
-          (made > 0).all() and (single < 0).sum() >= 4, [int((made < 0).sum()), int((single < 0).sum())])
-
-    # the other way, which the gate's proof between samples leans on: no point inside the plates reads outside. The
-    # fixture's mesh is four closed bars, a side's two overlapping about the pivot; a point is truly inside where it is
-    # 0.001 or more inside one bar (each a convex prism: inside every face's plane). A grid 0.003 apart at three depths
-    # of each plate, and the fixture's 29 points. A count of points: shipped 0 (half a point,
-    # lodur:ruling:deterministic-bound-zero-reading), parity over the whole mesh (M-whole) 1,906; the check asks 0
-    hulls = []
-    for verts, faces in R._pieces(*plates["plates"][0]):
-        tri = np.array([[verts[i] for i in face[:3]] for face in faces])
-        normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-        normal /= np.linalg.norm(normal, axis=1)[:, None]
-        level = (normal * tri[:, 0]).sum(axis=1)
-        out = (normal @ verts.mean(axis=0) - level) > 0
-        normal[out], level[out] = -normal[out], -level[out]
-        hulls.append((normal, level))
-    lo, hi = (np.array(fixture["verts"]).min(axis=0), np.array(fixture["verts"]).max(axis=0))
-    cloud = np.array([(s * (SLAB_R[0] + 2 * HALF * f), y, z) for s in (-1.0, 1.0) for f in (0.2, 0.5, 0.8)
-                      for y in np.arange(lo[1] + 0.0015, hi[1], 0.003) for z in np.arange(lo[2] + 0.0015, hi[2], 0.003)])
-    deep = np.max([-(cloud @ normal.T - level).max(axis=1) for normal, level in hulls], axis=0) >= 0.001
-    within = np.concatenate([cloud[deep], np.array(fixture["inside"])])
-    missed = int((Signed(plates)("plates", within) >= 0).sum())
-    RES["readings"]["jointlib plates: bars the mesh is read as"] = len(hulls)
-    RES["readings"]["jointlib plates: inside points read outside, of %d" % len(within)] = missed
-    check("inside-reads-inside: no point inside the jointlib rocker plates, where its bars overlap or not, reads outside by the oracle as it is made",
-          len(hulls) == 4 and int(deep.sum()) > 30000 and missed == 0, [len(hulls), int(deep.sum()), missed])
+    # what the gate's proof between samples leans on: no point inside a part reads outside. The jointlib rocker plates
+    # are four closed bars in one mesh, a side's two overlapping about the pivot (crossing parity read the overlap
+    # outside); the fixture's 29 points are 0.001 or more inside a bar, 13 of them inside two. A count of points
+    fixture = json.loads((SURFACE / "tests" / "fixtures" / "ram_plates.json").read_text(encoding="utf-8"))
+    plates = Signed({"plates": [(np.array(fixture["verts"]), fixture["faces"])]})("plates", np.array(fixture["inside"]))
+    # two boxes cut through one another and welded at the corner they share; and a cube with its top left open
+    def wound(lo, hi):
+        verts = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])], float)
+        return verts, [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    (v1, f1), (v2, f2) = wound((0, 0, 0), (1, 1, 1)), wound((0, 0, 0), (2, 0.5, 0.5))
+    welded = (np.concatenate([v1, v2[1:]]), f1 + [tuple(i + 7 if i else 0 for i in face) for face in f2])
+    cloud = rng.uniform(-0.2, 2.2, (6000, 3))
+    truth = ((cloud >= 0) & (cloud <= 1)).all(axis=1) | ((cloud >= 0) & (cloud <= (2, 0.5, 0.5))).all(axis=1)
+    both = ((cloud >= 0) & (cloud <= (1, 0.5, 0.5))).all(axis=1)
+    got = Signed({"welded": [welded]})("welded", cloud) < 0
+    inner = rng.uniform(0.001, 0.999, (4000, 3))
+    opened = Signed({"open": [(v1, [face for face in f1 if face != (1, 5, 7, 3)])]})("open", inner)
+    RES["readings"]["jointlib plates: inside points read outside, of %d" % len(plates)] = int((plates >= 0).sum())
+    RES["readings"]["welded boxes: points missigned, of %d (%d in the overlap)" % (len(cloud), int(both.sum()))] = int((got != truth).sum())
+    RES["readings"]["open cube: inside points read outside, of %d" % len(inner)] = int((opened >= 0).sum())
+    check("inside-reads-inside: no point inside the jointlib rocker plates' bars, in two welded boxes' overlap or in a cube with a face open reads outside, and none outside the boxes reads inside",
+          len(plates) == 29 and int((plates >= 0).sum()) == 0 and int(both.sum()) > 50 and int((got != truth).sum()) == 0 and int((opened >= 0).sum()) == 0,
+          [int((plates >= 0).sum()), int(both.sum()), int((got != truth).sum()), int((opened >= 0).sum())])
 
     SECTION[0] = "seat"
     seat = np.concatenate([v for v, _ in shells["parent.seat"]])

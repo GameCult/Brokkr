@@ -24,7 +24,8 @@ the coupler bar at c's, the ram at a's plus each of `offsets`.
     search(kind, hinge, ram, seats, ...)  the best of a seat grid, or the tally and the nearest miss
     record(m, ram), from_record           the JSON record a rig or runtime drives from
     swept(fit, body, ...)                 points of the swept ram's surface in a body's rest frame
-    Signed(shells, cap)                   the distance oracle over closed meshes, piece by piece, signed by three rays
+    winding(vertices, triangles, points)  the generalized winding number of a triangle soup about points
+    Signed(shells, cap)                   the distance oracle over meshes, signed by the winding number
 
 Clearance. The record names the mechanism's `parts`, each a piece of one body (part -> the body whose rest frame
 it turns with: a thigh's core, the bracket that carries the rocker's pivot, a link's plates, a pin), and `touch`:
@@ -79,7 +80,6 @@ SCHEMA, VERSION = "brokkr.ram", 2
 ZONE = ("part", "pin", "radius", "depth")           # a zone of `touch`, as the record writes it
 BAND = 1e-9        # the loop is refused within this of a dead centre of the rocker and coupler
 FINE = 64          # in a zone a segment between samples is halved down to spacing / FINE
-RAYS = ((0.5377, 0.6211, 0.5701), (-0.7071, 0.2903, 0.6447), (0.1873, -0.8011, -0.5684))     # Signed's, in order
 
 
 class RamError(ValueError):
@@ -749,72 +749,64 @@ def swept(f, body, margin=0.0, steps=13, around=8):
     return _into(m, p, body, np.concatenate(pts, axis=1)).reshape(-1, 3)
 
 
-def _pieces(vertices, faces):
-    """A mesh's pieces, [(vertices, faces)]: each the faces joined to one another through shared vertices."""
-    vertices, root = np.asarray(vertices, dtype=float), list(range(len(vertices)))
-
-    def find(i):
-        while root[i] != i:
-            root[i] = root[root[i]]
-            i = root[i]
-        return i
-    for face in faces:
-        for i in face[1:]:
-            root[find(i)] = find(face[0])
-    groups = {}
-    for face in faces:
-        groups.setdefault(find(face[0]), []).append(face)
-    out = []
-    for group in groups.values():
-        used = sorted({i for face in group for i in face})
-        at = {i: k for k, i in enumerate(used)}
-        out.append((vertices[used], [tuple(at[i] for i in face) for face in group]))
-    return out
+def winding(vertices, triangles, points):
+    """The generalized winding number of a triangle soup about each of `points` (Jacobson, Kavan and Sorkine-Hornung
+    2013): the triangles' signed solid angles, summed, over 4 pi. A triangle counts positive from the side its normal
+    points away from (counterclockwise seen from outside). About a closed mesh it is the whole number of times the
+    surface wraps the point: 0 outside, 1 inside, 2 where two solids of one mesh overlap, whether they share vertices
+    or cut through one another. About an open mesh it is a fraction that falls off toward the hole: the closed
+    mesh's number less the missing faces' share of the sphere about the point, so across a flat hole it passes
+    through 0.5 on the hole's own plane. The plain sum: a point costs every triangle. The corners' offsets from the
+    point are taken in double precision and the angles in single (2.4 times the pace): the number is good to 1e-5 a
+    millimetre off a face and to 1e-2 at 1e-7 off it, and nearer than that its side of the face is not held."""
+    v, t, pts = np.asarray(vertices, dtype=float).reshape(-1, 3), np.asarray(triangles, dtype=int).reshape(-1, 3), np.asarray(points, dtype=float).reshape(-1, 3)
+    A, B, C = (np.ascontiguousarray(v[t[:, k]].T) for k in range(3))                # each (3, F): a corner of every triangle
+    out, step = np.zeros(len(pts)), max(1, 32768 // max(len(t), 1))                 # a block of pairs that stays in cache: 3.1 times the pace of 400,000
+    for k in range(0, len(pts), step):
+        p = pts[k:k + step].T[:, :, None]
+        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = ((corner[:, None, :] - p).astype(np.float32) for corner in (A, B, C))
+        la, lb, lc = np.sqrt(ax * ax + ay * ay + az * az), np.sqrt(bx * bx + by * by + bz * bz), np.sqrt(cx * cx + cy * cy + cz * cz)
+        volume = ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)
+        out[k:k + step] = np.arctan2(volume, la * lb * lc + (ax * bx + ay * by + az * bz) * lc + (bx * cx + by * cy + bz * cz) * la + (cx * ax + cy * ay + cz * az) * lb).sum(axis=1, dtype=float)
+    return out / (2.0 * math.pi)
 
 
 class Signed:
-    """The distance oracle over closed meshes: distance(part, points) is the nearest face's distance, negative
-    where the point is inside one of the part's shells (its depth below the nearest face), capped at `cap` outside
-    only. shells: part -> [(vertices (N, 3), faces)], in the rest frame of the part's body. A mesh is read piece by
-    piece (_pieces), each piece closed: a point is inside the part where it is inside any piece, so pieces joined
-    into one mesh may overlap (parity over the whole mesh would read where two overlap as outside). Inside a
-    piece is the crossing parity of `rays` of RAYS, by majority: one ray that runs through an edge or a vertex
-    miscounts, and a sample then reads inside a plate it stands clear of. An unknown part raises. Needs Blender's
-    mathutils (BVHTree)."""
+    """The distance oracle over meshes: distance(part, points) is the nearest face's distance, negative where the
+    point is inside the part (its depth below the nearest face), capped at `cap` outside only. shells: part ->
+    [(vertices (N, 3), faces)], in the rest frame of the part's body, faces wound counterclockwise seen from
+    outside. Inside is where the winding number of all the part's faces (winding; a face of more than three corners
+    as a fan) is 0.5 or more: solids that overlap, in one mesh or several, welded or not, read inside wherever any
+    is. A mesh wound inside out reads outside everywhere. An open mesh is read as its faces wind: no point is
+    refused, and a point inside by a flat hole reads inside up to the hole's plane, where the sign turns with no
+    face there, so the reading steps by twice the distance to the hole's rim. The depth is to the nearest face of
+    any of the part's meshes, one buried in another included. An unknown part raises. Needs Blender's mathutils
+    (BVHTree) for the nearest face."""
 
-    def __init__(self, shells, cap=None, rays=3):
+    def __init__(self, shells, cap=None):
         from mathutils import Vector
         from mathutils.bvhtree import BVHTree
-        self.cap, self.asked, self.vector = cap, 0, Vector
-        self.rays = [Vector(ray).normalized() for ray in RAYS[:rays]]
-        self.trees = {part: [(BVHTree.FromPolygons(v.tolist(), [tuple(face) for face in f], epsilon=0.0), np.min(v, axis=0), np.max(v, axis=0))
-                             for mesh in made for v, f in _pieces(*mesh)] for part, made in shells.items()}
-
-    @staticmethod
-    def crossings(tree, v, ray):
-        count, o = 0, v
-        for _ in range(64):
-            loc = tree.ray_cast(o, ray)[0]
-            if loc is None:
-                break
-            count, o = count + 1, loc + ray * 1e-6
-        return count
-
-    def inside(self, tree, v):
-        return 2 * sum(self.crossings(tree, v, ray) % 2 for ray in self.rays) > len(self.rays)
+        self.cap, self.asked, self.vector, self.parts = cap, 0, Vector, {}
+        for part, made in shells.items():
+            verts, faces, at = [], [], 0
+            for v, f in made:
+                v = np.asarray(v, dtype=float).reshape(-1, 3)
+                verts.append(v)
+                faces += [tuple(at + int(i) for i in face) for face in f]
+                at += len(v)
+            verts = np.concatenate(verts)
+            fan = np.array([(face[0], face[k], face[k + 1]) for face in faces for k in range(1, len(face) - 1)], dtype=int)
+            self.parts[part] = (BVHTree.FromPolygons(verts.tolist(), faces, epsilon=0.0), verts, fan)
 
     def __call__(self, part, pts):
-        pts = np.asarray(pts, dtype=float)
+        pts = np.asarray(pts, dtype=float).reshape(-1, 3)
         self.asked += len(pts)
+        tree, verts, fan = self.parts[part]
         out = np.full(len(pts), math.inf if self.cap is None else self.cap)
-        for tree, lo, hi in self.trees[part]:
-            boxed = ((pts >= lo) & (pts <= hi)).all(axis=1)
-            for i, p in enumerate(pts):
-                v = self.vector(p)
-                if boxed[i] and self.inside(tree, v):
-                    out[i] = min(out[i], -tree.find_nearest(v)[3])
-                    continue
-                hit = tree.find_nearest(v, self.cap) if self.cap else tree.find_nearest(v)
-                if hit[0] is not None and hit[3] < out[i]:
-                    out[i] = hit[3]
+        for i in np.flatnonzero(winding(verts, fan, pts) >= 0.5):
+            out[i] = -tree.find_nearest(self.vector(pts[i]))[3]
+        for i in np.flatnonzero(out >= 0):
+            hit = tree.find_nearest(self.vector(pts[i]), self.cap) if self.cap else tree.find_nearest(self.vector(pts[i]))
+            if hit[0] is not None:
+                out[i] = hit[3]
         return out

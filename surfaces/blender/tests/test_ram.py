@@ -83,6 +83,40 @@ def yz(p, x=0.0):
     return (x, float(p[0]), float(p[1]))
 
 
+def block(lo, hi):
+    """A box as a mesh: 8 vertices and 12 triangles wound counterclockwise seen from outside."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    verts = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    quads = ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3))
+    return verts, np.array([t for a, b, c, d in quads for t in ((a, b, c), (a, c, d))])
+
+
+def joined(first, second, weld):
+    """Two meshes as one; with `weld`, vertices of the second that stand on one of the first take its index."""
+    (v1, t1), (v2, t2) = first, second
+    verts, index = [tuple(p) for p in v1], []
+    for p in map(tuple, v2):
+        if weld and p in verts:
+            index.append(verts.index(p))
+        else:
+            index.append(len(verts))
+            verts.append(p)
+    return np.array(verts), np.concatenate([t1, np.array(index)[t2]])
+
+
+def staircase():
+    """A prism of three steps along y from 0 to 1: under z = 1 for x in 0..1, z = 2 for 1..2, z = 3 for 2..3."""
+    profile = ((0, 0), (3, 0), (3, 3), (2, 3), (2, 2), (1, 2), (1, 1), (0, 1))                  # (x, z)
+    verts = np.array([(x, y, z) for y in (0.0, 1.0) for x, z in profile], float)
+    tris = []
+    for k in range(8):
+        n = (k + 1) % 8
+        tris += [(k, n + 8, n), (k, k + 8, n + 8)]
+    for a, b, c in ((0, 1, 6), (0, 6, 7), (1, 4, 5), (1, 5, 6), (1, 2, 3), (1, 3, 4)):        # the cap at y = 0, and at y = 1 turned over
+        tris += [(a, b, c), (a + 8, c + 8, b + 8)]
+    return verts, np.array(tris)
+
+
 def grid(lo, hi, counts):
     lo, hi = np.asarray(lo, float), np.asarray(hi, float)
     axes = [np.linspace(lo[k], hi[k], n) if n > 1 else np.array([(lo[k] + hi[k]) / 2]) for k, n in enumerate(counts)]
@@ -505,6 +539,7 @@ ZONED = 2.2e-10         # a rocker sample against its own plates: shipped 0 (hal
 BESIDE = 1.2e-10        # a wall 0.02 beside the coupler, read at the nearest sample: shipped 0 (half an ulp of 0.0242, 1.7e-18), B1 (the proof by the nearer end's reading less the span, which halves and reads beside the wall) 0.00423 off, separation 4.9e7 each side
 FLOOR_UNDER = 0.319     # how near the axis a wall held outside reads as touched, in spacing / 64: shipped under 0.451, FINE 128 under 0.2255, separation 1.41 each side
 FLOOR_OVER = 0.638      # shipped under 0.451, FINE 32 under 0.902, separation 1.41 each side
+WHOLE = 3.8e-4          # a winding number against the count or share a hand value states: shipped 6.3e-6 at most (the plates; the angles are single precision), W1 (the denominator's a.b term without the third length) 0.0224 off on the open cube's axis, separation 60 each side
 SPAN_RAM = 0.848        # the ram's span with its base 0.1 from the rocker's pivot: shipped 0.5390 (about that pivot), the span about the knee's pivot 1.3347, separation 1.57 each side
 
 
@@ -1268,18 +1303,53 @@ class Refusals(unittest.TestCase):
         self.assertEqual((caught.exception.gate, caught.exception.pin), ("arm", "b"))
         self.assertIn(f"arm at {caught.exception.angle:g} deg (pin b)", str(caught.exception))
 
-    def test_a_mesh_is_read_piece_by_piece(self):
-        # Signed's split: two tetrahedra in one mesh, the second's vertices listed first and its faces interleaved,
-        # come back as two closed pieces with their own vertices; a mesh of one piece comes back whole
-        tet = [(0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2, 3)]
-        a, b = np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)], float), np.array([(0.2, 0.2, 0.2), (5, 0, 0), (0, 5, 0), (0, 0, 5)], float)
-        faces = [face for pair in zip([tuple(i + 4 for i in f) for f in tet], tet) for face in pair]
-        pieces = R._pieces(np.concatenate([b, a]), faces)
-        self.assertEqual(len(pieces), 2)
-        for (verts, got), want in zip(pieces, (a, b)):
-            self.assertEqual((verts.tolist(), sorted(got)), (want.tolist(), tet))
-        whole = R._pieces(a, tet)
-        self.assertEqual((len(whole), whole[0][0].tolist(), whole[0][1]), (1, a.tolist(), tet))
+    def test_overlapping_solids_wind_by_their_count(self):
+        # two boxes that cut through one another in one mesh, each with its own vertices, then sharing the one index
+        # at the corner they have in common (all a merge by distance welds): the winding number is the count of
+        # boxes about the point, 2 in the overlap, where crossing parity read outside
+        big, small = block((0, 0, 0), (1, 1, 1)), block((0, 0, 0), (2, 0.5, 0.5))
+        pts = np.random.default_rng(1).uniform(-0.2, 2.2, (6000, 3))
+        count = sum(((pts >= lo) & (pts <= hi)).all(axis=1).astype(int) for lo, hi in (((0, 0, 0), (1, 1, 1)), ((0, 0, 0), (2, 0.5, 0.5))))
+        self.assertGreater(int((count == 2).sum()), 50)
+        for weld in (False, True):
+            verts, tris = joined(big, small, weld)
+            self.assertEqual(len(verts), 15 if weld else 16)
+            self.assertLess(float(np.abs(R.winding(verts, tris, pts) - count).max()), WHOLE, weld)
+
+    def test_the_plates_overlapping_bars_wind_by_their_count(self):
+        # the jointlib rocker plates: four closed bars in one mesh, a side's two overlapping. Every inside point of
+        # the fixture winds 1, or 2 where two bars overlap
+        fixture = json.loads((SURFACE / "tests" / "fixtures" / "ram_plates.json").read_text(encoding="utf-8"))
+        w = R.winding(fixture["verts"], fixture["faces"], fixture["inside"])
+        self.assertLess(float(np.abs(w - np.round(w)).max()), WHOLE)
+        self.assertEqual((int((np.round(w) == 1).sum()), int((np.round(w) == 2).sum())), (16, 13))
+
+    def test_a_staircase_winds_whole(self):
+        # a nonconvex prism of three steps, which a line crosses up to six times: 1 inside, 0 outside
+        verts, tris = staircase()
+        g = np.arange(-0.375, 3.5, 0.25)
+        pts = np.array([(x, y, z) for x in g for y in (-0.25, 0.125, 0.5, 0.875, 1.25) for z in g])
+        truth = (pts[:, 1] > 0) & (pts[:, 1] < 1) & (pts[:, 0] > 0) & (pts[:, 0] < 3) & (pts[:, 2] > 0) & (pts[:, 2] < np.ceil(pts[:, 0]))
+        self.assertGreater(min(int(truth.sum()), int((~truth).sum())), 200)
+        self.assertLess(float(np.abs(R.winding(verts, tris, pts) - truth).max()), WHOLE)
+
+    def test_an_open_cube_winds_by_what_its_hole_takes(self):
+        # a unit cube less its top face: about a point on the hole's axis the winding number is 1 less the hole's
+        # share of the sphere inside, and that share outside, 4 asin(a^2 / (a^2 + h^2)) of 4 pi for a square of half
+        # side a seen from h off its centre. So it is over 0.5 everywhere inside and under 0.5 over the hole, and
+        # passes through 0.5 on the hole's plane, where no face is. Less one triangle of the top it is the same
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        top = [k for k, t in enumerate(tris) if (verts[t][:, 2] == 1.0).all()]
+        self.assertEqual(len(top), 2)
+        z = np.array((0.5, 0.9, 0.999, 1.001, 1.1, 1.5))
+        share = np.arcsin(0.25 / (0.25 + (1.0 - z) ** 2)) / math.pi
+        w = R.winding(verts, np.delete(tris, top, axis=0), np.stack([np.full(6, 0.5), np.full(6, 0.5), z], axis=1))
+        self.assertLess(float(np.abs(w - np.where(z < 1, 1.0 - share, share)).max()), WHOLE)
+        self.assertTrue((w[:3] > 0.5).all() and (w[3:] < 0.5).all(), w.tolist())                # 0.001 under the plane 0.5009, 0.001 over it 0.4991
+        # no point inside either open cube, down to 0.001 from its faces and its hole, winds under 0.5: a count
+        inner = np.random.default_rng(3).uniform(0.001, 0.999, (4000, 3))
+        for gone in (top, top[:1]):
+            self.assertEqual(int((R.winding(verts, np.delete(tris, gone, axis=0), inner) < 0.5).sum()), 0)
 
     def test_no_blender(self):
         source = (SURFACE / "brokkr_kitbash" / "ram.py").read_text(encoding="utf-8")

@@ -7,22 +7,17 @@
    "detail": null
   },
   {
-   "name": "three-rays: on a plane 0.0225 off the rocker plates no sample reads inside or nearer, and under a plate each reads the 0.0225",
+   "name": "off-the-plates: on a plane 0.0225 off the rocker plates no sample reads inside or nearer, and under a plate each reads the 0.0225",
    "ok": true,
    "detail": null
   },
   {
-   "name": "three-rays: 4000 random points about a box are signed as the box signs them",
+   "name": "box: 4000 random points about a box are signed as the box signs them",
    "ok": true,
    "detail": null
   },
   {
-   "name": "ray-count: beside the jointlib rocker plates' bars, points on the first ray short of an edge or a vertex read outside by the oracle as it is made, inside by one ray",
-   "ok": true,
-   "detail": null
-  },
-  {
-   "name": "inside-reads-inside: no point inside the jointlib rocker plates, where its bars overlap or not, reads outside by the oracle as it is made",
+   "name": "inside-reads-inside: no point inside the jointlib rocker plates' bars, in two welded boxes' overlap or in a cube with a face open reads outside, and none outside the boxes reads inside",
    "ok": true,
    "detail": null
   },
@@ -113,23 +108,21 @@
   "bell crank: least margin of a zoned pair, 251 steps uncapped": 0.000118,
   "bell crank: pairs": 60,
   "bell crank: pairs refused with nothing let": 19,
-  "bell crank: seconds, 49 steps capped": 0.946,
+  "bell crank: seconds, 49 steps capped": 0.8,
   "bell crank: zoned pairs": 20,
   "four bar: barrel inside the shin's clearance": -0.122,
-  "jointlib plates: bars the mesh is read as": 4,
-  "jointlib plates: inside points read outside, of 38477": 0,
-  "jointlib plates: points one ray signs inside, of 14": 14,
-  "jointlib plates: points the oracle signs inside": 0,
+  "jointlib plates: inside points read outside, of 29": 0,
   "moved x: both": -0.0543,
   "moved x: the coupler at x 0.25, inside the horn's 0.23..0.31": -0.02,
   "moved x: the rocker at x 0.25, inside the bracket's 0.13..0.35": -0.0543,
-  "one ray: samples signed inside, of 6912": 0,
+  "open cube: inside points read outside, of 4000": 0,
   "search: candidates": 13824,
   "search: pass the gates before clearance": 78,
   "search: refused on their own parts": 21,
-  "search: seconds": 32.7,
+  "search: seconds": 34.5,
   "search: worlds built": 22,
-  "the base clevis's foot inside the thigh": -0.01
+  "the base clevis's foot inside the thigh": -0.01,
+  "welded boxes: points missigned, of 6000 (91 in the overlap)": 0
  },
  "zones": {
   "barrel[0] | parent.seat": {
@@ -503,9 +496,9 @@
   }
  },
  "renders": [
-  "F:/aeth-wt/fable-ramlows/scratch/out/live5.r3_0.png",
-  "F:/aeth-wt/fable-ramlows/scratch/out/live5.r3_62p5.png",
-  "F:/aeth-wt/fable-ramlows/scratch/out/live5.r3_125.png"
+  "F:/aeth-wt/fable-ramlows/scratch/out/h3f.r3_0.png",
+  "F:/aeth-wt/fable-ramlows/scratch/out/h3f.r3_62p5.png",
+  "F:/aeth-wt/fable-ramlows/scratch/out/h3f.r3_125.png"
  ],
  "ok": true
 }
