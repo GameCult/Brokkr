@@ -1949,7 +1949,7 @@ class BROKKR_KITBASH_OT_hose(PolishOperator):
             ends = [bpy.data.objects.get(text if text in bpy.data.objects else text.rsplit(":", 1)[0]) for text in (stated["start"], stated["end"])]
         except (ValueError, TypeError, KeyError, AttributeError):
             return False
-        return None not in ends and any(found[0] == child for found in self.crossed(ends[0], ends[1], kits))
+        return None not in ends and any(found[0] == child for found in self.crossed(ends[0], ends[1], kits)[0])
 
     @staticmethod
     def reader(trees, cap: float):

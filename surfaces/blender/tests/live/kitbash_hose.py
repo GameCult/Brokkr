@@ -229,7 +229,16 @@ try:
     ports = [frame(upper, "port_cap")[:3, 3], frame(lower, "port_cap")[:3, 3]]
     check("the actuator's ports sit on its boss faces, facing out", np.allclose(ports[0], [-0.5, -0.2, 0.01], atol=1e-6) and np.allclose(frame(upper, "port_cap")[:3, 2], [1, 0, 0], atol=1e-6)
           and others(None).find_nearest(Vector(ports[0]))[3] < 1e-6 and np.allclose(frame(upper, "port_rod")[:3, 3], [-0.5, -0.2, 0.27], atol=1e-6), ports[0].tolist())
-    JOINT = {"socket": "Shin:end_a_back", "standoff": 0.08, "range": [-20, 20]}
+    JOINT = {"socket": "Shin:end_a_back", "standoff": 0.08}
+
+    def limits(lo, hi):
+        """State the knee's limits: the roll range a hose across it is proven over is the pin's own."""
+        receipt, _ = send("brokkr_kitbash.joint", object_name="Shin", record=json.dumps({"limits": None if lo is None else [lo, hi]}))
+        return receipt
+
+    refused("hose-range-from-pin: a pin with no limits, naming the action that states them", {"object_name": "Feed", "start": "ActT:port_cap", "end": "ActS:port_cap", **BUNDLE, "joint": json.dumps(JOINT)},
+            "'Shin' on 'Thigh': the pin the hose crosses states no limits: brokkr_kitbash.joint gives it the roll range the hose is proven over")
+    check("the knee takes its limits", limits(-20, 20)["status"] == "accepted" and (shin["kit_min"], shin["kit_max"]) == (-20.0, 20.0), dict(shin.items()))
     FEED = {"object_name": "Feed", "start": "ActT:port_cap", "end": "ActS:port_cap", **BUNDLE, "joint": json.dumps(JOINT)}
     state = scene_state()
     receipt, report = send("brokkr_kitbash.hose", **FEED)
@@ -260,12 +269,14 @@ try:
     _, again = send("brokkr_kitbash.hose", **FEED)
     check("a rebuild at the same pose reports what the first call did", {**again, "rebuilt": False} == report and len(bpy.data.meshes) == len(state[1]) + 1, again)
     check("hose-through-range: the range passes and reports the length's change", report["lengthChange"] is not None and report["lengthChange"] >= 0 and report["worstRoll"] is not None, report)
-    refused("a range that swings the shin's hose into the thigh's parts, naming the sagged attempt and the taut one", {**FEED, "joint": json.dumps({**JOINT, "range": [-20, 90]})},
+    limits(-20, 90)
+    refused("a range that swings the shin's hose into the thigh's parts, naming the sagged attempt and the taut one", FEED,
             "sagged: roll 48.59: the hose's child's side reads 0.0269 m from the parts about the pin at [-0.2144, -0.2042, 0.7271], counting the 0.0005933 m it can move against the other side's "
             "through the 0.156 degrees either side of it: too near the 0.0266 m the bundle needs to prove it of what stands between two readings; taut: roll 50.78: the hose's child's side reads 0.0264 m")
-    receipt, _ = send("brokkr_kitbash.hose", **{**FEED, "joint": json.dumps({**JOINT, "range": [-20, 90]})})
+    receipt, _ = send("brokkr_kitbash.hose", **FEED)
     check("the refusal names both attempts, each by its roll and its side", "sagged: roll " in str(receipt["message"]) and "; taut: roll " in str(receipt["message"])
           and str(receipt["message"]).count("the hose's child's side reads") == 2, receipt["message"])
+    limits(-20, 20)
     section("thin plate")
     # A plate 1 mm thick, 4 cm square, on the thigh, where a point of the shin's side of a single hose stands at roll
     # -17.5: between two of the rolls 5 degrees apart. At -20 and at -15 the hose keeps its need from it.
@@ -295,8 +306,10 @@ try:
     receipt, _ = send("brokkr_kitbash.hose", **SINGLE)
     named = [float(part.split(":")[0]) for part in str(receipt["message"]).split("roll ")[1:]]
     check("the refusal names a roll between -20 and -15 for each attempt", len(named) >= 1 and all(-20.0 < roll < -15.0 for roll in named), receipt["message"])
-    receipt, narrow = send("brokkr_kitbash.hose", **{**SINGLE, "joint": json.dumps({**JOINT, "standoff": 0.24, "range": [-10, 20]})})
+    limits(-10, 20)
+    receipt, narrow = send("brokkr_kitbash.hose", **SINGLE)
     check("short of the plate the same hose passes its range", receipt["status"] == "accepted" and narrow["rolls"] >= 7, receipt["message"])
+    limits(-20, 20)
     for name in ("Thin", "Single"):
         gone = bpy.data.objects[name]
         mesh = gone.data
@@ -451,8 +464,26 @@ try:
     bpy.context.view_layer.update()
     refused("two pins crossed", {**FEED, "object_name": "New", "end": "Jack:port_cap", "count": 1, "radius": 0.004}, "The hose crosses 2 pins ('Jack' on 'Shin', 'Shin' on 'Thigh'): a hose crosses one")
     refused("a joint socket off the crossed pin's axis", {**FEED, "joint": json.dumps({**JOINT, "socket": "Shin:end_b_back"})}, "joint.socket 'Shin:end_b_back' is not on the axis of the pin the hose crosses ('Shin' on 'Thigh', socket 'end_b_back')")
-    refused("the current roll outside the range", {**FEED, "joint": json.dumps({**JOINT, "range": [30, 60]})}, "'Shin' stands at roll 10, outside joint.range [30, 60]")
-    refused("a range over a full turn", {**FEED, "joint": json.dumps({**JOINT, "range": [-200, 200]})}, "joint must be an object of socket")
+    state = scene_state()
+    receipt = limits(30, 60)
+    check("limits that exclude the roll the knee stands at are the joint action's to refuse", receipt["status"] != "accepted" and "'Shin' on 'Thigh': its roll 10 is outside the joint's limits 30 to 60" in str(receipt["message"])
+          and scene_state() == state, receipt["message"])
+    receipt = limits(-200, 200)
+    check("and limits over a full turn", receipt["status"] != "accepted" and "a revolute joint's span at most 360 degrees" in str(receipt["message"]) and scene_state() == state, receipt["message"])
+    shin["kit_min"], shin["kit_max"] = 30.0, 60.0  # by hand: the hose reads the pin's limits and finds the roll outside them
+    refused("the current roll outside limits written by hand", FEED, "'Shin' stands at roll 10, outside its joint's limits 30 to 60")
+    shin["kit_min"], shin["kit_max"] = -20.0, 20.0
+    refused("a joint that states a range of its own", {**FEED, "joint": json.dumps({**JOINT, "range": [-20, 20]})}, "joint must be an object of socket (an 'Object:socket' text) and standoff (0 to 10)")
+    place("Barrel", "ram_barrel", "body_r=0.0534")
+    place("Rod", "ram_rod", "body_r=0.0534")
+    send("brokkr_kitbash.attach", object_name="Barrel", socket="base", parent_name="Shin", parent_socket="end_b_back", roll=90.0)
+    send("brokkr_kitbash.attach", object_name="Rod", socket="piston", parent_name="Barrel", parent_socket="bore")
+    rod_tip = bpy.data.objects.new("RodTip", None)
+    bpy.context.scene.collection.objects.link(rod_tip)
+    rod_tip.parent = bpy.data.objects["Rod"]
+    bpy.context.view_layer.update()
+    refused("hose-range-from-pin: a hose across a slide", {**FEED, "object_name": "New", "start": "Barrel:port_cap", "end": "RodTip", "count": 1, "radius": 0.004, "joint": ""},
+            "The hose crosses the slide of 'Rod' on 'Barrel' (socket 'bore'): a hose across a prismatic connection is not routed")
     refused("a grid past the voxel limit", {**FEED, "step": 0.005}, "voxels at step 0.005, over 524288: a step of ")
     lower.scale = (1.0, 1.0, 1.01)
     bpy.context.view_layer.update()
