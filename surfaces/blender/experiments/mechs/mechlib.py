@@ -22,7 +22,7 @@ Helpers that have held up across six mechs, and what Brokkr would need to make e
   Geo.sweep / beam / truss / gusset    structural sections. Needs: an extrude shape in the kit format.
   hose / hose_bundle                   Bezier hoses between frames. Needs: hose-port sockets, clamps, avoidance.
   stage / shot / turntable / gpu       a cyclorama, a light rig that turns with the camera, a camera distance
-      fitted to the bounding sphere. Needs: turntable_recipe.py to fit its radius the same way, and a GPU choice
+      fitted to the bounding sphere. MECH_ENGINE=eevee|workbench renders iterations without Cycles. Needs: turntable_recipe.py to fit its radius the same way, and a GPU choice
       made per session (it lives in preferences, not in the .blend).
 
 Round 4 (massing first, then attachment, then layering), none of it a Brokkr action yet:
@@ -37,6 +37,23 @@ Round 4 (massing first, then attachment, then layering), none of it a Brokkr act
   foot_blocks                          a layered, splayed foot over a kit foot. Needs: the mass action above.
   silhouette / closeup / field_views, compare.py   masks, joint close-ups and the comparison sheets. Needs: a
       concept outline that is not traced by hand (concepts.json).
+
+New-mechs track (KESTREL, CHIMERA):
+
+  canted / biped(hip_cant) / lay(cant)  a hip bearing tipped up outboard, so a leg leans out to its foot in one
+      plane (skeleton.cant reads the angle off the rear view). Needs: a kit flange that takes a tilt, or attach
+      with a frame offset (today the bearing is a loose seat, not a kit connection).
+  arms_drum                            a drum shoulder: one pitch bearing, a kit thigh as the upper arm, a wrist.
+  face_out                             sets a shell sheet's flip from the side its surface should face.
+  mass / cuts_on                       a closed block (a toe wedge, a knee block) as its own object on a Build's
+      host, cut by brokkr_kitbash.cut_many. Needs: a solid-mass action beside shell (a hull of points with a bevel).
+  ringed_disc / track                  a bearing cap of concentric rings; a ribbed strip. Used by every mech's joints.
+  seat_along                           seat() for a component drawn along +y, laid along a host's +z (a forearm gun).
+  flow / flow_lines                    the figure's flow lines as points on the parts that carry them, projected
+      into the hero and rear views (ruling mech-flow-lines-across-parts). Needs: a line read off a part's crease or
+      rim by name instead of points typed twice.
+  rest / wake                          cut shells disabled in viewports while later components are built. Needs: an
+      assembly that does not re-evaluate every live Boolean at each new datablock (apply, or a cut that bakes).
 """
 import json
 import math
@@ -727,11 +744,59 @@ def shell_action(name, sheet, build, mat, thickness=0.05, offset=-1.0, levels=3,
     return obj
 
 
+RESTING = []
+
+
+def rest(before):
+    """Put to rest every object made since `before` (a set of object names) that carries a Boolean: disabled in
+    viewports, so Blender stops evaluating its cuts each time a later component is built (an assembly of twenty cut
+    shells took 141 s to build awake and a fraction of that at rest; every new datablock re-evaluates every live
+    Boolean in the scene). wake() shows them again; shells_sound() and the renders see them whole. A resting shell
+    cannot be cut or ribbed again: finish a component before the next."""
+    for obj in bpy.data.objects:
+        if obj.name not in before and obj.type == "MESH" and any(m.type == "BOOLEAN" for m in obj.modifiers) and not obj.hide_viewport:
+            obj.hide_viewport = True
+            RESTING.append(obj.name)
+
+
+def wake():
+    for name in RESTING:
+        if name in bpy.data.objects:
+            bpy.data.objects[name].hide_viewport = False
+    RESTING.clear()
+    update()
+
+
+def blame(name):
+    """Which cutter leaves a shell open: each of the shell's cutters taken out of its Boolean in turn, the open edges
+    of the evaluated plate counted without it (one Boolean evaluation a cutter). Prints a line a cutter whose
+    removal changes the count. A debugging aid: brokkr_kitbash reports no such thing."""
+    obj = bpy.data.objects[name]
+
+    def loose():
+        update()
+        mesh = bmesh.new()
+        mesh.from_mesh(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data)
+        count = sum(1 for edge in mesh.edges if not edge.is_manifold)
+        mesh.free()
+        return count
+    base = loose()
+    for mod in obj.modifiers:
+        if mod.type == "BOOLEAN" and mod.collection is not None:
+            for cutter in list(mod.collection.objects):
+                mod.collection.objects.unlink(cutter)
+                without = loose()
+                mod.collection.objects.link(cutter)
+                if without != base:
+                    print(f"BLAME {name}: without {cutter.name} {without} open edges, with it {base}", flush=True)
+    update()
+
+
 def shells_sound():
     """Every shell shell_action made, as built: the folded inner faces the action counted, and the edges of its whole
     evaluated stack (wall, cuts, bevel) that do not join exactly two faces. Prints a line a shell and the totals,
     and stops the build when either is over 0: a wall that passes through itself, or a cut that left the plate open."""
-    update()
+    wake()
     depsgraph = bpy.context.evaluated_depsgraph_get()
     folded = unsound = 0
     for name in sorted(FOLDED):
@@ -741,8 +806,12 @@ def shells_sound():
         mesh.free()
         folded, unsound = folded + FOLDED[name], unsound + loose
         print(f"SHELL {name} folded {FOLDED[name]} openEdges {loose}", flush=True)
+        if loose and os.environ.get("MECH_BLAME"):
+            blame(name)
     print(f"SHELLS {len(FOLDED)} folded {folded} openEdges {unsound}", flush=True)
-    if folded or unsound:
+    if (folded or unsound) and os.environ.get("MECH_SOUND") == "warn":
+        print(f"SHELLS UNSOUND (warn): {folded} folded inner faces, {unsound} open edges", flush=True)
+    elif folded or unsound:
         raise SystemExit(f"shells: {folded} folded inner faces and {unsound} open edges after cuts; thin the wall where it folds, or move the cut")
 
 
@@ -751,7 +820,7 @@ def cuts_action(name, cuts):
     component's frame (carried into the shell's by the stretch shell_action wrote into it; cutter sizes are metres
     as stated). The cutters stay as the shell's children, hidden from the render."""
     stretch = STRETCH[name]
-    cuts = [{**cut, **{key: list(stretch @ Vector(cut[key])) for key in ("origin", "direction", "up") if key in cut}} for cut in cuts]
+    cuts = [{**cut, **{key: list(stretch @ Vector(cut[key])) for key in ("origin", "direction", "up", "axis") if key in cut}} for cut in cuts]
     result = bpy.ops.brokkr_kitbash.cut_many(object_name=name, cuts=json.dumps(cuts))
     if "FINISHED" not in result:
         raise SystemExit(f"cuts on {name}: {result}")
@@ -1125,6 +1194,13 @@ def ground(root):
 def gpu(scene):
     """Cycles on the GPU for this session. The device choice lives in preferences, not in a .blend, so a scene
     opened in a fresh Blender renders on the CPU until this runs."""
+    engine = os.environ.get("MECH_ENGINE", "cycles").lower()
+    if engine != "cycles":                          # iteration: EEVEE or Workbench, so a shared machine's GPU is left to the final renders
+        scene.render.engine = "BLENDER_WORKBENCH" if engine == "workbench" else "BLENDER_EEVEE"
+        if engine == "eevee":
+            scene.eevee.taa_render_samples = 16
+        print("ENGINE", scene.render.engine)
+        return engine
     scene.render.engine = "CYCLES"
     try:
         prefs = bpy.context.preferences.addons["cycles"].preferences
@@ -1747,7 +1823,11 @@ def biped(cfg):
     fw, fl, fd = cfg["foot"]
     for side in ("L", "R"):
         tag, sock = f"Leg{side}", "hip_l" if side == "L" else "hip_r"
-        slew = attach(place("slew_ring", f"{tag}.HipSlew", mat="machine", r=r, height=cfg["hip_h"], bolts=20, teeth=64), "base", sad, sock, 0 if side == "L" else 180)
+        slew = place("slew_ring", f"{tag}.HipSlew", mat="machine", r=r, height=cfg["hip_h"], bolts=20, teeth=64)
+        if cfg.get("hip_cant"):                     # CANTED HIP: the bearing's axis tipped up outboard, so the leg swings in a plane that leans out to the foot
+            seat_loose(slew, "base", sad, canted(local_sockets(sad)[sock], cfg["hip_cant"]), 0 if side == "L" else 180)
+        else:
+            attach(slew, "base", sad, sock, 0 if side == "L" else 180)
         th = attach(place("thigh", f"{tag}.Thigh", length=l1, width=w1, depth=d1, pin_r=pin, ring_r=r), sock, slew, "top")
         aim_roll(th, (0, 0, 1), cfg["leg_aims"][side][0])
         sh = attach(place("link", f"{tag}.Shin", length=l2, width=w2, depth=d2, pin_r=pin), "tongue", th, "clevis")
@@ -1772,7 +1852,34 @@ def biped(cfg):
     ring = cfg["pelvis"]["top_r"]
     waist = attach(place("slew_ring", "Waist", mat="machine", r=ring, height=cfg["waist_h"], bolts=30, teeth=90), "base", sad, "top")
     core = attach(place("chassis", "Core", ring_r=ring, **cfg["chassis"]), "bottom", waist, "top", cfg.get("twist", 0.0))
-    return dict(pelvis=sad, legs=legs, waist=waist, core=core, arms=arms_on(core, cfg))
+    return dict(pelvis=sad, legs=legs, waist=waist, core=core, arms=(arms_drum if cfg.get("arms") == "drum" else arms_on)(core, cfg))
+
+
+def canted(frame, degrees):
+    """A side flange's frame (its z out along x) tipped about the fore-and-aft axis through its own origin, so its
+    normal points `degrees` above level: what hangs on it swings in a plane leaning outward toward the ground."""
+    frame = Matrix(frame)
+    turn = Matrix.Rotation(math.radians(degrees) * (-1 if frame.col[2].x > 0 else 1), 4, "Y")
+    return Matrix.Translation(frame.translation) @ turn @ Matrix.Translation(-frame.translation) @ frame
+
+
+def arms_drum(core, cfg):
+    """DRUM SHOULDER: per arm one pitch bearing on the chassis's side face (a slew ring `drum` long, its axis
+    canted `cant` degrees up outboard), the upper arm a kit thigh hanging from its drum on that bearing, and a
+    forearm (kit wrist) pinned in its clevis: two parallel axes, no abduction and no twist, as a walker's light
+    arm is drawn (KESTREL). cfg: arm {pin_r, drum, cant, upper, width, depth, fore, face_r}, chassis.side_r, aims
+    {side: (unused, upper dir, forearm dir)}. Returns {side: {slew, upper, fore, sx, cannon}}."""
+    a, sr, arms = cfg["arm"], cfg["chassis"]["side_r"], {}
+    for side, sock, sx in (("L", "left", -1), ("R", "right", 1)):
+        _, upper_dir, fore_dir = cfg["aims"][side]
+        sl = place("slew_ring", f"Shoulder{side}", mat="machine", r=sr, height=a["drum"], bolts=18, teeth=60)
+        seat_loose(sl, "base", core, canted(local_sockets(core)[sock], a.get("cant", 0.0)), 90)
+        up = attach(place("thigh", f"UpperArm{side}", length=a["upper"], width=a["width"], depth=a["depth"], pin_r=a["pin_r"], ring_r=sr), "hip_l" if side == "L" else "hip_r", sl, "top")
+        aim_roll(up, (0, 0, 1), upper_dir)
+        fore = attach(place("wrist", f"Forearm{side}", ring_r=a["face_r"], drop=a["fore"][side], width=0.9 * a["width"], pin_r=a["pin_r"]), "tongue", up, "clevis")
+        aim_roll(fore, (0, 0, 1), fore_dir)
+        arms[side] = dict(slew=sl, upper=up, fore=fore, cannon=None, sx=sx)
+    return arms
 
 
 # --- joint designs: one axis each, each a helper -------------------------------------------------------------------
@@ -1937,10 +2044,17 @@ def field_views(name, t0, hero=(30.0, 3.0), rear=(180.0, 6.0), hero_size=(2000, 
     size = (1000, 1200) if quick else hero_size
     cams = {"hero": {"lens": 60.0, "margin": 0.86, **(hero_cam or {})}, "rear": {"lens": 60.0, "margin": 0.86, **(rear_cam or {})}, "front": dict(lens=60.0, margin=0.86)}
     views = {}
-    for tag, (az, el) in (("hero", hero), ("rear", rear), ("front", (0.0, 3.0))):
+    cams["side"] = dict(lens=60.0, margin=0.86)
+    for tag, (az, el) in (("hero", hero), ("rear", rear), ("front", (0.0, 3.0)), ("side", (90.0, 3.0))):
         silhouette(rig, cam, radius, az, el, out / f"{name}_sil_{tag}.png", (1000, 1200), **cams[tag])
         if joints:
             views[tag] = {"size": [1000, 1200], "joints": project(cam, joints, (1000, 1200))}
+    if joints and FLOW:
+        lines = flow_lines()
+        for tag in ("hero", "rear"):
+            az, el = hero if tag == "hero" else rear
+            silhouette(rig, cam, radius, az, el, out / f"{name}_sil_{tag}.png", (1000, 1200), **cams[tag])
+            views[tag]["flow"] = {k: [project(cam, {"p": p}, (1000, 1200))["p"] for p in pts] for k, pts in lines.items()}
     if joints:
         (out / f"{name}_skeleton.json").write_text(json.dumps({"views": views, "world": {k: [round(c, 3) for c in v] for k, v in joints.items()}}, indent=1), encoding="utf-8")
     if os.environ.get("MECH_SKELETON_ONLY"):
@@ -1996,38 +2110,55 @@ def joint_points(body):
         out[f"ankle_{s}"] = sockets(sh)["clevis"].translation
     for side, arm in body["arms"].items():
         s = side.lower()
-        out[f"shoulder_{s}"] = sockets(arm["yoke"])["clevis"].translation
-        out[f"elbow_{s}"] = sockets(arm["elbow"])["clevis"].translation
+        if "yoke" in arm:
+            out[f"shoulder_{s}"] = sockets(arm["yoke"])["clevis"].translation
+            out[f"elbow_{s}"] = sockets(arm["elbow"])["clevis"].translation
+        else:                                       # a drum shoulder (arms_drum): the pivot is the upper arm's own origin
+            out[f"shoulder_{s}"] = arm["upper"].matrix_world.translation.copy()
+            out[f"elbow_{s}"] = sockets(arm["upper"])["clevis"].translation
         out[f"wrist_{s}"] = sockets(arm["fore"])["face"].translation
     return out
 
 
-def lay(sk, cfg, hull_top, depth, elbow_y, splay=1.0):
+def lay(sk, cfg, hull_top, depth, elbow_y, splay=1.0, cant=None):
     """A biped() cfg laid on a solved skeleton (skeleton.solve): link lengths, the feet's drop, the pelvis's span
     and height, the chassis's width, height and shoulder line, the upper arm's length and the leg and upper-arm
     aims are derived; widths, radii and the pose in depth stay the caller's. `hull_top` is the chassis's top in
     metres (the skeleton's height is the figure's, radiators and all). `depth` is {side: (knee, ankle)}: how far
     each stands in front of the hip axis; the links take the left leg's lengths and the right is re-solved by
     biped(). `elbow_y` is {side: the elbow's depth}. The legs have no splay joint, so they stand between the hip's
-    half-span (`splay` 0) and the mean of the hip's, knee's and ankle's (`splay` 1). Returns cfg, changed."""
+    half-span (`splay` 0) and the mean of the hip's, knee's and ankle's (`splay` 1). With `cant` (degrees;
+    skeleton.cant() reads it off the rear view) the hips are canted instead (biped's hip_cant): the legs hang from
+    the hip's own half-span and lean out to the ankles, and the links are as long as that leaning plane needs. With
+    cfg["arms"] "drum" the arm is arms_drum's: the bearing's length and the upper arm's are derived. Returns cfg."""
     J = sk["joints"]
     hip, knee, ankle, sh, el, waist = (Vector(J[k]) for k in ("hip", "knee", "ankle", "shoulder", "elbow", "waist"))
     (_, w1, d1), (_, w2, d2) = cfg["links"]
     ky, ay = depth["L"]
-    cfg["links"] = [(math.hypot(hip.y - knee.y, ky), w1, d1), (math.hypot(knee.y - ankle.y, ky - ay), w2, d2)]
+    lean = math.tan(math.radians(cant or 0.0))
+    cos = math.cos(math.radians(cant or 0.0))
+    cfg["links"] = [(math.hypot((hip.y - knee.y) / cos, ky), w1, d1), (math.hypot((knee.y - ankle.y) / cos, ky - ay), w2, d2)]
     cfg["foot"] = (cfg["foot"][0], cfg["foot"][1], ankle.y)
-    cfg["leg_aims"] = {side: ((0, k, knee.y - hip.y), (0, a - k, ankle.y - knee.y)) for side, (k, a) in depth.items()}
+    cfg["leg_aims"] = {side: (((-1 if side == "L" else 1) * lean * (hip.y - knee.y), k, knee.y - hip.y), ((-1 if side == "L" else 1) * lean * (knee.y - ankle.y), a - k, ankle.y - knee.y))
+                       for side, (k, a) in depth.items()}
     leg_x = hip.x + splay * ((hip.x + knee.x + ankle.x) / 3 - hip.x)
+    if cant:
+        cfg["hip_cant"], leg_x = cant, hip.x
     cfg["pelvis"].update(span=2 * (leg_x - cfg["hip_h"] - 0.5 * w1), height=2 * (waist.y - hip.y))
     ch, arm = cfg["chassis"], cfg["arm"]
     ch["height"] = hull_top - waist.y - cfg["waist_h"]
     ch["shoulder"] = (sh.y - waist.y - cfg["waist_h"]) / ch["height"]
-    ch["width"] = 2 * (sh.x - 0.47 * ch["side_r"] - arm["yoke"][0])
+    drum = cfg.get("arms") == "drum"
+    if drum:                                        # the chassis's width is the caller's; the bearing fills what is left to the arm's centre plane
+        arm["drum"] = sh.x - 0.5 * ch["width"] - 0.5 * arm["width"]
+        arm["cant"] = math.degrees(math.atan2(el.x - sh.x, sh.y - el.y))
+    else:
+        ch["width"] = 2 * (sh.x - 0.47 * ch["side_r"] - arm["yoke"][0])
     aims = {}
     for side, sx in (("L", -1), ("R", 1)):
         upper = Vector((sx * (el.x - sh.x), elbow_y[side], el.y - sh.y))
         aims[side] = (cfg["aims"][side][0], tuple(upper), cfg["aims"][side][2])
-        arm["upper"] = upper.length - 0.42 * arm["twist_r"] - arm["elbow"][0]
+        arm["upper"] = upper.length if drum else upper.length - 0.42 * arm["twist_r"] - arm["elbow"][0]
     cfg["aims"] = aims
     return cfg
 
@@ -2253,3 +2384,118 @@ def seat(host, origin=(0, 0, 0), outboard=None, side=1, scale=1.0):
     m = Matrix((x * scale, y * scale, z * scale)).transposed().to_4x4()
     m.translation = Vector(origin)
     return m
+
+
+# --- the new-mechs track: tools more than one component uses ------------------------------------------------------------
+
+def face_out(sheet, outward):
+    """A shell sheet with `flip` set so its surface faces `outward` (a direction in the sheet's own frame): the mean
+    normal of the authored quads, by the action's winding (P[i][j], P[i][j+1], P[i+1][j+1], P[i+1][j]), is turned to
+    that side. On a mirrored sheet the x of both is left out, since the two halves cancel there."""
+    rings = [[Vector(p) for p in ring] for ring in sheet["rings"]]
+    normal = Vector((0, 0, 0))
+    closed = sheet.get("closed", False)
+    for i in range(len(rings) - 1):
+        n = len(rings[i])
+        for j in range(n if closed else n - 1):
+            a, b, c, d = rings[i][j], rings[i][(j + 1) % n], rings[i + 1][(j + 1) % n], rings[i + 1][j]
+            normal += (c - a).cross(d - b)
+    if closed:                                      # a sleeve faces away from its own middle; `outward` is not read
+        middle = sum((p for ring in rings for p in ring), Vector((0, 0, 0))) / sum(len(ring) for ring in rings)
+        away = 0.0
+        for i in range(len(rings) - 1):
+            n = len(rings[i])
+            for j in range(n):
+                a, b, c, d = rings[i][j], rings[i][(j + 1) % n], rings[i + 1][(j + 1) % n], rings[i + 1][j]
+                away += (c - a).cross(d - b).dot((a + b + c + d) / 4 - middle)
+        return {**sheet, "flip": away < 0}
+    outward = Vector(outward)
+    if sheet.get("mirror"):
+        normal.x = outward.x = 0.0
+    return {**sheet, "flip": normal.dot(outward) < 0}
+
+
+def mass(build, name, geo, mat="khaki", bevel=0.014):
+    """A closed block as an object of its own on a Build's host, now (Build.done makes one object a material at the
+    end, which nothing can cut before): `geo` is a Geo in the component's frame. It stands where Build.done would put
+    it; a to_host that sizes it is written into its points. Cut it with cuts_on. Returns the object."""
+    to_host = Matrix.Identity(4) if build.to_host is None else Matrix(build.to_host)
+    turn, stretch = _turn_and_stretch(name, to_host)
+    bmesh.ops.transform(geo.bm, matrix=stretch.to_4x4(), verts=geo.bm.verts[:])
+    if stretch.determinant() < 0:
+        bmesh.ops.reverse_faces(geo.bm, faces=geo.bm.faces[:])
+    obj = geo.to_object(name, mat, build.host, 22.0)
+    obj.matrix_parent_inverse = Matrix.Identity(4)
+    obj.matrix_local = turn
+    STRETCH[name] = stretch
+    MASS_BEVEL[name] = bevel
+    update()
+    return obj
+
+
+def cuts_on(name, cuts):
+    """cuts_action for a mass(): panel lines, insets and notches by brokkr_kitbash.cut_many, rays in the component's
+    frame; then the block's bevel, after the cut, so a recess's edges catch light as the block's own do."""
+    cuts_action(name, cuts)
+    obj = bpy.data.objects[name]
+    if MASS_BEVEL.get(name):
+        mod = obj.modifiers.new("Bevel", "BEVEL")
+        mod.width, mod.segments, mod.limit_method, mod.angle_limit = MASS_BEVEL[name], 1, "ANGLE", math.radians(18)
+    obj.hide_viewport = True                        # a block is finished once cut: at rest until wake()
+    RESTING.append(name)
+    return obj
+
+
+MASS_BEVEL = {}
+
+
+def ringed_disc(g, frame, r, t, hub=True):
+    """A bearing cap of concentric rings on a Geo: a rim, a groove, a raised race, a dished face and, with `hub`, a
+    hub and its bolt. z out of the face. Every joint of the organic sheets (27 to 31) is capped by one."""
+    profile = [(r, 0), (r, 0.5 * t), (0.9 * r, 0.6 * t), (0.86 * r, 0.6 * t), (0.86 * r, 0.42 * t), (0.8 * r, 0.42 * t), (0.8 * r, 0.82 * t), (0.64 * r, 0.82 * t), (0.64 * r, 0.6 * t),
+               (0.54 * r, 0.6 * t)]
+    profile += [(0.54 * r, t), (0.32 * r, t), (0.32 * r, 0.8 * t), (0.15 * r, 0.8 * t), (0.15 * r, 1.06 * t), (0, 1.06 * t)] if hub else [(0, 0.6 * t)]
+    return g.lathe(frame, profile, 48)
+
+
+def track(g, a, b, width, n, t, normal):
+    """A ribbed strip on a Geo from a to b: n bars across `width`, standing `t` along `normal`. A flexible cover, a
+    belt, a spine."""
+    a, b = Vector(a), Vector(b)
+    step = (b - a).length / n
+    for k in range(n):
+        g.box(frame_at(a.lerp(b, (k + 0.5) / n), normal, b - a), (width, 0.6 * step, t))
+    g.box(frame_at((a + b) / 2 - Vector(normal).normalized() * 0.4 * t, normal, b - a), (0.92 * width, (b - a).length, 0.3 * t))
+    return g
+
+
+def seat_along(host, origin=(0, 0, 0), side=1, outboard=None, scale=1.0):
+    """seat() for a component drawn along +y (a gun, a forearm with its bore forward): its y is laid along the host's
+    +z, whatever way that points, and its z along whichever of the host's x and y axes points highest. `outboard`
+    and `side` mirror it as seat() does."""
+    update()
+    R = host.matrix_world.to_3x3()
+    y = Vector((0, 0, 1))
+    z = max((Vector(a) for a in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0))), key=lambda a: (R @ a).z)
+    x = y.cross(z)
+    if outboard is not None and ((R @ x).x > 0) != (outboard * side > 0):
+        x = -x
+    m = Matrix((x * scale, y * scale, z * scale)).transposed().to_4x4()
+    m.translation = Vector(origin)
+    return m
+
+
+FLOW = {}
+
+
+def flow(line, host, to_host, points):
+    """Add points to one of the figure's flow lines (ruling mech-flow-lines-across-parts): `points` in a component's
+    frame, on the edge or crease of the part that carries the line there. Lines are named as concepts.json names the
+    concept's ("flow"); field_views projects them into the hero and rear views for compare.py's flow sheet."""
+    at = Matrix.Identity(4) if to_host is None else Matrix(to_host)
+    FLOW.setdefault(line, []).extend((host, at @ Vector(p)) for p in points)
+
+
+def flow_lines():
+    update()
+    return {k: [(host.matrix_world @ p) if host is not None else p for host, p in pts] for k, pts in FLOW.items()}

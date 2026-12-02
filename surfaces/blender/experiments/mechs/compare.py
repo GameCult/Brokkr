@@ -10,6 +10,13 @@ with `quick`). Writes, under MECH_OUT/compare/:
   <name>_trace.png        the traced outline drawn on the concept, to check the trace itself
   <name>_components.png   each component crop of the sheet (concepts.json "components") beside that part built alone
                           (part_bench.py)
+  <name>_component_<part>.png, <name>_catalog.png   a sheet a component (the crop, the part alone, the frame under its
+                          plates, its parameter variant, the same place on the mech) and all of them stacked: the catalog
+  the silhouette sheet's second row, where concepts.json gives "flat" (the sheet's front, rear and side views on their
+                          flat backdrop): each view's mask read off the backdrop, against the build's same view
+  <name>_flow.png         the concept's main flow lines (concepts.json "flow", marked by hand on the hero view) beside
+                          the same lines on the build (mechlib.flow: points on the parts that carry each line), with
+                          each line's largest and summed turn: ruling mech-flow-lines-across-parts
   <name>_proportions.png  the concept's rear and hero views with their marked skeleton (concepts.json) drawn on,
                           each beside the build's same view with its own joints projected on (<name>_skeleton.json,
                           from mechlib.field_views), and skeleton.table() of each pair: joint heights, spans and
@@ -129,7 +136,42 @@ if "icon" in spec:
     both, iou, ar_c, ar_o = overlay(icon, front, H - 60)
     panels += [label(black(icon, H - 60), "concept, front icon from the sheet"), label(both, f"icon red, our front blue; overlap {iou:.2f}; w/h {ar_c:.2f} vs {ar_o:.2f}")]
     print(f"SILHOUETTE {name} front icon: overlap {iou:.3f}, width/height concept {ar_c:.3f} ours {ar_o:.3f}")
-row(panels, H).save(dst / f"{name}_silhouette.png")
+sil_rows = [row(panels, H)]
+if "flat" in spec:                                  # the sheet's front, rear and side views stand on a flat backdrop: their masks are read, not traced
+    from PIL import ImageFilter, ImageChops
+
+    def flat_mask(box):
+        """A view on a flat backdrop as a mask: what differs from the backdrop's own grey (the median of the crop's top
+        corners) by more than 9 of 255 in any channel, closed over 7 px and filled where the backdrop is enclosed."""
+        img = crop(box)
+        corners = [img.getpixel(q) for q in ((2, 2), (img.width - 3, 2), (2, 12), (img.width - 3, 12), (img.width // 2, 2))]
+        back = tuple(sorted(c[i] for c in corners)[len(corners) // 2] for i in range(3))
+        diff = ImageChops.difference(img, Image.new("RGB", img.size, back))
+        m = diff.convert("L").point(lambda v: 255 if v > 9 else 0)
+        r, g, b = diff.split()
+        m = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > 9 else 0)
+        m = m.resize((m.width * 4, m.height * 4), Image.LANCZOS).point(lambda v: 255 if v > 127 else 0)
+        m = m.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.MinFilter(7))
+        from PIL import ImageDraw as _D
+        hole = m.copy()
+        frame = Image.new("L", (m.width + 2, m.height + 2), 0)
+        frame.paste(hole, (1, 1))
+        _D.floodfill(frame, (0, 0), 128)
+        filled = frame.point(lambda v: 0 if v == 128 else 255).crop((1, 1, m.width + 1, m.height + 1))
+        return trimmed(filled)
+
+    flats = []
+    for tag, box in spec["flat"].items():
+        path = src / f"{name}_sil_{tag}.png"
+        if not path.exists():
+            continue
+        concept_m, ours_m = flat_mask(box), render_mask(tag)
+        both, iou, ar_c, ar_o = overlay(concept_m, ours_m, H - 60)
+        print(f"SILHOUETTE {name} {tag} (read from the sheet): overlap {iou:.3f}, width/height concept {ar_c:.3f} ours {ar_o:.3f}")
+        flats += [label(black(concept_m, H - 60), f"concept, {tag} view (read off the backdrop)"), label(both, f"{tag}: red concept, blue ours; overlap {iou:.2f}; w/h {ar_c:.2f} vs {ar_o:.2f}")]
+    if flats:
+        sil_rows.append(row(flats, H))
+stack(sil_rows).save(dst / f"{name}_silhouette.png")
 
 rows = []
 for tag, box in spec["joints"].items():
@@ -163,6 +205,28 @@ if "components" in spec and (src / "parts").is_dir():
         x += c.width + 8
     canvas.save(dst / f"{name}_components.png")
     canvas.resize((2400, max(1, round(canvas.height * 2400 / canvas.width))), Image.LANCZOS).save(dst / f"{name}_components_small.jpg", quality=88)
+    # a sheet a component, and the catalog: the crop, the part alone, its frame view, its parameter variant, its name and sizes
+    notes = json.loads((src / "parts" / "catalog.json").read_text(encoding="utf-8")) if (src / "parts" / "catalog.json").exists() else {}
+    lines = []
+    for tag, box in comp["crops"].items():
+        path = src / "parts" / f"{tag}.png"
+        if not path.exists():
+            continue
+        note = notes.get(tag, {})
+        cells = [label(fit(sheet.crop(tuple(int(v * kc) for v in box)), 520), "concept: " + comp["labels"][tag]), label(fit(Image.open(path), 520), f"{note.get('module', name + '_parts')}.{note.get('function', tag)}()")]
+        for suffix, text in (("_frame", "the frame under its plates"), ("_var", "variant: " + ", ".join(f"{k}={v}" for k, v in note.get("variant", {}).items()))):
+            extra = src / "parts" / f"{tag}{suffix}.png"
+            if extra.exists():
+                cells.append(label(fit(Image.open(extra), 520), text))
+        if (src / f"{stem}_insitu_{tag}.png").exists():
+            cells.append(label(fit(Image.open(src / f"{stem}_insitu_{tag}.png"), 520), "on the mech, the same side"))
+        line = row(cells, 520)
+        line.save(dst / f"{name}_component_{tag}.png")
+        lines.append(line)
+    if lines:
+        sheet_all = stack(lines)
+        sheet_all.save(dst / f"{name}_catalog.png")
+        sheet_all.resize((2000, max(1, round(sheet_all.height * 2000 / sheet_all.width))), Image.LANCZOS).save(dst / f"{name}_catalog_small.jpg", quality=86)
 
 BONES = (("shoulder_l", "shoulder_r"), ("hip_l", "hip_r"), ("waist", "shoulder_l"), ("waist", "shoulder_r"), ("waist", "hip_l"), ("waist", "hip_r")) + tuple(
     (a + s, b + s) for s in ("_l", "_r") for a, b in (("shoulder", "elbow"), ("elbow", "wrist"), ("hip", "knee"), ("knee", "ankle")))
@@ -212,7 +276,50 @@ if "skeleton" in spec and sk_path.exists():
         panels += [label(fit(concept_img, H), f"concept, {view}: marked skeleton"), label(fit(ours_img, H), f"ours, {view}: the build's joints"), text]
     row(panels, H).save(dst / f"{name}_proportions.png")
 
-for f in ("vs_concept", "silhouette", "joints", "proportions"):
+def turns(points):
+    """The largest and the summed turn, in degrees, along a polyline: a line that flows turns a little at a time."""
+    import math
+    out = []
+    for a, b, c_ in zip(points, points[1:], points[2:]):
+        u, v = (b[0] - a[0], b[1] - a[1]), (c_[0] - b[0], c_[1] - b[1])
+        out.append(abs(math.degrees(math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]))))
+    return (max(out), sum(out)) if out else (0.0, 0.0)
+
+
+if "flow" in spec and sk_path.exists() and "flow" in json.loads(sk_path.read_text(encoding="utf-8"))["views"].get("hero", {}):
+    ours_flow = json.loads(sk_path.read_text(encoding="utf-8"))["views"]["hero"]
+    colours = [(255, 60, 40), (255, 200, 0), (60, 220, 90), (60, 180, 255), (230, 90, 255), (255, 140, 0), (0, 230, 220)]
+    box = spec["hero"]
+    a_img, b_img = crop(box).convert("RGB"), hero.convert("RGB")
+    da, db = ImageDraw.Draw(a_img), ImageDraw.Draw(b_img)
+    kb = hero.width / ours_flow["size"][0]
+    rows_txt = [f"{'line':13s} {'concept':>15s} {'ours':>15s}", f"{'':13s} {'max / sum turn':>15s} {'max / sum turn':>15s}"]
+    worst = 0.0
+    for i, (line, pts) in enumerate(spec["flow"].items()):
+        col = colours[i % len(colours)]
+        cp = [((x - box[0]) * k, (y - box[1]) * k) for x, y in pts]
+        da.line(cp, fill=col, width=5)
+        op = [(x * kb, y * kb) for x, y in ours_flow["flow"].get(line, [])]
+        if len(op) > 1:
+            db.line(op, fill=col, width=5)
+            for x, y in op:
+                db.ellipse((x - 5, y - 5, x + 5, y + 5), fill=col, outline=(0, 0, 0))
+        (cm, cs), (om, os_) = turns(cp), turns(op)
+        worst = max(worst, om - cm)
+        rows_txt.append(f"{line:13s} {cm:6.0f} /{cs:5.0f}   {om:6.0f} /{os_:5.0f}")
+    print(f"FLOW {name}: worst excess turn at one point {worst:.0f} degrees")
+    for line in rows_txt:
+        print("   " + line)
+    try:
+        mono = ImageFont.truetype("consola.ttf", 24)
+    except OSError:
+        mono = font
+    text = Image.new("RGB", (640, H), (24, 24, 24))
+    ImageDraw.Draw(text).text((14, 44), chr(10).join(["flow lines, hero view: turn in degrees", "(a line that flows turns a little at a", " time; a step or a zigzag turns a lot)", ""] + rows_txt + ["", f"worst excess turn {worst:.0f}"]),
+                              fill=(235, 235, 235), font=mono, spacing=8)
+    row([label(fit(a_img, H), "concept: its main flow lines (marked by hand)"), label(fit(b_img, H), "ours: the same lines, on the parts that carry them"), text], H).save(dst / f"{name}_flow.png")
+
+for f in ("vs_concept", "silhouette", "joints", "proportions", "flow"):
     p = dst / f"{name}_{f}.png"
     if p.exists():
         im = Image.open(p)

@@ -48,6 +48,13 @@ def solve(name):
     return {"height": H, "joints": joints, "ratios": {"rear": rear, "hero": hero}}
 
 
+def cant(sk):
+    """The leg's lean outward, in degrees, read off a solved skeleton: the angle from plumb of the line from hip to
+    ankle in the rear view. A mech whose feet stand wider than its hips has canted hips (mechlib.biped's hip_cant)."""
+    hip, ankle = sk["joints"]["hip"], sk["joints"]["ankle"]
+    return math.degrees(math.atan2(ankle[0] - hip[0], hip[1] - ankle[1]))
+
+
 def lengths(r):
     """Segment lengths of one view's ratios, mean of the two sides, in figure heights."""
     return {name: sum(math.dist(r[a + s], r[b + s]) for s in ("_l", "_r")) / 2 for name, a, b in SEGMENTS if a + "_l" in r and b + "_l" in r}
