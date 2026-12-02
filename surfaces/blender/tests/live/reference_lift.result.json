@@ -23,7 +23,7 @@
    "detail": 4.76837158203125e-07
   },
   {
-   "name": "lift_pair: accepted, 24 points on the crease within 1 mm, on the frame's -x side, none ambiguous or unmatched, no object made",
+   "name": "lift_pair: accepted, 24 points on the crease within 1 mm, on the frame's -x side, none ambiguous, skipped or unmatched, no object made",
    "ok": true,
    "detail": [
     "Operator brokkr_reference.lift_pair finished.",
@@ -297,6 +297,15 @@
      2,
      6
     ]
+   ]
+  },
+  {
+   "name": "a box 0.1 across, a ground 20 across and a strip 1% of the box's diagonal in front of the box's edge, all one mesh: hidden, the margin is the edge's own connected piece's (O10 reads on 1)",
+   "ok": true,
+   "detail": [
+    0.0,
+    2,
+    6
    ]
   },
   {

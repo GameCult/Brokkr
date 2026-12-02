@@ -98,7 +98,7 @@ def record(context, name, box):
                           core.numbers(box, 4, "box") if box.strip() else None)
 
 
-HIDE = 1e-3  # of an object's diagonal: a sight line stops this share of the edge's own object short of the edge, so that the edge's own faces do not hide it; a surface nearer the edge than that hides it only from further than this share of its own object
+HIDE = 1e-3  # of a diagonal: a sight line stops this share of the edge's own piece of mesh short of the edge, so that the edge's own faces do not hide it; a surface nearer the edge than that hides it only from further than this share of its own object
 
 
 def _diagonal(obj, placed, dg):
@@ -111,9 +111,10 @@ def built_edges(context, cam, objects, angle):
     more than `angle` degrees, one of them toward the camera), contours (one face toward the camera, the other
     away) and open borders, each kept where two of three points along it are hidden behind nothing: a ray from the
     camera toward the point meets no surface nearer it than the hiding margin: HIDE of the diagonal of the edge's
-    own object or of the object met, the smaller of the two, so the margin is the same share of the parts involved
-    at any scale and whatever else the scene holds (a ground plane, a hull). Past the own object's margin the ray
-    is cast once more, and the first surface it meets there decides. `objects` are the meshes read; anything the
+    own piece (the connected part of its mesh it lies on: a box joined into one mesh with a ground is still a
+    box) or of the object met, the smaller of the two, so the margin is the same share of the parts involved at
+    any scale and whatever else the scene or the mesh holds (a ground plane, a hull). Past the own piece's margin
+    the ray is cast once more, and the first surface it meets there decides; the object met is measured whole. `objects` are the meshes read; anything the
     scene renders hides. Returns {kind: [[u0, v0, u1, v1], ...]} in the record's pixels."""
     scene, dg = context.scene, context.evaluated_depsgraph_get()
     eye, out, cos_a = np.array(cam["C"]), {"crease": [], "contour": [], "border": []}, math.cos(math.radians(angle))
@@ -128,7 +129,6 @@ def built_edges(context, cam, objects, angle):
 
     for obj in objects:
         ev = obj.evaluated_get(dg)
-        short = HIDE * _diagonal(obj, obj.matrix_world, dg)
         me = ev.to_mesh()
         nv, ne, nl, nf = len(me.vertices), len(me.edges), len(me.loops), len(me.polygons)
         if not nf:
@@ -155,8 +155,21 @@ def built_edges(context, cam, objects, angle):
         crease = two & ((normal[f0] * normal[f1]).sum(1) < cos_a) & (toward[f0] | toward[f1])
         contour = two & (toward[f0] != toward[f1])
         ends = ends.reshape(-1, 2)
+        piece, shorts = np.arange(nv), {}  # each vertex's connected piece, named by its least vertex
+        while True:
+            low = np.minimum(piece[ends[:, 0]], piece[ends[:, 1]])
+            spread = piece.copy()
+            np.minimum.at(spread, ends[:, 0], low)
+            np.minimum.at(spread, ends[:, 1], low)
+            spread = spread[spread]
+            if (spread == piece).all():
+                break
+            piece = spread
         for k in np.nonzero(crease | contour | (count == 1))[0]:
             a, b = co[ends[k, 0]], co[ends[k, 1]]
+            if piece[ends[k, 0]] not in shorts:
+                shorts[piece[ends[k, 0]]] = HIDE * float(np.linalg.norm(np.ptp(co[piece == piece[ends[k, 0]]], axis=0)))
+            short = shorts[piece[ends[k, 0]]]
             if sum(not hidden(a + t * (b - a), short) for t in (0.2, 0.5, 0.8)) >= 2:
                 (u0, v0), (u1, v1) = core.project(cam, [a, b])
                 out["contour" if contour[k] else "crease" if crease[k] else "border"].append([float(u0), float(v0), float(u1), float(v1)])

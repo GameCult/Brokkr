@@ -13,7 +13,8 @@ core.crease_run against Blender's own subdivision.
                times over: each reads the hidden edge as seen. O4, no margin at all, loses seen edges to their
                own faces here and at the first box). The margin is the objects' own: a box over a ground 20 and
                40 times its size, a small box over a ground behind a long strip (O7, a share of the largest mesh
-               read), two chips before a large box (O9, no second cast). Cameras 30 and 144 diagonals off
+               read), two chips before a large box (O9, no second cast); a box, a ground and a strip joined
+               into one mesh, where the margin is the box's own connected piece's (O10, the whole mesh's). Cameras 30 and 144 diagonals off
                still read every edge (O5, HIDE at 1e-6, loses four contours at 144)
 
   blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/reference_lift.py -- <out>
@@ -145,8 +146,8 @@ try:
     before = sorted(o.name for o in bpy.data.objects)
     receipt, lifted = send("brokkr_reference.lift_pair", camera_name="Truth", frame_name="Hull", line_a=traced(truth, world(-1)), line_b=traced(truth, world(1)))
     off = lifted and float(core._off(np.array(lifted["crease"]), crease).max())
-    check("lift_pair: accepted, 24 points on the crease within 1 mm, on the frame's -x side, none ambiguous or unmatched, no object made",
-          receipt["status"] == "accepted" and len(lifted["crease"]) == 24 and off < 1e-3 and lifted["side"] == -1 and lifted["ambiguous"] == 0 and lifted["unmatched"] == 0
+    check("lift_pair: accepted, 24 points on the crease within 1 mm, on the frame's -x side, none ambiguous, skipped or unmatched, no object made",
+          receipt["status"] == "accepted" and len(lifted["crease"]) == 24 and off < 1e-3 and lifted["side"] == -1 and lifted["ambiguous"] == 0 and lifted["skipped"] == [] and lifted["unmatched"] == 0
           and lifted["curve"] is None and sorted(o.name for o in bpy.data.objects) == before, [receipt["message"], off])
     through = lifted and float(np.abs(core.crease_run(lifted["cage"])[0::2] - np.array(lifted["crease"])).max())
     check("the cage column's built crease passes through the lifted crease, and draws within 1 px of both lines",
@@ -270,6 +271,20 @@ try:
         walled = front(staged, line, {})
         check(f"a box {2 * half:g} across over a ground {ground:g} across, every mesh read: its front edge is seen, and a strip 1% of the box's diagonal in front hides it "
               f"(a margin of the ground's is {1e-3 * ground * math.sqrt(2.0) / (0.01 * DIAGONAL * half):.1f} times the gap)", bare == (1.0, 3, 6) and walled == (0.0, 2, 6), [bare, walled])
+    # the box, the ground and the strip joined into one mesh: the margin is the box's own piece's (O10, the whole mesh's diagonal, reads on 1: the ground's margin is 16 times the gap)
+    staged, edge, line = stage(0.05, 20.0)
+    screen(staged, "Wall", edge.mean(0), 0.01 * DIAGONAL * 0.05, 0.02, 0.15)
+    bm = bmesh.new()
+    for obj in [o for o in bpy.data.objects if o.type == "MESH"]:
+        bm.from_mesh(obj.data)
+        bpy.data.objects.remove(obj)
+    mesh = bpy.data.meshes.new("Joined")
+    bm.to_mesh(mesh)
+    bm.free()
+    scene.collection.objects.link(bpy.data.objects.new("Joined", mesh))
+    bpy.context.view_layer.update()
+    walled = front(staged, line, {})
+    check("a box 0.1 across, a ground 20 across and a strip 1% of the box's diagonal in front of the box's edge, all one mesh: hidden, the margin is the edge's own connected piece's (O10 reads on 1)", walled[0] == 0.0, walled)
     # a small box's edge behind a strip far longer than the box, over a ground: the margin is the box's, not the strip's or the ground's (O7, a share of the largest mesh read, reads on 1)
     staged, edge, line = stage(0.05, 4.0)
     gap = math.sqrt(1e-3 * DIAGONAL * 0.05 * 1e-3 * math.hypot(0.02, 4.0))  # the geometric mean of the box's margin and the strip's, 4.8 from each

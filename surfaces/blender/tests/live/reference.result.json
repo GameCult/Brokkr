@@ -12,7 +12,9 @@
     "brokkr_mesh_polish.scrub_markings",
     "brokkr_mesh_polish.cut_parts",
     "brokkr_mesh_polish.pick",
-    "brokkr_reference.solve_camera"
+    "brokkr_reference.solve_camera",
+    "brokkr_reference.lift_pair",
+    "brokkr_reference.flow_score"
    ]
   },
   {
@@ -119,13 +121,15 @@
   "brokkr_mesh_polish.scrub_markings",
   "brokkr_mesh_polish.cut_parts",
   "brokkr_mesh_polish.pick",
-  "brokkr_reference.solve_camera"
+  "brokkr_reference.solve_camera",
+  "brokkr_reference.lift_pair",
+  "brokkr_reference.flow_score"
  ],
  "record": {
   "lens": 50.02266319807241,
   "lens_band": [
-   50.02266319807241,
-   50.02266319807241
+   45.26237741142627,
+   61.09781880064287
   ],
   "lens_at_bound": null,
   "rms": 0.03555833513434369,
