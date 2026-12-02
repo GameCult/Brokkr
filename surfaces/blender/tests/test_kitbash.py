@@ -1561,7 +1561,8 @@ class SheetTests(unittest.TestCase):
 
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
         "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach", "brokkr_kitbash.close",
-        "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.apply", "brokkr_kitbash.ribs"]
+        "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.apply", "brokkr_kitbash.ribs",
+        "brokkr_kitbash.shell"]
 
 
 class HostFileTests(unittest.TestCase):
@@ -1627,7 +1628,18 @@ class HostFileTests(unittest.TestCase):
             with self.assertRaises(at.IntentInvalid, msg=str(bad)):
                 at.validate(bad, host)
         for row in self.document["actions"][4:]:
-            self.assertTrue(all(field["type"] in ("string", "number") for field in row["fields"]), row["name"])
+            self.assertTrue(all(field["type"] in ("string", "number", "integer") for field in row["fields"]), row["name"])
+        self.assertEqual([(row["name"], field["name"]) for row in self.document["actions"] for field in row["fields"] if field["type"] == "integer"],
+                         [("brokkr_kitbash.shell", "levels")])
+        sheet = json.dumps({"rings": [[[0, 0, 0], [1, 0, 0]], [[0, 0, 1], [1, 0, 1]]]})
+        shell = {**envelope, "action": "brokkr_kitbash.shell", "object_name": "Plate", "sheet": sheet}
+        self.assertEqual([at.validate(shell, host)[k] for k in ("thickness", "offset", "levels", "bevel")], [0.05, -1, 3, 0])
+        self.assertEqual(at.validate({**shell, "thickness": 0.001, "levels": 4}, host)["levels"], 4)
+        for bad in ({**shell, "levels": 5}, {**shell, "levels": 2.5}, {**shell, "levels": 0}, {**shell, "thickness": 0.0005}, {**shell, "offset": 1.5}, {**shell, "bevel": 0.2},
+                    {**shell, "sheet": "{" + " " * 32000}, {**shell, "sheet": ""}, {k: v for k, v in shell.items() if k != "sheet"}, {**shell, "object_name": "x" * 64},
+                    {**shell, "rings": []}):
+            with self.assertRaises(at.IntentInvalid, msg=str(bad)[:200]):
+                at.validate(bad, host)
 
     def test_the_ribs_row_takes_64_planes_and_16_longerons_at_full_precision(self):
         """planes-string-cap-below-64. A float's longest repr is 24 characters (-1.2345678901234567e-05): 64 planes of
@@ -1719,6 +1731,13 @@ class OwnershipTests(unittest.TestCase):
         for body in (place, *(source.split(f"class BROKKR_KITBASH_OT_{name}(")[1].split("class BROKKR_KITBASH_OT_")[0] for name in ("cut", "cut_many"))):
             self.assertNotIn("view_layer.update", body)  # an update after a cutter joins would evaluate the Boolean
             self.assertEqual(body.count("place_cutters("), 0 if body is place else 1)
+        shell = bodies["shell"]  # shell evaluates nothing: Blender's own update after the action evaluates the plate once
+        for call in ("evaluated_of(", "evaluable(", "to_mesh(", "view_layer.update", "evaluated_get(", "depsgraph"):
+            self.assertNotIn(call, shell)
+        self.assertLess(shell.rindex("raise Refused("), shell.index("clear_geometry()"))  # every refusal before any write
+        self.assertLess(shell.index("core.sheet("), shell.index("clear_geometry()"))
+        self.assertLess(shell.index("clear_geometry()"), shell.index("bpy.data.meshes.new("))
+        self.assertNotIn("objects.remove(", shell)  # a rebuild rewrites the mesh in place: a new object would orphan its cutters and ribs
         self.assertEqual(source.count("to_mesh("), 4)  # boolean's report, and in ribs the designed surface, the plate's two faces and the holed webs
 
     def test_only_ribs_writes_kit_ribs(self):
@@ -1729,6 +1748,20 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(len(writes), 1)
         self.assertIn(writes[0], source.split("class BROKKR_KITBASH_OT_ribs(")[1].split("class BROKKR_KITBASH_OT_")[0])
         self.assertEqual(len(re.findall(r'\[RIBS\]|\bRIBS\b(?! =)|"kit_ribs"', source)), 2)  # the constant's own line, and that write
+
+    def test_only_shell_writes_kit_shell(self):
+        """kit_shell is the request a shell's cage is derived from: shell assigns it once, and elsewhere it is only
+        asked for (its presence admits a rebuild); shell alone names its two modifiers and its crease attributes."""
+        source = self.sources()["__init__.py"]
+        body = source.split("class BROKKR_KITBASH_OT_shell(")[1].split("class BROKKR_KITBASH_OT_")[0]
+        writes = re.findall(r'[^\n]*\[(?:SHELL|"kit_shell")\]\s*=(?!=)[^\n]*', source)
+        self.assertEqual(len(writes), 1)
+        self.assertIn(writes[0], body)
+        self.assertEqual(len(re.findall(r'\bSHELL\b|"kit_shell"', source.replace(body, ""))), 2)  # outside shell: the constant's own line, its name and its value
+        self.assertEqual(re.findall(r"\[SHELL\]|SHELL not in obj|SHELL in obj", body), ["SHELL not in obj", "[SHELL]"])
+        for name in ("SUBSURF", "SOLIDIFY", '"crease_edge"', '"crease_vert"'):
+            self.assertEqual(len(re.findall(rf"(?<!['\"])\b{name}\b(?!['\"])" if name[0] != '"' else name, source.replace(body, ""))), 0 if name[0] == '"' else 1, name)
+            self.assertIn(name, body)
 
     def test_only_write_connection_writes_the_roll(self):
         """one-writer. kit_roll is the one statement of a connection's roll, and write_connection its one writer: attach

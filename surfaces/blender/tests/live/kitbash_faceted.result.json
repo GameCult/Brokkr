@@ -1,0 +1,166 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "shell makes one mesh object in the scene: the cage as core.sheet builds it, vertex for vertex, and kit_shell the request",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "shell reports cage facts: rings, points, quads, creased edges, the subdivided count, an upward facing, no children",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the stack is Kit Subsurf, Kit Solidify, Kit Bevel: creases used, corners preserved, an even wall inward with its rim filled",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "crease_edge on the cage is the sheet's creases, edge for edge, and crease_vert is all zero",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "shell-crisp: the creased column stays a facet edge under three levels of subdivision, every other edge inside the plate stays smooth, and the dip is concave",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a semi-sharp ring run, a column run and a point land on their own edges and vertex; with rim 0 the boundary carries no crease",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "shell-crisp: a sheet whose rim is soft keeps its four corners",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "shell-solid: the plate is a closed wall of even thickness behind the designed surface, its rim filled",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a mirrored sheet is a plate symmetric in x, facing forward (-y), its creases on both halves",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "shell-composes: cut_many takes four panel lines and two insets on a shell, and its Boolean goes after the wall and above the bevel",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "shell-composes: ribs takes a shell, reads its thickness from Kit Solidify, and stands behind the plate: on the side the cage's normals face away from",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "shell-rebuild: the same object and mesh datablock, its cutters and ribs still its children at unchanged matrices, the Boolean's collection untouched, the stack in order",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "shell-rebuild: the cage is the new sheet's, the modifiers' settings and kit_shell follow, and the report says rebuilt and names the children",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "shell-rebuild: the rebuilt plate is still cut, and closed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "costs: the timed shells evaluated whole",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a mesh of that name that is no shell",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: an object of that name that is no mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a ribs object",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a scaled shell",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a shell that shares its mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a sheet of unequal rings, on a new name",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a sheet of unequal rings, on a shell",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a run past the ring",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: two weights on one edge",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a sheet that is not JSON",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a sheet with an unknown key",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: too many faces",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the same sheet at three levels is taken",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "no refusal made an object",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "readings": {
+  "corner": 1.8e-07,
+  "crisp": 52.0,
+  "even": 0.0001,
+  "ribsAcrossTheCrease": 1.0,
+  "soft": 5.8,
+  "solid": 0.027
+ },
+ "costs": {
+  "shell": 0.0035,
+  "evaluation": 0.0017,
+  "rebuildUnderCuts": 0.92
+ },
+ "creaseRibs": "Operator brokkr_kitbash.ribs finished.",
+ "ok": true
+}

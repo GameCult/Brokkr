@@ -43,6 +43,12 @@ a cutter. The ribs object is a bake of the cage at that call, and kit_ribs on it
 nothing reads it to decide geometry, and ribs is its one writer. The one Manifold Boolean in the package is the hole
 cut inside ribs, on webs it built as closed shells that do not cross; a target's live Booleans stay Exact.
 
+shell makes the cage that cut and ribs work on: a loft of rings with crease runs (core.sheet) under a Kit Subsurf
+and a Kit Solidify. kit_shell on the object is the request, and it owns the cage mesh as kit_params owns a part's:
+shell is the one writer of the mesh, its crease attributes and those two modifiers, and calling it again on the
+object rewrites the mesh in place, leaving the object, its cutters, ribs, Booleans and material slots. shell
+evaluates nothing: Blender's own update after the action evaluates the plate once.
+
 Connections are a tree. A loop (a brace from one branch to another) is closed by a closure: three ID properties
 on the closing part, kit_close_socket, kit_close_to (a pointer to the other part) and kit_close_to_socket. close
 writes them, only when the two sockets already meet, and writes nothing else; detach clears them. Nothing here
@@ -79,6 +85,9 @@ BEVEL_SEGMENTS, BEVEL_ANGLE = 2, math.radians(30.0)
 REPORT_LIMIT = 16000  # characters of a result Brokkr copies into a receipt before it truncates
 RIBS_LIMIT = 64  # planes in one ribs
 LONGERONS_LIMIT = 16  # longerons in one ribs
+SHELL = "kit_shell"  # on a shell: the request its cage is derived from, as JSON; its presence admits a rebuild, and nothing reads it to decide geometry
+SUBSURF, SOLIDIFY = "Kit Subsurf", "Kit Solidify"  # a shell's own modifiers, in that order, before any of its Booleans and the Kit Bevel
+SHELL_FACES_LIMIT = 262144  # faces of a shell's subdivided surface: cage quads times 4 to the levels
 
 
 def kit_work(work):
@@ -1283,6 +1292,75 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
         return report
 
 
+class BROKKR_KITBASH_OT_shell(PolishOperator):
+    """Make a faceted, hollow armor shell from a loft of rings: a quad cage with crease runs and a creased rim, under
+    a Subdivision and a Solidify; on an object that is already a shell, rebuild its cage in place under its cutters,
+    ribs and Booleans"""
+    bl_idname = "brokkr_kitbash.shell"
+    bl_label = "Make A Shell"
+    object_name: bpy.props.StringProperty(name="Object", description="The shell's name: a new object, or a shell to rebuild")
+    sheet: bpy.props.StringProperty(name="Sheet", description="A JSON object {rings, closed, mirror, creases, rim, flip}: rings of [x, y, z] points in the shell's own frame")
+    thickness: bpy.props.FloatProperty(name="Thickness", default=0.05, min=0.0009, max=1.0, description="The wall's thickness")
+    offset: bpy.props.FloatProperty(name="Offset", default=-1.0, min=-1.0, max=1.0, description="-1: the wall grows inward from the designed surface; 1: outward")
+    levels: bpy.props.IntProperty(name="Levels", default=3, min=1, max=4, description="Subdivision levels")
+    bevel: bpy.props.FloatProperty(name="Bevel", default=0.0, min=0.0, max=0.1, description="Width of the Kit Bevel on the plate's edges; 0: none")
+
+    # the action table states thickness from 0.001: a float property rounds 0.001 up, so its bound stands just under
+    @kit_work
+    def work(self, context):
+        if not 1 <= len(self.object_name) <= 63:
+            raise Refused(f"object_name {self.object_name!r} must be 1 to 63 characters; nothing changed.")
+        obj = bpy.data.objects.get(self.object_name)
+        if obj is not None:
+            if obj.type != "MESH" or SHELL not in obj:
+                raise Refused(f"An object named {obj.name!r} exists and is no shell (it carries no {SHELL}): shell rebuilds only what shell made; nothing changed.")
+            rigid(obj)
+            own_mesh(obj, "rebuilding")
+        try:
+            document = json.loads(self.sheet)
+        except ValueError as error:
+            raise Refused(f"sheet is not JSON ({error}); nothing changed.") from None
+        built = core.sheet(document)
+        cage_faces = len(built.counts)
+        if cage_faces * 4 ** self.levels > SHELL_FACES_LIMIT:
+            raise Refused(f"sheet: {cage_faces} cage quads at {self.levels} levels subdivide to {cage_faces * 4 ** self.levels} faces, over {SHELL_FACES_LIMIT}. "
+                          "Use fewer levels or a sparser sheet; nothing changed.")
+        rebuilt = obj is not None
+        if rebuilt:
+            mesh = obj.data
+            mesh.clear_geometry()
+        else:
+            mesh = bpy.data.meshes.new(self.object_name)
+        write_mesh(mesh, built)
+        ends = np.zeros(2 * len(mesh.edges), dtype=np.int32)
+        mesh.edges.foreach_get("vertices", ends)
+        ends = np.sort(ends.reshape(-1, 2), axis=1).astype(np.int64)
+        order = np.argsort(ends[:, 0] * len(built.V) + ends[:, 1])  # core.sheet lists its creases low vertex first, sorted: the edges in that order
+        at = np.searchsorted((ends[:, 0] * len(built.V) + ends[:, 1])[order], built.creases[:, 0] * len(built.V) + built.creases[:, 1])
+        edge_weights, point_weights = np.zeros(len(mesh.edges), dtype=np.float32), np.zeros(len(built.V), dtype=np.float32)
+        edge_weights[order[at]] = built.weights
+        point_weights[built.corners] = built.corner_weights
+        for name, domain, weights in (("crease_edge", "EDGE", edge_weights), ("crease_vert", "POINT", point_weights)):
+            (mesh.attributes.get(name) or mesh.attributes.new(name, "FLOAT", domain)).data.foreach_set("value", weights)
+        if not rebuilt:
+            obj = bpy.data.objects.new(self.object_name, mesh)
+            context.scene.collection.objects.link(obj)
+        smooth = obj.modifiers.get(SUBSURF) or obj.modifiers.new(SUBSURF, "SUBSURF")
+        smooth.levels = smooth.render_levels = self.levels
+        smooth.subdivision_type, smooth.boundary_smooth, smooth.use_creases = "CATMULL_CLARK", "PRESERVE_CORNERS", True
+        wall = obj.modifiers.get(SOLIDIFY) or obj.modifiers.new(SOLIDIFY, "SOLIDIFY")
+        wall.thickness, wall.offset, wall.use_even_offset, wall.use_rim = self.thickness, self.offset, True, True
+        sync_bevel(obj, self.bevel)
+        obj[SHELL] = json.dumps({"sheet": document, "thickness": self.thickness, "offset": self.offset, "levels": self.levels, "bevel": self.bevel})
+        corners = built.V[built.faces.reshape(-1, 4)]
+        facing = np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]).sum(axis=0)  # twice the quads' vector areas, summed
+        cancels = np.linalg.norm(facing) <= 1e-9 * np.linalg.norm(np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]), axis=1).sum()
+        return {"object": obj.name, "rebuilt": rebuilt, "rings": built.rings, "points": built.points, "cageFaces": cage_faces, "creases": len(built.creases),
+                "corners": len(built.corners), "subdividedFaces": cage_faces * 4 ** self.levels,
+                "facing": None if cancels else [round(float(v), 6) for v in facing / np.linalg.norm(facing)],
+                "thickness": round(self.thickness, 6), "offset": round(self.offset, 6), "levels": self.levels, "children": sorted(child.name for child in obj.children)}
+
+
 class BROKKR_KITBASH_OT_describe(PolishOperator):
     """List a kit's parts, or one part: params with type, bounds, default and doc, and sockets in the part's frame
     at default params"""
@@ -1314,7 +1392,8 @@ class BROKKR_KITBASH_OT_report(PolishOperator):
 
 classes = (BROKKR_KITBASH_OT_place_part, BROKKR_KITBASH_OT_set_params, BROKKR_KITBASH_OT_describe, BROKKR_KITBASH_OT_report,
            BROKKR_KITBASH_OT_attach, BROKKR_KITBASH_OT_detach, BROKKR_KITBASH_OT_roll, BROKKR_KITBASH_OT_aim, BROKKR_KITBASH_OT_reach,
-           BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_cut, BROKKR_KITBASH_OT_cut_many, BROKKR_KITBASH_OT_apply, BROKKR_KITBASH_OT_ribs)
+           BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_cut, BROKKR_KITBASH_OT_cut_many, BROKKR_KITBASH_OT_apply, BROKKR_KITBASH_OT_ribs,
+           BROKKR_KITBASH_OT_shell)
 
 
 def register():
