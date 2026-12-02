@@ -13,8 +13,23 @@ with `quick`). Writes, under MECH_OUT/compare/:
   <name>_proportions.png  the concept's rear and hero views with their marked skeleton (concepts.json) drawn on,
                           each beside the build's same view with its own joints projected on (<name>_skeleton.json,
                           from mechlib.field_views), and skeleton.table() of each pair: joint heights, spans and
-                          segment lengths in figure heights"""
+                          segment lengths in figure heights
+  <name>_match.png        per scored part (concepts.json "masks"): the crop with its hand-traced mask drawn on | that
+                          part built alone at the matched camera | the two masks over each other (concept red, ours
+                          blue), with the match score; the scores go to <name>_scores.json, and a
+                          <name>_scores_before.json beside it is printed next to them
+  <name>_hip.png          the concept's hero-view hips beside the same region of our hero render
+
+The match score of a part is the overlap (intersection over union) of two masks: the part's outline traced by hand on
+the concept crop, and the same part of the build rendered as a mask at the camera matched to that crop (part_bench.py's
+<part>_mask.png: the hero camera's direction onto the part for a crop of the hero view, the inset's own side for an
+inset; or, for a "hero" source, mechlib.field_views' <name>_vis_<part>.png, what the hero view shows of the part past
+its neighbours). The two are laid over each other at the best of one size and one shift (best_overlap): the score
+judges shape, turn and proportion at that camera, not where the part stands in the frame or how far the camera was.
+A part whose crop it fills, or that runs off its crop, has no outline to trace and no score ("unscored").
+MECH_MATCH_ONLY: only the match sheet and scores, from what part_bench.py has rendered."""
 import json, os, sys
+import numpy as np
 import skeleton
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
@@ -108,7 +123,137 @@ def overlay(a, b, h, pad=30):
     return both, inter / max(union, 1), a.width / a.height, b.width / b.height
 
 
+def best_overlap(a, b, n=220):
+    """Two masks (L images) at their best common size and place: a is set to n px on its longer side, b resized over
+    0.7 to 1.4 of the size that gives it a's area and shifted about a's centre of area. Returns (overlap, a's canvas,
+    b's canvas at the best fit) as arrays of bool. A coarse grid, then a fine one about its best."""
+    a, b = trimmed(a), trimmed(b)
+    k = n / max(a.size)
+    a = np.asarray(a.resize((max(1, round(a.width * k)), max(1, round(a.height * k))), Image.LANCZOS)) > 127
+    pad = n
+    A = np.zeros((a.shape[0] + 2 * pad, a.shape[1] + 2 * pad), bool)
+    A[pad:pad + a.shape[0], pad:pad + a.shape[1]] = a
+    ys, xs = np.nonzero(A)
+    cy, cx, area = ys.mean(), xs.mean(), len(ys)
+    b_area = (np.asarray(b) > 127).sum()
+    base = (area / max(b_area, 1)) ** 0.5
+
+    def placed(scale, dx, dy):
+        w, h = max(1, round(b.width * base * scale)), max(1, round(b.height * base * scale))
+        m = np.asarray(b.resize((w, h), Image.LANCZOS)) > 127
+        my, mx = np.nonzero(m)
+        y0, x0 = round(cy - my.mean() + dy), round(cx - mx.mean() + dx)
+        B = np.zeros_like(A)
+        ya, xa = max(y0, 0), max(x0, 0)
+        yb, xb = min(y0 + h, B.shape[0]), min(x0 + w, B.shape[1])
+        if ya < yb and xa < xb:
+            B[ya:yb, xa:xb] = m[ya - y0:yb - y0, xa - x0:xb - x0]
+        return B
+
+    def score(B):
+        return (A & B).sum() / max((A | B).sum(), 1)
+    best = (-1.0, 1.0, 0, 0)
+    for scale in np.arange(0.7, 1.41, 0.05):
+        for dx in range(-40, 41, 8):
+            for dy in range(-40, 41, 8):
+                best = max(best, (score(placed(scale, dx, dy)), scale, dx, dy))
+    _, s0, x0, y0 = best
+    for scale in np.arange(s0 - 0.04, s0 + 0.041, 0.02):
+        for dx in range(x0 - 6, x0 + 7, 2):
+            for dy in range(y0 - 6, y0 + 7, 2):
+                best = max(best, (score(placed(scale, dx, dy)), scale, dx, dy))
+    B = placed(*best[1:])
+    return float(best[0]), A, B
+
+
+def traced(polygons, box, kk, zoom=4):
+    """Polygons in sheet units as a mask of the crop `box`, `zoom` times the sheet's pixels."""
+    x0, y0, x1, y1 = box
+    m = Image.new("L", (int((x1 - x0) * kk * zoom), int((y1 - y0) * kk * zoom)), 0)
+    for poly in polygons:
+        ImageDraw.Draw(m).polygon([((x - x0) * kk * zoom, (y - y0) * kk * zoom) for x, y in poly], fill=255)
+    return m
+
+
+def two_masks(A, B, h):
+    """best_overlap's canvases as a picture: concept only red, ours only blue, both dark, cut to what is drawn."""
+    rgb = np.full(A.shape + (3,), 255, np.uint8)
+    rgb[A & ~B], rgb[B & ~A], rgb[A & B] = (230, 60, 60), (60, 90, 230), (50, 50, 50)
+    ys, xs = np.nonzero(A | B)
+    img = Image.fromarray(rgb).crop((xs.min() - 8, ys.min() - 8, xs.max() + 8, ys.max() + 8))
+    return fit(img, h)
+
+
+def match_sheet(hero):
+    """The match score of every traced part whose mask the build has rendered, the <name>_match sheet, and (given
+    the hero render) the hip sheet."""
+    if "masks" not in spec:
+        return
+    mk = spec["masks"]
+    km = sheet.width / mk["unit"]
+    before_path = dst / f"{name}_scores_before.json"
+    before = json.loads(before_path.read_text(encoding="utf-8")) if before_path.exists() else {}
+    scores, cells = {}, []
+    sil_path = src / f"{name}_sil_hero.png"
+    sil = Image.open(sil_path).split()[-1] if sil_path.exists() else None
+    figure_px = sil.getbbox()[3] - sil.getbbox()[1] if sil else 0          # our figure's height in the hero mask's pixels
+    concept_px = (spec["skeleton"]["views"]["hero"]["ground"] - spec["skeleton"]["views"]["hero"]["top"]) * sheet.width / spec["skeleton"]["unit"]
+    for tag, part in mk["parts"].items():
+        path = src / "parts" / f"{tag}_mask.png" if part["source"] == "bench" else src / f"{name}_vis_{tag}.png"
+        if not path.exists():
+            continue
+        ours_mask = Image.open(path).split()[-1].point(lambda v: 255 if v > 96 else 0)
+        if not ours_mask.getbbox():
+            print(f"MATCH {name} {tag}: our mask is empty")
+            continue
+        concept_mask = traced(part["polygons"], part["crop"], km)
+        iou, A, B = best_overlap(concept_mask, ours_mask)
+        scores[tag] = {"overlap": round(iou, 3)}
+        text = f"overlap {iou:.2f}"
+        if part["source"] == "hero":                                         # how much of the figure the part shows: area over figure height squared
+            shown_c = (np.asarray(concept_mask) > 127).sum() / (4 * 4) / concept_px ** 2
+            shown_o = (np.asarray(ours_mask) > 127).sum() / (figure_px * ours_mask.height / sil.height) ** 2
+            scores[tag].update(shown_concept=round(float(shown_c), 4), shown_ours=round(float(shown_o), 4))
+            text += f"; shown {shown_c:.4f} vs ours {shown_o:.4f} H2"
+        if tag in before:
+            text += f" (before {before[tag]['overlap']:.2f}" + (f", shown {before[tag]['shown_ours']:.4f}" if "shown_ours" in before[tag] else "") + ")"
+        print(f"MATCH {name} {tag}: {text}")
+        shown = sheet.crop(tuple(int(v * km) for v in part["crop"])).resize(concept_mask.size, Image.LANCZOS)
+        for poly in part["polygons"]:
+            ImageDraw.Draw(shown).line([((x - part["crop"][0]) * km * 4, (y - part["crop"][1]) * km * 4) for x, y in poly + poly[:1]], fill=(255, 40, 40), width=3)
+        render = src / "parts" / f"{tag}.png"
+        ours_img = Image.open(render) if part["source"] == "bench" and render.exists() else Image.merge("RGB", (ours_mask.point(lambda v: 255 - v),) * 3).crop(ours_mask.getbbox())
+        cells.append(row([label(fit(shown, 520), f"concept: {part.get('label', tag)}, traced"), label(fit(ours_img, 520), "ours: " + tag), label(two_masks(A, B, 520), text)], 520))
+    if cells:
+        (dst / f"{name}_scores.json").write_text(json.dumps(scores, indent=1), encoding="utf-8")
+        half = (len(cells) + 1) // 2
+        cols = [stack(cells[:half]), stack(cells[half:])] if len(cells) > 3 else [stack(cells)]
+        canvas = Image.new("RGB", (sum(c.width for c in cols) + 8 * (len(cols) - 1), max(c.height for c in cols)), (24, 24, 24))
+        x = 0
+        for c in cols:
+            canvas.paste(c, (x, 0))
+            x += c.width + 8
+        canvas.save(dst / f"{name}_match.png")
+        canvas.resize((2400, max(1, round(canvas.height * 2400 / canvas.width))), Image.LANCZOS).save(dst / f"{name}_match_small.jpg", quality=88)
+    sk_file = src / f"{name}_skeleton.json"
+    if hero is not None and "hip_exposed" in mk["parts"] and sk_file.exists():                    # the hips: the concept's hero view beside the same region of ours
+        box = mk["parts"]["hip_exposed"]["crop"]
+        cj = spec["skeleton"]["views"]["hero"]["joints"]
+        ku = sheet.width / spec["skeleton"]["unit"]
+        cc = ((cj["hip_l"][0] + cj["hip_r"][0]) / 2 * ku, (cj["hip_l"][1] + cj["hip_r"][1]) / 2 * ku)
+        ov = json.loads(sk_file.read_text(encoding="utf-8"))["views"]["hero"]
+        up = hero.width / ov["size"][0]
+        oc = ((ov["joints"]["hip_l"][0] + ov["joints"]["hip_r"][0]) / 2 * up, (ov["joints"]["hip_l"][1] + ov["joints"]["hip_r"][1]) / 2 * up)
+        zoom = figure_px * up / concept_px
+        ours_box = tuple(round(oc[i % 2] + (box[i] * km - cc[i % 2]) * zoom) for i in range(4))
+        sheet_hip = row([label(fit(sheet.crop(tuple(int(v * km) for v in box)), 900), "concept, hero view: the hips"), label(fit(hero.crop(ours_box), 900), "ours, hero view, the same region about the hip axis")], 900)
+        sheet_hip.save(dst / f"{name}_hip.png")
+
+
 H = 1100
+if os.environ.get("MECH_MATCH_ONLY"):    # the scores of what part_bench has rendered, without a build of the whole mech
+    match_sheet(None)
+    sys.exit(0)
 hero, rear = Image.open(src / f"{stem}_hero.png"), Image.open(src / f"{stem}_hero_rear.png")
 row([crop(spec["hero"]), hero, crop(spec["rear"]), rear], H).save(dst / f"{name}_vs_concept.png")
 
@@ -130,6 +275,8 @@ if "icon" in spec:
     panels += [label(black(icon, H - 60), "concept, front icon from the sheet"), label(both, f"icon red, our front blue; overlap {iou:.2f}; w/h {ar_c:.2f} vs {ar_o:.2f}")]
     print(f"SILHOUETTE {name} front icon: overlap {iou:.3f}, width/height concept {ar_c:.3f} ours {ar_o:.3f}")
 row(panels, H).save(dst / f"{name}_silhouette.png")
+
+match_sheet(hero)
 
 rows = []
 for tag, box in spec["joints"].items():

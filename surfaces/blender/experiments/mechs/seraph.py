@@ -1,4 +1,4 @@
-"""SERAPH, round 5: the operator's concept sheet (images/30.webp) assembled from its components on its skeleton.
+"""SERAPH, round 7: the operator's concept sheet (images/30.webp) assembled from its components on its skeleton.
 Each component is built to its inset or region of the sheet in seraph_parts.py and checked alone by part_bench.py
 (compare.py's components sheet sets each beside its crop); this file lays the biped on the solved skeleton and seats
 the components on it. What is not a matched component is said so where it is built."""
@@ -18,7 +18,7 @@ UP, DOWN, FRONT, BACK = (0, 0, 1), (0, 0, -1), (0, 1, 0), (0, -1, 0)
 P = "khaki"
 SK = skeleton.solve("seraph")
 CROSS = 0.36
-CFG = dict(pelvis=dict(span=1.4, ring_r=0.5, top_r=0.55, depth=1.1, height=1.5), hip_h=0.2, links=[(2.2, 0.8, 0.85), (2.4, 0.8, 0.8)], pin_r=0.12, bore=0.11, foot=(1.5, 2.2, 0.8), foot_part="trident",
+CFG = dict(pelvis=dict(span=1.4, ring_r=0.5, top_r=0.55, depth=1.1, height=1.5), hip_h=0.6, links=[(2.2, 0.8, 0.85), (2.4, 0.8, 0.8)], pin_r=0.12, bore=0.11, foot=(1.5, 2.2, 0.8), foot_part="trident",
            knee="none", ankle="cross", ankle_drive="none", cross_drop=CROSS, elbow="none", waist_h=0.14, twist=-6,
            chassis=dict(width=3.0, depth=1.5, height=3.0, top_r=0.24, side_r=0.45, shoulder=0.66),
            arm=dict(pin_r=0.11, yoke=(0.6, 0.6), twist_r=0.3, upper=1.5, elbow=(0.5, 0.5), fore=1.0),
@@ -47,20 +47,21 @@ put("Cockpit", SP.cockpit, core, T((0, 0.05, CH + 0.3)) @ Matrix.Scale(0.82, 4))
 put("Cooling", SP.cooling, core, T((0, -1.0, CH - 1.0)))
 sh_x, sh_z = 0.5 * CFG["chassis"]["width"] + 0.47 * CFG["chassis"]["side_r"] + CFG["arm"]["yoke"][0], CFG["chassis"]["shoulder"] * CH
 for side, sx in (("L", -1), ("R", 1)):
-    put(f"Pauldron{side}", SP.pauldron, core, T((sx * (sh_x + 0.15), 0.0, sh_z - 0.25)) @ (MIR if sx > 0 else Matrix.Identity(4)), arm=False)
+    put(f"Pauldron{side}", SP.pauldron, core, T((sx * sh_x, 0.0, sh_z)) @ (MIR if sx > 0 else Matrix.Identity(4)))   # the cap's inboard edge stands at the shoulder's pivot
 put("Battery", SP.battery, core, T((sh_x - 0.2, 1.45, sh_z + 0.05)) @ Matrix.Scale(0.7, 4))
 
-# --- pelvis: the hip bearings facing forward under their lames. The dark hull and the codpiece are not matched components -
+# --- pelvis: the hip bearings on its sides, their axis across the mech, under their lames; the thigh plates stand in
+# front of them (below). The dark hull and the codpiece are not matched components ---------------------------------------
 leg_x = 0.5 * CFG["pelvis"]["span"] + CFG["hip_h"] + 0.5 * LINKS[0][1]
 ph = M.Plates("Pelvis.hull", pel, mat="gunmetal", thickness=0.05, chamfer=0.03, standoff=0.0, bolt_r=0.02)
-ph.block(F((0, 0, -1.25), UP, FRONT), (0.8, 1.1), 1.9, corner=0.2, top=(1.5, 1.1))
+ph.block(F((0, 0, -1.25), UP, FRONT), (0.6, 1.1), 1.9, corner=0.2, top=(1.2, 1.1))
 ph.finish()
 cod = M.Shields("Codpiece", pel, mat=P, t=0.09, crown=0.07, standoff=0.1)
-cod.plate(F((0, 0.78, -0.45), (0, 1, -0.2), UP), 1.7, [(0, 0.26), (0.1, 0.45), (0.55, 0.62), (0.9, 0.54), (1, 0.36)], bend=1.6, ridge=0.08)
-cod.plate(F((0, -0.7, -0.3), (0, -1, -0.15), UP), 1.4, [(0, 0.26), (0.1, 0.45), (0.55, 0.6), (0.9, 0.52), (1, 0.36)], bend=1.6)
+cod.plate(F((0, 0.78, -0.45), (0, 1, -0.2), UP), 1.7, [(0, 0.2), (0.1, 0.32), (0.55, 0.42), (0.9, 0.38), (1, 0.26)], bend=1.6, ridge=0.08)   # 0.8 m across, as the hero view has it: the hip drums show beside it
+cod.plate(F((0, -0.7, -0.3), (0, -1, -0.15), UP), 1.4, [(0, 0.2), (0.1, 0.32), (0.55, 0.42), (0.9, 0.38), (1, 0.26)], bend=1.6)
 cod.finish()
 for side, sx in (("L", -1), ("R", 1)):
-    put(f"Hip{side}", SP.hip, pel, T((sx * (leg_x - 0.25), 0.62, 0.0)) @ (Matrix.Identity(4) if sx > 0 else MIR) @ Matrix.Scale(0.8, 4), shield=False)
+    put(f"Hip{side}", SP.hip, pel, T((sx * (0.5 * CFG["pelvis"]["span"] + 0.5 * CFG["hip_h"]), 0.0, 0.0)) @ (MIR if sx > 0 else Matrix.Identity(4)), length=CFG["hip_h"])   # the drum is the hip's slew ring dressed: 0.6 m of it between a narrow pelvis and the thigh, as the rear view has it
 
 # --- arms: the upper arm's tiers, a sleeve hinge, the cannon on the right forearm and the emitter on the left -------------
 for side, arm in arms.items():
@@ -79,7 +80,8 @@ for side, leg in legs.items():
     sx = -1 if side == "L" else 1
     thigh, shin = leg["links"]
     (L, w, d), (L2, w2, d2) = LINKS
-    put(f"Thigh{side}", SP.thigh, thigh, M.seat(thigh, (0, 0.0, 0.5 * L + 0.1), outboard=-1, side=sx, scale=0.92))
+    out = M.local_dir(thigh, (sx, 0, 0)) * 0.2                                                                              # and stands outboard, its inner edge at the bearing: the drum shows between it and the codpiece
+    put(f"Thigh{side}", SP.thigh, thigh, M.seat(thigh, (out.x, out.y, 0.12), outboard=-1, side=sx))   # the plate straddles the hip axis, as the hero view has it: 0.9 m of it stands above
     put(f"Knee{side}", SP.knee, thigh, M.seat(thigh, (0, 0, L), outboard=-1, side=sx), full=False)
     put(f"Shin{side}", SP.shin, shin, M.seat(shin, (0, 0.0, 0.5 * L2 + 0.12), scale=0.92))
     foot = leg["foot"]
@@ -100,4 +102,5 @@ lo, hi = M.bounds()
 print("HEIGHT", round(hi.z - lo.z, 2), "WIDTH", round(hi.x - lo.x, 2), "RAMS", {k: len(v["rams"]) for k, v in legs.items()})
 M.report_skeleton("seraph", body)
 M.field_views("seraph", t0, hero=(18.0, 3.0), rear=(180.0, 2.0), turns=(90,), samples=64, hero_size=(1600, 1920), joints=M.joint_points(body),
-              hero_cam=dict(lens=30.0, eye=1.4, margin=0.7), rear_cam=dict(lens=70.0, eye=2.0, margin=0.76))
+              hero_cam=dict(lens=45.0, eye=2.4, margin=0.72), rear_cam=dict(lens=70.0, eye=2.0, margin=0.76),
+              masks={"hip_exposed": lambda name: name.startswith("Hip") and name.endswith((".gunmetal", ".machine")) or ".HipSlew" in name})

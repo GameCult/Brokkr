@@ -1,6 +1,8 @@
 """Builds components alone and renders each from its concept inset's side.
 MECH_PARTS: comma-separated names from <MECH_SET>_parts.PARTS (default all); MECH_SET: the mech (default seraph).
-Writes MECH_OUT/<mech>/parts/<name>.png, 800 px, for compare.py's components sheet."""
+Writes MECH_OUT/<mech>/parts/<name>.png, 800 px, for compare.py's components sheet, and for a part in the set's
+MASKS, <name>_mask.png: its scored objects' outline at the same camera, for compare.py's match score.
+MECH_MASK_ONLY: masks only. MECH_FOLDS: mechlib.shells_sound() on each part (folds and open edges stop the bench)."""
 import importlib, math, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -19,6 +21,7 @@ for name in names:
     t0 = time.time()
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj, do_unlink=True)
+    M.FOLDED.clear()
     az, el, margin, pitch = lib.VIEWS[name]
     host = bpy.data.objects.new("Bench", None)
     bpy.context.scene.collection.objects.link(host)
@@ -28,7 +31,16 @@ for name in names:
     build.done()
     M.update()
     rig, cam, centre, radius = M.stage_field(int(os.environ.get("MECH_SAMPLES", "32")))
-    M.shot(rig, cam, radius, az, el, out / f"{name}.png", (800, 800), margin=margin, lens=85.0)
+    lens = getattr(lib, "LENS", {}).get(name, 85.0)
+    if name in getattr(lib, "MASKS", {}):   # the scored outline: the armor the crop's mask traces, alone, at the same camera
+        M.part_mask(rig, cam, radius, az, el, out / f"{name}_mask.png", (800, 800), lib.MASKS[name], margin=margin, lens=lens)
+    if not os.environ.get("MECH_MASK_ONLY"):
+        M.shot(rig, cam, radius, az, el, out / f"{name}.png", (800, 800), margin=margin, lens=lens)
+    if os.environ.get("MECH_FOLDS"):
+        try:
+            M.shells_sound()
+        except SystemExit as stop:
+            print("UNSOUND", name, stop)
     if name in getattr(lib, "FRAMES", {}):  # a second view, from underneath: the frame the plate stands on
         faz, fel, fmargin, hidden = lib.FRAMES[name]
         for other in hidden:

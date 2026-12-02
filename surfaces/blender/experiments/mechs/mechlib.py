@@ -1901,6 +1901,24 @@ def silhouette(rig, cam, radius, azimuth, elevation, path, size, margin=0.95, le
         o.hide_render = False
 
 
+def part_mask(rig, cam, radius, azimuth, elevation, path, size, keep, occluded=False, **view):
+    """silhouette() of some objects only: `keep` is a test on an object's name. With `occluded` the others stay in
+    the view as holdouts, so the mask is what of the part the view shows past its neighbours; without, they are
+    hidden and the mask is the part's whole outline. compare.py scores it against the crop's traced mask."""
+    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.get("stage") and not o.hide_render]
+    others = [o for o in meshes if not keep(o.name)]
+    if len(others) == len(meshes):
+        raise SystemExit(f"part_mask {path}: no object is kept")
+    for o in others:
+        if occluded:
+            o.is_holdout = True
+        else:
+            o.hide_render = True
+    silhouette(rig, cam, radius, azimuth, elevation, path, size, **view)
+    for o in others:
+        o.is_holdout, o.hide_render = False, False
+
+
 def closeup(rig, cam, target, span, azimuth, elevation, path, size=(1000, 1000), lens=70.0):
     """shot() at one place: the rig moved to a world point, the frame fitted to a sphere of radius `span` round it."""
     keep = rig.location.copy()
@@ -1920,13 +1938,15 @@ def project(cam, points, size):
     return out
 
 
-def field_views(name, t0, hero=(30.0, 3.0), rear=(180.0, 6.0), hero_size=(2000, 2400), samples=96, turns=(), closeups=(), joints=None, hero_cam=None, rear_cam=None):
+def field_views(name, t0, hero=(30.0, 3.0), rear=(180.0, 6.0), hero_size=(2000, 2400), samples=96, turns=(), closeups=(), joints=None, hero_cam=None, rear_cam=None, masks=None):
     """The finale. Under MECH_QUICK: hero and rear at 24 samples and 1000 px. Else the .blend, hero and rear
     at `samples`, and any `turns` azimuths. `closeups` are (tag, object, point in its frame, span, azimuth,
     elevation): joint close-ups, <name>_joint_<tag>.png. Always: silhouette masks of the hero, rear and straight-front views
     (<name>_sil_hero.png, _sil_rear.png, _sil_front.png), for compare.py. `hero_cam` and `rear_cam` are shot()'s
     lens, eye and margin for those views. `joints` (joint_points()) are written, projected into the hero and rear masks' pixels, to
-    <name>_skeleton.json for the proportions sheet."""
+    <name>_skeleton.json for the proportions sheet. `masks` is {tag: a test on an object's name}: part_mask() of those
+    objects in the hero view, at the hero render's size, occluded by the rest.
+    MECH_SKELETON_ONLY stops after the masks; MECH_HERO_ONLY after the hero render."""
     quick = os.environ.get("MECH_QUICK")
     out = Path(os.environ["MECH_OUT"]) / name
     assert out.is_absolute()
@@ -1943,12 +1963,16 @@ def field_views(name, t0, hero=(30.0, 3.0), rear=(180.0, 6.0), hero_size=(2000, 
             views[tag] = {"size": [1000, 1200], "joints": project(cam, joints, (1000, 1200))}
     if joints:
         (out / f"{name}_skeleton.json").write_text(json.dumps({"views": views, "world": {k: [round(c, 3) for c in v] for k, v in joints.items()}}, indent=1), encoding="utf-8")
+    for tag, keep in (masks or {}).items():  # what the hero view shows of a part, past its neighbours: <name>_vis_<tag>.png
+        part_mask(rig, cam, radius, hero[0], hero[1], out / f"{name}_vis_{tag}.png", size, keep, occluded=True, **cams["hero"])
     if os.environ.get("MECH_SKELETON_ONLY"):
         return
     if not quick:
         bpy.ops.wm.save_as_mainfile(filepath=str(out / f"{name}.blend"))
     stem = "q" if quick else name
     shot(rig, cam, radius, hero[0], hero[1], out / f"{stem}_hero.png", size, **cams["hero"])
+    if os.environ.get("MECH_HERO_ONLY"):
+        return
     shot(rig, cam, radius, rear[0], rear[1], out / f"{stem}_hero_rear.png", size, **cams["rear"])
     update()
     for tag, obj, local, span, az, el in closeups:
