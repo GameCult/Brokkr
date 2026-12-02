@@ -97,14 +97,27 @@ def lm(residual, p, rounds=80):
     return p, r
 
 
+HORIZON = 4.0   # how many marked points a marked horizon weighs as
+
+
+def horizon_v(cam):
+    """The sheet's v of a camera's horizon: where it draws a point far off at its own eye's height."""
+    look = -np.asarray(cam["R"], float)[2]
+    flat = np.array([look[0], look[1], 0.0]) / max(math.hypot(look[0], look[1]), 1e-9)
+    return float(project(cam, [np.asarray(cam["C"], float) + 1e7 * flat])[0][1])
+
+
 SOFT = 10.0   # pixels at the marked unit: about the error of a joint marked by hand; a joint the build poses elsewhere than the concept misses by several times that
 MODELS = {"upright": (), "rolled": ("roll",), "free": ("roll", "centre"), "square": ("square",)}   # what a model solves beyond place, yaw, pitch and focal length; "square" holds the yaw instead, looking along the world's y
 
 
-def _fit(W, P, c0, model, f_fixed=None, near=None, turned=None, pivot=(0.0, 0.0)):
+def _fit(W, P, c0, model, f_fixed=None, near=None, turned=None, pivot=(0.0, 0.0), horizon=None):
     """The best camera of a model over a grid of starts, or from the one start `near` (the parameter vector of a
     solve of nearly the same points): (rms pixels, parameter vector, camera, the points as solved). `turned` marks
-    the points that turn together about the vertical through `pivot` (x, y) by one more unknown angle."""
+    the points that turn together about the vertical through `pivot` (x, y) by one more unknown angle. `horizon` is
+    the sheet's v of the view's horizon line: the camera's own horizon is held to it as HORIZON marked points would be.
+    Joints of a standing figure lie near one plane, so they leave the lens and the distance to trade against each other;
+    the horizon is the eye's height drawn on the sheet, and settles them."""
     extra = MODELS[model]
     turned = np.zeros(len(W), bool) if turned is None else np.asarray(turned, bool)
     twist = bool(turned.any())
@@ -136,7 +149,8 @@ def _fit(W, P, c0, model, f_fixed=None, near=None, turned=None, pivot=(0.0, 0.0)
         cam, angle = split(p)
         r = project(cam, moved(angle)) - P
         n = np.maximum(np.hypot(r[:, 0], r[:, 1]), 1e-9)                       # pseudo-Huber: a miss far past SOFT pixels pulls as its distance, not its square
-        return (r * (np.sqrt(2 * SOFT * SOFT * (np.sqrt(1 + (n / SOFT) ** 2) - 1)) / n)[:, None]).ravel()
+        out = (r * (np.sqrt(2 * SOFT * SOFT * (np.sqrt(1 + (n / SOFT) ** 2) - 1)) / n)[:, None]).ravel()
+        return out if horizon is None else np.append(out, math.sqrt(HORIZON) * (horizon_v(cam) - horizon))
     starts = []
     if near is not None:
         starts.append(near)
@@ -159,13 +173,13 @@ def _fit(W, P, c0, model, f_fixed=None, near=None, turned=None, pivot=(0.0, 0.0)
     return math.sqrt((miss * miss).sum() / len(W)), best[1], cam, moved(angle), angle
 
 
-def _left_out(W, P, c0, model, near, turned, pivot):
+def _left_out(W, P, c0, model, near, turned, pivot, horizon=None):
     """Leave-one-out: each point predicted by the camera solved without it; the rms of those misses, pixels."""
     miss = []
     for k in range(len(W)):
         keep = np.arange(len(W)) != k
         start = near if turned[keep].any() or not turned.any() else near[:-1]
-        _, _, cam, _, angle = _fit(W[keep], P[keep], c0, model, near=start, turned=turned[keep], pivot=pivot)
+        _, _, cam, _, angle = _fit(W[keep], P[keep], c0, model, near=start, turned=turned[keep], pivot=pivot, horizon=horizon)
         one = _turn(W[k], angle, pivot) if turned[k] else W[k]
         miss.append(np.linalg.norm(project(cam, one[None])[0] - P[k]))
     return float(np.sqrt(np.mean(np.square(miss))))
@@ -177,7 +191,7 @@ def _turn(point, angle, pivot):
     return np.array([pivot[0] + c * x - s * y, pivot[1] + s * x + c * y, point[2]])
 
 
-def solve(world, pixels, box, model="auto", unit=None, height_px=None, turned=(), pivot=(0.0, 0.0)):
+def solve(world, pixels, box, model="auto", unit=None, height_px=None, turned=(), pivot=(0.0, 0.0), horizon=None):
     """world {name: [x, y, z]}, pixels {name: [u, v]}: the camera that draws the names both hold. `box` is the
     view's box on the sheet [u0, v0, u1, v1]. `model` is one of MODELS: "upright" holds the camera level and its
     centre at the middle of the box, "rolled" lets it roll, "free" solves the centre too (a view cropped off-axis);
@@ -185,6 +199,7 @@ def solve(world, pixels, box, model="auto", unit=None, height_px=None, turned=()
     closer. "square" is for a view the sheet draws square-on from far off (a rear elevation): there the points lie
     nearly in one plane across the line of sight, a turn of the camera and a narrower figure draw the same picture,
     and the solve would spend the turn on the build's error in width; so the camera looks straight along y.
+    `horizon` is the sheet's v of the view's horizon line, where one can be read off it (_fit).
     `turned` names points that turn as one about the vertical through `pivot` (a torso on its waist ring): the
     angle is solved with the camera, and "twist" is how far they turn from where they were given.
     Returns {"C", "R", "f", "c", "box", "unit", "names", "rms" (pixels, per point), "rms_h" (of `height_px`, the
@@ -200,8 +215,8 @@ def solve(world, pixels, box, model="auto", unit=None, height_px=None, turned=()
     c0 = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
     tried = {}
     for m in (("upright", "rolled", "free") if model == "auto" else (model,)):
-        rms, p, cam, X, angle = _fit(W, P, c0, m, turned=T, pivot=pivot)
-        tried[m] = (rms, p, cam, X, angle, _left_out(W, P, c0, m, p, T, pivot))
+        rms, p, cam, X, angle = _fit(W, P, c0, m, turned=T, pivot=pivot, horizon=horizon)
+        tried[m] = (rms, p, cam, X, angle, _left_out(W, P, c0, m, p, T, pivot, horizon))
     kind = min(tried, key=lambda k: tried[k][5])
     rms, p, cam, X, angle, left = tried[kind]
     width = box[2] - box[0]
@@ -211,7 +226,7 @@ def solve(world, pixels, box, model="auto", unit=None, height_px=None, turned=()
         q = np.delete(p, at)
         for step in range(1, 21):
             f = cam["f"] * math.exp(0.1 * way * step)
-            r_f, q = _fit(W, P, c0, kind, f_fixed=f, near=q, turned=T, pivot=pivot)[:2]
+            r_f, q = _fit(W, P, c0, kind, f_fixed=f, near=q, turned=T, pivot=pivot, horizon=horizon)[:2]
             if r_f > 1.1 * rms + 1e-9:
                 break
             span.append(f)
@@ -225,6 +240,7 @@ def solve(world, pixels, box, model="auto", unit=None, height_px=None, turned=()
             "lens": float(lens(cam["f"])), "lens_range": [float(lens(min(span))), float(lens(max(span)))],
             "azimuth": float(math.degrees(math.atan2(-off[0], off[1]))), "elevation": float(math.degrees(math.atan2(off[2], math.hypot(off[0], off[1])))),
             "distance": float(np.linalg.norm(off)), "roll": float(math.degrees(p[5])) if "roll" in MODELS[kind] else 0.0, "twist": float(math.degrees(angle)),
+            "horizon": None if horizon is None else [float(horizon), float(horizon_v(cam))],
             "residuals": {k: [float(v) for v in r] for k, r in zip(names, res)}, "solved": {k: [float(v) for v in x] for k, x in zip(names, X)}}
 
 
@@ -252,13 +268,14 @@ def views(mech, built, turned=TORSO):
     out = {}
     for tag, view in sk["views"].items():
         square = tag in ("rear", "front")
-        out[tag] = solve(built, view["joints"], view["box"], model="square" if square else "auto", unit=sk["unit"], height_px=view["ground"] - view["top"], turned=() if square else turned, pivot=built["waist"][:2])
+        out[tag] = solve(built, view["joints"], view["box"], model="square" if square else "auto", unit=sk["unit"], height_px=view["ground"] - view["top"], turned=() if square else turned, pivot=built["waist"][:2], horizon=view.get("horizon"))
     return out
 
 
 def report(tag, cam):
     lines = [f"CAMERA {tag}: {len(cam['names'])} points; rms {cam['rms']:.1f} px ({100 * cam['rms_h']:.2f}% of the figure's height), median {cam['median']:.1f} px, worst {cam['worst'][0]} {cam['worst'][1]:.1f} px; left-out rms {cam['left_out']:.1f} px",
              f"  lens {cam['lens']:.0f} mm (within a tenth of the best error: {cam['lens_range'][0]:.0f} to {cam['lens_range'][1]:.0f} mm); azimuth {cam['azimuth']:.1f}, elevation {cam['elevation']:.1f}, {cam['distance']:.1f} m off; eye {cam['C'][2]:.2f} m up; model {cam['model']}: roll {cam['roll']:.1f}, centre ({cam['c'][0]:.0f}, {cam['c'][1]:.0f}); the torso turned {cam['twist']:+.1f} degrees from the build's",
+             *([f"  horizon marked at v {cam['horizon'][0]:.0f}, the camera's at {cam['horizon'][1]:.0f}"] if cam.get("horizon") else []),
              "  " + "; ".join(f"{k}: rms {v['rms']:.1f}, left-out {v['left_out']:.1f}, lens {v['lens']:.0f}" for k, v in cam["tried"].items())]
     return lines
 

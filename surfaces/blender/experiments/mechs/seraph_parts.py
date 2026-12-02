@@ -19,21 +19,21 @@ RY = lambda deg: Matrix.Rotation(math.radians(deg), 4, "Y")
 RZ = lambda deg: Matrix.Rotation(math.radians(deg), 4, "Z")
 ALONG_Y = F((0, 0, 0), (0, 1, 0), (0, 0, 1))                # a frame whose z is the host's y: lathes and prisms that run forward
 
-VIEWS = {"cockpit": (0, 20, 0.52, 0), "battery": (24, 2, 0.78, 0), "cannon": (-20, 2, 0.6, -20), "emitter": (-32, 0, 0.66, -32),
+VIEWS = {"cockpit": (0, 20, 0.7, 0), "head": (20, -15, 0.8, 0), "battery": (-24, 2, 0.78, 0), "cannon": (-20, 2, 0.6, -20), "emitter": (-32, 0, 0.66, -32),
          "cooling": (174, 3, 0.8, 0), "hip": (15, -11, 0.8, 0), "knee": (90, 0, 0.8, 0), "foot": (-40, 9, 0.85, 0),
          "chest": (30, -19, 0.8, 0), "upper_arm": (20, -10, 0.85, 0), "torso_flanks": (150, 5, 0.85, 0), "pauldron": (8, -21, 0.85, 0), "thigh": (14, -7, 0.85, 14), "shin": (14, 2, 0.9, -15)}
 # The last four are crops of the hero view, so their camera is the hero camera's direction onto that part of the
 # assembled build (seraph.py: 18 degrees round to the left, 17 m off, its eye 2.4 m up, so it looks up 19 degrees at
 # the chest and 21 at the left pauldron), and their pitch is the lean of the limb the part rides. An inset's camera
 # is the inset's own: it gives the part's detail. Where a part stands and what covers it is the full-figure views'.
-LENS = {"chest": 200.0, "pauldron": 200.0, "thigh": 200.0, "shin": 200.0}   # the hero camera's distance, on a part alone
-GROUND = {"foot": 0.8, "chest": 12.0, "pauldron": 12.0, "thigh": 8.0}      # the bench's height for a part: the foot stands on the ground; a part seen from below is held clear of it
+LENS = {"chest": 200.0, "head": 200.0, "battery": 200.0, "pauldron": 200.0, "thigh": 200.0, "shin": 200.0}   # the hero camera's distance, on a part alone
+GROUND = {"foot": 0.8, "chest": 12.0, "head": 12.0, "pauldron": 12.0, "thigh": 8.0}      # the bench's height for a part: the foot stands on the ground; a part seen from below is held clear of it
 ARMOR = lambda name: not name.endswith((".gunmetal", ".machine", ".rubber", ".ribs", ".amber", ".glow_blue"))  # noqa: E731
-MASKS = {"pauldron": ARMOR, "chest": lambda name: name.endswith(".breast"), "thigh": lambda name: name.endswith(".plate"), "shin": lambda name: ARMOR(name) and not name.endswith(".calf"),   # what a crop's traced mask outlines (concepts.json "masks")
+MASKS = {"pauldron": ARMOR, "chest": lambda name: name.endswith((".breast", ".plate", ".dome")), "thigh": lambda name: name.endswith(".plate"), "shin": lambda name: ARMOR(name) and not name.endswith(".calf"),   # what a crop's traced mask outlines (concepts.json "masks")
          "knee": lambda name: True, "foot": lambda name: True}
 MIRROR = Matrix.Diagonal((-1.0, 1.0, 1.0, 1.0))
 SECOND = {"pauldron": {"pauldron_rear": (180, -12, 0.85, 200.0)}}   # a part's second scored view: {mask tag: (azimuth, elevation, margin, lens)}; the rear view's camera stands far off
-SOLVED = {"chest": ("Chest", "chest")}   # parts benched where they stand in the build and seen by the solved hero camera: {part: (component of seraph.py, crop of concepts.json "components")}
+SOLVED = {"chest": ("Chest", "chest"), "head": ("Head", "chest"), "pauldron": ("PauldronL", "pauldron"), "battery": ("Chest", "battery_hero")}   # parts benched where they stand in the build and seen by the solved hero camera: {part: (component of seraph.py, crop of concepts.json "components")}
 FRAMES = {"pauldron": (-118, -14, 0.6, ("pauldron.gunmetal", "pauldron.shield"))}   # (azimuth, elevation, margin, objects hidden): a second bench view, from inboard and below, of the frame a plate stands on
 
 
@@ -59,40 +59,36 @@ def track(g, a, b, width, n, t, normal):
     return g
 
 
-def cockpit(b):
-    """COCKPIT / SENSOR CLUSTER, as the inset frames it: the chest's cowl and the face in its recess, without the
-    breast below (chest(b, torso=False))."""
-    chest(b, torso=False)
-
-
 def battery(b):
-    """RIGHT SHOULDER MISSILE BATTERY. Origin at the middle of the mouth, firing along y. A thick-walled cowl, an
-    arch of five slabs from the upper left over the top and down the right, a floor slab, a cap slab lapped over
-    the top; in its dark mouth six launch tubes, two columns of three, the right column a little lower, each a
-    pipe with a bright lip and a missile nose; on the left a flat door plate swung part open."""
-    b.to_host = MIRROR                              # drawn with the arch on the right; on the sheet it is inboard
+    """RIGHT SHOULDER MISSILE BATTERY, in the chest's frame (origin 0.09 m over the shoulders' axis), where the hero
+    view stands it: before the right shoulder, its mouth facing forward. Placed by fitshell.py (fits.json "battery"):
+    the hood's front edge is the operator's battery line lifted onto the mouth's plane, six points of it, so the hood
+    is an arch of five slabs from over the tubes out and down the outboard side to a tip, as the hero view draws it
+    (the inset draws the arch inboard: it gives the tubes and the door, not the side). One hood shell 0.9 m deep,
+    a 0.14 m wall; in its dark mouth six launch tubes at the centres marked on the hero view, each a pipe with a
+    bright lip and a missile nose; inboard the flat door plate; a floor slab under the tubes; a dark liner behind."""
     k, d = b["khaki"], b["gunmetal"]
-    R, depth, t = 0.9, 1.4, 0.2
-    angles = [150, 110, 70, 30, -10, -50]
-    for a0, a1 in zip(angles, angles[1:]):
-        p0, p1 = (Vector((math.cos(math.radians(a)) * R * 1.05, 0, math.sin(math.radians(a)) * R)) for a in (a0, a1))
-        mid, chord = (p0 + p1) / 2, (p1 - p0)
-        k.prism(T(mid + Vector((0, -0.5 * depth, 0))) @ RY(-math.degrees(math.atan2(chord.z, chord.x))) @ RX(-90) @ T((0, 0, 0)), M.rect(chord.length + 0.1, t, 0.03), depth, 0.03)
-    k.prism(T((0.0, -0.5 * depth, -0.8)) @ RX(-90), M.rect(1.6, t, 0.03), depth, 0.03)                                    # the floor
-    k.prism(T((-0.2, -0.5 * depth - 0.1, 0.98)) @ RY(5) @ RX(-90), M.rect(2.0, 0.14, 0.03), depth * 0.86, 0.03)                # the cap, lapped over the top
-    d.box(T((0.05, -0.1, 0.02)), (1.5, 0.9, 1.5))                                                                          # the liner
-    for col, x in enumerate((-0.16, 0.3)):
-        for row in range(3):
-            z = 0.42 - 0.43 * row - 0.1 * col
-            at = T((x, -0.45, z)) @ ALONG_Y
-            d.tube(at, 0.185, 0.155, 0.85)
-            b["machine"].lathe(at @ T((0, 0, 0.84)), [(0.158, 0), (0.158, 0.025), (0.192, 0.025), (0.192, 0)], 32)
-            b["rubber"].lathe(at @ T((0, 0, 0.05)), [(0.14, 0), (0.14, 0.2), (0.06, 0.36), (0, 0.38)], 20)
-            b[amber()].cylinder(at @ T((0, 0, 0.44)), 0.035, 0.02, 12)
-    door = T((-1.0, 0.5 * depth - 0.1, -0.02)) @ RZ(-24)                                                                   # hinged on its left edge
-    k.prism(door @ T((0.36, 0, 0)) @ RX(-90), M.rect(0.72, 1.2, 0.06), 0.1, 0.03)
-    d.rod(door @ Vector((0, 0.02, -0.5)), door @ Vector((0, 0.02, 0.5)), 0.04, 10)
-    k.hull([(-0.95, -0.6, 0.55), (-0.95, 0.3, 0.5), (-0.95, 0.3, -0.75), (-0.95, -0.6, -0.75), (-0.8, -0.6, 0.6), (-0.8, 0.3, 0.55), (-0.8, 0.3, -0.75), (-0.8, -0.6, -0.75)])   # the left wall, behind the door
+    fits = FITS["battery"]
+    Y, depth = fits["y"], 0.9
+    edge = [Vector((x, Y, z)) for x, z in fits["edge"]]
+    tubes = [Vector((x, Y - 0.12, z)) for x, z in fits["tubes"]]
+    mid = sum(tubes, Vector()) / len(tubes)
+    rings = [[list(p + Vector((0, 0.06, 0))), list(p), list(mid + (p - mid) * 0.94 + Vector((0, -depth, 0)))] for p in edge]
+    name = b.name + ".hood"
+    M.shell_action(name, {"rings": rings, "creases": fit.creased(rings, soft_rim=1.0)}, b, "khaki", thickness=0.14, levels=1, bevel=0.016)
+    r = fits["tube_r"]
+    for at in tubes:
+        frame = T(at + Vector((0, -0.7, 0))) @ ALONG_Y
+        d.tube(frame, 1.0 * r, 0.84 * r, 0.8)
+        b["machine"].lathe(frame @ T((0, 0, 0.79)), [(0.85 * r, 0), (0.85 * r, 0.025), (1.04 * r, 0.025), (1.04 * r, 0)], 32)
+        b["rubber"].lathe(frame @ T((0, 0, 0.05)), [(0.76 * r, 0), (0.76 * r, 0.2), (0.32 * r, 0.36), (0, 0.38)], 20)
+        b[amber()].cylinder(frame @ T((0, 0, 0.44)), 0.035, 0.02, 12)
+    door = [Vector((x, Y, z)) for x, z in fits["door"]]
+    k.hull([p + Vector((dx, dy, 0)) for p in door for dx, dy in ((0, 0), (0, -depth), (0.1, 0), (0.1, -depth))])               # the door plate, inboard
+    floor = [Vector((x, Y, z)) for x, z in fits["floor"]]
+    k.hull([p + Vector((0, dy, dz)) for p in floor for dy in (0.04, -depth) for dz in (0, -0.14)])                            # the floor slab
+    d.hull([p + Vector((0, dy, 0)) for p in edge[1:] + door + floor for dy in (-0.75, -depth - 0.05)])                        # the liner
+    d.hull([edge[0] + Vector((0, -depth, 0)), edge[2] + Vector((0, -depth, 0)), door[0] + Vector((0, -depth, 0)), Vector((2.3, 0.2, 0.2)), Vector((2.3, 0.2, -0.4)), Vector((2.0, -0.3, -0.1))])   # its mount back to the shoulder
 
 
 def cannon(b):
@@ -159,15 +155,15 @@ def emitter(b):
         k.hull([(s * 0.56, -0.5, 0.56), (s * 0.56, 0.62 * L, 0.5), (s * 0.56, -0.5, -0.5), (s * 0.56, 0.62 * L, -0.44), (s * 0.8, -0.4, 0.42), (s * 0.8, 0.56 * L, 0.38), (s * 0.8, -0.4, -0.38), (s * 0.8, 0.56 * L, -0.34)])
 
 
-def cooling(b):
-    """REAR COOLING ASSEMBLIES. Origin between the two units at mid-height; they face -y, toed out 8 degrees. Each a
+def cooling(b, spread=0.86):
+    """REAR COOLING ASSEMBLIES. Origin between the two units at mid-height; they face -y, `spread` either side of the middle, toed out 8 degrees. Each a
     tall housing open to the rear: two thick side walls with a clipped outer rear edge and a row of bolts, a
     stepped cap of two blocks, a clipped foot; in the recess a dark back plate, eleven vertical fins, two
     riser pipes and cross wires. A ribbed spine stands between them."""
     k, d = b["khaki"], b["gunmetal"]
     Hh, w, dep = 3.1, 1.2, 0.8
     for s in (-1, 1):
-        at = T((s * 0.86, 0, 0)) @ RZ(8 * s)
+        at = T((s * spread, 0, 0)) @ RZ(8 * s)
         for u in (-1, 1):
             xo, xi = u * 0.5 * w, u * (0.5 * w - 0.24)
             pts = [(xi, -0.5 * dep), (xi, 0.5 * dep), (xo, 0.5 * dep), (xo, -0.5 * dep + 0.12), (xo - u * 0.1, -0.5 * dep)]
@@ -304,50 +300,46 @@ LINES = {}   # per component, flow lines given as points of its frame, for part_
 FITS = json.loads((Path(__file__).resolve().parent / "fits.json").read_text(encoding="utf-8"))["seraph"]   # shells fitted by fitshell.py through the solved hero camera
 
 
-def chest(b, torso=True):
-    """CHEST AND HEAD, one hunched shell. Origin 0.09 m above the shoulders' axis, on the centre plane. One
-    brokkr_kitbash.shell, mirrored, whose rings fitshell.py placed (fits.json "chest"): the centre plate's edge is
-    the operator's two chest lines (images/33.webp) lifted as a mirrored pair through the solved hero camera, a
-    long arc from the low sternum (z -1.5, 1.34 m forward) back and up to the cowl (z 1.2, behind the shoulders'
-    axis), then over the crown to the nape; the plate stands 0.08 m proud of the facets beside it, so its edge is
-    a ridge from sternum to crown; the breast's facets run out and back to a corner and a flank. Cut into it: the
-    head's recess under the cowl, a hatch, a break under the number, a ring mark. In the recess a dark head with
-    two slanted amber eyes. Either side a collar plate rising to the shoulder with a sensor box on it (objects of
-    their own: the crop's traced mask is the shell). On the mech's left breast a boxed pectoral block standing
-    proud; five vent teeth under the front edge; a sternum block; the dark abdomen column with a ribbed hose each
-    side. `torso` False: the cowl and the head alone (the cockpit inset)."""
+def chest(b):
+    """CHEST, the hunched breast and the raised plate down its middle. Origin 0.09 m above the shoulders' axis, on the
+    centre plane. Two brokkr_kitbash.shell sheets, mirrored, whose rings fitshell.py placed (fits.json "chest"): the
+    breast, its flanks moved to the traced outline through the solved hero camera, and over it the centre plate, a
+    shell of its own: convex, 0.08 m higher at its middle than at its two edges, which are the operator's two chest
+    lines (images/33.webp) lifted as a mirrored pair, and standing 0.12 m proud of the breast along both, from the
+    low sternum (z -1.5, 1.4 m forward) up to the gorget under the visor (z 0.1). Cut into the plate: a hatch and a
+    break under the number. Either side a collar plate rising to the shoulder with a sensor box on a post, placed by
+    the boxes marked on the hero view (objects of their own: the crop's traced mask is the shells). On the mech's
+    left breast a boxed pectoral block standing proud; five vent teeth under the front edge; a sternum block; the
+    dark neck well the head stands in; the dark abdomen column with a ribbed hose each side."""
     k, d = b["khaki"], b["gunmetal"]
-    rings = [[list(p) for p in ring] for ring in FITS["chest"]["rings"]]
-    if not torso:
-        rings = rings[5:]
-    shell = {"mirror": True, "flip": True, "rings": rings, "creases": fit.creased(rings, skip_rings=(len(rings) - 2,))}   # the crown is left round: a hard ring there folds the wall
+    fits = FITS["chest"]
+    rings = [[list(p) for p in ring] for ring in fits["breast"]["rings"]]
     name = b.name + ".breast"
-    M.shell_action(name, shell, b, "khaki", thickness=0.07, levels=1, bevel=0.014)
-    slope = Vector((0, 0.79, 0.62))                                                                                         # the plate's normal under the cowl
-    cuts = [{"name": name + ".recess", "part": "box", "params": "width=1.0; height=0.4; depth=0.05", "origin": list(Vector((0, 0.2, 0.8)) + 2 * slope), "direction": list(-slope)}]   # the head's recess, through the wall: the dark gap the sheet draws between breast and cowl
-    if torso:
-        cuts += [{"name": name + ".hatch", "part": "box", "params": "width=0.3; height=0.22; depth=0.03", "origin": [0, 3, -0.1], "direction": [0, -1, -0.3]},
-                 {"name": name + ".break", "part": "slab", "params": "gap=0.025; length=0.36; depth=0.03", "origin": [0, 3, -1.1], "direction": [0, -1, 0], "up": [1, 0, 0]}]
-    M.cuts_action(name, cuts)
-    head = F((0, 0.02, 0.74), tuple(slope), (0, 0, 1))                                                                      # the dark head in the recess, two slanted amber eyes on it
-    d.box(head @ T((0, 0, -0.14)), (1.6, 0.46, 0.2))
-    for s in (-1, 1):
-        b[amber()].box(head @ T((s * 0.3, 0, -0.03)) @ RZ(-10 * s), (0.34, 0.06, 0.02))
-    if not torso:
-        return
+    M.shell_action(name, {"mirror": True, "flip": True, "rings": rings, "creases": fit.creased(rings)}, b, "khaki", thickness=0.07, levels=1, bevel=0.014)
+    plate = [[list(p) for p in ring] for ring in fits["plate"]["rings"]]
+    n = len(plate)
+    panel = b.name + ".plate"                                                                                             # its edge (column 2) is her line: hard from end to end; its face is left round, so it reads convex
+    M.shell_action(panel, {"mirror": True, "flip": True, "rings": plate, "creases": [{"column": 2, "from": 0, "to": n - 1, "weight": 1.0}, {"ring": 1, "from": 0, "to": 3, "weight": 1.0}, {"ring": n - 2, "from": 0, "to": 3, "weight": 1.0}]},
+                   b, "khaki", thickness=0.04, levels=1, bevel=0.012)
+    M.cuts_action(panel, [{"name": panel + ".hatch", "part": "box", "params": "width=0.3; height=0.22; depth=0.025", "origin": [0, 3, -0.1], "direction": [0, -1, -0.3]},
+                          {"name": panel + ".break", "part": "slab", "params": "gap=0.025; length=0.36; depth=0.025", "origin": [0, 3, -1.1], "direction": [0, -1, 0], "up": [1, 0, 0]}])
+    (_, yt, zt), wt = rings[-1][0], rings[-1][2][0]
+    d.hull([(x, y, z) for x in (-wt, wt) for y in (yt - 0.1, -0.9) for z in (zt - 0.5, zt + 0.02)])                         # the neck well's floor: dark between the gorget and the head
+    sx, sy, sz = fits["sensors"]
     collar = b["khaki:collar"]
-    collar.hull([(0.8, -1.2, 0.7), (0.5, -1.7, 0.7), (0.8, -1.3, 1.5), (0.5, -1.85, 1.45)], mirror=True)                          # the nape: the cowl is open behind
-    for s in (-1, 1):                                                                                                       # a collar plate rising to each shoulder, a sensor box on it
-        collar.hull([(s * 0.9, -0.1, 0.62), (s * 1.8, -0.2, 0.7), (s * 1.8, -0.95, 0.78), (s * 0.9, -0.95, 0.7),
-                     (s * 0.9, 0.1, 0.3), (s * 1.9, 0.0, 0.32), (s * 1.9, -1.0, 0.32), (s * 0.9, -1.0, 0.3)])                    # low and behind the breast's top edge: the sheet shows the shoulder ring past it
-        collar.hull([(s * (1.5 + dx), -0.65 + dy, 0.75 + dz) for dx, dy, dz in ((-0.2, -0.24, -0.1), (0.2, -0.24, -0.1), (-0.2, 0.24, -0.1), (0.2, 0.24, -0.1), (-0.18, -0.22, 0.75), (0.18, -0.22, 0.75), (-0.18, 0.18, 0.7), (0.18, 0.18, 0.7))])
-        d.box(T((s * 1.5, -0.44, 1.2)), (0.24, 0.06, 0.24))
-    left = lambda i, t: Vector((-1, 1, 1)) * Vector(rings[i][2]).lerp(Vector(rings[i][3]), t)  # noqa: E731  a point of the left breast's facet: ring i, t from the step (0) to the corner (1)
-    out = (left(1, 0.5) - left(3, 0.5)).cross(left(1, 1.0) - left(1, 0.0)).normalized()
+    collar.hull([(0.8, -1.2, 0.5), (0.5, -1.7, 0.5), (0.8, -1.3, 1.1), (0.5, -1.85, 1.05)], mirror=True)                          # the nape guard behind the head
+    for s in (-1, 1):                                                                                                       # a collar plate rising to each shoulder, a sensor box on a post on it
+        collar.hull([(s * 0.95, 0.0, 0.42), (s * (sx + 0.35), -0.1, 0.5), (s * (sx + 0.35), -0.95, 0.56), (s * 0.95, -0.95, 0.5),
+                     (s * 0.95, 0.2, 0.1), (s * (sx + 0.45), 0.1, 0.12), (s * (sx + 0.45), -1.0, 0.12), (s * 0.95, -1.0, 0.1)])
+        collar.hull([(s * (sx + dx), sy + dy, z) for z, q in ((0.45, 0.2), (sz - 0.28, 0.14)) for dx in (-q, q) for dy in (-q, q)])   # the post
+        collar.hull([(s * (sx + dx), sy + dy, sz + dz) for dx, dy, dz in ((-0.22, -0.24, -0.26), (0.22, -0.24, -0.26), (-0.22, 0.22, -0.26), (0.22, 0.22, -0.26), (-0.2, -0.22, 0.26), (0.2, -0.22, 0.26), (-0.2, 0.2, 0.22), (0.2, 0.2, 0.22))])
+        d.box(T((s * sx, sy + 0.22, sz)), (0.26, 0.06, 0.3))
+    left = lambda i, t: Vector((-1, 1, 1)) * Vector(rings[i][1]).lerp(Vector(rings[i][2]), t)  # noqa: E731  a point of the left breast's facet: ring i, t from under the plate's edge (0) to the corner (1)
+    out = (left(1, 0.5) - left(4, 0.5)).cross(left(1, 1.0) - left(1, 0.0)).normalized()
     out = out if out.y > 0 else -out
     block = b.name + ".pectoral"                                                                                           # the left pectoral block, on the facet's outer half
-    M.shell_action(block, block_sheet([[left(1, 0.5) + out * 0.2, left(1, 0.98) + out * 0.2], [left(3, 0.5) + out * 0.2, left(3, 0.92) + out * 0.2]],
-                                      [[left(1, 0.38) - out * 0.02, left(1, 1.1) - out * 0.12], [left(3, 0.38) - out * 0.02, left(3, 1.04) - out * 0.12]]), b, "khaki", thickness=0.05, levels=1, bevel=0.012)
+    M.shell_action(block, block_sheet([[left(1, 0.5) + out * 0.2, left(1, 0.98) + out * 0.2], [left(4, 0.5) + out * 0.2, left(4, 0.94) + out * 0.2]],
+                                      [[left(1, 0.38) - out * 0.02, left(1, 1.1) - out * 0.12], [left(4, 0.38) - out * 0.02, left(4, 1.06) - out * 0.12]]), b, "khaki", thickness=0.05, levels=1, bevel=0.012)
     (_, y0, z0), w0 = rings[0][0], rings[0][1][0]
     for j in range(5):
         k.box(T((-0.44 + 0.22 * j, y0 - 0.1, z0 - 0.08)), (0.13, 0.12, 0.14))
@@ -361,43 +353,83 @@ def chest(b, torso=True):
         corrugated(d, [(s * 1.15, 0.4, z0 + 0.1), (s * 1.0, 0.6, z0 - 0.3), (s * 0.7, 0.5, z0 - 0.6)], 0.09)
 
 
+def head(b, visor=0.2):
+    """HEAD, the domed cowl over the visor (COCKPIT / SENSOR CLUSTER inset for its detail; the hero view for where it
+    stands). Its frame is the chest's turned on the neck ring (fits.json chest.dome.seat: fitshell tries the turns and
+    keeps the one whose helmet the traced head overlaps most). One helmet shell, mirrored: its centre panel's two
+    edges are the operator's chest lines where they run on over the brow, lifted in the head's own frame; cheeks
+    below them, fitted to the traced head; a brow lip overhanging the face. Under the brow the face, a dark shell set
+    0.22 m back from it, and through the face the visor: a slot `visor` deep, cut right through its 0.08 m wall into
+    the head's hollow (mechlib.shells_sound counts the folds and open edges it leaves), two slanted amber eyes
+    behind it."""
+    d = b["gunmetal"]
+    rings = [[list(p) for p in ring] for ring in FITS["chest"]["dome"]["rings"]]
+    name = b.name + ".dome"
+    M.shell_action(name, {"mirror": True, "flip": True, "rings": rings, "creases": fit.creased(rings, skip_rings=(len(rings) - 2,))}, b, "khaki", thickness=0.06, levels=1, bevel=0.014)   # the last ring before the nape is left round: a hard ring there folds the wall
+    (_, yb, zc), (xc, _, zb), (xk, _, zk) = rings[1][0], rings[1][1], rings[1][2]
+    rec = 0.22
+    face = b.name + ".face"
+    sheet = {"mirror": True, "flip": True, "rings": [[[0, yb - rec + 0.14, zb - 0.62], [xc, yb - rec + 0.1, zb - 0.62], [xk - 0.04, yb - rec - 0.3, zb - 0.62]],
+                                                      [[0, yb - rec, zb + 0.03], [xc, yb - rec - 0.04, zb + 0.0], [xk - 0.04, yb - rec - 0.36, zk]]], "creases": [{"column": 1, "from": 0, "to": 1, "weight": 1.0}]}
+    M.shell_action(face, sheet, b, "gunmetal", thickness=0.08, levels=1, bevel=0.01)
+    M.cuts_action(face, [{"name": face + ".visor", "part": "slot", "params": f"width={1.7 * xc:.3f}; height=0.13; depth={visor}; lift=0.1", "origin": [0, yb + 2, zb - 0.17], "direction": [0, -1, 0]}])
+    d.box(T((0, yb - rec - 0.42, zb - 0.2)), (1.5 * xc, 0.3, 0.5))                                                           # the head's core behind the visor
+    for s in (-1, 1):
+        b[amber()].box(T((s * 0.42 * xc, yb - rec - 0.16, zb - 0.17)) @ RZ(-8 * s) @ RY(8 * s), (0.5 * xc, 0.04, 0.05))
+
+
+def chest_head(b):
+    """The chest with the head on its neck ring, as the assembled build stands them: for the bench at the solved hero
+    camera (SOLVED) and compare.py's chest and head sheet."""
+    chest(b)
+    top = M.Build(b.name + "Head", b.host, Matrix(FITS["chest"]["dome"]["seat"]))
+    head(top)
+    top.done()
+
+
+def cockpit(b):
+    """COCKPIT / SENSOR CLUSTER, as the inset frames it: the head alone (head())."""
+    head(b)
+
+
 def pauldron(b, arm=False):
-    """SHOULDER PAULDRON, the mech's left: outboard is -x; origin at the shoulder's pivot, which is the cap's inboard
-    edge. One cap shell, a deep dome of planar facets fitted to two traced views (fit.arch): its fore half's section
-    (inboard edge, crown, shoulder line, outer face, lower rim) is the hero crop's outline, its rear half's the rear
-    view's, where the outer face comes down 0.8 m below the pivot over the upper arm; the rear view sets its size and
-    a side outline lowers it to a brow fore and aft. Its outer face drops near plumb to the rim, so the arm's outer
-    line leaves it without a step (the operator's pauldron line). A 0.12 m wall. Its lower rim is stepped into a tab by a notch; a panel line and a
-    slot down the outer face. In front, the emblem's shield: a six-sided plate of its own hung before the shoulder,
-    its outline the crop's, bent down its middle. Under the cap its frame: three ribs with lightening holes."""
-    front, side, az, el = fit.load("seraph", "pauldron.cap")
-    rear, _, raz, rel = fit.load("seraph", "pauldron.cap_rear")
-    k = (rear.hi[0] - rear.lo[0]) / (front.hi[0] - front.lo[0])                                                             # the hero view stands close to this shoulder and draws it large: the rear view sets its size
-    front = front.scaled(k)
-    rings = fit.arch(front, side, az, el, [("in", 0.45 * k), ("top", 0.32 * k), ("top", 1.02 * k), ("out", 0.25 * k), ("out", -0.44 * k)], [0.95, 0.72, 0.38, 0.0, -0.38, -0.72, -0.95], plan=[0.9, 0.96, 1.0, 1.0, 1.0, 0.96, 0.9],
-                     aft=(rear, raz, rel, [("in", 0.3), ("top", -0.3), ("top", -0.95), ("out", 0.2), ("out", -0.8)]))
+    """SHOULDER PAULDRON, the mech's left: outboard is -x; origin at the shoulder's pivot. One cap shell, a deep dome of
+    planar facets: fit.arch's cage from two traced views (its fore half's section the hero crop's outline, its rear
+    half's the rear view's, where the outer face comes down below the pivot over the upper arm), then sized and moved
+    in this frame by fitshell.py (fits.json "pauldron") until the solved hero camera and the rear camera both draw it
+    on the traced masks and one of its fore rings as near the operator's pauldron line as an arch's ring comes; the
+    line itself, lifted onto the fitted cap, is the raised edge of a plate lapped over the cap's fore face. A 0.12 m wall; a panel line and a slot down the outer face. In front, the emblem's shield: a plate
+    of its own hung before the shoulder, its twelve points the crop's, lifted through the hero camera, bent down its
+    middle. Under the cap its frame: three ribs with lightening holes."""
+    fits = FITS["pauldron"]
+    rings = [[list(p) for p in ring] for ring in fits["rings"]]
+    (sx, sy, sz, dx, dy, dz) = fits["transform"]
     cap = {"rings": rings, "creases": fit.creased(rings)}
     name = b.name + ".cap"
     M.shell_action(name, cap, b, "khaki", thickness=0.12, levels=1, bevel=0.016)
     side_ray = {"direction": [1, 0, 0], "up": [0, 0, 1]}
     M.cuts_action(name, [
-        {"name": name + ".line_a", "part": "slab", "params": "gap=0.03; length=0.8; depth=0.03", "origin": [-4, 0.3, -0.05], **side_ray},
-        {"name": name + ".slot", "part": "box", "params": "width=0.16; height=0.4; depth=0.05", "origin": [-4, -0.2, 0.1], **side_ray},
+        {"name": name + ".line_a", "part": "slab", "params": "gap=0.03; length=0.8; depth=0.03", "origin": [-4, 0.3 * sy + dy, -0.05 * sz + dz], **side_ray},
+        {"name": name + ".slot", "part": "box", "params": "width=0.16; height=0.4; depth=0.05", "origin": [-4, -0.2 * sy + dy, 0.1 * sz + dz], **side_ray},
     ])
-    M.ribs_action(name, [{"origin": [0, y, 0], "normal": [0, 1, 0]} for y in (0.4, -0.05, -0.5)], standoff=0.03, depth=0.14, thickness=0.03, holes=0.34, posts=0.45, post_r=0.022)
-    front, side, az, el = fit.load("seraph", "pauldron.shield")
-    y0 = 1.05
-    at = lambda px, py, dy=0.0: fit.back((px - 500) * front_scale, (120 - py) * front_scale, y0 + dy, az, el)  # noqa: E731  a pixel of the crop, at the shield's depth
-    front_scale = 9.8 / 758
-    rows = [[(500, 155), (530, 171), (563, 163)], [(492, 135), (532, 137), (568, 138)], [(490, 112), (528, 112), (556, 112)], [(500, 90), (524, 90), (545, 90)]]
-    shield = {"rings": [[at(px, py, (0.0, 0.07, -0.12)[j]) for j, (px, py) in enumerate(row)] for row in rows],
-              "creases": [{"column": 1, "from": 0, "to": 3, "weight": 0.9}]}
+    M.ribs_action(name, [{"origin": [0, y * sy + dy, 0], "normal": [0, 1, 0]} for y in (0.4, -0.05, -0.5)], standoff=0.03, depth=0.14, thickness=0.03, holes=0.34, posts=0.45, post_r=0.022)
+    run = [(Vector(q[:3]), Vector(q[3:])) for q in fits["line"]]                                                            # her pauldron line, lifted onto the cap: the fore edge of a plate lapped over the cap, 0.06 m proud of it
+    strip = []
+    for i, (p, n) in enumerate(run):
+        along = run[min(i + 1, len(run) - 1)][0] - run[max(i - 1, 0)][0]
+        across = along.cross(n).normalized()
+        across = across if across.x < 0 else -across                                                                      # the plate lies outboard of the line
+        strip.append([list(p + n * 0.06), list(p + n * 0.06 + across * 0.3)])
+    M.shell_action(b.name + ".lap", {"rings": strip, "creases": fit.creased(strip, soft_rim=1.0)}, b, "khaki", thickness=0.07, levels=1, bevel=0.012)
+    pts = [Vector(p) for p in fits["shield"]]                                                                               # the emblem plate: four rows of three, bottom to top, lifted through the hero camera onto a plane before the cap
+    rows = [[list(pts[3 * i + j] + Vector((0, (0.0, 0.07, -0.12)[j], 0))) for j in range(3)] for i in range(4)]
+    mid = sum(pts, Vector()) / len(pts)
     plate = b.name + ".shield"
-    M.shell_action(plate, shield, b, "khaki", thickness=0.14, levels=2, bevel=0.016)
-    M.cuts_action(plate, [{"name": plate + ".bracket", "part": "slot", "params": "width=0.3; height=0.06; depth=0.04", "origin": [-0.42, 4, -0.95], "direction": [0, -1, 0]},
-                          {"name": plate + ".bolt", "part": "cyl", "params": "r=0.05; depth=0.04", "origin": [-0.75, 4, -0.5], "direction": [0, -1, 0]}])
+    M.shell_action(plate, {"rings": rows, "creases": [{"column": 1, "from": 0, "to": 3, "weight": 0.9}]}, b, "khaki", thickness=0.14, levels=2, bevel=0.016)
+    M.cuts_action(plate, [{"name": plate + ".bracket", "part": "slot", "params": "width=0.3; height=0.06; depth=0.04", "origin": [mid.x + 0.1, 4, mid.z - 0.3], "direction": [0, -1, 0]},
+                          {"name": plate + ".bolt", "part": "cyl", "params": "r=0.05; depth=0.04", "origin": [mid.x - 0.25, 4, mid.z + 0.15], "direction": [0, -1, 0]}])
     d = b["gunmetal"]
-    d.box(T((-0.5, 0.85, -0.45)), (0.5, 0.4, 0.3))                                                                          # the shield's bracket to the frame
+    d.box(T((mid.x, mid.y - 0.25, mid.z)), (0.5, 0.4, 0.3))                                                                  # the shield's bracket to the frame
     if arm:
         upper_arm(b, Matrix.Translation((-0.55, 0, 0)))
 
@@ -485,4 +517,5 @@ def shin(b):
     calf.hull([(-0.47, -0.86, 0.95), (0.47, -0.86, 0.95), (-0.47, -1.16, 0.25), (0.47, -1.16, 0.25), (-0.47, -1.08, -0.1), (0.47, -1.08, -0.1), (-0.47, -0.8, 0.95), (0.47, -0.8, -0.1), (-0.47, -0.8, -0.1), (0.47, -0.8, 0.95)])   # a plate over the rams' upper half
 
 
-PARTS = {f.__name__: f for f in (cockpit, battery, cannon, emitter, cooling, hip, knee, foot, chest, pauldron, thigh, shin, upper_arm, torso_flanks)}
+PARTS = {f.__name__: f for f in (cockpit, head, battery, cannon, emitter, cooling, hip, knee, foot, pauldron, thigh, shin, upper_arm, torso_flanks)}
+PARTS["chest"] = chest_head   # the bench's chest is the crop's: chest and head (concepts.json components.crops.chest); seraph.py seats chest() and head() each on its own frame

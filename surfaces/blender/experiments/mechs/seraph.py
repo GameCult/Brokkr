@@ -22,16 +22,18 @@ SK = skeleton.solve("seraph")
 CROSS = 0.36
 CFG = dict(pelvis=dict(span=1.4, ring_r=0.5, top_r=0.55, depth=1.1, height=1.5), hip_h=0.6, links=[(2.2, 0.8, 0.85), (2.4, 0.8, 0.8)], pin_r=0.12, bore=0.11, foot=(1.5, 2.2, 0.8), foot_part="trident",
            knee="none", ankle="cross", ankle_drive="none", cross_drop=CROSS, elbow="none", waist_h=0.14, twist=-12,
-           chassis=dict(width=3.0, depth=1.5, height=3.0, top_r=0.24, side_r=0.45, shoulder=0.66),
+           chassis=dict(width=3.0, depth=1.1, height=3.0, top_r=0.24, side_r=0.45, shoulder=0.66),
            arm=dict(pin_r=0.11, yoke=(0.6, 0.6), twist_r=0.3, upper=1.5, elbow=(0.5, 0.5), fore=1.0),
            aims={"L": ((0, 1, 0.05), None, (-0.05, 0.4, -1)), "R": ((0, 1, 0.25), None, (0.0, 0.75, -1.0))},
            guns={"L": (0.26, 1.5), "R": (0.32, 3.4)})
-M.lay(SK, CFG, hull_top=8.9, depth={"L": (0.55, -0.1), "R": (0.15, -0.25)}, elbow_y={"L": 0.1, "R": 0.75}, cant=True)
+M.lay(SK, CFG, hull_top=8.35, depth={"L": (0.55, -0.1), "R": (0.15, -0.25)}, elbow_y={"L": 0.1, "R": 0.75}, cant=True)
+CFG["pelvis"]["height"] += 0.23   # the saddle stands its waist ring 0.115 m under half its height: without this the shoulders stand 7.99 m up, not the skeleton's 8.11
 CFG["foot"] = (CFG["foot"][0], CFG["foot"][1], CFG["foot"][2] - CROSS)
 FOOT, LINKS = CFG["foot"], CFG["links"]
 body = M.biped(CFG)
 pel, legs, core, arms = body["pelvis"], body["legs"], body["core"], body["arms"]
 CH = CFG["chassis"]["height"]
+COOLING_TOP = SK["height"] - SK["joints"]["shoulder"][1] if "height" in SK else 1.81   # the cooling units' caps above the shoulders' axis: their top is the figure's
 MIR = Matrix.Diagonal((-1.0, 1.0, 1.0, 1.0))
 
 
@@ -49,12 +51,13 @@ def put(name, fn, host, to_host, **kw):
 
 # --- torso: the chest and head (one shell), its flanks, the cooling assemblies ----------------------------------------------
 sh_x, sh_z = 0.5 * CFG["chassis"]["width"] + 0.47 * CFG["chassis"]["side_r"] + CFG["arm"]["yoke"][0], CFG["chassis"]["shoulder"] * CH
-put("Chest", SP.chest, core, T((0, 0.0, sh_z + 0.09)))          # one shell, breast to cowl: the head is the chest's own top, the frame's roof stands under its slope
+put("Chest", SP.chest, core, T((0, 0.0, sh_z + 0.09)))          # the breast and the centre plate over it; the frame's roof stands under the neck well
+put("Head", SP.head, core, T((0, 0.0, sh_z + 0.09)) @ Matrix(SP.FITS["chest"]["dome"]["seat"]))   # on its neck ring, turned as fitshell found the concept's
 put("Flanks", SP.torso_flanks, core, T((0, 0.0, sh_z + 0.09)))
-put("Cooling", SP.cooling, core, T((0, -1.0, sh_z + 0.14)))
+put("Cooling", SP.cooling, core, T((0, -1.0, sh_z + COOLING_TOP - 0.78 * 2.07)) @ Matrix.Scale(0.78, 4), spread=1.0)   # the rear view draws each unit 3.1 m tall cap to foot and 0.95 m wide, 0.78 m either side of the middle, its top the figure's top
 for side, sx in (("L", -1), ("R", 1)):
-    put(f"Pauldron{side}", SP.pauldron, core, T((sx * (sh_x - 0.35), 0.0, sh_z)) @ (MIR if sx > 0 else Matrix.Identity(4)))   # the cap's inboard edge stands 0.35 m inboard of the shoulder's pivot, as the rear view has it: its outer face is then the arm's outer line
-put("Battery", SP.battery, core, T((sh_x - 0.2, 1.45, sh_z + 0.05)) @ Matrix.Scale(0.7, 4))
+    put(f"Pauldron{side}", SP.pauldron, core, T((sx * (sh_x - 0.35), 0.0, sh_z)) @ (MIR if sx > 0 else Matrix.Identity(4)))   # the cap's frame stands 0.35 m inboard of the shoulder's pivot; fitshell moves the cap in it
+put("Battery", SP.battery, core, T((0, 0.0, sh_z + 0.09)))
 
 # --- pelvis: the hip bearings on its sides, their axis across the mech, under their lames; the thigh plates stand in
 # front of them (below). The dark hull and the codpiece are not matched components ---------------------------------------

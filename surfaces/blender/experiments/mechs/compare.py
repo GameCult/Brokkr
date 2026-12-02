@@ -19,8 +19,11 @@ with `quick`). Writes, under MECH_OUT/compare/:
                           blue), with the match score; the scores go to <name>_scores.json, and a
                           <name>_scores_before.json beside it is printed next to them
   <name>_camera.png       the solved hero and rear cameras (camsolve): marked joints against the build's reprojected
-  <name>_chest_head.png   the concept's chest crop | the chest alone at the solved hero camera in the same frame, the
-                          operator's two lines and the shell's built creases on both
+  <name>_chest_head.png   the concept's chest crop | the chest and head alone at the solved hero camera in the same
+                          frame, the operator's two lines and the built edges of the breast, plate and helmet on both
+  <name>_pauldron.png     the left pauldron and the right shoulder's battery, each alone at the solved hero camera
+                          beside its crop, the operator's line and the part's built edges on both; under them the
+                          shoulders from behind, the concept's rear view beside ours at the solved rear camera
   <name>_flowlines.png    the operator's markup | our hero render with her strokes and our built edges | the scores
                           (fitshell.along), this round beside any earlier rounds named in MECH_PRIOR
   <name>_hip.png          the concept's hero-view hips beside the same region of our hero render
@@ -284,11 +287,11 @@ def edges_on(img, segments, box, color=(0, 230, 255), width=2):
 
 
 def chest_head_sheet():
-    """<name>_chest_head.png: the concept's chest and head beside the chest built alone where it stands in the build,
-    seen by the solved hero camera in the same frame (part_bench SOLVED): a pixel of one is the same pixel of the
-    other. On both: the operator's two chest lines (red) and the built edges of the chest's shell the camera sees
-    (cyan; part_bench's chest_edges.json, mechlib.built_edges). Under them the same pair bare. Returns the two lines'
-    scores from the built edges (fitshell.along)."""
+    """<name>_chest_head.png: the concept's chest and head beside the chest and head built alone where they stand in
+    the build, seen by the solved hero camera in the same frame (part_bench SOLVED, part chest): a pixel of one
+    is the same pixel of the other. On both: the operator's two chest lines (red) and the built edges of the centre
+    plate and the helmet the camera sees (cyan; chest_edges.json, mechlib.built_edges). Under them the same
+    pair bare. Returns the two lines' scores from those built edges (fitshell.along)."""
     path = src / "parts" / "chest_edges.json"
     if "flow" not in spec or not path.exists():
         return {}
@@ -298,21 +301,76 @@ def chest_head_sheet():
     concept = sheet.crop(tuple(int(v * ku) for v in box)).resize((1060, round(1060 * (box[3] - box[1]) / (box[2] - box[0]))), Image.LANCZOS)
     ours = Image.open(src / "parts" / "chest.png").convert("RGB").resize(concept.size, Image.LANCZOS)
     built = json.loads(path.read_text(encoding="utf-8"))
-    shell = [e["seg"] for e in built if e["object"].endswith(".breast")]
-    creases = [e["seg"] for e in built if e["object"].endswith(".breast") and e["kind"] == "crease"]
+    carried = [e["seg"] for e in built if e["object"].endswith((".plate", ".dome"))]            # the two shells whose edges are her lines
+    shown = [e["seg"] for e in built if e["object"].endswith((".plate", ".dome", ".breast")) and e["kind"] != "border"]
     fig = spec["skeleton"]["views"]["hero"]["ground"] - spec["skeleton"]["views"]["hero"]["top"]
     z = concept.width / (box[2] - box[0])
     out, lines = {}, []
     for tag in ("chest_r", "chest_l"):
         line = [(x * kf, y * kf) for x, y in spec["flow"]["lines"][tag]["points"]]
-        out[tag] = fitshell.along(line, shell, fig)
-        print(f"FLOW {name} {tag} (chest alone, built edges at the solved camera): on {out[tag]['on']:.2f}, longest run {out[tag]['run']:.2f}, off {out[tag]['off']:.2f}% H")
+        out[tag] = fitshell.along(line, carried, fig)
+        print(f"FLOW {name} {tag} (chest and head alone, the plate's and the helmet's built edges at the solved camera): on {out[tag]['on']:.2f}, longest run {out[tag]['run']:.2f}, off {out[tag]['off']:.2f}% H")
         lines.append([((x - box[0]) * z, (y - box[1]) * z) for x, y in line])
     text = "; ".join(f"{t}: on {v['on']:.2f}, run {v['run']:.2f}, off {v['off']:.2f}% H" for t, v in out.items())
-    top = row([label(drawn(edges_on(concept, creases, box), lines, 4), "concept: the operator's two lines (red); our shell's built creases (cyan), same camera"),
-               label(drawn(edges_on(ours, creases, box), lines, 4), "ours at the solved hero camera. " + text)], concept.height + 30)
-    bottom = row([label(concept, "concept"), label(ours, "ours, the chest alone where it stands in the build")], concept.height + 30)
+    top = row([label(drawn(edges_on(concept, shown, box), lines, 4), "concept: the operator's two lines (red); the built edges of our breast, centre plate and helmet (cyan), same camera"),
+               label(drawn(edges_on(ours, shown, box), lines, 4), "ours at the solved hero camera. " + text)], concept.height + 30)
+    bottom = row([label(concept, "concept"), label(ours, "ours, the chest and head alone where they stand in the build")], concept.height + 30)
     stack([top, bottom]).save(dst / f"{name}_chest_head.png")
+    return out
+
+
+def pauldron_sheet(rear):
+    """<name>_pauldron.png: the left pauldron and the right shoulder's battery, each built alone where it stands and
+    seen by the solved hero camera in its crop of the sheet (part_bench SOLVED), beside the concept's crop: on both the
+    operator's line (red), the traced outline where one is (yellow) and the part's built edges (cyan). Under them the
+    shoulders from behind: the concept's rear view and the build's render at the solved rear camera, the traced rear
+    outline of the left pauldron on both. Returns the two lines' scores from the built edges, each as far as it runs
+    on its part (fit.pauldron line_to)."""
+    parts = src / "parts"
+    if "flow" not in spec or not (parts / "pauldron_edges.json").exists():
+        return {}
+    unit = spec["skeleton"]["unit"]
+    kf, ku, km = unit / spec["flow"]["unit"], sheet.width / unit, unit / spec["masks"]["unit"]
+    fig = spec["skeleton"]["views"]["hero"]["ground"] - spec["skeleton"]["views"]["hero"]["top"]
+    rows, out = [], {}
+    for part, crop_tag, tag, keep, mask, to in (("pauldron", "pauldron", "pauldron_l", (".cap", ".lap", ".shield"), "pauldron", spec["fit"]["pauldron"]["line_to"]), ("battery", "battery_hero", "battery", (".hood",), None, 1e9)):
+        if not (parts / f"{part}_edges.json").exists():
+            continue
+        box = [v * unit / spec["components"]["unit"] for v in spec["components"]["crops"][crop_tag]]
+        concept = sheet.crop(tuple(int(v * ku) for v in box)).resize((900, round(900 * (box[3] - box[1]) / (box[2] - box[0]))), Image.LANCZOS)
+        ours = Image.open(parts / f"{part}.png").convert("RGB").resize(concept.size, Image.LANCZOS)
+        segs = [e["seg"] for e in json.loads((parts / f"{part}_edges.json").read_text(encoding="utf-8")) if e["object"].endswith(keep)]
+        line = [(x * kf, y * kf) for x, y in spec["flow"]["lines"][tag]["points"]]
+        own = [p for p in resampled(line, 200) if p[1] <= to]
+        out[tag] = fitshell.along(own, segs, fig)
+        print(f"FLOW {name} {tag} ({part} alone, built edges at the solved camera, the line as far as it runs on the part): on {out[tag]['on']:.2f}, longest run {out[tag]['run']:.2f}, off {out[tag]['off']:.2f}% H")
+        z = concept.width / (box[2] - box[0])
+        shown = [[((x - box[0]) * z, (y - box[1]) * z) for x, y in line]]
+        pair = []
+        for img, text in ((concept, f"concept: her {tag} line (red), our {part}'s built edges (cyan)" + (", the traced outline (yellow)" if mask else "")), (ours, f"ours at the solved hero camera. {tag}: on {out[tag]['on']:.2f}, run {out[tag]['run']:.2f}, off {out[tag]['off']:.2f}% H")):
+            img = drawn(edges_on(img, segs, box), shown, 4)
+            if mask:
+                for poly in spec["masks"]["parts"][mask]["polygons"]:
+                    ImageDraw.Draw(img).line([((x * km - box[0]) * z, (y * km - box[1]) * z) for x, y in poly + poly[:1]], fill=(255, 220, 0), width=2)
+            pair.append(label(img, text))
+        rows.append(row(pair, max(p.height for p in pair)))
+    view = spec["skeleton"]["views"]["rear"]["box"]
+    box = [view[0], view[1], view[2], view[1] + 0.45 * (view[3] - view[1])]
+    z = 900 / (box[2] - box[0])
+    size = (900, round(z * (box[3] - box[1])))
+    concept = sheet.crop(tuple(int(v * ku) for v in box)).resize(size, Image.LANCZOS)
+    kr = rear.width / (view[2] - view[0])
+    ours = rear.convert("RGB").crop((0, 0, rear.width, round(kr * (box[3] - box[1])))).resize(size, Image.LANCZOS)
+    path = src / f"{name}_edges_rear.json"
+    segs = [e["seg"] for e in json.loads(path.read_text(encoding="utf-8")) if e["object"].startswith("Pauldron") and e["object"].endswith(".cap")] if path.exists() else []
+    pair = []
+    for img, text in ((concept, "concept, rear view: the left pauldron's traced outline (yellow), our two caps' built edges at the solved rear camera (cyan)"), (ours, "ours at the solved rear camera")):
+        img = edges_on(img, segs, box)
+        for poly in spec["masks"]["parts"]["pauldron_rear"]["polygons"]:
+            ImageDraw.Draw(img).line([((x * km - box[0]) * z, (y * km - box[1]) * z) for x, y in poly + poly[:1]], fill=(255, 220, 0), width=2)
+        pair.append(label(img, text))
+    rows.append(row(pair, max(p.height for p in pair)))
+    stack(rows).save(dst / f"{name}_pauldron.png")
     return out
 
 
@@ -506,7 +564,7 @@ row(panels, H).save(dst / f"{name}_silhouette.png")
 
 match_sheet(hero)
 camera_sheet()
-extra = {"chest_lines": chest_head_sheet(), "flow": flow_sheet(hero), "interior": interior_sheet(hero, rear)}
+extra = {"chest_lines": chest_head_sheet(), "shoulder_lines": pauldron_sheet(rear), "flow": flow_sheet(hero), "interior": interior_sheet(hero, rear)}
 scores_path = dst / f"{name}_scores.json"
 scores_path.write_text(json.dumps({**json.loads(scores_path.read_text(encoding="utf-8")), **extra}, indent=1), encoding="utf-8")
 
@@ -591,7 +649,7 @@ if "skeleton" in spec and sk_path.exists():
         panels += [label(fit(concept_img, H), f"concept, {view}: marked skeleton"), label(fit(ours_img, H), f"ours, {view}: the build's joints"), text]
     row(panels, H).save(dst / f"{name}_proportions.png")
 
-for f in ("vs_concept", "silhouette", "joints", "proportions", "flowlines", "legs", "interior", "chest_head", "camera"):
+for f in ("vs_concept", "silhouette", "joints", "proportions", "flowlines", "legs", "interior", "chest_head", "pauldron", "camera"):
     p = dst / f"{name}_{f}.png"
     if p.exists():
         im = Image.open(p)

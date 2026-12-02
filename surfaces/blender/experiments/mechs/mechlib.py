@@ -2062,6 +2062,44 @@ def built_edges(solved, keep=None, angle=18.0):
     return out
 
 
+def preview(rig, cam, solved, path, width=1050):
+    """A solved view (camsolve) by Workbench on a transparent film, the stage hidden: seconds, not minutes. The
+    picture's alpha is the build's silhouette in that view; its pixels are the sheet's (solved_view). For fitting
+    rounds between full renders (field_views under MECH_PREVIEW)."""
+    scene = bpy.context.scene
+    hidden = [o for o in scene.objects if o.get("stage") and not o.hide_render]
+    keep = scene.render.engine, scene.render.film_transparent, scene.render.image_settings.color_mode
+    for o in hidden:
+        o.hide_render = True
+    scene.render.engine, scene.render.film_transparent, scene.render.image_settings.color_mode = "BLENDER_WORKBENCH", True, "RGBA"
+    shading = scene.display.shading
+    shading.light, shading.color_type, shading.show_cavity, shading.show_shadows = "STUDIO", "MATERIAL", True, False
+    shading.cavity_type, shading.show_object_outline = "BOTH", False
+    look = scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure
+    scene.view_settings.look, scene.view_settings.view_transform, scene.view_settings.exposure = "None", "Standard", 1.2
+    solved_view(rig, cam, solved, width)
+    scene.render.filepath = str(path)
+    scene.render.image_settings.file_format = "PNG"
+    bpy.ops.render.render(write_still=True)
+    scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure = look
+    scene.render.engine, scene.render.film_transparent, scene.render.image_settings.color_mode = keep
+    for o in hidden:
+        o.hide_render = False
+    print("PREVIEW", path, flush=True)
+
+
+def tops(n=8):
+    """The n highest objects of the build and the n widest, by their evaluated bounds: what sets its height and width."""
+    update()
+    rows = []
+    for o in bpy.context.scene.objects:
+        if o.type == "MESH" and not o.get("stage") and not o.hide_render:
+            lo, hi = bounds([o])
+            rows.append((o.name, hi.z, max(abs(lo.x), abs(hi.x))))
+    print("TOPS " + ", ".join(f"{k} {z:.2f}" for k, z, _ in sorted(rows, key=lambda r: -r[1])[:n]), flush=True)
+    print("WIDEST " + ", ".join(f"{k} {x:.2f}" for k, _, x in sorted(rows, key=lambda r: -r[2])[:n]), flush=True)
+
+
 def field_views(name, t0, hero=(30.0, 3.0), rear=(180.0, 6.0), hero_size=(2000, 2400), samples=96, turns=(), closeups=(), joints=None, hero_cam=None, rear_cam=None, masks=None, solve=False, frames=None):
     """The finale. Under MECH_QUICK: hero and rear at 24 samples and 1000 px. Else the .blend, hero and rear
     at `samples`, and any `turns` azimuths. `closeups` are (tag, object, point in its frame, span, azimuth,
@@ -2095,6 +2133,17 @@ def field_views(name, t0, hero=(30.0, 3.0), rear=(180.0, 6.0), hero_size=(2000, 
         for tag, c in solved.items():
             print("\n".join(camsolve.report(tag, c)), flush=True)
             cams[tag]["solved"] = c
+    if os.environ.get("MECH_PREVIEW") and solve and joints:   # a fitting round: the two solved views by Workbench, the hero's built edges, the skeleton; no Cycles
+        tops()
+        for tag, c in solved.items():
+            preview(rig, cam, c, out / f"pv_{tag}.png")
+            views[tag] = {"size": [bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y]}
+            views[tag]["joints"] = project(cam, joints, views[tag]["size"])
+            if tag in os.environ["MECH_PREVIEW"]:               # MECH_PREVIEW=hero: that view's built edges too (a minute or more)
+                (out / f"{name}_edges_{tag}.json").write_text(json.dumps(built_edges(c)), encoding="utf-8")
+        (out / f"{name}_skeleton.json").write_text(json.dumps({"views": views, "world": {k: [round(c, 3) for c in v] for k, v in joints.items()}}, indent=1), encoding="utf-8")
+        print("preview s", round(time.time() - t0, 1), flush=True)
+        return
     for tag, (az, el) in (("hero", hero), ("rear", rear), ("front", (0.0, 3.0))):
         silhouette(rig, cam, radius, az, el, out / f"{name}_sil_{tag}.png", (1000, 1200), **cams[tag])
         mask_size = [bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y]

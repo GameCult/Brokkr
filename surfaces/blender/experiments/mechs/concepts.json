@@ -795,7 +795,9 @@
        530,
        690
       ]
-     }
+     },
+     "horizon": 652,
+     "horizon_note": "Read off the two soldiers standing on the field at different depths (feet 703 and 715, heads 643 and 641): the lines through their feet and through their heads meet at v 652. camsolve holds the camera's horizon there, which settles the lens the joints alone leave open."
     }
    }
   },
@@ -873,6 +875,12 @@
      440,
      610,
      730
+    ],
+    "battery_hero": [
+     120,
+     45,
+     265,
+     215
     ]
    },
    "labels": {
@@ -887,7 +895,8 @@
     "chest": "chest and head (hero view)",
     "pauldron": "left pauldron (hero view)",
     "thigh": "left thigh plate (hero view)",
-    "shin": "left shin plates (hero view)"
+    "shin": "left shin plates (hero view)",
+    "battery_hero": "right shoulder battery (hero view)"
    }
   },
   "masks": {
@@ -3200,21 +3209,29 @@
    ]
   },
   "fit": {
-   "note": "Recipes for fitshell.py. chest: the centre plate's edge is the flow lines chest_r and chest_l lifted as a mirrored pair at the solved hero camera (chest_l run on straight by `extend` of its length to give chest_r's top its mirror), up to `crown` (the cowl's top in the chest's frame, from the rear view's height); `stations` rings stand along it, then `close` (steps [dx, dy, dz] from the last lifted point) carries it over the crown to the nape, where no line was drawn; `knots` are [t along the rings, corner half-width, the corner's set-back behind the crease, the flank's depth behind the corner], which the silhouette fit moves toward the traced mask `outline` (masks.parts).",
+   "note": "Recipes for fitshell.py; pixels are the sheet's at skeleton.unit. chest: the flow lines chest_r and chest_l are lifted as a mirrored pair at the solved hero camera (chest_l run on straight by `extend` of its length to give chest_r's top its mirror), no higher than `crown` (the helmet's top in the chest's frame: the rear view shows it between the cooling units at v 25). Where the hero view draws them below `plate_top` they are the edges of the centre plate, `stations` rings of it, a shell of its own standing `proud` of the breast and rising `bulge` at its middle; above `brow` they are the edges of the helmet's centre panel, `dome_stations` rings, carried over the crown to the nape by `close` (steps [the panel's half-width times this, dy, dz]), the panel rising `dome_bulge`. `knots` are the breast's [t along the rings, corner half-width, the corner's set-back behind the plate's edge, the flank's depth behind the corner] and `dome_knots` the helmet's [t, the cheek's reach outboard of the panel's edge, its drop below it, the rim's hang below the cheek]; the silhouette fit moves both toward the traced masks `outline` (masks.parts: polygon 0 the breast, 1 the head), paying `smooth` times the rings' roughness, taken relative to the lifted edge; the head is scored inside `dome_window`: above the brow's line on the side the collars cover, down to the gorget where the hero view shows the visor under the brow. The helmet stands on a neck ring `neck` metres before the shoulders' axis: each turn of `head_yaw` is tried, the lines lifted afresh in the turned frame, and the best-overlapping kept (fits.json dome.yaw, dome.seat). A turn whose lifted brow stands forward of the plate's top edge is left out. `sensor` is the centre of the sensor box the rear view draws beside the cooling units, lifted through the rear camera onto the plane `sensor_y` before the shoulders' axis. pauldron: fit.arch's cage (`columns`, `stations`, `plan`, `aft`, as fit.arch takes them) from `start` [sx, sy, sz, dx, dy, dz], moved until both cameras draw it on `masks` (hero, rear) and one of its rings `ring` (each tried) on the flow line `line` above v `line_to`, weighed `line_weight`; `shield_rows` are the emblem plate's points, four rows of three, lifted `shield_before` metres before the cap. battery: the flow line `line` is the hood's front edge (`points` of it), lifted onto the mouth's plane; `rear_above` is the v above which the rear outline is the shoulders'; `tubes` (centres, `tube_r` pixels), `door` and `floor` are marked on the hero view.",
    "chest": {
-    "extend": 0.2,
-    "crown": 1.75,
-    "stations": 9,
+    "extend": 0.5,
+    "crown": 1.5,
+    "plate_top": 100,
+    "brow": 72,
+    "stations": 7,
+    "dome_stations": 3,
     "close": [
      [
-      -0.2,
+      0.85,
       -0.3,
-      0.3
+      0.15
      ],
      [
-      -0.38,
-      -0.8,
-      0.38
+      0.65,
+      -0.35,
+      -0.1
+     ],
+     [
+      0.45,
+      -0.25,
+      -0.35
      ]
     ],
     "knots": [
@@ -3222,36 +3239,295 @@
       0.0,
       1.05,
       0.5,
-      1.2
+      0.9
      ],
      [
       0.3,
       1.4,
       0.45,
-      1.1
+      0.9
      ],
      [
-      0.45,
-      1.05,
-      0.35,
-      0.6
-     ],
-     [
-      0.62,
-      0.95,
-      0.3,
-      0.45
+      0.6,
+      1.2,
+      0.4,
+      0.7
      ],
      [
       1.0,
-      0.85,
+      1.0,
+      0.35,
+      0.5
+     ]
+    ],
+    "dome_knots": [
+     [
+      0.0,
+      0.12,
+      0.02,
+      0.03
+     ],
+     [
+      0.35,
       0.3,
-      0.45
+      0.1,
+      0.1
+     ],
+     [
+      0.7,
+      0.3,
+      0.15,
+      0.15
+     ],
+     [
+      1.0,
+      0.2,
+      0.2,
+      0.2
      ]
     ],
     "outline": "chest",
-    "fit_outline": false,
-    "proud": 0.13
+    "proud": 0.12,
+    "bulge": 0.08,
+    "dome_bulge": 0.1,
+    "smooth": 0.3,
+    "sensor_y": -0.5,
+    "dome_window": [
+     [
+      300,
+      92
+     ],
+     [
+      400,
+      92
+     ],
+     [
+      440,
+      48
+     ],
+     [
+      440,
+      20
+     ],
+     [
+      300,
+      20
+     ]
+    ],
+    "head_yaw": [
+     0,
+     6,
+     12,
+     18
+    ],
+    "neck": -0.3,
+    "sensor": [
+     808,
+     28
+    ]
+   },
+   "pauldron": {
+    "columns": [
+     [
+      "in",
+      0.45
+     ],
+     [
+      "top",
+      0.32
+     ],
+     [
+      "top",
+      1.02
+     ],
+     [
+      "out",
+      0.25
+     ],
+     [
+      "out",
+      -0.44
+     ]
+    ],
+    "stations": [
+     0.95,
+     0.72,
+     0.38,
+     0.0,
+     -0.38,
+     -0.72,
+     -0.95
+    ],
+    "plan": [
+     0.9,
+     0.96,
+     1.0,
+     1.0,
+     1.0,
+     0.96,
+     0.9
+    ],
+    "aft": [
+     [
+      "in",
+      0.3
+     ],
+     [
+      "top",
+      -0.3
+     ],
+     [
+      "top",
+      -0.95
+     ],
+     [
+      "out",
+      0.2
+     ],
+     [
+      "out",
+      -0.8
+     ]
+    ],
+    "start": [
+     1,
+     1,
+     1,
+     0,
+     0,
+     0
+    ],
+    "masks": [
+     "pauldron",
+     "pauldron_rear"
+    ],
+    "line": "pauldron_l",
+    "line_to": 172,
+    "ring": [
+     0,
+     1,
+     2
+    ],
+    "line_weight": 2.0,
+    "shield_rows": [
+     [
+      500,
+      155
+     ],
+     [
+      530,
+      171
+     ],
+     [
+      563,
+      163
+     ],
+     [
+      492,
+      135
+     ],
+     [
+      532,
+      137
+     ],
+     [
+      568,
+      138
+     ],
+     [
+      490,
+      112
+     ],
+     [
+      528,
+      112
+     ],
+     [
+      556,
+      112
+     ],
+     [
+      500,
+      90
+     ],
+     [
+      524,
+      90
+     ],
+     [
+      545,
+      90
+     ]
+    ],
+    "shield_before": 0.1
+   },
+   "battery": {
+    "line": "battery",
+    "points": 6,
+    "rear_above": 130,
+    "tubes": [
+     [
+      181,
+      121
+     ],
+     [
+      206,
+      123
+     ],
+     [
+      173,
+      144
+     ],
+     [
+      199,
+      146
+     ],
+     [
+      166,
+      167
+     ],
+     [
+      193,
+      169
+     ]
+    ],
+    "tube_r": 11,
+    "door": [
+     [
+      224,
+      108
+     ],
+     [
+      238,
+      112
+     ],
+     [
+      223,
+      182
+     ],
+     [
+      211,
+      178
+     ]
+    ],
+    "floor": [
+     [
+      150,
+      188
+     ],
+     [
+      162,
+      186
+     ],
+     [
+      190,
+      197
+     ],
+     [
+      214,
+      190
+     ]
+    ]
    }
   }
  },
