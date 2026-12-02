@@ -75,7 +75,7 @@ def extent(obj, axis=2):
 
 check("the kitbash rows load as host actions with no errors", not R["hostErrors"]
       and [r for r in R["hostRows"] if r.startswith("brokkr_kitbash.")] == [f"brokkr_kitbash.{name}" for name in (
-          "place_part", "set_params", "describe", "report", "attach", "detach", "roll", "aim", "reach", "close", "boolean", "cut", "cut_many", "apply")], [R["hostErrors"], R["hostRows"]])
+          "place_part", "set_params", "describe", "report", "attach", "detach", "roll", "aim", "reach", "close", "boolean", "cut", "cut_many", "apply", "ribs")], [R["hostErrors"], R["hostRows"]])
 
 # --- describe ---------------------------------------------------------------------------------------------------------
 kit = core.load_kit("mechanical")

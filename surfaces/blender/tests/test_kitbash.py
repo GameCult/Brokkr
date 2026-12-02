@@ -1283,17 +1283,37 @@ class StructureTests(unittest.TestCase):
         with self.assertRaisesRegex(core.KitError, "runs along the axis"):
             core.crossings(chain, True, origin, axis, (0.0, 0.0, 2.0))
 
-    def test_resample_spaces_points_by_arc_length(self):
-        line = core.resample([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0)], False, 0.3)
-        self.assertEqual((len(line), line[0].tolist(), line[-1].tolist()), (8, [0.0, 0.0, 0.0], [1.0, 1.0, 0.0]))
-        self.assertTrue(np.allclose(np.linalg.norm(np.diff(line, axis=0), axis=1)[[0, 1, 2, 4, 5, 6]], 2.0 / 7, atol=1e-12))
+    def test_resample_keeps_every_corner_and_fills_between(self):
+        """A corner stays a point of the chain, and no two points stand over the step apart."""
+        line = core.resample([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.5, 0.0)], False, 0.3)
+        self.assertEqual((len(line), line[0].tolist(), line[4].tolist(), line[-1].tolist()), (7, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.5, 0.0]))
+        self.assertTrue(np.allclose(np.linalg.norm(np.diff(line, axis=0), axis=1), [0.25] * 6, atol=1e-12))
         loop = core.resample(self.SQUARE, True, 0.25)
         self.assertEqual((len(loop), loop[0].tolist(), loop[4].tolist(), loop[15].tolist()), (16, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.25, 0.0]))
-        self.assertEqual(len(core.resample(self.SQUARE, True, 100.0)), 3)
+        self.assertEqual(core.resample(self.SQUARE, True, 100.0).tolist(), [list(p) for p in self.SQUARE])
         self.assertEqual(len(core.resample(self.SQUARE[:2], False, 100.0)), 2)
+        doubled = core.resample([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.0, 1e-9), (1.0, 1.0, 0.0)], False, 100.0)
+        self.assertEqual(len(doubled), 3)  # the doubled point is one
         for bad in ((self.SQUARE[:1], False, 0.1), (self.SQUARE, True, 0.0), ([(0.0, 0.0, 0.0)] * 2, False, 0.1)):
             with self.assertRaisesRegex(core.KitError, "resample"):
                 core.resample(*bad)
+
+    def test_a_frame_is_swept_corner_to_corner(self):
+        """cornered keeps the points where a section turns and an open one's ends: an end is left out when the corner
+        beside it is nearer than that corner's mitre sets the frame's inside back."""
+        el = [(0.0, 0.0, 0.0), (0.5, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.25, 0.0), (1.0, 0.5, 0.0)]  # a right angle at index 2: its mitre sets back the reach itself
+        self.assertEqual(core.cornered(el, False, 0.25).tolist(), [0, 2, 4])
+        self.assertEqual(core.cornered(el, False, 0.5).tolist(), [0, 2])     # the far end stands 0.5 from the corner: not beyond a set-back of 0.5
+        self.assertEqual(core.cornered(el, False, 1.0).tolist(), [])         # nor does the near one, and one point is no frame
+        self.assertEqual(core.cornered(el[:3], False, 9.0).tolist(), [0, 2])  # no corner: both ends, whatever the reach
+        shallow = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0 + math.cos(0.2), math.sin(0.2), 0.0)]      # a turn of 0.2 rad sets back reach * tan(0.1)
+        self.assertEqual(core.cornered(shallow, False, 9.9).tolist(), [0, 1, 2])
+        self.assertEqual(core.cornered(shallow, False, 10.0).tolist(), [])        # both ends within 10 * tan(0.1) = 1.003: one point is left, and is no frame
+        square = core.resample(self.SQUARE, True, 0.25)
+        self.assertEqual(core.cornered(square, True, 0.1).tolist(), [0, 4, 8, 12])
+        round_ = [(math.cos(a), math.sin(a), 0.0) for a in np.linspace(0.0, 2.0 * math.pi, 12, endpoint=False)]
+        self.assertEqual(core.cornered(round_, True, 0.1).tolist(), list(range(12)))
+        self.assertEqual(core.cornered(core.resample(self.SQUARE[:2] + [(0.5, 1e-13, 0.0)], True, 0.25), True, 0.1).tolist()[:1], [0])
 
     def test_spans_bridge_a_break_and_stand_clear_of_a_port(self):
         """spans. Twenty points 0.25 apart, a bridge of 1.25 and a clearance of 0.5. Mutants K5 (bridge ignored: the two-point break splits the run) and K6
@@ -1331,7 +1351,7 @@ class StructureTests(unittest.TestCase):
 
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
         "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach", "brokkr_kitbash.close",
-        "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.apply"]
+        "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.apply", "brokkr_kitbash.ribs"]
 
 
 class HostFileTests(unittest.TestCase):
@@ -1435,7 +1455,14 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "cutters.v0.json", "mechanical.v0.json"])
         for pattern in self.PACKAGE:
             for name, text in self.sources().items():
+                if pattern is self.PACKAGE[2] and name == "__init__.py":
+                    continue
                 self.assertIsNone(re.search(pattern, text), f"{pattern} in {name}")
+        # one Manifold Boolean in the package: the rib hole cut inside ribs, on shells ribs built closed and apart; a target's live Booleans stay Exact with self-intersection
+        source = self.sources()["__init__.py"]
+        self.assertEqual(re.findall(self.PACKAGE[2], source), ['solver = "MANIFOLD'])
+        self.assertIn('modifier.solver = "MANIFOLD"', source.split("class BROKKR_KITBASH_OT_ribs(")[1].split("class BROKKR_KITBASH_OT_")[0])
+        self.assertIn('"COLLECTION", "EXACT", True', source.split("def operation_collection(")[1].split("\n\n\n")[0])
         self.assertIsNone(re.search(self.CORE, self.sources()["core.py"], re.M))
         schemas = [p for p in (SURFACE.parents[1] / "schemas").rglob("*") if p.is_file()]
         self.assertTrue(schemas)
@@ -1449,21 +1476,35 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(source.count("evaluated_get("), 1)
         self.assertIn("evaluated_get(", source.split("def evaluated_of(")[1].split("\n\n\n")[0])
         bodies = {body.split("(")[0]: body.split("\n\n\n")[0] for body in source.split("class BROKKR_KITBASH_OT_")[1:]}
-        self.assertEqual([name for name, body in bodies.items() if "evaluated_of(" in body], ["boolean", "apply"])
-        self.assertEqual(source.count("evaluated_of("), 4)  # its def, evaluable, boolean and apply
+        self.assertEqual([name for name, body in bodies.items() if "evaluated_of(" in body], ["boolean", "apply", "ribs"])
+        self.assertEqual(source.count("evaluated_of("), 6)  # its def, evaluable, boolean, apply, and ribs for the designed surface and for its holes
         self.assertIn("evaluated_of(", source.split("def evaluable(")[1].split("\n\n\n")[0])
         place = source.split("def place_cutters(")[1].split("\n\n\n")[0]  # cut and cut_many place through it: one evaluation, with the Booleans off
         self.assertEqual((place.count("evaluable("), place.count("evaluated_of(")), (1, 0))
         self.assertLess(place.index("modifier.show_viewport = False"), place.index("evaluable("))
         self.assertLess(place.index("evaluable("), place.index("modifier.show_viewport = True"))
         # unevaluable-target: every action that evaluates refuses an object Blender does not evaluate before its first write
-        for body, first_write in ((place, "bpy.data.meshes.new("), (bodies["boolean"], ".objects.link("), (bodies["apply"], "bpy.data.meshes.new_from_object(")):
+        for body, first_write in ((place, "bpy.data.meshes.new("), (bodies["boolean"], ".objects.link("), (bodies["apply"], "bpy.data.meshes.new_from_object("),
+                                  (bodies["ribs"], "show_viewport = False")):
             self.assertLess(body.index("evaluable("), body.index(first_write))
-        self.assertEqual([name for name, body in bodies.items() if "evaluable(" in body], ["boolean", "apply"])
+        self.assertEqual([name for name, body in bodies.items() if "evaluable(" in body], ["boolean", "apply", "ribs"])
+        ribs = bodies["ribs"]  # every refusal before the ribs object is written, and the cage's modifiers shown again whatever happened
+        self.assertLess(ribs.rindex("raise Refused("), ribs.index("mesh = bpy.data.meshes.new(self.ribs_name)"))
+        self.assertLess(ribs.index("finally:"), ribs.index("modifier.show_viewport = True"))
+        self.assertLess(ribs.index("modifier.show_viewport = True"), ribs.index("mesh = bpy.data.meshes.new(self.ribs_name)"))
         for body in (place, *(source.split(f"class BROKKR_KITBASH_OT_{name}(")[1].split("class BROKKR_KITBASH_OT_")[0] for name in ("cut", "cut_many"))):
             self.assertNotIn("view_layer.update", body)  # an update after a cutter joins would evaluate the Boolean
             self.assertEqual(body.count("place_cutters("), 0 if body is place else 1)
-        self.assertEqual(source.count("to_mesh("), 1)
+        self.assertEqual(source.count("to_mesh("), 3)  # boolean's report, and in ribs the designed surface and the holed webs
+
+    def test_only_ribs_writes_kit_ribs(self):
+        """kit_ribs is the request a ribs object was derived from: ribs assigns it once and nothing reads it back to
+        decide geometry."""
+        source = self.sources()["__init__.py"]
+        writes = re.findall(r'[^\n]*\[(?:RIBS|"kit_ribs")\]\s*=(?!=)[^\n]*', source)
+        self.assertEqual(len(writes), 1)
+        self.assertIn(writes[0], source.split("class BROKKR_KITBASH_OT_ribs(")[1].split("class BROKKR_KITBASH_OT_")[0])
+        self.assertEqual(len(re.findall(r'\[RIBS\]|\bRIBS\b(?! =)|"kit_ribs"', source)), 2)  # the constant's own line, and that write
 
     def test_only_write_connection_writes_the_roll(self):
         """one-writer. kit_roll is the one statement of a connection's roll, and write_connection its one writer: attach

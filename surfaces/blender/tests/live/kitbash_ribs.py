@@ -1,0 +1,395 @@
+"""Live proof, in a background Blender, of brokkr_kitbash.ribs through run_intent: ribs that stand a standoff behind a
+cage's plate and in their planes, that stop at a port, run behind a panel break and under a recess, that take their side
+from the cage's normals, longerons through the ribs of a cage a plane cuts twice, lightening holes through crossing
+ribs, and the refusals. Not part of the unittest run: it needs Blender.
+
+  blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/kitbash_ribs.py -- <out>
+
+Run it with private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS directories (it refuses
+without them). <out> is an absolute path; writes <out>.result.json and exits 1 when a check failed.
+
+Bounds follow lodur:ruling:deterministic-bound-margin: each sits at the geometric mean of the shipped worst reading
+and the least claimed mutant's, both written beside it; the result file carries the readings. The checks run inside
+one try: an uncaught error is a failed check that names its section, and the result file is always written.
+"""
+import importlib.util
+import json
+import math
+import os
+import sys
+import tempfile
+import traceback
+import types
+from pathlib import Path
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
+
+SURFACE = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(SURFACE / "tools"))
+import private_dirs  # noqa: E402
+
+_refused = private_dirs.refusal(os.environ, os.path.expanduser("~"), lambda kind: bpy.utils.user_resource(kind))
+if _refused:
+    raise SystemExit(_refused)
+OUT = sys.argv[sys.argv.index("--") + 1]
+if not Path(OUT).is_absolute():
+    raise SystemExit(f"{OUT!r} is not an absolute path")
+package = types.ModuleType("brokkr_bridge")
+package.__path__ = [str(SURFACE / "brokkr_bridge")]
+sys.modules["brokkr_bridge"] = package
+from brokkr_bridge import blender_target as bt  # noqa: E402
+
+import addon_utils  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("brokkr_kitbash_core_reference", SURFACE / "brokkr_kitbash" / "core.py")
+core = importlib.util.module_from_spec(spec)  # core as the unit tests load it
+spec.loader.exec_module(core)
+
+sys.path.append(str(SURFACE))
+bpy.ops.wm.read_factory_settings(use_empty=True)
+for module in ("brokkr_mesh_polish", "brokkr_kitbash"):
+    addon_utils.enable(module, default_set=True)
+target = bt.BrokkrBlenderTarget(bpy)
+WORK = Path(tempfile.mkdtemp(prefix="brokkr-kitbash-ribs-"))
+target.configure_action_dirs("", str(WORK))
+target.reload_host_actions()
+R = {"blender": bpy.app.version_string, "checks": [], "hostErrors": target.host_actions()[1], "readings": {}}
+COUNT, SECTION = [0], ["setup"]
+STANDOFF, DEPTH, THICKNESS = 0.04, 0.06, 0.014
+SIZES = {"standoff": STANDOFF, "depth": DEPTH, "thickness": THICKNESS}
+# Metres between where a rib vertex stands behind the plate's inner face, along its plane, and the standoff (its outer
+# edge) or the standoff and depth (its inner edge). Shipped worst 0.0093 (the pod: the plate is 0.06 thick along its
+# own normal, which leans up to 30 degrees out of a rib's plane, and the rib is set 0.06 back along the plane);
+# least claimed mutant 0.065 (K12, the standoff taken from the outer face: the rib's outer edge is then inside the plate);
+# separation 3.5 each side.
+FIT = 0.018
+# Metres a rib vertex stands off its plane beyond half the rib's thickness. Shipped worst 1.4e-07 (float32 meshes);
+# least claimed mutant 0.007 (KP, a rib twice as thick across its plane); separation 220 each side.
+PLANAR = 3.1e-5
+# Metres from the port's opening to the nearest vertex of a rib, post or hole, along the section: the least is the
+# worst. Shipped 0.031 (the last sample under the plate, the clearance of 0.02 and up to a step); least claimed mutant
+# 0.0011 (K6, the clearance ignored); separation 5.3 each side. K4 and K10 put vertices inside the opening: -0.12.
+CLEARED = 0.0058
+# Metres a longeron's station stands from its half-plane, its plane's height or the rib's mid-depth line. Shipped worst
+# 5.2e-07; least claimed mutant 0.0021 (K1, a sweep with no mitre: the rib's mid-depth line stands in from where the
+# facets' offsets meet); separation 64 each side. K9 (the station at the chain's first point) reads 1.2.
+STATIONED = 3.3e-5
+# What lightening holes removed from five crossing ribs, over the holes' faceted area times the thickness, less 1.
+# Shipped 2.7e-08; least claimed mutant 22 (K11, each plane's Manifold Boolean taken over all five ribs' webs, which
+# cross, with the action's own check of the cut off); separation 28000 each side.
+HOLED = 7.7e-4
+
+
+def check(name, ok, detail=None):
+    R["checks"].append({"name": name, "ok": bool(ok), "detail": None if ok else detail})
+
+
+def reading(name, value, least=False):
+    """The worst of a metric: the largest, or with `least` the smallest."""
+    R["readings"][name] = (min if least else max)(R["readings"].get(name, float(value)), float(value))
+    return float(value)
+
+
+def section(name):
+    SECTION[0] = name
+
+
+def send(action, **fields):
+    COUNT[0] += 1
+    receipt = target.run_intent(bpy.context, {"commandId": f"live-{COUNT[0]}", "requestedBy": "test/driver", "action": action, **fields})
+    result = None
+    if receipt.get("hostResult"):
+        try:
+            result = json.loads(receipt["hostResult"])
+        except ValueError:
+            result = None
+    print("SEND", action, receipt["status"], str(receipt["message"])[:300], flush=True)
+    return receipt, result
+
+
+def scene_state():
+    return {o.name: (o.parent and o.parent.name, np.round(np.array(o.matrix_basis), 6).tolist(), {k: repr(o[k]) for k in sorted(o.keys()) if k.startswith("kit_")},
+                     [(m.name, m.type, m.show_viewport) for m in o.modifiers], o.data.name if o.type == "MESH" else None, len(o.data.polygons) if o.type == "MESH" else None)
+            for o in bpy.data.objects}, sorted(m.name for m in bpy.data.meshes), sorted(c.name for c in bpy.data.collections)
+
+
+def refused(label, fields, expected):
+    state = scene_state()
+    receipt, _ = send("brokkr_kitbash.ribs", **fields)
+    check(f"refused, scene unchanged: {label}", receipt["status"] != "accepted" and expected in str(receipt["message"]) and scene_state() == state,
+          [receipt["status"], receipt["message"]])
+
+
+def mesh_object(name, vertices, faces, world=None, wall=None, levels=0):
+    """A mesh object from points and faces, normals as the faces are wound, optionally subdivided and given a wall inward."""
+    made = bpy.data.objects.new(name, bpy.data.meshes.new(name))
+    made.data.from_pydata(vertices, [], faces)
+    bpy.context.scene.collection.objects.link(made)
+    if levels:
+        made.modifiers.new("Subsurf", "SUBSURF").levels = levels
+    if wall:
+        solid = made.modifiers.new("Solidify", "SOLIDIFY")
+        solid.thickness, solid.offset, solid.use_even_offset = wall, -1.0, True
+    if world is not None:
+        made.matrix_world = world
+    bpy.context.view_layer.update()
+    return made
+
+
+def tree(obj, off=()):
+    """This script's own BVH of an object evaluated with the modifiers of the named types off, in its own frame."""
+    hidden = [m for m in obj.modifiers if m.type in off and m.show_viewport]
+    for m in hidden:
+        m.show_viewport = False
+    try:
+        return BVHTree.FromObject(obj, bpy.context.evaluated_depsgraph_get())
+    finally:
+        for m in hidden:
+            m.show_viewport = True
+
+
+def points(obj):
+    V = np.zeros(3 * len(obj.data.vertices))
+    obj.data.vertices.foreach_get("co", V)
+    return V.reshape(-1, 3)
+
+
+def measure(mesh):
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    row = {"faces": len(bm.faces), "volume": bm.calc_volume(signed=True), "nonManifoldEdges": sum(1 for e in bm.edges if not e.is_manifold),
+           "shells": len({min(v.index for v in island) for island in islands(bm)})}
+    bm.free()
+    return row
+
+
+def islands(bm):
+    seen, found = set(), []
+    for start in bm.verts:
+        if start in seen:
+            continue
+        island, stack = [], [start]
+        seen.add(start)
+        while stack:
+            v = stack.pop()
+            island.append(v)
+            for e in v.link_edges:
+                other = e.other_vert(v)
+                if other not in seen:
+                    seen.add(other)
+                    stack.append(other)
+        found.append(island)
+    return found
+
+
+def child_of(ribs, cage):
+    return ribs is not None and ribs.parent == cage and np.array_equal(np.array(ribs.matrix_parent_inverse), np.eye(4)) and np.array_equal(np.array(ribs.matrix_basis), np.eye(4)) \
+        and np.abs(np.array(ribs.matrix_world) - np.array(cage.matrix_world)).max() < 1e-6 and len(ribs.modifiers) == 0 and len(ribs.data.materials) == 0
+
+
+def flat(z_planes):
+    return json.dumps([{"origin": [0.0, 0.0, z], "normal": [0.0, 0.0, 1.0]} for z in z_planes])
+
+
+try:
+    # --- a pod: a closed loft of 6 rings of 8, subdivided, with a wall, a port, a panel break and a recess --------------------
+    section("a pod")
+
+    def ring(w, d, z, n=8, p=3.0):
+        return [(0.5 * w * math.copysign(abs(math.cos(a)) ** (2 / p), math.cos(a)), 0.5 * d * math.copysign(abs(math.sin(a)) ** (2 / p), math.sin(a)), z)
+                for a in (2 * math.pi * (k + 0.5) / n for k in range(n))]
+
+    rings = [ring(w, d, z) for z, w, d in ((0, .6, .5), (.3, 1.0, .8), (.7, 1.2, .95), (1.1, 1.1, .9), (1.4, .8, .6), (1.6, .4, .3))]
+    pod = mesh_object("Pod", [p for r in rings for p in r], [(i * 8 + j, i * 8 + (j + 1) % 8, (i + 1) * 8 + (j + 1) % 8, (i + 1) * 8 + j) for i in range(5) for j in range(8)],
+                      Matrix.Translation((4.0, -1.0, 2.0)) @ Matrix.Rotation(0.6, 4, "Z") @ Matrix.Rotation(-0.3, 4, "X"), wall=0.06, levels=3)
+    CUTS = [{"name": "Port", "part": "box", "params": "width=0.25; height=0.2; depth=0.2", "origin": [2, 0, 0.7], "direction": [-1, 0, 0]},
+            {"name": "Seam", "part": "slab", "params": "gap=0.02; length=0.6; depth=0.2", "origin": [-2, 0, 0.7], "direction": [1, 0, 0]},
+            {"name": "Recess", "part": "box", "params": "width=0.2; height=0.15; depth=0.03", "origin": [0, 2, 0.7], "direction": [0, -1, 0]}]
+    receipt, _ = send("brokkr_kitbash.cut_many", object_name="Pod", cuts=json.dumps(CUTS))
+    check("the pod is cut by a port, a panel break and a recess", receipt["status"] == "accepted", receipt["message"])
+    HEIGHTS = (0.3, 0.5, 0.7, 0.9, 1.15)
+    designed = tree(pod, ("SOLIDIFY", "BEVEL", "BOOLEAN"))  # the surface as designed
+    cuts = [m for m in pod.modifiers if m.type == "BOOLEAN"]
+    for m in cuts:
+        m.show_viewport = False
+    wall = pod.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()  # the wall before it is cut; its inner face is the faces that stand off the designed surface
+    inner = BVHTree.FromPolygons([v.co.copy() for v in wall.vertices], [tuple(p.vertices) for p in wall.polygons if designed.find_nearest(p.center)[3] > 0.045])
+    for m in cuts:
+        m.show_viewport = True
+    bpy.context.view_layer.update()
+
+    # --- ribs-fit-the-plate ----------------------------------------------------------------------------------------------------
+    section("ribs-fit-the-plate")
+    request = {"object_name": "Pod", "ribs_name": "Fit", "planes": flat(HEIGHTS), **SIZES}
+    receipt, report = send("brokkr_kitbash.ribs", **request)
+    fit = bpy.data.objects.get("Fit")
+    stored = json.loads(fit["kit_ribs"]) if fit is not None and "kit_ribs" in fit else {}
+    check("ribs makes one mesh object under the cage: a child under identity matrices, no modifier, no material, and kit_ribs the request", receipt["status"] == "accepted"
+          and child_of(fit, pod) and stored.get("planes") == json.loads(request["planes"]) and stored.get("object_name") == "Pod"
+          and all(abs(stored[k] - v) < 1e-7 for k, v in SIZES.items()) and sorted(stored) == sorted(
+              ["object_name", "planes", "standoff", "depth", "thickness", "step", "holes", "posts", "post_r", "bridge", "clearance", "longerons", "longeron", "longeron_w", "longeron_h", "longeron_t"]),
+          [receipt["message"], stored])
+    shape = measure(fit.data)
+    check("ribs reports the frame: one rib a plane, the plate's thickness read from the Solidify, the port's plane open along it, closed shells",
+          report and sorted(report) == ["faces", "holes", "longerons", "nonManifoldEdges", "object", "posts", "ribs", "sections", "thickness", "volume"]
+          and (report["object"], report["ribs"], report["thickness"], report["posts"], report["holes"], report["longerons"], report["nonManifoldEdges"]) == ("Fit", 5, 0.06, 0, 0, [], 0)
+          and [(s["plane"], s["chains"], s["pieces"]) for s in report["sections"]] == [(k, 1, 1) for k in range(5)]
+          and [s["open"] > 0.25 for s in report["sections"]] == [False, False, True, False, False] and all(s["open"] == 0.0 for k, s in enumerate(report["sections"]) if k != 2)
+          and (shape["faces"], shape["nonManifoldEdges"], shape["shells"]) == (report["faces"], 0, 5) and abs(shape["volume"] - report["volume"]) < 1e-8
+          and 0.5 < report["volume"] / (sum(s["length"] for s in report["sections"]) * DEPTH * THICKNESS) < 1.0, report)  # a rib inside a curve is shorter than the section it follows
+    behind = True
+    for v in points(fit):
+        plane = min(HEIGHTS, key=lambda z: abs(v[2] - z))
+        reading("planar", abs(abs(v[2] - plane) - THICKNESS / 2))
+        on, normal, _, _ = designed.find_nearest(Vector((v[0], v[1], plane)))
+        out = Vector((normal.x, normal.y, 0.0)).normalized()
+        hit, _, _, distance = inner.ray_cast(Vector((v[0], v[1], plane)), out)  # the inner face, outward of the vertex along its plane
+        if hit is None:  # or the vertex is in the plate, and the inner face is behind it
+            hit, _, _, distance = inner.ray_cast(Vector((v[0], v[1], plane)), -out)
+            behind, distance = False, -distance if hit is not None else 1.0
+        behind = behind and (Vector((v[0], v[1], plane)) - on).dot(normal) < 0
+        reading("fit", min(abs(distance - STANDOFF), abs(distance - STANDOFF - DEPTH)))
+    check("ribs-fit-the-plate: every rib vertex stands the standoff, or the standoff and the depth, behind the plate's inner face along its plane, in its plane, on the side the normals face away from",
+          behind and R["readings"]["fit"] < FIT and R["readings"]["planar"] < PLANAR, R["readings"])
+
+    # --- ribs-stop-at-ports: a flat deck with a port, a panel break and a recess along one section ----------------------------------
+    section("ribs-stop-at-ports")
+    deck = mesh_object("Deck", [(-0.8, -0.5, 0.0), (0.8, -0.5, 0.0), (0.8, 0.5, 0.0), (-0.8, 0.5, 0.0)], [(0, 1, 2, 3)], Matrix.Translation((0.0, 5.0, 0.0)) @ Matrix.Rotation(0.4, 4, "Y"), wall=0.05)
+    DOWN = {"direction": [0.0, 0.0, -1.0], "up": [0.0, 1.0, 0.0]}
+    DECK_CUTS = [{**DOWN, "name": "DeckPort", "part": "box", "params": "width=0.25; height=0.2; depth=0.2", "origin": [-0.3, 0.0, 2.0]},
+                 {**DOWN, "name": "DeckSeam", "part": "slab", "params": "gap=0.02; length=0.6; depth=0.2", "origin": [0.3, 0.0, 2.0]},
+                 {**DOWN, "name": "DeckRecess", "part": "box", "params": "width=0.15; height=0.15; depth=0.02", "origin": [0.6, 0.0, 2.0]}]
+    send("brokkr_kitbash.cut_many", object_name="Deck", cuts=json.dumps(DECK_CUTS))
+    ALONG = json.dumps([{"origin": [0.0, 0.0, 0.0], "normal": [0.0, 1.0, 0.0]}, {"origin": [0.0, 0.25, 0.0], "normal": [0.0, 1.0, 0.0]}])  # through all three cuts; through the break alone
+    receipt, report = send("brokkr_kitbash.ribs", object_name="Deck", ribs_name="DeckRibs", planes=ALONG, **SIZES, posts=0.2, holes=0.1)
+    ribs = bpy.data.objects.get("DeckRibs")
+    V = points(ribs) if ribs is not None else np.zeros((1, 3))
+    first = V[np.abs(V[:, 1]) < 0.1]  # the section through the port: everything the frame put there, ribs, posts and holes
+    for x in first[:, 0]:
+        reading("cleared", abs(x + 0.3) - 0.125, least=True)
+    lengths = [s["length"] for s in report["sections"]] if report else []
+    check("ribs-stop-at-ports: no rib, post or hole stands within the clearance of the port; behind the panel break the rib is one piece; under the recess it runs on",
+          receipt["status"] == "accepted" and child_of(ribs, deck) and [(s["chains"], s["pieces"]) for s in report["sections"]] == [(1, 2), (1, 1)]
+          and CLEARED < R["readings"]["cleared"] < 0.02 + 2 * 0.01 and 0.25 + 2 * 0.02 < 1.6 - lengths[0] < 0.25 + 4 * 0.02 and abs(lengths[1] - 1.6) < 1e-6
+          and report["sections"][1]["open"] == 0.0 and abs(report["sections"][0]["open"] - (1.6 - lengths[0])) < 1e-5 and first[:, 0].max() > 0.79 and first[:, 0].min() < -0.79
+          and (report["posts"], report["holes"], report["nonManifoldEdges"]) == (1 + 4 + 8, 3 + 9 + 16, 0)  # runs of 0.34, 0.94 and 1.6: a post every 0.2 and a hole every 0.1, half a pitch from each end
+          and abs(float(V[:, 2].max()) + 0.025) < 1e-6 and abs(float(V[:, 2].min()) + 0.05 + STANDOFF + DEPTH) < 1e-6, [receipt["message"], report, R["readings"]])  # a post starts mid-plate; the ribs end 0.15 down
+    seam_free = send("brokkr_kitbash.ribs", object_name="Deck", ribs_name="DeckSplit", planes=ALONG, **SIZES, bridge=0.0)[1]
+    check("with no bridge the panel break splits both ribs", seam_free and [s["pieces"] for s in seam_free["sections"]] == [3, 2], seam_free)
+
+    # --- ribs-from-normals: a dish whose normals face its hollow side ------------------------------------------------------------
+    section("ribs-from-normals")
+    ARC = [math.radians(a) for a in range(-40, 41, 10)]
+    dish_points = [(math.sin(a), y, 1.0 - math.cos(a)) for y in (-0.3, 0.3) for a in ARC]  # a trough of radius 1 about the line x = 0, z = 1; its hollow side is up
+    dish = mesh_object("Dish", dish_points, [(k, k + 1, k + 10, k + 9) for k in range(8)])
+    up_facing = all(p.normal.z > 0 for p in dish.data.polygons)
+    receipt, report = send("brokkr_kitbash.ribs", object_name="Dish", ribs_name="DishRibs", planes=json.dumps([{"origin": [0.0, 0.0, 0.0], "normal": [0.0, 1.0, 0.0]}]), **SIZES)
+    ribs = bpy.data.objects.get("DishRibs")
+    from_axis = np.hypot(points(ribs)[:, 0], points(ribs)[:, 2] - 1.0) if ribs is not None else np.zeros(1)
+    check("ribs-from-normals: a dish whose normals face its hollow side gets its rib on the other, the round side, though its section's middle lies in the hollow; a cage with no Solidify has a plate of no thickness",
+          receipt["status"] == "accepted" and up_facing and report["thickness"] == 0.0 and report["ribs"] == 1 and report["sections"][0]["open"] == 0.0
+          and abs(float(from_axis.min()) - (1.0 + STANDOFF)) < 1e-3 and float(from_axis.max()) > 1.0 + STANDOFF + DEPTH - 1e-6, [receipt["message"], report, from_axis.min(), from_axis.max()])
+    for polygon in list(dish.data.polygons)[:4]:
+        polygon.flip()
+    dish.data.update()
+    bpy.context.view_layer.update()
+    refused("a cage with a flipped region, naming the plane", {"object_name": "Dish", "ribs_name": "Flipped", "planes": json.dumps([{"origin": [0.0, 0.0, 0.0], "normal": [0.0, 1.0, 0.0]}]), **SIZES},
+            "planes[0]: the normals of 'Dish' change sides along the section")
+
+    # --- longerons-through-ribs: two legs in one cage, so every plane cuts two chains --------------------------------------------
+    section("longerons-through-ribs")
+    leg_points = [(side * 0.6 + 0.3 * math.cos(2 * math.pi * k / 16), 0.3 * math.sin(2 * math.pi * k / 16), z) for side in (-1, 1) for z in (0.0, 1.0) for k in range(16)]
+    legs = mesh_object("Legs", leg_points, [(s * 32 + k, s * 32 + (k + 1) % 16, s * 32 + 16 + (k + 1) % 16, s * 32 + 16 + k) for s in (0, 1) for k in range(16)], wall=0.04)
+    TOWARD = [math.cos(math.pi / 16), math.sin(math.pi / 16), 0.0]  # through the middle of a facet
+    BEAMS = [{"origin": [0.6, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "toward": TOWARD}, {"origin": [-0.6, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "toward": [-TOWARD[0], TOWARD[1], 0.0]}]
+    LEVELS = (0.2, 0.5, 0.8)
+    receipt, report = send("brokkr_kitbash.ribs", object_name="Legs", ribs_name="LegRibs", planes=flat(LEVELS), **SIZES, longerons=json.dumps(BEAMS), longeron="T", longeron_w=0.05, longeron_h=0.05, longeron_t=0.008)
+    ribs = bpy.data.objects.get("LegRibs")
+    middle = 0.3 * math.cos(math.pi / 16) - (0.04 + STANDOFF + DEPTH / 2)  # the rib's mid-depth line where the half-plane crosses it, from the leg's axis
+    for row in (report or {}).get("longerons", []):
+        beam = BEAMS[row["index"]]
+        for station, level in zip(row["stations"], LEVELS):
+            from_line = np.array(station) - beam["origin"]
+            across = np.cross([0.0, 0.0, 1.0], beam["toward"])
+            reading("stationed", max(abs(from_line @ across), abs(station[2] - level), abs(math.hypot(from_line[0], from_line[1]) - middle), 0.0 if from_line @ np.array(beam["toward"]) > 0 else 1.0))
+    shape = measure(ribs.data) if ribs is not None else {}
+    check("longerons-through-ribs: a cage every plane cuts into two chains gets a longeron through each leg's ribs: every station on its half-plane, at its plane's height, on the rib's mid-depth line",
+          receipt["status"] == "accepted" and [s["chains"] for s in report["sections"]] == [2, 2, 2] and report["ribs"] == 6 and [(r["index"], len(r["stations"])) for r in report["longerons"]] == [(0, 3), (1, 3)]
+          and R["readings"].get("stationed", 1.0) < STATIONED and (shape["shells"], shape["nonManifoldEdges"]) == (8, 0)
+          and abs(float(points(ribs)[:, 2].max()) - (0.8 + 0.3 * 0.12)) < 1e-6 and abs(float(points(ribs)[:, 2].min()) - (0.2 - 0.3 * 0.12)) < 1e-6, [receipt["message"], report, R["readings"]])
+    LEG = {"object_name": "Legs", "ribs_name": "Bad", "planes": flat(LEVELS), **SIZES}
+    refused("a longeron whose half-plane meets no rib", {**LEG, "longerons": json.dumps([{"origin": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "toward": [0.0, 1.0, 0.0]}])},
+            "longerons[0] does not meet the ribs of planes[0]")
+    refused("a longeron whose half-plane meets two ribs", {**LEG, "longerons": json.dumps([{"origin": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "toward": [1.0, 0.0, 0.0]}])},
+            "longerons[0] meets the ribs of planes[0] 2 times")
+    refused("a longeron with one plane", {**LEG, "planes": flat([0.5]), "longerons": json.dumps(BEAMS[:1])}, "A longeron runs through the ribs of two or more planes")
+    refused("a longeron whose wall leaves no section", {**LEG, "longerons": json.dumps(BEAMS[:1]), "longeron": "I", "longeron_t": 0.03}, "profile 'I' of width")
+    refused("a longeron through the pod's port", {"object_name": "Pod", "ribs_name": "Bad", "planes": flat(HEIGHTS), **SIZES,
+                                                 "longerons": json.dumps([{"origin": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "toward": [1.0, 0.0, 0.0]}])},
+            "longerons[0] crosses planes[2] where the plate is open and there is no rib")
+    receipt, report = send("brokkr_kitbash.ribs", object_name="Pod", ribs_name="Frame", planes=flat(HEIGHTS), **SIZES, posts=0.27, holes=0.11,
+                           longerons=json.dumps([{"origin": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "toward": [math.cos(a), math.sin(a), 0.0]} for a in (0.8, 2.4, 3.9, 5.5)]))
+    check("the pod takes ribs, holes, posts and four longerons clear of its port in one call", receipt["status"] == "accepted" and child_of(bpy.data.objects.get("Frame"), pod)
+          and (report["ribs"], len(report["longerons"]), report["nonManifoldEdges"]) == (5, 4, 0) and report["posts"] > 40 and report["holes"] > 80
+          and all(len(r["stations"]) == 5 for r in report["longerons"]), [receipt["message"], report])
+
+    # --- holes-manifold: an egg-crate of five ribs that cross ---------------------------------------------------------------------
+    section("holes-manifold")
+    crate = mesh_object("Crate", [(-0.5, -0.5, 0.0), (0.5, -0.5, 0.0), (0.5, 0.5, 0.0), (-0.5, 0.5, 0.0)], [(0, 1, 2, 3)], Matrix.Translation((0.0, -5.0, 0.0)), wall=0.05)
+    GRID = json.dumps([{"origin": [x, 0.0, 0.0], "normal": [1.0, 0.0, 0.0]} for x in (-0.3, 0.0, 0.3)] + [{"origin": [0.0, y, 0.0], "normal": [0.0, 1.0, 0.0]} for y in (-0.3, 0.3)])
+    _, solid = send("brokkr_kitbash.ribs", object_name="Crate", ribs_name="CrateSolid", planes=GRID, **SIZES)
+    receipt, report = send("brokkr_kitbash.ribs", object_name="Crate", ribs_name="CrateHoled", planes=GRID, **SIZES, holes=0.09)
+    holed = bpy.data.objects.get("CrateHoled")
+    one = 0.5 * 16 * (0.3 * DEPTH) ** 2 * math.sin(2 * math.pi / 16) * THICKNESS
+    removed = (measure(bpy.data.objects["CrateSolid"].data)["volume"] - measure(holed.data)["volume"]) if holed is not None and solid else 0.0
+    shape = measure(holed.data) if holed is not None else {}
+    reading("holed", abs(removed / (55 * one) - 1.0))
+    check("holes-manifold: five ribs that cross each get their eleven holes, cut a plane at a time: closed shells, and the volume gone is the holes' own",
+          receipt["status"] == "accepted" and (report["ribs"], report["holes"], report["nonManifoldEdges"]) == (5, 55, 0) and (shape["shells"], shape["nonManifoldEdges"]) == (5, 0)
+          and R["readings"]["holed"] < HOLED and abs(solid["volume"] - 5 * DEPTH * THICKNESS) < 1e-7
+          and sorted(o.name for o in bpy.data.objects if o.name.startswith("Crate")) == ["Crate", "CrateHoled", "CrateSolid"], [receipt["message"], report, removed, 55 * one])
+    refused("holes that overlap", {"object_name": "Crate", "ribs_name": "Bad", "planes": GRID, **SIZES, "holes": 0.02}, "planes[0]: the lightening holes did not cut cleanly")
+
+    # --- ribs-refusals --------------------------------------------------------------------------------------------------------------
+    section("ribs-refusals")
+    POD = {"object_name": "Pod", "ribs_name": "New", "planes": flat(HEIGHTS), **SIZES}
+    refused("a name an object has", {**POD, "ribs_name": "Fit"}, "ribs_name 'Fit' must be 1 to 63 characters and no object's name")
+    refused("a plane that misses the cage", {**POD, "planes": flat([0.5, 9.0])}, "planes[1] misses 'Pod'")
+    refused("65 planes", {**POD, "planes": flat([0.3 + 0.01 * k for k in range(65)])}, "planes must be a JSON array of 1 to 64 objects")
+    refused("no plane", {**POD, "planes": "[]"}, "planes must be a JSON array of 1 to 64 objects")
+    refused("planes that are not JSON", {**POD, "planes": "[{"}, "planes is not JSON")
+    refused("a plane with no normal", {**POD, "planes": json.dumps([{"origin": [0.0, 0.0, 0.5]}])}, "planes[0] must be an object of origin and normal, each three numbers")
+    refused("a plane whose normal has no length", {**POD, "planes": json.dumps([{"origin": [0.0, 0.0, 0.5], "normal": [0.0, 0.0, 0.0]}])}, "planes[0].normal has no direction")
+    refused("17 longerons", {**POD, "longerons": json.dumps([BEAMS[0]] * 17)}, "longerons must be a JSON array of 0 to 16 objects")
+    refused("a fold: ribs deeper than the pod's top turns", {**POD, "planes": flat([0.5, 1.5]), "standoff": 0.15, "depth": 0.3}, "the section folds there: the path turns tighter than the outline reaches")
+    refused("a cage that is not a mesh", {**POD, "object_name": "Nothing"}, "No mesh object named 'Nothing'")
+    refused("a section too long for its step", {**POD, "planes": flat([0.3 + 0.01 * k for k in range(64)]), "step": 0.002}, "The sections are over 20000 points at step 0.002")
+    pod.scale = (1.0, 1.0, 1.01)
+    bpy.context.view_layer.update()
+    refused("a scaled cage", POD, "'Pod' is scaled, mirrored or sheared in the world")
+    pod.scale = (1.0, 1.0, 1.0)
+    crate.hide_viewport = True  # nothing depends on the crate's cage but its ribs, and children do not hold a parent out of the depsgraph... they do: so they go first
+    for name in ("CrateSolid", "CrateHoled"):
+        bpy.data.objects[name].parent = None
+    bpy.context.view_layer.update()
+    refused("a cage Blender does not evaluate", {"object_name": "Crate", "ribs_name": "New", "planes": GRID, **SIZES}, "Blender does not evaluate 'Crate' in this view layer")
+    crate.hide_viewport = False
+    extra = crate.modifiers.new("Second", "SOLIDIFY")
+    bpy.context.view_layer.update()
+    refused("a cage with two Solidifies", {"object_name": "Crate", "ribs_name": "New", "planes": GRID, **SIZES}, "'Crate' has 2 Solidify modifiers (Solidify, Second)")
+    crate.modifiers.remove(extra)
+    check("every refusal left the cages' modifiers shown", all(m.show_viewport for o in (pod, deck, legs, crate, dish) for m in o.modifiers), None)
+except Exception:  # noqa: BLE001  whatever it was, it is a failed check with a name, not a missing result file
+    check(f"no uncaught error in section: {SECTION[0]}", False, traceback.format_exc().splitlines()[-6:])
+finally:
+    R["ok"] = all(c["ok"] for c in R["checks"])
+    R["readings"] = {name: float(f"{value:.2g}") for name, value in sorted(R["readings"].items())}
+    Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")
+    for c in R["checks"]:
+        print("CHECK", "ok  " if c["ok"] else "FAIL", c["name"], "" if c["ok"] else c["detail"], flush=True)
+    print("READINGS", R["readings"], flush=True)
+sys.exit(0 if R["ok"] else 1)

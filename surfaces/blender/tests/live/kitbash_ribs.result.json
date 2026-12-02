@@ -1,0 +1,174 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "the pod is cut by a port, a panel break and a recess",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "ribs makes one mesh object under the cage: a child under identity matrices, no modifier, no material, and kit_ribs the request",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "ribs reports the frame: one rib a plane, the plate's thickness read from the Solidify, the port's plane open along it, closed shells",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "ribs-fit-the-plate: every rib vertex stands the standoff, or the standoff and the depth, behind the plate's inner face along its plane, in its plane, on the side the normals face away from",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "ribs-stop-at-ports: no rib, post or hole stands within the clearance of the port; behind the panel break the rib is one piece; under the recess it runs on",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "with no bridge the panel break splits both ribs",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "ribs-from-normals: a dish whose normals face its hollow side gets its rib on the other, the round side, though its section's middle lies in the hollow; a cage with no Solidify has a plate of no thickness",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a cage with a flipped region, naming the plane",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "longerons-through-ribs: a cage every plane cuts into two chains gets a longeron through each leg's ribs: every station on its half-plane, at its plane's height, on the rib's mid-depth line",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a longeron whose half-plane meets no rib",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a longeron whose half-plane meets two ribs",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a longeron with one plane",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a longeron whose wall leaves no section",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a longeron through the pod's port",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the pod takes ribs, holes, posts and four longerons clear of its port in one call",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "holes-manifold: five ribs that cross each get their eleven holes, cut a plane at a time: closed shells, and the volume gone is the holes' own",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: holes that overlap",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a name an object has",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a plane that misses the cage",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: 65 planes",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: no plane",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: planes that are not JSON",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a plane with no normal",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a plane whose normal has no length",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: 17 longerons",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a fold: ribs deeper than the pod's top turns",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a cage that is not a mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a section too long for its step",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a scaled cage",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a cage Blender does not evaluate",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a cage with two Solidifies",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "every refusal left the cages' modifiers shown",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "readings": {
+  "cleared": 0.031,
+  "fit": 0.0052,
+  "holed": 2.7e-08,
+  "planar": 1.4e-07,
+  "stationed": 5.2e-07
+ },
+ "ok": true
+}

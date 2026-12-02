@@ -19,8 +19,8 @@ whatever the roll: what closes a loop the tree of connections cannot state.
 
 The structure under an armor cage is swept, not kit parts: PROFILES are the sections (I, C, T, L, box), sweep takes
 an outline along a polyline with mitred joints (a rib, a longeron, a post are all one sweep), crossings finds where a
-section line meets a half-plane, resample spaces a section's points and spans says which runs of a section keep
-their frame where the plate over them is open. brokkr_kitbash.ribs is the bpy around them.
+section line meets a half-plane, resample fills a section's points in, spans says which runs of a section keep
+their frame where the plate over them is open, and cornered which of a run's points the frame is swept through. brokkr_kitbash.ribs is the bpy around them.
 
 A pin's roll is its one degree of freedom, and it is solved in closed form: roll_terms gives how a point or an axis
 of the child moves along a world direction as the roll turns (a cosine, a sine and a constant), aim_roll the roll
@@ -738,19 +738,43 @@ def crossings(points, closed: bool, origin, axis, toward) -> list:
 
 
 def resample(points, closed: bool, step: float) -> np.ndarray:
-    """Points along a polyline, evenly spaced by arc length and no more than `step` apart: an open one keeps both its
-    ends, a closed one starts at its first point and has at least 3."""
+    """A polyline's own points with more between them, evenly along each segment, so that none stands over `step`
+    from the next. A corner stays a corner: points spaced along the arc instead would cut each corner into two, a
+    step apart, and a section offset inward folds between them. A segment shorter than 1e-7 is dropped with its
+    first point. An open polyline keeps both ends; a closed one starts at its first point."""
     points = np.asarray(points, dtype=np.float64)
     if not (finite(step) and step > 0) or len(points) < 2:
         raise KitError(f"resample needs 2 or more points and a step above 0; got {len(points)} and {step}")
     loop = np.vstack([points, points[:1]]) if closed else points
     lengths = np.linalg.norm(np.diff(loop, axis=0), axis=1)
-    reach = np.concatenate([[0.0], np.cumsum(lengths)])
-    if not reach[-1] > 0:
+    if not lengths.sum() > 0:
         raise KitError("resample: the polyline has no length")
-    pieces = max(3 if closed else 1, int(math.ceil(reach[-1] / step - 1e-9)))
-    at = reach[-1] * np.arange(pieces if closed else pieces + 1) / pieces
-    return np.stack([np.interp(at, reach, loop[:, k]) for k in range(3)], axis=1)
+    made = [loop[i] + (loop[i + 1] - loop[i]) * (k / pieces) for i, length in enumerate(lengths) if length >= 1e-7
+            for pieces in (max(1, int(math.ceil(length / step - 1e-9))),) for k in range(pieces)]
+    return np.array(made if closed else made + [loop[-1]])
+
+
+def cornered(points, closed: bool, reach: float) -> np.ndarray:
+    """Indices of the points a section's frame is swept through: those where the polyline turns, and an open one's
+    two ends. Points along a straight run add nothing to a sweep and would each stand a ring square to the run,
+    which a mitre at the next corner then folds over. For the same reason an open polyline's end is left out when
+    the corner beside it stands nearer than its mitre sets back, `reach` (how far the frame reaches to the inside)
+    times the tangent of half the turn there: the frame then ends at that corner. Fewer than 2 points left is none; a
+    closed polyline with no corner keeps every point."""
+    points = np.asarray(points, dtype=np.float64)
+    count = len(points)
+    steps = (np.roll(points, -1, axis=0) - points)[:count if closed else count - 1]
+    steps = steps / np.linalg.norm(steps, axis=1)[:, None]
+    cosine = np.clip(np.einsum("ij,ij->i", np.roll(steps, 1, axis=0) if closed else steps[:-1], steps if closed else steps[1:]), -1.0, 1.0)
+    straight = cosine > 1.0 - 1e-12
+    if closed:
+        return np.flatnonzero(~straight) if (~straight).sum() >= 3 else np.arange(count)
+    inner = (np.flatnonzero(~straight) + 1).tolist()
+    back = lambda corner: reach * math.sqrt((1.0 - cosine[corner - 1]) / max(1.0 + cosine[corner - 1], 1e-12)) + 1e-9  # noqa: E731  how far that corner's mitre sets the inside back
+    first = [] if inner and np.linalg.norm(points[inner[0]] - points[0]) <= back(inner[0]) else [0]
+    last = [] if inner and np.linalg.norm(points[inner[-1]] - points[-1]) <= back(inner[-1]) else [count - 1]
+    kept = first + inner + last
+    return np.array(kept if len(kept) >= 2 else [], dtype=np.int64)
 
 
 def spans(flags, lengths, closed: bool, bridge: float, clearance: float) -> list:
