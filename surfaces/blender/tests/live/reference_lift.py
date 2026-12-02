@@ -14,8 +14,9 @@ core.crease_run against Blender's own subdivision.
                own faces here and at the first box). The margin is the objects' own: a box over a ground 20 and
                40 times its size, a small box over a ground behind a long strip (O7, a share of the largest mesh
                read), two chips before a large box (O9, no second cast); a box, a ground and a strip joined
-               into one mesh, where the margin is the box's own connected piece's (O10, the whole mesh's). Cameras 30 and 144 diagonals off
-               still read every edge (O5, HIDE at 1e-6, loses four contours at 144)
+               into one mesh, where the margin is the box's own connected piece's (O10, the whole mesh's).
+               Cameras 30 and 144 diagonals off still read every edge (O5, HIDE at 1e-6, loses four contours
+               at 144)
 
   blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/reference_lift.py -- <out>
 
