@@ -3255,5 +3255,383 @@
    }
   }
  },
- "_doc_skeleton": "skeleton: joints marked by hand on the sheet (pixels of the sheet scaled to skeleton.unit wide), the mech's own left and right; ground is the soles' line, top the figure's highest point in that view. skeleton.py reads it."
+ "_doc_skeleton": "skeleton: joints marked by hand on the sheet (pixels of the sheet scaled to skeleton.unit wide), the mech's own left and right; ground is the soles' line, top the figure's highest point in that view. skeleton.py reads it.",
+ "mcr3": {
+  "sheet": "25.webp",
+  "unit": 1024,
+  "hero": [
+   40,
+   0,
+   500,
+   600
+  ],
+  "rear": [
+   695,
+   40,
+   865,
+   410
+  ],
+  "skeleton": {
+   "unit": 1024,
+   "height_m": 8.6,
+   "views": {
+    "rear": {
+     "box": [
+      695,
+      40,
+      865,
+      410
+     ],
+     "ground": 401,
+     "top": 55,
+     "joints": {
+      "shoulder_l": [
+       715.5,
+       128
+      ],
+      "shoulder_r": [
+       843.5,
+       128
+      ],
+      "elbow_l": [
+       715,
+       190
+      ],
+      "elbow_r": [
+       844,
+       190
+      ],
+      "waist": [
+       779.5,
+       186
+      ],
+      "hip_l": [
+       741,
+       208
+      ],
+      "hip_r": [
+       819,
+       208
+      ],
+      "knee_l": [
+       740,
+       281
+      ],
+      "knee_r": [
+       820.5,
+       281
+      ],
+      "ankle_l": [
+       736,
+       363
+      ],
+      "ankle_r": [
+       823,
+       363
+      ],
+      "sole_l": [
+       736,
+       401
+      ],
+      "sole_r": [
+       823,
+       401
+      ]
+     },
+     "model": "level"
+    },
+    "hero": {
+     "box": [
+      40,
+      0,
+      500,
+      600
+     ],
+     "ground": 573,
+     "top": 10,
+     "joints": {
+      "shoulder_r": [
+       169,
+       96
+      ],
+      "shoulder_l": [
+       396,
+       98
+      ],
+      "elbow_r": [
+       165,
+       169
+      ],
+      "elbow_l": [
+       388,
+       192
+      ],
+      "waist": [
+       301.5,
+       194
+      ],
+      "hip_r": [
+       225,
+       235
+      ],
+      "hip_l": [
+       359,
+       242
+      ],
+      "knee_r": [
+       198,
+       340
+      ],
+      "knee_l": [
+       367,
+       360
+      ],
+      "ankle_r": [
+       167,
+       512
+      ],
+      "ankle_l": [
+       359,
+       517
+      ],
+      "top": [
+       201.5,
+       11.5
+      ],
+      "toe_r": [
+       155,
+       575
+      ],
+      "toe_l": [
+       378,
+       577
+      ]
+     },
+     "model": "rolled",
+     "horizon": 475
+    }
+   },
+   "note": "Marked by Fable from the sheet, to about 8 px. The hero view marks no wrists: its arms are posed (the gun arm drawn back, the left forearm swung out) and the solve spent its twist on them. The hero's right leg stands about 0.3 m wider than the rear view's; the build stands as the rear view does. Three points that are not joints are marked on the hero view, because the joints alone left the lens loose (13 to 129 mm): top, the middle of the launcher's top front edge, and toe_l, toe_r, the middle toe's tip on the ground; mcr3.py gives their place in the build."
+  },
+  "flow": {
+   "unit": 1024,
+   "note": "Traced by Fable on the hero view, not the operator's markup: the shoulder belt's lines. band_top and band_bottom are the creases over and under the 07 band; the pauldron lines are the tops and bottoms of the two shoulder blocks' front faces; hood_brow is the roof's front edge; chest_corner_* are the clipped corners' upright edges.",
+   "character": [
+    "band_top",
+    "band_bottom",
+    "pauldron_r_bottom",
+    "pauldron_l_top",
+    "hood_brow"
+   ],
+   "lines": {
+    "band_top": [
+     [
+      275.2,
+      96.4
+     ],
+     [
+      332.7,
+      96.4
+     ]
+    ],
+    "band_bottom": [
+     [
+      275.2,
+      121.2
+     ],
+     [
+      355.5,
+      122.7
+     ]
+    ],
+    "pauldron_r_top": [
+     [
+      155.5,
+      59.1
+     ],
+     [
+      207,
+      68.2
+     ]
+    ],
+    "pauldron_r_bottom": [
+     [
+      143.3,
+      104.5
+     ],
+     [
+      197.9,
+      121.2
+     ]
+    ],
+    "pauldron_l_top": [
+     [
+      373.6,
+      68.2
+     ],
+     [
+      426.7,
+      77.3
+     ]
+    ],
+    "pauldron_l_bottom": [
+     [
+      382.7,
+      142.4
+     ],
+     [
+      435.8,
+      148.5
+     ]
+    ],
+    "hood_brow": [
+     [
+      270.6,
+      68.2
+     ],
+     [
+      326.7,
+      71.2
+     ]
+    ],
+    "chest_corner_r": [
+     [
+      275.2,
+      95.5
+     ],
+     [
+      275.2,
+      121.2
+     ],
+     [
+      279.7,
+      157.6
+     ]
+    ],
+    "chest_corner_l": [
+     [
+      357,
+      87.9
+     ],
+     [
+      363,
+      121.2
+     ],
+     [
+      352.4,
+      160.6
+     ]
+    ]
+   }
+  },
+  "components": {
+   "unit": 1024,
+   "crops": {
+    "hood": [
+     5,
+     607,
+     203,
+     778
+    ],
+    "launcher": [
+     208,
+     607,
+     408,
+     778
+    ],
+    "ammo_box": [
+     412,
+     607,
+     612,
+     778
+    ],
+    "autocannon": [
+     617,
+     607,
+     815,
+     778
+    ],
+    "emitter": [
+     822,
+     607,
+     1020,
+     778
+    ],
+    "hip": [
+     5,
+     803,
+     203,
+     990
+    ],
+    "knee": [
+     208,
+     803,
+     365,
+     990
+    ],
+    "ankle": [
+     370,
+     803,
+     545,
+     990
+    ],
+    "exchangers": [
+     550,
+     803,
+     762,
+     990
+    ],
+    "belt": [
+     225,
+     55,
+     375,
+     170
+    ],
+    "pauldron": [
+     120,
+     48,
+     215,
+     135
+    ],
+    "thigh": [
+     190,
+     200,
+     265,
+     320
+    ],
+    "shin": [
+     140,
+     325,
+     255,
+     505
+    ],
+    "foot": [
+     75,
+     500,
+     255,
+     592
+    ]
+   },
+   "in_place": {
+    "hip": [
+     185,
+     195,
+     300,
+     290
+    ],
+    "knee": [
+     150,
+     295,
+     260,
+     395
+    ],
+    "ankle": [
+     120,
+     470,
+     230,
+     565
+    ]
+   }
+  }
+ }
 }
