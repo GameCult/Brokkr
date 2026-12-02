@@ -1119,8 +1119,8 @@ class RecordDrives(unittest.TestCase):
             data = R.record(m, ram)
             wire = json.loads(json.dumps(data))
             self.assertEqual(wire, data)
-            self.assertEqual(sorted(data), ["compliance", "hinge", "kind", "offsets", "parts", "pins", "ram", "schema", "touch", "version"])
-            self.assertEqual((data["schema"], data["version"], data["compliance"]), ("brokkr.ram", 1, None))
+            self.assertEqual(sorted(data), ["hinge", "kind", "offsets", "parts", "pins", "ram", "schema", "touch", "version"])
+            self.assertEqual((data["schema"], data["version"]), ("brokkr.ram", 2))
             again, ram2 = R.from_record(wire)
             self.assertEqual(R.record(again, ram2), data)
             self.assertEqual((again.parts, again.touch), (m.parts, m.touch))
@@ -1151,18 +1151,18 @@ class RecordDrives(unittest.TestCase):
     def test_a_record_this_version_cannot_read_is_refused_whole(self):
         data = R.record(R.Mechanism("direct", O, X, -62, 0, a=(0.05, -0.3, 0.8), b=(0.05, -0.3, -0.6)), R.Ram(BORE))
         settle = {"stiffness": 2.0e6, "damping": 4.0e3, "travel": 0.02}
-        self.assertEqual(tuple(settle), R.COMPLIANCE)
         ram = dict(data["ram"], stiffness=2.0e6)
         short = {k: v for k, v in data.items() if k != "touch"}
-        for change, said in (({"version": 2}, "version 2"), ({"version": 2, "compliance": settle}, "version 2"), ({"compliance": settle}, "compliance block"),
+        for change, said in (({"version": 1}, "reads brokkr.ram version 2; the record is brokkr.ram version 1"), ({"version": 3}, "version 3"), ({"version": 1, "settle": settle}, "version 1"),
                              ({"schema": "brokkr.kit"}, "brokkr.kit"), ({"settle": settle}, "unknown ['settle']"), ({"ram": ram}, "unknown ['stiffness']"),
                              ({"hinge": dict(data["hinge"], rate=1.0)}, "unknown ['rate']"),
-                             # a block that is falsy is a block (S23); the version is the integer 1
-                             ({"compliance": {}}, "compliance block"), ({"compliance": 0}, "compliance block"), ({"compliance": False}, "compliance block"),
-                             ({"version": 1.0}, "version 1.0"), ({"version": True}, "version True"), ({"version": "1"}, "version '1'"),
+                             # a key the record does not know is refused whatever it holds, null and falsy included (S23): a ram
+                             # record carries no settle. The version is the integer 2
+                             ({"settle": None}, "unknown ['settle']"), ({"settle": {}}, "unknown ['settle']"), ({"settle": False}, "unknown ['settle']"),
+                             ({"version": 2.0}, "version 2.0"), ({"version": True}, "version True"), ({"version": "2"}, "version '2'"),
                              ({"kind": "scissor"}, "kind is one of"),
                              # a pin this kind has not, or a key that is no pin, is refused by name; so is one missing
-                             ({"pins": dict(data["pins"], q=[0.0, 0.0, 0.0])}, "the pins's keys are not version 1's: unknown ['q']"),
+                             ({"pins": dict(data["pins"], q=[0.0, 0.0, 0.0])}, "the pins's keys are not version 2's: unknown ['q']"),
                              ({"pins": dict(data["pins"], parts={})}, "unknown ['parts']"), ({"pins": {"a": data["pins"]["a"]}}, "missing ['b']"),
                              ({"pins": [1, 2]}, "(pin pins): an object, got list"), ({"ram": None}, "(pin ram): an object, got NoneType"),
                              # every number is a finite number, the bore over 0; three of them make a point
