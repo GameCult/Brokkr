@@ -27,6 +27,7 @@ import re
 import sys
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 SURFACE = Path(__file__).resolve().parents[1]
@@ -291,12 +292,13 @@ class SolveTests(unittest.TestCase):
         85 mm, 3 px off, read a band of four steps, 1.4918 times, the widest of 48 such solves, and are called
         determined; the same marks 5 px off read five steps, 1.6487, and are not. DECIDED 1.57 is the geometric
         mean, 1.05 from each: the readings are one step apart, 1.105, under the ruling's 1.2, and no nearer pair
-        exists. Mutants DECIDED 1.4 and 1.7 die here by which call flips; 2.5 too. PLANAR: a panel with relief
-        (planarity 0.009) seen square-on reads a band open at 4000 mm and so is reported open at both ends; marks
-        with depth read 0.36. PLANAR 0.057 is the geometric mean, 6.3 from each: PLANAR 0.001 and 0.008 leave the
-        panel's band at [38.6, 4000] and die here, PLANAR 1.0 dies at the oblique view. Unclaimed, no reading
-        between: mutants from 0.009 to 0.36 (0.03 and 0.3 pass every test); panels of planarity 0.03 and 0.06
-        read closed bands 1.5 to 4 times wide, where PLANAR does nothing."""
+        exists: an exception to the ruling, recorded at core.DECIDED (a band moved one step by a host fails the span
+        assertion here, loudly). Mutants DECIDED 1.4 and 1.7 die here by which call flips; 2.5 too; 1.5 and 1.6 are
+        unclaimed, inside the step. PLANAR: a panel with relief (planarity 0.041) seen square-on through 85 mm,
+        3 px off, reads a band open at 4000 mm and so is reported open at both ends; marks with depth read 0.36.
+        PLANAR 0.12 is the geometric mean, 2.9 from each: PLANAR 0.03 leaves the panel's band at [84.4, 4000] and
+        dies here, as 0.001 and 0.008 do on the flatter panel (0.009); PLANAR 1.0 dies at the oblique view.
+        Unclaimed: PLANAR 0.3, which differs from shipped in none of 192 solves of panels 0.009 to 0.277 thick."""
         for noise, span, determined in ((3.0, 1.4918, True), (5.0, 1.6487, False)):
             drawn = core.project(camera(self.points, 35, 20, 85), self.points) + np.random.default_rng(3).normal(0, noise, (13, 2))
             s = core.solve(dict(zip(NAMES, self.points.tolist())), dict(zip(NAMES, drawn.tolist())), BOX)
@@ -304,11 +306,12 @@ class SolveTests(unittest.TestCase):
             self.assertIs(s["lens_determined"], determined)
             self.assertAlmostEqual(s["planarity"], 0.3615, delta=1e-3)
         relief = np.random.default_rng(77).uniform(-1, 1, 13)
-        panel = np.c_[self.points[:, :2], relief / np.ptp(relief) * 0.01 * np.ptp(self.points[:, :2], axis=0).max()]
-        drawn = core.project(camera(panel, 35, 90.0, 50), panel) + np.random.default_rng(0).normal(0, 1.0, (13, 2))
-        s = core.solve(dict(zip(NAMES, panel.tolist())), dict(zip(NAMES, drawn.tolist())), BOX)
-        self.assertAlmostEqual(s["planarity"], 0.009, delta=5e-4)
-        self.assertEqual((s["lens_band"], s["lens_determined"]), (list(core.LENS_MM), False))
+        for depth, lens, noise, planarity in ((0.01, 50, 1.0, 0.009), (0.045, 85, 3.0, 0.041)):
+            panel = np.c_[self.points[:, :2], relief / np.ptp(relief) * depth * np.ptp(self.points[:, :2], axis=0).max()]
+            drawn = core.project(camera(panel, 35, 90.0, lens), panel) + np.random.default_rng(0).normal(0, noise, (13, 2))
+            s = core.solve(dict(zip(NAMES, panel.tolist())), dict(zip(NAMES, drawn.tolist())), BOX)
+            self.assertAlmostEqual(s["planarity"], planarity, delta=5e-4)
+            self.assertEqual((s["lens_band"], s["lens_determined"]), (list(core.LENS_MM), False))
 
     def test_the_exact_gates_sit_at_a_billionth_of_the_marks_extent(self):
         """exact-gate: each of _decidable's three tests reads a ratio (the marks' thinnest extent over their
@@ -353,10 +356,13 @@ class LiftTests(unittest.TestCase):
     """Traced lines lifted into a frame, the cage through a crease, and the flow score. Mutants, each run once:
       N1 the mirror camera without MIRROR                 test_a_mirrored_pair_lifts_back_to_its_crease
       N2 the first crossing kept                          test_a_folded_line_takes_the_smoothest_crossing, and the two after it
-      G1 each crossing chosen as it is reached (greedy)   test_strokes_doubled_back_lift_exactly_or_are_refused
-      K1 no refusal; K2, K3 KINK 1.2 and 8                the same
-    Unclaimed: S1, a crease that stands still costs no turn (_bend's half turn read as 0), passes every test: no
-    fixture lifts two points to one place.
+      K1 no point skipped                                 test_strokes_doubled_back_lift_exactly_with_a_point_skipped
+      K2, K3 SKIP 1.0 and 8                               the same, where TURN is set to 0
+      K5 a skip's turn not read across the gap            the same
+      K4 a point with one crossing may be skipped         test_a_cornered_crease_lifts_whole
+      T1, T2 TURN 0.04 and 0.09                           the same; the doubled strokes
+      R1, R2 SHARE 0.15 and 0.4                           test_a_scribbled_line_is_refused_by_its_share_of_skips
+      S1 a crease that stands still costs no turn         test_a_crease_that_stands_still_is_a_half_turn
       H1 a crossing snapped to line b's point before it   test_a_hand_traced_pair_lifts_within_a_bound
       N3 crease_run without the limit step                test_crease_run_is_one_level_of_subdivision
       N3b its first step weighs (1, 4, 1) / 6             the same
@@ -429,18 +435,10 @@ class LiftTests(unittest.TestCase):
         self.assertEqual((out["ambiguous"], out["unmatched"], len(out["crease"])), (10, 2, 22))
         self.assertLess(self.off(out["crease"]), 4.7e-9)
 
-    def test_strokes_doubled_back_lift_exactly_or_are_refused(self):
-        """pair-global-choice: 189 strokes of line b doubled back beside themselves (seven stretches of the crease,
-        three offsets, the true stroke first, between or last, three views), `extend` 0. The crossings are chosen
-        together, so every stroke whose points all have their true crossing lifts exactly: 174, worst 9.7e-16 m.
-        In the other 15, all on the view 10 degrees above the crease, the last point of `a` meets only the doubled
-        strokes (its mirror is line b's very end), and they are refused by the kink that leaves: the worst turn
-        at a chosen crossing over the crease's median turn reads 7.7 to 66 on the 15 and at most 1.245 on the 174.
-        KINK 3.1 is the geometric mean of 1.245 and 7.71, separation 2.5 each side. G1 (each crossing
-        settled as it is reached) refuses strokes of the first view; K1 lifts the 15 wrong, 0.018 to 0.21 m off;
-        K2 (KINK 1.2) refuses strokes that lift exactly; K3 (KINK 8) lifts the strokes that read 7.7, 0.018 m off.
-        The lift bound is the folded-line test's."""
-        n, wrong, refused = len(self.truth), [], []
+    def doubled(self):
+        """189 strokes of line b doubled back beside themselves: seven stretches of the crease, three offsets, the
+        true stroke first, between or last, three views."""
+        n = len(self.truth)
         for view, cam in enumerate(self.cams):
             a, b = self.traced(cam), self.traced(cam, -1)
             for start, end in ((0.1, 0.3), (0.3, 0.5), (0.3, 0.7), (0.1, 0.9), (0.5, 0.8), (0.0, 0.4), (0.6, 1.0)):
@@ -451,16 +449,81 @@ class LiftTests(unittest.TestCase):
                     d = np.array([-v[1], v[0]]) / np.linalg.norm(v) * offset * np.ptp(b, axis=0).max()
                     for which, line in (("first", np.vstack([b[:i1 + 1], back + d, out + 2 * d, b[i1 + 1:]])), ("last", np.vstack([b[:i0], out + d, back + 2 * d, b[i0:]])),
                                         ("between", np.vstack([b[:i0], out + d, back + 2 * d, out, b[i1 + 1:]]))):
-                        try:
-                            lifted = core.pair(cam, FRAME, a, line, extend=0.0)
-                        except core.ReferenceFitError as refusal:
-                            self.assertIn("doubles back", str(refusal))
-                            refused.append(view)
-                            continue
-                        if self.off(lifted["crease"]) > 2.8e-9:
-                            wrong.append((view, start, end, offset, which, self.off(lifted["crease"]), lifted["kink"]))
-        self.assertEqual(wrong, [])
-        self.assertEqual(refused, [2] * 15)
+                        yield (view, start, end, offset, which), cam, a, line
+
+    def test_strokes_doubled_back_lift_exactly_with_a_point_skipped(self):
+        """pair-global-choice, aetheria-release:ruling:lift-skips-points-not-strokes: `extend` 0. The crossings are
+        chosen together, so every stroke whose points all have their true crossing lifts exactly with nothing
+        skipped: 174. In the other 15, all on the view 10 degrees above the crease, the last point of `a` meets
+        only the doubled strokes (its mirror is line b's very end); that point is skipped, it alone, and the other
+        23 lift exactly: worst of the 189, 9.7e-16 m, none refused. Read twice: as shipped, where the crease's
+        median turn (0.025) is under TURN and a skip costs SKIP x TURN, 6.8 medians; and with TURN at 0, where it
+        costs SKIP medians and SKIP's own readings show: 1.25 to 7 read the same, 1.0 (K2) skips points that had
+        their true crossing and lifts strokes wrong, 0.008 m off, 8 (K3) keeps a wrong crossing, 0.018 m off: 2.8
+        is the geometric mean, 2.8 each side. As shipped, TURN up to 0.0749 reads the same and 0.09 (T2) lifts
+        strokes wrong, 0.018 m off. K1 (no skip) lifts the 15 wrong; K5 (the turn not read across a skipped
+        point) skips where nothing is wrong. The lift bound is the folded-line test's."""
+        for turn in (core.TURN, 0.0):
+            with unittest.mock.patch.object(core, "TURN", turn):
+                wrong, skipped = [], []
+                for key, cam, a, line in self.doubled():
+                    lifted = core.pair(cam, FRAME, a, line, extend=0.0)
+                    if self.off(lifted["crease"]) > 2.8e-9 or len(lifted["crease"]) + len(lifted["skipped"]) + lifted["unmatched"] != 24:
+                        wrong.append((key, self.off(lifted["crease"]), lifted["skipped"]))
+                    if lifted["skipped"]:
+                        skipped.append((key[0], lifted["skipped"]))
+                self.assertEqual(wrong, [], turn)
+                self.assertEqual(skipped, [(2, [23])] * 15, turn)
+
+    CORNERS = [[0.4, -1.0, 0.5], [0.7, -0.35, 0.55], [0.35, 0.15, 0.75], [0.6, 0.6, 0.7], [0.4, 1.0, 0.8]]
+
+    def test_a_cornered_crease_lifts_whole(self):
+        """kink-refuses-exact-cornered-crease: a crease of four straight runs, corners of 1.0 to 1.2 radians, traced
+        exactly, no fold. Its median turn is 0 (1.5e-8), and at the first view three points between two corners
+        meet line b twice. All 24 lift at each view, 1.2e-15 m off, nothing skipped: the median is read as TURN.
+        With TURN under 0.0496 (T1 0.04) the three are skipped, which saves the 0.35 radians of the stretch
+        between the corners; K4 (a point with one crossing may be skipped) skips here too."""
+        V = np.array(self.CORNERS)
+        truth = np.vstack([np.linspace(V[i], V[i + 1], 500, endpoint=False) for i in range(4)] + [V[-1:]])
+        for cam, ambiguous in zip(self.cams, (3, 0, 0)):
+            out = core.pair(cam, FRAME, core.seen(cam, FRAME, truth), core.seen(cam, FRAME, truth * [-1, 1, 1]))
+            self.assertEqual((len(out["crease"]), out["ambiguous"], out["skipped"], out["unmatched"]), (24, ambiguous, [], 0))
+            self.assertLess(float(core._off(np.array(out["crease"]), truth).max()), 1e-6)
+
+    def test_a_scribbled_line_is_refused_by_its_share_of_skips(self):
+        """SHARE: line b scribbled over (six loops, 12% of its extent across) on the second view. Over the middle
+        two fifths 4 of the 23 points that meet it are skipped, 0.174, and the lift is given, with the four named;
+        over the whole line 8 of 24, 0.333, and it is refused. 4 of 23 is also the most skipped in 11340 noisy
+        doubled-back strokes (cut_report h4). SHARE 0.24 is the geometric mean, 1.38 each side: R1 (0.15) refuses
+        the first, R2 (0.4) gives the second. The share says how much of the stroke was left out, not that what
+        was kept is right: the first lift is 0.066 m off, the scribble's own width."""
+        cam, n = self.cams[1], len(self.truth)
+        a, b = self.traced(cam), self.traced(cam, -1)
+
+        def scribbled(start, end):
+            i0, i1 = int(start * (n - 1)), int(end * (n - 1))
+            t = np.linspace(0, 1, i1 - i0 + 1)
+            d = np.gradient(b, axis=0)[i0:i1 + 1]
+            d /= np.linalg.norm(d, axis=1)[:, None]
+            wide = 0.12 * np.ptp(b, axis=0).max()
+            line = b.copy()
+            line[i0:i1 + 1] += np.stack([-d[:, 1], d[:, 0]], 1) * ((2 * np.abs((t * 6) % 1 - 0.5) - 0.5) * wide)[:, None] + d * (np.sin(12 * np.pi * t) * wide)[:, None]
+            return line
+
+        out = core.pair(cam, FRAME, a, scribbled(0.3, 0.7), extend=0.0)
+        self.assertEqual((len(out["skipped"]), len(out["crease"]), out["unmatched"]), (4, 19, 1))
+        with self.assertRaises(core.ReferenceFitError) as caught:
+            core.pair(cam, FRAME, a, scribbled(0.0, 1.0), extend=0.0)
+        self.assertIn("8 of the 24 points", str(caught.exception))
+
+    def test_a_crease_that_stands_still_is_a_half_turn(self):
+        """S1: two crossings that lift to one place are not a straight run. A retraced line a does lift a point
+        twice."""
+        X, Y = np.array([0.4, 0.0, 0.5]), np.array([0.5, 0.2, 0.5])
+        self.assertEqual(core._bend(X, X, Y), math.pi)
+        self.assertEqual(core._bend(X, Y, Y), math.pi)
+        self.assertAlmostEqual(core._bend(X, Y, 2 * Y - X), 0.0, delta=1e-7)
+        self.assertAlmostEqual(core._bend(X, Y, X), math.pi, delta=1e-7)
 
     def test_a_line_that_repeats_an_end_point_is_refused(self):
         """A doubled click at an end of line b leaves that end no direction to run on in: refused by name (it was a

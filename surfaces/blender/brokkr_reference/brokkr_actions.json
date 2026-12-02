@@ -83,7 +83,7 @@
     },
     {
       "name": "brokkr_reference.lift_pair",
-      "doc": "Lift two traced lines that are one crease and its mirror image, on a part symmetric about its frame's x = 0, through a camera into the frame. The result is the crease, the cage column whose level-1 crease is built through it, the counts of ambiguous and unmatched points, and how far the built crease draws from each line (docs/reference.md).",
+      "doc": "Lift two traced lines that are one crease and its mirror image, on a part symmetric about its frame's x = 0, through a camera into the frame. The result is the crease, the cage column whose level-1 crease is built through it, the counts of ambiguous and unmatched points, the points skipped, and how far the built crease draws from each line (docs/reference.md).",
       "changesScene": true,
       "editModeSafe": false,
       "result": "brokkr_mesh_polish_result",
