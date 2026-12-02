@@ -70,7 +70,11 @@ and `worst` (`[name, pixels]`), `left_out` (the leave-one-out rms), `model`, `tr
 object's name or null) and, when a camera was stood, `blender` (what `core.blender` gave it).
 
 Refusals name their cause: fewer than six shared names, a point that is not finite numbers, a name given twice, a
-box of no width or height, a lens outside 4 to 4000 mm.
+box of no width or height, a lens outside 4 to 4000 mm. Marks that cannot decide a camera are refused before any
+solve: fewer than six different world points or six different pixels among the shared names (the message names two
+that share one), pixels all on one line, world points all on one line, and world points all in one plane unless
+`lens` is held and the model is `upright`, `rolled` or `square`. These are exact cases; points nearly in a line or
+a plane are solved, and the band says what they leave open. A report never holds a number that is not finite.
 
 ## How far to trust the lens
 
@@ -85,6 +89,9 @@ and focal length trade against each other (a dolly zoom) and the picture barely 
   from the best in steps of a tenth in log f until one misses or the bound is reached. It is an **equal-error
   band, not a confidence interval**: it says which lenses the marks cannot tell apart, not where the true lens
   lies, and on a probe one such band excluded the true lens. A band that ends at 4000 was stopped by the bound.
+  The walk's step is the band's resolution: each end is the last step that still fitted, so the true end lies up
+  to one step (about 10%) further out, and a band of `[x, x]` means the first step each way already missed, that
+  is, a band narrower than one 10% step each way, not a lens known exactly.
 - There is no prior. Where the data cannot decide, the answer is a wide band rather than a plausible-looking 50 mm.
 - Hold `lens` only when views must agree: two views of one subject solved alone may each sit anywhere in their
   bands, and a fit rendered from elsewhere than the reference view depends on the lens the band does not fix.
