@@ -7,7 +7,7 @@
    "detail": null
   },
   {
-   "name": "describe lists eleven parts, whole, inside a receipt",
+   "name": "describe lists thirteen parts, whole, inside a receipt",
    "ok": true,
    "detail": null
   },
@@ -118,6 +118,46 @@
   },
   {
    "name": "place_part actuator: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part ram_barrel: sharp_edge is true on exactly core's sharp edges (0)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part ram_barrel: core's faces, a valid mesh, core's flat faces, at the origin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part ram_barrel: a Bevel of the part's width, 2 segments, angle 30, that evaluates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part ram_barrel: kit, part and every resolved param stored on the object, sockets reported in the part frame",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part ram_rod: sharp_edge is true on exactly core's sharp edges (0)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part ram_rod: core's faces, a valid mesh, core's flat faces, at the origin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part ram_rod: a Bevel of the part's width, 2 segments, angle 30, that evaluates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "place_part ram_rod: kit, part and every resolved param stored on the object, sockets reported in the part frame",
    "ok": true,
    "detail": null
   },
@@ -242,7 +282,7 @@
    "detail": null
   },
   {
-   "name": "eleven parts are eleven mesh objects",
+   "name": "thirteen parts are thirteen mesh objects",
    "ok": true,
    "detail": null
   },
@@ -452,7 +492,7 @@
    "detail": null
   },
   {
-   "name": "exportGltf of all eleven parts succeeds",
+   "name": "exportGltf of all thirteen parts succeeds",
    "ok": true,
    "detail": null
   }
@@ -475,6 +515,9 @@
   "brokkr_kitbash.roll",
   "brokkr_kitbash.aim",
   "brokkr_kitbash.reach",
+  "brokkr_kitbash.joint",
+  "brokkr_kitbash.slide",
+  "brokkr_kitbash.joints",
   "brokkr_kitbash.close",
   "brokkr_kitbash.boolean",
   "brokkr_kitbash.cut",
@@ -613,6 +656,28 @@
     "rod_end_back",
     "port_cap",
     "port_rod"
+   ]
+  },
+  "ram_barrel": {
+   "faces": 180,
+   "shells": 12,
+   "bevel": 0.0024,
+   "sockets": [
+    "base",
+    "base_back",
+    "bore",
+    "port_cap",
+    "port_rod"
+   ]
+  },
+  "ram_rod": {
+   "faces": 58,
+   "shells": 3,
+   "bevel": 0.0024,
+   "sockets": [
+    "piston",
+    "rod_end",
+    "rod_end_back"
    ]
   },
   "pipe_fitting": {

@@ -230,6 +230,251 @@
    "name": "refused, scene unchanged: an axis that is not one of the six, by the action table",
    "ok": true,
    "detail": null
+  },
+  {
+   "name": "joint, slide and joints load as host actions after reach",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a rod attaches in its barrel's bore: a prismatic connection at slide 0 with no joint record, and no record key written",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "joint states a slide's limits, mechanism and compliance, and moves nothing",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a key left out keeps what is stated and null clears it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "slide 0.12 moves the rod along the bore's z where it hangs: its parent, sockets, roll and record as they were, the slide stated and seated",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "slide 0.3 moves the rod along the bore's z where it hangs: its parent, sockets, roll and record as they were, the slide stated and seated",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "slide 0 moves the rod along the bore's z where it hangs: its parent, sockets, roll and record as they were, the slide stated and seated",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "slide 0.12 moves the rod along the bore's z where it hangs: its parent, sockets, roll and record as they were, the slide stated and seated",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a roll on a prismatic connection is a build angle: it turns the rod in the bore and the slide stays",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params of the barrel moves its bore and reseats the rod at its slide",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a slide past the joint's limits, naming value and limits",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a slide under them",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a slide of a pin, naming its type",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a slide of a rigid connection, naming its type",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a joint record on a rigid connection, naming its type",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: limits that exclude the slide the joint has",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: prismatic limits past 10 m",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: limits cleared under a compliance",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a compliance out of range",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a compliance on a pin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: revolute limits spanning over a turn",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a revolute limit past 360",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a record that is not the shape",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a record with a key it does not have",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a mechanism that is no label",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a record that is not JSON",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a joint record on a part nobody attached",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: limits that exclude the roll the joint has",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "joint states a pin's limits about the roll it has",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a roll with no turn of itself inside the limits, naming value and limits",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a roll a turn away from the limits is written as its representative inside them: -170 as 190",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "aim solving -170 inside limits 150..210 writes 190",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "aim at where roll 100 points, outside the limits, takes the end that points nearer (150): no roll inside the limits passes it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "aim at where roll -110 points, outside the limits, takes the end that points nearer (210): no roll inside the limits passes it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "aim at where roll 127 points, outside the limits, takes the end that points nearer (150): no roll inside the limits passes it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "reach inside limits that hold only the farther of its two rolls takes that one",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: reach with neither roll inside the limits, naming both and the limits",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a slide written by hand outside the limits reads within false and does not hold",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: and a roll of it is refused by the limits",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "put back, it holds",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "joints reports the tree under the tank: schema, the root's frame, a row per DOF connection depth first with children by name, parents first, rigid ones counted",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a joint's parent is the nearest DOF connection above it, not the object it hangs from: the toe's is the hinge, through the rigid foot; the rod's is the barrel",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "each row names its part, its parent socket and its kind",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "axis and origin are the parent socket's z and origin in the root's frame, read from the scene",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "value is the roll or slide now, limits are as stated, and min and max are the limits less the value: the travel either way",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "under another root the rows are in its frame and begin below it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: joints of a mesh that is not a kit part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "detach leaves none of the eight connection keys",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and attached again it states no record",
+   "ok": true,
+   "detail": null
   }
  ],
  "hostErrors": [],
@@ -238,11 +483,173 @@
   "aimed short": 0.0,
   "edge reached": 2.6e-08,
   "edge typed past": 3.2e-07,
+  "joint frame": 4e-07,
+  "limit roll": 2e-05,
   "reach other root": 74.0,
-  "reached": 2.1e-07,
+  "reached": 2.4e-07,
   "roll": 8.4e-06,
   "seated": 1.1e-06,
+  "slid": 1.4e-07,
   "turned": 0.55
+ },
+ "joints": {
+  "schema": "brokkr.joints",
+  "version": 1,
+  "root": "Tank",
+  "frame": "the root object's: Blender axes (+Z up), metres",
+  "rigid": 2,
+  "joints": [
+   {
+    "id": "Strut",
+    "parent": null,
+    "part": "strut",
+    "socket": "Mount:pivot",
+    "kind": "revolute",
+    "axis": [
+     -0.0,
+     1.0,
+     0.0
+    ],
+    "origin": [
+     0.436,
+     0.0,
+     0.85368
+    ],
+    "value": -113.019997,
+    "limits": [
+     -116.02,
+     -40.02
+    ],
+    "min": -3.000003,
+    "max": 72.999997,
+    "mechanism": "knee",
+    "compliance": null
+   },
+   {
+    "id": "Barrel",
+    "parent": "Strut",
+    "part": "ram_barrel",
+    "socket": "Strut:end_b_back",
+    "kind": "revolute",
+    "axis": [
+     -0.0,
+     1.0,
+     0.0
+    ],
+    "origin": [
+     0.154833,
+     0.085,
+     1.515425
+    ],
+    "value": 25.0,
+    "limits": null,
+    "min": null,
+    "max": null,
+    "mechanism": null,
+    "compliance": null
+   },
+   {
+    "id": "Rod",
+    "parent": "Barrel",
+    "part": "ram_rod",
+    "socket": "Barrel:bore",
+    "kind": "prismatic",
+    "axis": [
+     0.034551,
+     -0.0,
+     0.999403
+    ],
+    "origin": [
+     0.157321,
+     0.124,
+     1.587382
+    ],
+    "value": 0.12,
+    "limits": [
+     0.0,
+     0.3
+    ],
+    "min": -0.12,
+    "max": 0.18,
+    "mechanism": "shock",
+    "compliance": {
+     "damping_ratio": 0.7,
+     "hertz": 4.0
+    }
+   },
+   {
+    "id": "Hinge",
+    "parent": "Strut",
+    "part": "bracket",
+    "socket": "Strut:end_a_back",
+    "kind": "revolute",
+    "axis": [
+     -0.0,
+     1.0,
+     0.0
+    ],
+    "origin": [
+     0.436,
+     0.085,
+     0.85368
+    ],
+    "value": -15.0,
+    "limits": [
+     -90.0,
+     20.0
+    ],
+    "min": -75.0,
+    "max": 35.0,
+    "mechanism": "ankle",
+    "compliance": null
+   },
+   {
+    "id": "Toe",
+    "parent": "Hinge",
+    "part": "strut",
+    "socket": "Foot:pivot",
+    "kind": "revolute",
+    "axis": [
+     0.787796,
+     0.0,
+     0.615936
+    ],
+    "origin": [
+     0.559187,
+     0.085,
+     0.696121
+    ],
+    "value": 40.0,
+    "limits": null,
+    "min": null,
+    "max": null,
+    "mechanism": null,
+    "compliance": null
+   },
+   {
+    "id": "Ram",
+    "parent": "Strut",
+    "part": "actuator",
+    "socket": "Strut:end_b",
+    "kind": "revolute",
+    "axis": [
+     0.0,
+     -1.0,
+     -0.0
+    ],
+    "origin": [
+     0.154833,
+     -0.0,
+     1.515425
+    ],
+    "value": -36.0,
+    "limits": null,
+    "min": null,
+    "max": null,
+    "mechanism": null,
+    "compliance": null
+   }
+  ]
  },
  "ok": true
 }

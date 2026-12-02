@@ -7,6 +7,16 @@
    "detail": null
   },
   {
+   "name": "refused, scene unchanged: hose-range-from-pin: a pin with no limits, naming the action that states them",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the knee takes its limits",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "hose-behind-armour: three hoses route from the thigh's ram to the shin's, round the plate and through the pin point",
    "ok": true,
    "detail": null
@@ -327,12 +337,27 @@
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: the current roll outside the range",
+   "name": "limits that exclude the roll the knee stands at are the joint action's to refuse",
    "ok": true,
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: a range over a full turn",
+   "name": "and limits over a full turn",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: the current roll outside limits written by hand",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a joint that states a range of its own",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: hose-range-from-pin: a hose across a slide",
    "ok": true,
    "detail": null
   },

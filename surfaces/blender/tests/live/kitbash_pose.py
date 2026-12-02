@@ -85,8 +85,13 @@ NEARER = 0.0
 # refusal's range overshoots by at most 3.2e-07 here and is taken; PAST is refused. The two sit sqrt(10) either side.
 EDGE, PAST = 1e-5, 3.2e-5
 # The largest difference between a joints row's axis or origin and the parent socket's z or origin read from the scene
-# in the root's frame. Set below.
-JOINT_FRAME = 1.0
+# in the root's frame. Shipped worst 4.9e-07 (rows carry 6 decimals); least claimed mutant 3.1 (J11, the rows in the
+# world's frame); separation 6.3e6.
+JOINT_FRAME = 1.2e-3
+# The joint-record readings below use the bounds above: "slid", metres between the rod's piston and the point its slide
+# states along the bore's z, against SEATED (shipped 1.4e-07; least claimed mutant J1, the slide applied after FLIP, reads 0.6);
+# "limit roll", degrees between a roll solved inside limits and the one expected, against ROLL (shipped
+# 2e-05; its mutants J2, J3 and J4 die in test_kitbash's JointRecordTests, where their readings are).
 
 
 def check(name, ok, detail=None):
