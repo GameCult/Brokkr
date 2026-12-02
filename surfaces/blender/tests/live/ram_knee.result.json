@@ -17,6 +17,11 @@
    "detail": null
   },
   {
+   "name": "ray-count: between the jointlib rocker plates, points on the first ray short of an edge or a vertex read outside by the oracle as it is made, inside by one ray",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "the base clevis is seated: its foot runs 0.01 into the thigh's core, through the front plate",
    "ok": true,
    "detail": null
@@ -103,9 +108,11 @@
   "bell crank: least margin of a zoned pair, 251 steps uncapped": 0.000118,
   "bell crank: pairs": 60,
   "bell crank: pairs refused with nothing let": 19,
-  "bell crank: seconds, 49 steps capped": 0.835,
+  "bell crank: seconds, 49 steps capped": 2.12,
   "bell crank: zoned pairs": 20,
   "four bar: barrel inside the shin's clearance": -0.122,
+  "jointlib plates: points one ray signs inside, of 24": 24,
+  "jointlib plates: points the oracle signs inside": 0,
   "moved x: both": -0.0543,
   "moved x: the coupler at x 0.25, inside the horn's 0.23..0.31": -0.02,
   "moved x: the rocker at x 0.25, inside the bracket's 0.13..0.35": -0.0543,
@@ -113,16 +120,18 @@
   "search: candidates": 13824,
   "search: pass the gates before clearance": 78,
   "search: refused on their own parts": 21,
-  "search: seconds": 42.8,
+  "search: seconds": 43.3,
   "search: worlds built": 22,
   "the base clevis's foot inside the thigh": -0.01
  },
  "zones": {
   "barrel[0] | parent.seat": {
    "stated": [
-    "a",
-    0.15645000000000003,
-    0.0
+    [
+     "a",
+     0.15645000000000003,
+     0.0
+    ]
    ],
    "least": [
     "a",
@@ -132,9 +141,11 @@
   },
   "barrel[0] | rocker.pin.d": {
    "stated": [
-    "d",
-    0.11105000000000001,
-    0.0
+    [
+     "d",
+     0.11105000000000001,
+     0.0
+    ]
    ],
    "least": [
     "d",
@@ -144,9 +155,11 @@
   },
   "barrel[0] | rocker.seat": {
    "stated": [
-    "d",
-    0.13505,
-    0.0
+    [
+     "d",
+     0.13505,
+     0.0
+    ]
    ],
    "least": [
     "d",
@@ -156,9 +169,11 @@
   },
   "coupler | child.horn": {
    "stated": [
-    "c",
-    0.11195,
-    0.0
+    [
+     "c",
+     0.11195,
+     0.0
+    ]
    ],
    "least": [
     "c",
@@ -168,9 +183,11 @@
   },
   "coupler | coupler.pin.c": {
    "stated": [
-    "c",
-    0.08795,
-    0.027
+    [
+     "c",
+     0.08795,
+     0.027
+    ]
    ],
    "least": [
     "c",
@@ -180,9 +197,16 @@
   },
   "coupler | coupler.plate": {
    "stated": [
-    "p",
-    0.47832364050530635,
-    0.018500000000000016
+    [
+     "p",
+     0.24152975906703586,
+     0.018500000000000016
+    ],
+    [
+     "c",
+     0.24152975906703586,
+     0.018500000000000016
+    ]
    ],
    "least": [
     "p",
@@ -192,9 +216,11 @@
   },
   "coupler | rocker.pin.p": {
    "stated": [
-    "p",
-    0.08795,
-    0.027
+    [
+     "p",
+     0.08795,
+     0.027
+    ]
    ],
    "least": [
     "p",
@@ -204,9 +230,11 @@
   },
   "coupler | rocker.plate": {
    "stated": [
-    "p",
-    0.2818973893266964,
-    0.0
+    [
+     "p",
+     0.2818973893266964,
+     0.0
+    ]
    ],
    "least": [
     "p",
@@ -216,9 +244,11 @@
   },
   "rocker | coupler.plate": {
    "stated": [
-    "p",
-    0.26840002998268986,
-    0.0
+    [
+     "p",
+     0.26840002998268986,
+     0.0
+    ]
    ],
    "least": [
     "p",
@@ -228,9 +258,11 @@
   },
   "rocker | parent.bracket": {
    "stated": [
-    "rocker",
-    0.11695,
-    0.0
+    [
+     "rocker",
+     0.11695,
+     0.0
+    ]
    ],
    "least": [
     "rocker",
@@ -240,9 +272,11 @@
   },
   "rocker | rocker.pin.R": {
    "stated": [
-    "rocker",
-    0.08995,
-    0.029
+    [
+     "rocker",
+     0.08995,
+     0.029
+    ]
    ],
    "least": [
     "rocker",
@@ -252,9 +286,11 @@
   },
   "rocker | rocker.pin.p": {
    "stated": [
-    "p",
-    0.08795,
-    0.027
+    [
+     "p",
+     0.08795,
+     0.027
+    ]
    ],
    "least": [
     "p",
@@ -264,9 +300,16 @@
   },
   "rocker | rocker.plate": {
    "stated": [
-    "rocker",
-    0.43014219644091495,
-    0.018500000000000016
+    [
+     "rocker",
+     0.2172005150345214,
+     0.018500000000000016
+    ],
+    [
+     "p",
+     0.2172005150345214,
+     0.018500000000000016
+    ]
    ],
    "least": [
     "rocker",
@@ -276,9 +319,11 @@
   },
   "rocker arm | parent.bracket": {
    "stated": [
-    "rocker",
-    0.11695,
-    0.0
+    [
+     "rocker",
+     0.11695,
+     0.0
+    ]
    ],
    "least": [
     "rocker",
@@ -288,9 +333,11 @@
   },
   "rocker arm | rocker.pin.R": {
    "stated": [
-    "rocker",
-    0.08995,
-    0.029
+    [
+     "rocker",
+     0.08995,
+     0.029
+    ]
    ],
    "least": [
     "rocker",
@@ -300,9 +347,11 @@
   },
   "rocker arm | rocker.pin.d": {
    "stated": [
-    "d",
-    0.08795,
-    0.027
+    [
+     "d",
+     0.08795,
+     0.027
+    ]
    ],
    "least": [
     "d",
@@ -312,9 +361,16 @@
   },
   "rocker arm | rocker.plate": {
    "stated": [
-    "rocker",
-    0.24240000000000003,
-    0.018500000000000016
+    [
+     "rocker",
+     0.12240000000000001,
+     0.018500000000000016
+    ],
+    [
+     "d",
+     0.12240000000000001,
+     0.018500000000000016
+    ]
    ],
    "least": [
     "rocker",
@@ -324,9 +380,11 @@
   },
   "rod[0] | rocker.pin.d": {
    "stated": [
-    "d",
-    0.07955,
-    0.027
+    [
+     "d",
+     0.07955,
+     0.027
+    ]
    ],
    "least": [
     "d",
@@ -336,9 +394,11 @@
   },
   "rod[0] | rocker.seat": {
    "stated": [
-    "d",
-    0.10355,
-    0.0
+    [
+     "d",
+     0.10355,
+     0.0
+    ]
    ],
    "least": [
     "d",
@@ -436,9 +496,9 @@
   }
  },
  "renders": [
-  "F:/aeth-wt/fable-ramcore/scratch/h3/out/live3.r3_0.png",
-  "F:/aeth-wt/fable-ramcore/scratch/h3/out/live3.r3_62p5.png",
-  "F:/aeth-wt/fable-ramcore/scratch/h3/out/live3.r3_125.png"
+  "F:/aeth-wt/fable-ramcore/scratch/h4/out/live_h4.r3_0.png",
+  "F:/aeth-wt/fable-ramcore/scratch/h4/out/live_h4.r3_62p5.png",
+  "F:/aeth-wt/fable-ramcore/scratch/h4/out/live_h4.r3_125.png"
  ],
  "ok": true
 }
