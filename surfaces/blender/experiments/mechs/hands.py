@@ -39,7 +39,7 @@ def hand(rig, curl, fingers=4, phalanges=3, length=0.5, width=0.1, palm=(0.46, 0
     lens = [length * f for f in ((0.44, 0.33, 0.23) if phalanges == 3 else (0.56, 0.44))]
     for i in range(fingers):
         x = -pw / 2 + pitch * (i + 0.5)
-        fan = spread * (i - (fingers - 1) / 2)
+        fan = -spread * (i - (fingers - 1) / 2)
         parent, z, w = hand_, z0, min(width, pitch - finger_gap)
         base = rig.link(f"f{i}fan", hand_, (x, 0, z), Y, fan)      # the finger's fixed fan: built in, not a freedom
         parent = base
@@ -76,29 +76,29 @@ def _curl(angle):
     return max(0.0, min(1.0, angle / 100.0))
 
 
-@mech("hands", "r3_hand", 0.0, 100.0, rom=(28, 8), concept=(48.0, 120.0, 4.0), spacing=1.1, sheet="R-3")
-def utility_hand(rig, angle, length=0.5, width=0.1):
+@mech("hands", "r3_hand", 0.0, 100.0, rom=(28, 8), concept=(48.0, 108.0, 4.0), spacing=1.1, sheet="R-3")
+def utility_hand(rig, angle, length=0.62, width=0.1):
     """R-3, LEFT MANIPULATOR (utility hand): four three-pin fingers and a thumb under a boxy cuff, a plate on the
     back of every phalanx, rubber pads on the tips."""
     hand(rig, _curl(angle), 4, 3, length, width)
 
 
-@mech("hands", "seraph_fist", 0.0, 100.0, rom=(28, 8), concept=(55.0, 160.0, 6.0), spacing=1.5, sheet="SERAPH")
-def fist(rig, angle, length=0.42, width=0.15):
+@mech("hands", "seraph_fist", 0.0, 100.0, rom=(28, 8), concept=(55.0, 116.0, 6.0), spacing=1.5, sheet="SERAPH")
+def fist(rig, angle, length=0.56, width=0.15):
     """SERAPH, the hands of the rear view: a fist. Four thick two-pin fingers and a short thumb, a deep plate
     standing over the knuckles, the palm as wide as the forearm's cuff."""
-    hand(rig, _curl(angle), 4, 2, length, width, palm=(0.66, 0.22, 0.4), thumb=0.3, cuff=(0.62, 0.52, 0.34), plate="khaki", knuckle_guard=0.07,
+    hand(rig, _curl(angle), 4, 2, length, width, palm=(0.62, 0.22, 0.32), thumb=0.34, cuff=(0.62, 0.52, 0.34), plate="khaki", knuckle_guard=0.07,
          bend=(88.0, 95.0), spread=2.0, taper=0.9)
 
 
-@mech("hands", "kestrel_hand", 0.0, 100.0, rom=(28, 8), concept=(22.0, 24.0, 4.0), spacing=1.2, sheet="KESTREL")
+@mech("hands", "kestrel_hand", 0.0, 100.0, rom=(28, 8), concept=(22.0, 150.0, 4.0), spacing=1.2, sheet="KESTREL")
 def manipulator(rig, angle, length=0.72, width=0.075):
     """KESTREL, MANIPULATOR: a long, narrow hand; four slim three-pin fingers fanned a little apart, bare
     machinery with plates only on the palm's back and the first phalanges."""
     hand(rig, _curl(angle), 4, 3, length, width, palm=(0.4, 0.1, 0.34), thumb=0.34, cuff=(0.34, 0.3, 0.3), spread=7.0, bend=(60.0, 80.0, 60.0), taper=0.8)
 
 
-@mech("hands", "mcr3_hand", 0.0, 100.0, rom=(28, 8), concept=(70.0, 150.0, 6.0), spacing=1.3, sheet="MCR-3")
+@mech("hands", "mcr3_hand", 0.0, 100.0, rom=(28, 8), concept=(70.0, 118.0, 6.0), spacing=1.3, sheet="MCR-3")
 def gripper(rig, angle, length=0.5, width=0.14):
     """MCR-3, LEFT ARM (laser emitter / manipulator): a three-fingered gripper under the emitter's box, thick
     three-pin fingers that close into a hook, and a thumb opposite."""

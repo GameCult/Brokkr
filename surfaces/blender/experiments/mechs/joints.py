@@ -401,7 +401,7 @@ def knee_rams_trunnion(rig, angle, twin=0.64, bore=0.05, tail=0.34, r=0.2):
               twin=twin, tail=tail, toward_a=Y, reach_a=0.3)
 
 
-@mech("twin and single rams in recesses", "breaker_shoulder", -30.0, 35.0, rom=(90, 4), concept=(8.0, 40.0, 8.0), spacing=2.6, sheet="BREAKER")
+@mech("twin and single rams in recesses", "breaker_shoulder", -30.0, 35.0, rom=(90, 4), concept=(8.0, 128.0, 8.0), spacing=2.6, sheet="BREAKER")
 def shoulder_ram(rig, angle, bore=0.06, r=0.22, block=(0.9, 1.1, 0.75)):
     """BREAKER, the shoulder block of the hero view. The concept hides this joint's drive under the block; this
     is the class that had no seats in earlier rounds, so the seat is made here: one ram hangs inside a recess
@@ -409,7 +409,7 @@ def shoulder_ram(rig, angle, bore=0.06, r=0.22, block=(0.9, 1.1, 0.75)):
     block_, arm = rig.root, rig.link("arm", angle=angle)
     w, d, h = block
     block_.box("khaki", (0, -0.05, 0.12 + h / 2), (w, d, h), 0.12)
-    block_.box("khaki", (0, 0.3, 0.9 + 0.12), (w * 0.7, 0.4, 0.08), 0.03, tag="trim")
+    block_.box("khaki", (0, 0.2, 0.12 + h + 0.03), (w * 0.7, 0.5, 0.08), 0.03, tag="trim")
     for s in (-1, 1):
         block_.xplate("gunmetal", [(-0.2, 0.3), (0.2, 0.3), (0.16, -0.05), (0.0, -0.2), (-0.16, -0.05)], s * 0.2, s * 0.29, tag="trim")
         block_.cap("machine", (s * 0.29, 0, 0), 0.16, X * s, bolts=6, tag="trim")
@@ -467,9 +467,6 @@ def lobster_knee(rig, angle, lames=3, r=0.5, step=0.035, width=0.56, disc=0.2):
         lame = rig.link(f"lame{k}", thigh, angle=angle * k / (lames + 1))
         rr = r - step * k
         lame.arc("olive", rr, rr + 0.03, 58, 121, -width / 2 + 0.012 * k, width / 2 - 0.012 * k, 8, taper=0.12)
-        for s in (-1, 1):
-            lame.box("gunmetal", (s * (width / 2 - 0.012 * k - 0.012), rr * 0.5 * math.sin(math.radians(100)), -rr * 0.5 * math.cos(math.radians(100))),
-                     (0.02, rr, 0.05), rot=Matrix.Rotation(math.radians(100 - 90), 4, "X"))
     rig.note(f"{lames} lames, each turning k/{lames + 1} of the knee's angle about the same pin")
 
 
