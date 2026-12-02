@@ -205,24 +205,45 @@ def _left_out(W, P, c0, model, logf, f_fixed, near, turned, pivot):
     return float(np.sqrt(np.mean(np.square(miss))))
 
 
-def _decidable(names, W, P, plane_will_do):
+EXACT = 1e-9  # of the marks' extent: under this a set of marks is exactly degenerate (true lines and planes read 1e-16); marks placed by hand are never within 1e-3
+
+
+def _square_on(Q, P):
+    """How far pixels are from a turned and scaled copy of the points' own plane (Q, their two coordinates in it),
+    mirrored or not, as a share of the pixels' extent: nothing, when the plane is seen square-on."""
+    b = (P - P.mean(0)).T.ravel()
+    miss = []
+    for hand in (1.0, -1.0):
+        x, y = Q[:, 0], hand * Q[:, 1]
+        A = np.r_[np.c_[x, -y], np.c_[y, x]]
+        miss.append(np.linalg.norm(b - A @ np.linalg.lstsq(A, b, rcond=None)[0]))
+    return min(miss) / np.linalg.norm(b)
+
+
+def _decidable(names, W, P, model, lens_held):
     """Refuses marks that cannot decide a camera, by which they are, before anything is solved: the place is solved
     in units of the marks' extent, so marks of no extent have no solve at all (a logarithm of zero, a record of
-    NaN). These are exact degeneracies, to nine digits of the marks' extent; points nearly in a line or a plane are
-    solved, and what they leave undecided is the band's to say."""
+    NaN). These are exact degeneracies, to EXACT of the marks' extent; points nearly in a line or a plane are
+    solved, and what they leave undecided is the band's to say. Returns the unit normal of the plane the world
+    points all lie in, or None."""
     for what, A in (("world point", W), ("pixel", P)):
         first = {}
         twins = [(first[row], k) for k, row in zip(names, map(tuple, A.tolist())) if row in first or first.setdefault(row, k) is None]
         if len(first) < 6:
             raise ReferenceFitError(f"{len(first)} different {what}s are marked; six are needed ({twins[0][0]!r} and {twins[0][1]!r} share one)")
-    flat = lambda A: np.linalg.svd(A - A.mean(0), compute_uv=False)  # noqa: E731  the marks' extents along their own axes, widest first
-    w, p = flat(W), flat(P)
-    if p[1] <= 1e-9 * p[0]:
+    (_, w, axes), p = np.linalg.svd(W - W.mean(0), full_matrices=False), np.linalg.svd(P - P.mean(0), compute_uv=False)  # the marks' extents along their own axes, widest first
+    if p[1] <= EXACT * p[0]:
         raise ReferenceFitError("the pixels lie on one line: marks along a line of the image cannot say how the camera is turned about it")
-    if w[1] <= 1e-9 * w[0]:
+    if w[1] <= EXACT * w[0]:
         raise ReferenceFitError("the world points lie on one line: the camera could stand anywhere round it")
-    if w[2] <= 1e-9 * w[0] and not plane_will_do:
-        raise ReferenceFitError("the world points lie in one plane, which does not decide the lens or the centre: mark a point off the plane, or hold `lens` and name a model other than free")
+    if w[2] > EXACT * w[0]:
+        return None
+    if model == "free":
+        raise ReferenceFitError("the world points lie in one plane, which does not decide the centre: mark a point off the plane, or name a model other than free")
+    if not lens_held and _square_on((W - W.mean(0)) @ axes[:2].T, P) <= EXACT:
+        raise ReferenceFitError("the world points lie in one plane seen square-on, which may not decide the lens: every lens draws them so from its own distance. "
+                                "Mark a point off the plane, or hold `lens`")
+    return axes[2]
 
 
 def solve(world, pixels, box, model="auto", lens=None, turned=(), pivot=(0.0, 0.0)):
@@ -245,11 +266,16 @@ def solve(world, pixels, box, model="auto", lens=None, turned=(), pivot=(0.0, 0.
     "lens_at_bound" (None, or "short" or "long" when the solve stopped at an end of LENS_MM), "rms", "median"
     (pixels), "worst" [name, pixels], "left_out" (the leave-one-out rms), "model", "tried" {model: rms, left_out,
     lens}, "azimuth", "elevation" (degrees: where the camera stands round the points' middle), "distance", "roll",
-    "twist" (degrees), "residuals" {name: [du, dv]}}. Every number in it is finite.
+    "twist" (degrees), "plane" (None, or when the world points all lie in one plane the degrees between the line
+    of sight and square-on to it), "residuals" {name: [du, dv]}}. Every number in it is finite.
+
+    World points in one plane may not decide the lens: seen obliquely they do, by the plane's foreshortening; the
+    nearer square-on, the less, and the band says how little (a headline lens then sits anywhere in it, often at
+    an end of LENS_MM). The centre they never decide, so "auto" leaves "free" untried.
 
     Refuses with ReferenceFitError, before solving, what cannot decide a camera: fewer than six shared names, or
     fewer than six different world points or different pixels among them; pixels on one line; world points on one
-    line; world points in one plane, unless `lens` is held and the model is upright, rolled or square."""
+    line; world points in one plane with the model "free", or seen exactly square-on with no `lens` held."""
     if model != "auto" and model not in MODELS:
         raise ReferenceFitError(f"unknown model {model!r}: one of auto, {', '.join(MODELS)}")
     box = [float(v) for v in box]
@@ -265,13 +291,13 @@ def solve(world, pixels, box, model="auto", lens=None, turned=(), pivot=(0.0, 0.
         if len(world[k]) != 3 or len(pixels[k]) != 2 or not all(math.isfinite(v) for v in (*world[k], *pixels[k])):
             raise ReferenceFitError(f"point {k!r} is not three finite world numbers and two finite pixel numbers: {list(world[k])}, {list(pixels[k])}")
     W, P = np.array([world[k] for k in names], float), np.array([pixels[k] for k in names], float)
-    _decidable(names, W, P, lens is not None and model not in ("auto", "free"))
+    normal = _decidable(names, W, P, model, lens is not None)
     T = np.array([k in turned for k in names])
     c0 = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
     logf = (math.log(LENS_MM[0] * width / SENSOR), math.log(LENS_MM[1] * width / SENSOR))
     fixed = None if lens is None else lens * width / SENSOR
     tried = {}
-    for m in (("upright", "rolled", "free") if model == "auto" else (model,)):
+    for m in ((("upright", "rolled", "free") if normal is None else ("upright", "rolled")) if model == "auto" else (model,)):
         rms, p, cam, X, angle = _fit(W, P, c0, m, logf, f_fixed=fixed, turned=T, pivot=pivot)
         tried[m] = (rms, p, cam, X, angle, _left_out(W, P, c0, m, logf, fixed, p, T, pivot))
     kind = min(tried, key=lambda k: tried[k][5])
@@ -302,6 +328,7 @@ def solve(world, pixels, box, model="auto", lens=None, turned=(), pivot=(0.0, 0.
             "left_out": left, "model": kind, "tried": {k: {"rms": float(v[0]), "left_out": v[5], "lens": float(mm(v[2]["f"]))} for k, v in tried.items()},
             "azimuth": float(math.degrees(math.atan2(-off[0], off[1]))), "elevation": float(math.degrees(math.atan2(off[2], math.hypot(off[0], off[1])))),
             "distance": float(np.linalg.norm(off)), "roll": float(math.degrees(p[5])) if "roll" in MODELS[kind] else 0.0, "twist": float(math.degrees(angle)),
+            "plane": None if normal is None else float(math.degrees(math.acos(min(1.0, abs(float(cam["R"][2] @ normal)))))),
             "residuals": {k: [float(v) for v in r] for k, r in zip(names, res)}}
 
 

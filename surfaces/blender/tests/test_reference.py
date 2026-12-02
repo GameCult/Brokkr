@@ -15,6 +15,7 @@ tolerances round a known truth that no mutant claims. The mutants, each run once
   M6 the turned group is not turned                     test_a_turned_torso_is_recovered_as_twist
   M7 square holds the yaw along y only                  test_square_solves_elevations_along_both_axes
   M13 the walk stops after 20 steps each way            test_a_wide_band_is_walked_to_its_end
+  G10, G01 core.EXACT ten times looser, ten tighter     test_the_exact_gates_sit_at_a_billionth_of_the_marks_extent
 """
 from __future__ import annotations
 
@@ -211,30 +212,84 @@ class SolveTests(unittest.TestCase):
         self.assertTrue(issubclass(core.ReferenceFitError, ValueError))
 
     def test_marks_that_decide_no_camera_are_refused(self):
-        """refusals: marks with no extent, in a line or in a plane are refused by which they are before any solve
-        (one pixel for every name was a bare ValueError, one world point a record of NaN). A plane is enough once
-        the lens is held and the centre is not solved."""
+        """refusals: marks with no extent or in a line, a plane asked for its centre and a plane seen square-on
+        with no lens held are refused by which they are before any solve (one pixel for every name was a bare
+        ValueError, one world point a record of NaN)."""
         solved, lm = [], core.lm
         core.lm = lambda *args, **kwargs: solved.append(1) or lm(*args, **kwargs)
         self.addCleanup(setattr, core, "lm", lm)
         plane = np.c_[self.points[:, :2], np.zeros(13)]
         on_plane = dict(zip(NAMES, plane.tolist())), dict(zip(NAMES, core.project(self.oblique, plane).tolist()))
+        square_on = on_plane[0], dict(zip(NAMES, core.project(camera(plane, 35, 90, 50), plane).tolist()))
         line = dict(zip(NAMES, np.outer(np.arange(13.0), [1.0, 2.0, 0.5]).tolist()))
         cases = (((self.world, {k: [500.0, 400.0] for k in NAMES}), {}, "1 different pixels"),
                  (({k: [1.0, 2.0, 3.0] for k in NAMES}, self.pixels), {}, "1 different world points"),
                  ((self.world, {**self.pixels, **{k: self.pixels["p0"] for k in NAMES[:9]}}), {}, "5 different pixels are marked; six are needed ('p0' and 'p1'"),
                  ((self.world, {k: [100.0 + 10 * i, 200.0 + 5 * i] for i, k in enumerate(NAMES)}), {}, "pixels lie on one line"),
                  ((line, self.pixels), {}, "world points lie on one line"),
-                 (on_plane, {}, "one plane"), (on_plane, {"model": "upright"}, "one plane"), (on_plane, {"model": "free", "lens": 50.0}, "one plane"))
+                 (on_plane, {"model": "free"}, "one plane, which does not decide the centre"), (on_plane, {"model": "free", "lens": 50.0}, "does not decide the centre"),
+                 (square_on, {}, "seen square-on, which may not decide the lens"), (square_on, {"model": "upright"}, "may not decide the lens"),
+                 (square_on, {"model": "square"}, "may not decide the lens"))
         for args, kwargs, said in cases:
             with self.assertRaises(core.ReferenceFitError) as caught:
                 core.solve(*args, BOX, **kwargs)
             self.assertIn(said, str(caught.exception))
         self.assertEqual(solved, [])
-        held = core.solve(*on_plane, BOX, model="upright", lens=50.0)
+        held = core.solve(*square_on, BOX, model="upright", lens=50.0)  # with the lens held a plane decides the rest, square-on too
         self.assertLess(held["rms"], 1e-3)
-        self.assertAlmostEqual(held["azimuth"], 35.0, delta=0.01)
+        self.assertAlmostEqual(held["elevation"], 90.0, delta=0.01)
+        self.assertAlmostEqual(held["plane"], 0.0, delta=0.01)
         self.assertNotIn("NaN", json.dumps(held))
+
+    def test_a_plane_seen_obliquely_decides_the_lens_and_says_it_is_a_plane(self):
+        """plane-honest: world points in one plane are solved, not refused: the plane's foreshortening decides the
+        lens (Zhang's calibration from a plane), "plane" says how far from square-on the view is, and auto leaves
+        the free model untried, since a plane never decides the centre. Seen within a pixel's noise of square-on
+        the marks decide no lens, and the record says so by its band rather than by a refusal: the headline lens
+        sits at an end of the range."""
+        plane = np.c_[self.points[:, :2], np.zeros(13)]
+        world = dict(zip(NAMES, plane.tolist()))
+        solved = core.solve(world, dict(zip(NAMES, core.project(self.oblique, plane).tolist())), BOX)
+        self.assertAlmostEqual(solved["lens"], 50.0, delta=0.01)
+        self.assertAlmostEqual(solved["plane"], 70.0, delta=0.01)
+        self.assertEqual(sorted(solved["tried"]), ["rolled", "upright"])
+        self.assertLess(place_error(solved, self.oblique), 1e-3)
+        self.assertIsNone(self.auto["plane"])
+        noisy = core.project(camera(plane, 35, 90, 50), plane) + np.random.default_rng(5).normal(0, 1.0, (13, 2))
+        open_ = core.solve(world, dict(zip(NAMES, noisy.tolist())), BOX, model="upright")
+        self.assertEqual((open_["lens_band"], open_["lens_at_bound"]), ([4.0, 4000.0], "short"))
+        self.assertLess(open_["plane"], 0.1)
+        self.assertNotIn("NaN", json.dumps(open_))
+
+    def test_the_exact_gates_sit_at_a_billionth_of_the_marks_extent(self):
+        """exact-gate: each of _decidable's four tests reads a ratio (the marks' thinnest extent over their widest,
+        or their misfit to a square-on copy of their plane) against core.EXACT, 1e-9. Marks at 3.16e-10 are refused
+        and marks at 3.16e-9 pass: the geometric means of the shipped gate with a gate ten times tighter and ten
+        times looser, the least mutants claimed (separation 3.16 each side)."""
+        r = np.random.default_rng(7)
+        bump = r.normal(0, 1, 13)
+        plane = np.c_[self.points[:, :2], np.zeros(13)]
+        line = np.outer(np.linspace(-2, 2, 13), [1.0, 2.0, 0.5])
+        across = np.cross([1.0, 2.0, 0.5], [0.0, 0.0, 1.0])
+        flat_px, slope = np.c_[np.linspace(200, 900, 13), np.linspace(300, 500, 13)], np.array([-200.0, 700.0])
+        turned = self.points[:, :2] @ np.array([[120.0, -90.0], [-90.0, -120.0]]) + [600.0, 400.0]  # the plane's own picture, turned, scaled and v down
+        thin = lambda A: (lambda s: s[-1] / s[0])(np.linalg.svd(A - A.mean(0), compute_uv=False))  # noqa: E731
+        misfit = lambda P: core._square_on(plane[:, :2] - plane[:, :2].mean(0), P)  # noqa: E731
+        sites = (("pixels lie on one line", lambda t: (self.points, flat_px + t * np.outer(bump, slope)), lambda W, P: thin(P), {}),
+                 ("world points lie on one line", lambda t: (line + t * np.outer(bump, across), np.array(list(self.pixels.values()))), lambda W, P: (lambda s: s[1] / s[0])(np.linalg.svd(W - W.mean(0), compute_uv=False)), {}),
+                 ("does not decide the centre", lambda t: (plane + t * np.outer(bump, [0.0, 0.0, 1.0]), np.array(list(self.pixels.values()))), lambda W, P: thin(W), {"model": "free"}),
+                 ("seen square-on", lambda t: (plane, turned + t * np.c_[bump, bump[::-1]]), lambda W, P: misfit(P), {"model": "upright"}))
+        for said, make, reading, how in sites:
+            unit = reading(*make(1e-6)) / 1e-6  # the reading is the offset's size times this, the offset being small
+            for at, refused in ((3.16e-10, True), (3.16e-9, False)):
+                W, P = make(at / unit)
+                self.assertAlmostEqual(reading(W, P) / at, 1.0, delta=0.01, msg=said)
+                try:
+                    core._decidable(NAMES, W, P, how.get("model", "auto"), False)
+                    self.assertFalse(refused, f"{said}: marks at {at:g} passed")
+                except core.ReferenceFitError as refusal:
+                    self.assertTrue(refused, f"{said}: marks at {at:g} were refused: {refusal}")
+                    self.assertIn(said, str(refusal))
 
 
 def crease(n=2000):
