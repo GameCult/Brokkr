@@ -1439,6 +1439,126 @@ class StructureTests(unittest.TestCase):
         self.assertEqual((len(core.joined([]).V), len(core.joined([]).counts)), (0, 0))
 
 
+class SheetTests(unittest.TestCase):
+    """core.sheet: the cage and creases of a shell description. Exact arithmetic: each assertion is the built value
+    and names the mutant it kills."""
+
+    @staticmethod
+    def rings(count=3, points=4, x0=0.0):
+        """Rings upward in z, points toward +x, bowed toward -y: by the winding rule their outside is -y."""
+        return [[[x0 + 0.2 * j, -0.3 + 0.05 * j * j, 0.25 * i] for j in range(points)] for i in range(count)]
+
+    @staticmethod
+    def normals(built):
+        V = built.V[built.faces.reshape(-1, 4)]
+        return np.cross(V[:, 1] - V[:, 0], V[:, 3] - V[:, 0])
+
+    @staticmethod
+    def weights(built) -> dict:
+        return {tuple(pair): weight for pair, weight in zip(built.creases.tolist(), built.weights.tolist())}
+
+    def test_a_grid_of_quads_wound_by_the_rule(self):
+        """sheet-grid. S2 (winding reversed): every quad's normal faces the known outside, -y; flip turns all."""
+        built = core.sheet({"rings": self.rings(3, 4)})
+        self.assertEqual((built.rings, built.points, len(built.V), len(built.counts), set(built.counts.tolist())), (3, 4, 12, 6, {4}))
+        self.assertEqual(built.faces[:4].tolist(), [0, 1, 5, 4])  # P[0][0], P[0][1], P[1][1], P[1][0]
+        self.assertTrue((self.normals(built)[:, 1] < 0).all())
+        self.assertTrue(built.smooth.all() and len(built.sharp) == 0)
+        flipped = core.sheet({"rings": self.rings(3, 4), "flip": True})
+        self.assertTrue((self.normals(flipped)[:, 1] > 0).all())
+        self.assertEqual(flipped.faces[:4].tolist(), [4, 5, 1, 0])
+        ring = [[math.cos(a), math.sin(a)] for a in (0.0, 2.0, 4.0)]  # counter-clockwise from above, rings upward: outward
+        tube = core.sheet({"rings": [[[x, y, z] for x, y in ring] for z in (0.0, 1.0, 2.0)], "closed": True})
+        self.assertEqual((tube.points, len(tube.counts)), (3, 6))
+        centres = tube.V[tube.faces.reshape(-1, 4)].mean(axis=1)
+        self.assertTrue((np.einsum("ij,ij->i", self.normals(tube)[:, :2], centres[:, :2]) > 0).all())
+        self.assertEqual(sorted(self.weights(tube)), [(0, 1), (0, 2), (1, 2), (6, 7), (6, 8), (7, 8)])  # a closed loft's rim: its two end rings
+
+    def test_a_mirrored_sheet_is_symmetric(self):
+        """sheet-mirror. S3 (the mirrored half not reversed): the ring runs from -x to +x through point 0, vertex for
+        vertex the mirror of itself, and every quad faces the same outside. S10 (creases on one half)."""
+        built = core.sheet({"rings": self.rings(3, 3), "mirror": True, "rim": 0.0, "creases": [
+            {"ring": 1, "from": 0, "to": 2, "weight": 0.75}, {"column": 1, "from": 0, "to": 2, "weight": 0.5}, {"point": [2, 2], "weight": 0.25},
+            {"point": [1, 0], "weight": 1.0}]})
+        self.assertEqual((built.rings, built.points, len(built.V)), (3, 5, 15))
+        P = built.V.reshape(3, 5, 3)
+        self.assertEqual(P[:, :, 0].tolist(), [[-0.4, -0.2, 0.0, 0.2, 0.4]] * 3)
+        np.testing.assert_array_equal(P[:, ::-1] * (-1.0, 1.0, 1.0), P)
+        self.assertTrue((self.normals(built)[:, 1] < 0).all())
+        quads = {tuple(q) for q in built.faces.reshape(-1, 4).tolist()}
+        across = lambda v: v // 5 * 5 + 4 - v % 5  # noqa: E731
+        self.assertEqual({tuple(across(v) for v in (q[1], q[0], q[3], q[2])) for q in quads}, quads)  # mirrored and rewound, the same faces
+        self.assertEqual(self.weights(built), {(5, 6): 0.75, (6, 7): 0.75, (7, 8): 0.75, (8, 9): 0.75,  # ring 1, joined across point 0
+                                               (1, 6): 0.5, (6, 11): 0.5, (3, 8): 0.5, (8, 13): 0.5})  # column 1, on both halves
+        self.assertEqual((built.corners.tolist(), built.corner_weights.tolist()), ([7, 10, 14], [1.0, 0.25, 0.25]))
+
+    def test_runs_map_to_edges_and_the_rim_takes_the_rest(self):
+        """sheet-creases. S4 (rim ignored): every boundary edge no run names carries rim. S9 (a second run wins)."""
+        built = core.sheet({"rings": self.rings(3, 4), "rim": 0.4, "creases": [
+            {"ring": 1, "from": 1, "to": 3, "weight": 1.0}, {"column": 2, "from": 0, "to": 1, "weight": 0.6}, {"ring": 0, "from": 0, "to": 1, "weight": 0.0},
+            {"ring": 2, "from": 2, "to": 3, "weight": 0.9}, {"point": [0, 3], "weight": 0.7}]})
+        rim = {(1, 2), (2, 3), (8, 9), (9, 10), (0, 4), (4, 8), (3, 7), (7, 11)}  # the boundary less (0, 1), stated 0, and (10, 11), stated 0.9
+        self.assertEqual(self.weights(built), {**{e: 0.4 for e in rim}, (5, 6): 1.0, (6, 7): 1.0, (2, 6): 0.6, (10, 11): 0.9})
+        self.assertEqual((built.corners.tolist(), built.corner_weights.tolist()), ([3], [0.7]))
+        self.assertEqual(len(core.sheet({"rings": self.rings(3, 4), "rim": 0.0}).creases), 0)
+        self.assertEqual(set(core.sheet({"rings": self.rings(3, 4)}).weights.tolist()), {1.0})
+        ring = [[math.cos(a), math.sin(a), 0.0] for a in (0.0, 1.5, 3.0, 4.5)]
+        tube = core.sheet({"rings": [[[x, y, z] for x, y, _ in ring] for z in (0.0, 1.0, 2.0)], "closed": True, "rim": 0.0,
+                           "creases": [{"ring": 1, "from": 2, "to": 4, "weight": 1.0}]})
+        self.assertEqual(self.weights(tube), {(6, 7): 1.0, (4, 7): 1.0})  # points 2-3, and 3 back to 0
+        same = {"rings": self.rings(3, 4), "creases": [{"ring": 1, "from": 0, "to": 2, "weight": 0.5}, {"ring": 1, "from": 1, "to": 3, "weight": 0.5}]}
+        self.assertEqual(self.weights(core.sheet({**same, "rim": 0.0})), {(4, 5): 0.5, (5, 6): 0.5, (6, 7): 0.5})
+        same["creases"][1]["weight"] = 0.6
+        with self.assertRaisesRegex(core.KitError, r"sheet\.creases\[1\] gives an edge weight 0\.6 that sheet\.creases\[0\] gives 0\.5"):
+            core.sheet(same)
+        with self.assertRaisesRegex(core.KitError, r"sheet\.creases\[1\] gives a point weight 1 that sheet\.creases\[0\] gives 0\.5"):
+            core.sheet({"rings": self.rings(), "creases": [{"point": [0, 0], "weight": 0.5}, {"point": [0, 0], "weight": 1.0}]})
+
+    def test_refusals_name_the_field_and_index(self):
+        """sheet-refusals."""
+        good = self.rings(3, 4)
+        bad_ring, short, nan, collapsed = copy.deepcopy(good), copy.deepcopy(good), copy.deepcopy(good), copy.deepcopy(good)
+        bad_ring[2] = bad_ring[2][:3]
+        short[1][2] = [0.0, 1.0]
+        nan[1][2][0] = math.nan
+        collapsed[1][1] = collapsed[1][2] = collapsed[0][1] = list(collapsed[0][2])
+        off, behind = self.rings(3, 3, 0.01), self.rings(3, 3)
+        behind[1][2][0] = -0.2
+        run = lambda **keys: {"rings": good, "creases": [keys]}  # noqa: E731
+        cases = [
+            ([], "sheet must be an object"), ({}, "sheet lacks 'rings'"), ({"rings": good, "ring": 1}, "sheet has no key 'ring'"),
+            ({"rings": good[:1]}, r"sheet\.rings must be 2 to 64 rings, not 1"), ({"rings": [good[0]] * 65}, r"2 to 64 rings, not 65"),
+            ({"rings": [[[0, 0, 0]], [[0, 0, 1]]]}, r"sheet\.rings\[0\] must be 2 to 64 points, not 1"),
+            ({"rings": [[[float(j), 0.0, float(i)] for j in range(65)] for i in range(2)]}, r"sheet\.rings\[0\] must be 2 to 64 points, not 65"),
+            ({"rings": bad_ring}, r"sheet\.rings\[2\] has 3 points and sheet\.rings\[0\] has 4"),
+            ({"rings": short}, r"sheet\.rings\[1\]\[2\] must be three finite numbers"), ({"rings": nan}, r"sheet\.rings\[1\]\[2\] must be three finite"),
+            ({"rings": collapsed}, r"the quad between rings 0 and 1 at point 1 \(as built\) has area 0 m2"),
+            ({"rings": off, "mirror": True}, r"sheet\.rings\[0\]\[0\] has x = 0\.01: a mirrored ring starts on x = 0"),
+            ({"rings": behind, "mirror": True}, r"sheet\.rings\[1\]\[2\] has x = -0\.2: a mirrored ring is authored on the \+x side"),
+            ({"rings": self.rings(3, 3), "mirror": True, "closed": True}, r"sheet\.mirror with sheet\.closed"),
+            ({"rings": good, "closed": 1}, r"sheet\.closed must be true or false"), ({"rings": good, "rim": 1.5}, r"sheet\.rim must be a number from 0 to 1"),
+            ({"rings": good, "rim": math.inf}, r"sheet\.rim must be"), ({"rings": good, "creases": {}}, r"sheet\.creases must be an array"),
+            (run(ring=3, **{"from": 0, "to": 1}, weight=1), r"sheet\.creases\[0\]\.ring must be a whole number from 0 to 2, not 3"),
+            (run(ring=0, **{"from": 0, "to": 4}, weight=1), r"sheet\.creases\[0\]\.to must be a whole number from 0 to 3, not 4"),
+            (run(column=4, **{"from": 0, "to": 1}, weight=1), r"sheet\.creases\[0\]\.column must be a whole number from 0 to 3"),
+            (run(column=0, **{"from": 0, "to": 3}, weight=1), r"sheet\.creases\[0\]\.to must be a whole number from 0 to 2"),
+            (run(ring=0, **{"from": 2, "to": 2}, weight=1), r"sheet\.creases\[0\]: from 2 must be under to 2"),
+            (run(ring=0, **{"from": 0, "to": 1}, weight=1.01), r"sheet\.creases\[0\]\.weight must be a number from 0 to 1"),
+            (run(ring=0, **{"from": 0, "to": 1}), r"sheet\.creases\[0\] lacks 'weight'"),
+            (run(ring=0, **{"from": 0.0, "to": 1}, weight=1), r"sheet\.creases\[0\]\.from must be a whole number"),
+            (run(ring=0, column=0, **{"from": 0, "to": 1}, weight=1), r"sheet\.creases\[0\] must be \{ring, from, to, weight\}"),
+            (run(weight=1), r"sheet\.creases\[0\] must be \{ring"), (run(point=[0, 4], weight=1), r"sheet\.creases\[0\]\.point\[1\] must be a whole number from 0 to 3"),
+            (run(point=[0], weight=1), r"sheet\.creases\[0\]\.point must be \[ring, point\]"), (run(point=[0, 0], weight=1, ring=0), r"sheet\.creases\[0\] has no key 'ring'"),
+        ]
+        for document, message in cases:
+            with self.assertRaisesRegex(core.KitError, message, msg=message):
+                core.sheet(document)
+        closed = {"rings": [[[math.cos(a), math.sin(a), z] for a in (0.0, 2.0, 4.0)] for z in (0.0, 1.0)], "closed": True}
+        core.sheet({**closed, "creases": [{"ring": 0, "from": 0, "to": 3, "weight": 1}]})  # a closed ring's run may end at the count
+        with self.assertRaisesRegex(core.KitError, r"\.to must be a whole number from 0 to 3, not 4"):
+            core.sheet({**closed, "creases": [{"ring": 0, "from": 0, "to": 4, "weight": 1}]})
+
+
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
         "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach", "brokkr_kitbash.close",
         "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.apply", "brokkr_kitbash.ribs"]

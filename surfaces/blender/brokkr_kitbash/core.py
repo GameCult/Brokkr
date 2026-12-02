@@ -25,6 +25,10 @@ finds where a section line meets a half-plane, resample fills a section's points
 says which runs of a section keep their frame where the plate over them is open. brokkr_kitbash.ribs is the bpy
 around them.
 
+An armor shell is a loft, not a kit part: sheet turns a shell description (rings of points, crease runs along ring
+and column edges, a rim weight, a mirror in x) into a quad cage wound by a stated rule and the creases a subdivision
+surface keeps on it. brokkr_kitbash.shell is the bpy around it.
+
 A pin's roll is its one degree of freedom, and it is solved in closed form: roll_terms gives how a point or an axis
 of the child moves along a world direction as the roll turns (a cosine, a sine and a constant), aim_roll the roll
 that points an axis of the child at a direction, reach_roll the roll that brings a point of the child to a plane.
@@ -971,6 +975,163 @@ def spans(flags, lengths, closed: bool, bridge: float, clearance: float) -> list
         if len(keep) >= 2:
             kept.append(np.array([indices[k] for k in keep]))
     return kept
+
+
+# --- shells: a loft of rings and its creases -------------------------------------------------------------------
+
+SHEET_LIMIT = 64  # rings in a sheet, and authored points in a ring
+SHEET_AREA = 1e-8  # square metres: a cage quad under this is a collapsed corner
+MIRROR_EPS = 1e-6  # metres a mirrored ring's point 0 may stand off x = 0, and any of its points behind it
+SHEET_KEYS = ("closed", "mirror", "creases", "rim", "flip")
+
+
+class Sheet(NamedTuple):
+    """A shell's cage, in the shell's frame, metres: the five fields a mesh is written from (every face a quad,
+    shaded smooth, no sharp edge) and what a subdivision surface creases. creases is an (E, 2) array of vertex index
+    pairs with weights (E,) in (0, 1]; corners (K,) are vertex indices with corner_weights (K,) in (0, 1]. Vertex
+    i * points + j is ring i's point j, of rings rings of points points (2C - 1 when mirrored)."""
+    V: np.ndarray
+    faces: np.ndarray
+    counts: np.ndarray
+    smooth: np.ndarray
+    sharp: np.ndarray
+    creases: np.ndarray
+    weights: np.ndarray
+    corners: np.ndarray
+    corner_weights: np.ndarray
+    rings: int
+    points: int
+
+
+def _index(value: Any, where: str, least: int, most: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not least <= value <= most:
+        raise KitError(f"{where} must be a whole number from {least} to {most}, not {value!r}")
+    return value
+
+
+def _weight(value: Any, where: str) -> float:
+    if not finite(value) or not 0.0 <= value <= 1.0:
+        raise KitError(f"{where} must be a number from 0 to 1, not {value!r}")
+    return float(value)
+
+
+def sheet(document: Any) -> Sheet:
+    """The cage of a shell description {rings, closed, mirror, creases, rim, flip}.
+
+    rings: 2 to 64 rings of 2 to 64 [x, y, z] points, equal counts. Quad (i, j) is P[i][j], P[i][j+1], P[i+1][j+1],
+    P[i+1][j], so its normal (P[i][j+1] - P[i][j]) x (P[i+1][j] - P[i][j]) faces out: seen from outside, a ring's
+    points run left to right and the rings run upward. flip reverses every face. closed joins each ring's last
+    point to its first. mirror: each ring is authored from its point 0 on x = 0 toward +x and becomes its mirrored
+    points in reverse, then itself (2C - 1 points); a crease names authored indices and lands on both halves.
+
+    creases: {ring, from, to, weight} creases ring's edges from point `from` to point `to` (on a closed ring `to`
+    may be the count: the edge back to point 0); {column, from, to, weight} a column's edges from ring `from` to
+    ring `to`; {point: [ring, point], weight} one vertex. rim is the weight of every boundary edge no run names.
+    An edge has one weight: two runs that give it different ones are refused."""
+    _keys(document, "sheet", ("rings",), SHEET_KEYS)
+    flags = {}
+    for key in ("closed", "mirror", "flip"):
+        flags[key] = document.get(key, False)
+        if not isinstance(flags[key], bool):
+            raise KitError(f"sheet.{key} must be true or false, not {flags[key]!r}")
+    closed, mirror, flip = flags["closed"], flags["mirror"], flags["flip"]
+    if mirror and closed:
+        raise KitError("sheet.mirror with sheet.closed: a mirrored ring runs from -x to +x and has two ends; state one of them")
+    rim = _weight(document.get("rim", 1.0), "sheet.rim")
+    rings = document["rings"]
+    if not isinstance(rings, list) or not 2 <= len(rings) <= SHEET_LIMIT:
+        raise KitError(f"sheet.rings must be 2 to {SHEET_LIMIT} rings, not {len(rings) if isinstance(rings, list) else rings!r}")
+    for i, ring in enumerate(rings):
+        if not isinstance(ring, list) or not 2 <= len(ring) <= SHEET_LIMIT:
+            raise KitError(f"sheet.rings[{i}] must be 2 to {SHEET_LIMIT} points, not {len(ring) if isinstance(ring, list) else ring!r}")
+        if len(ring) != len(rings[0]):
+            raise KitError(f"sheet.rings[{i}] has {len(ring)} points and sheet.rings[0] has {len(rings[0])}: a loft's rings have equal counts")
+        for j, point in enumerate(ring):
+            if not isinstance(point, list) or len(point) != 3 or not all(finite(v) for v in point):
+                raise KitError(f"sheet.rings[{i}][{j}] must be three finite numbers [x, y, z]")
+    P = np.array(rings, dtype=np.float64)
+    R, C = P.shape[:2]
+    if mirror:
+        for i in range(R):
+            if abs(P[i, 0, 0]) > MIRROR_EPS:
+                raise KitError(f"sheet.rings[{i}][0] has x = {P[i, 0, 0]:.6g}: a mirrored ring starts on x = 0")
+            for j in range(C):
+                if P[i, j, 0] < -MIRROR_EPS:
+                    raise KitError(f"sheet.rings[{i}][{j}] has x = {P[i, j, 0]:.6g}: a mirrored ring is authored on the +x side")
+        P[:, 0, 0] = 0.0
+        P = np.concatenate([P[:, :0:-1] * (-1.0, 1.0, 1.0), P], axis=1)
+    N = P.shape[1]  # points in a ring as built
+    wrap = N if closed else N - 1  # quads, and ring edges, around a ring
+    columns = (lambda j: (C - 1 - j, C - 1 + j) if j else (C - 1,)) if mirror else (lambda j: (j,))
+    vertex = lambda i, j: i * N + j % N  # noqa: E731
+    quads = np.array([[vertex(i, j), vertex(i, j + 1), vertex(i + 1, j + 1), vertex(i + 1, j)] for i in range(R - 1) for j in range(wrap)], dtype=np.int32)
+    V = P.reshape(-1, 3)
+    corners = V[quads]
+    areas = 0.5 * (np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 3] - corners[:, 0]), axis=1)
+                   + np.linalg.norm(np.cross(corners[:, 3] - corners[:, 2], corners[:, 1] - corners[:, 2]), axis=1))
+    if areas.min() < SHEET_AREA:
+        worst = int(areas.argmin())
+        raise KitError(f"sheet: the quad between rings {worst // wrap} and {worst // wrap + 1} at point {worst % wrap} (as built) has area {areas[worst]:.3g} m2, "
+                       f"under {SHEET_AREA:g}: a collapsed corner. Move its points apart")
+    if flip:
+        quads = quads[:, ::-1]
+
+    edges, verts = {}, {}  # (low, high) or vertex -> (weight, the run that stated it)
+
+    def state(table, key, weight, where):
+        if key in table and table[key][0] != weight:
+            raise KitError(f"{where} gives an edge weight {weight:g} that {table[key][1]} gives {table[key][0]:g}: an edge has one weight" if table is edges else
+                           f"{where} gives a point weight {weight:g} that {table[key][1]} gives {table[key][0]:g}: a point has one weight")
+        table.setdefault(key, (weight, where))
+
+    def edge(a, b):
+        return (min(a, b), max(a, b))
+
+    creases = document.get("creases", [])
+    if not isinstance(creases, list):
+        raise KitError("sheet.creases must be an array")
+    for k, run in enumerate(creases):
+        where = f"sheet.creases[{k}]"
+        if isinstance(run, dict) and "point" in run:
+            _keys(run, where, ("point", "weight"))
+            at = run["point"]
+            if not isinstance(at, list) or len(at) != 2:
+                raise KitError(f"{where}.point must be [ring, point]")
+            i, j = _index(at[0], f"{where}.point[0]", 0, R - 1), _index(at[1], f"{where}.point[1]", 0, C - 1)
+            weight = _weight(run["weight"], f"{where}.weight")
+            for column in columns(j):
+                state(verts, vertex(i, column), weight, where)
+            continue
+        if not isinstance(run, dict) or ("ring" in run) == ("column" in run):
+            raise KitError(f"{where} must be {{ring, from, to, weight}}, {{column, from, to, weight}} or {{point, weight}}")
+        along_ring = "ring" in run
+        _keys(run, where, ("ring" if along_ring else "column", "from", "to", "weight"))
+        weight = _weight(run["weight"], f"{where}.weight")
+        if along_ring:
+            i = _index(run["ring"], f"{where}.ring", 0, R - 1)
+            first, last = _index(run["from"], f"{where}.from", 0, C - 1), _index(run["to"], f"{where}.to", 0, C if closed else C - 1)
+        else:
+            j = _index(run["column"], f"{where}.column", 0, C - 1)
+            first, last = _index(run["from"], f"{where}.from", 0, R - 1), _index(run["to"], f"{where}.to", 0, R - 1)
+        if first >= last:
+            raise KitError(f"{where}: from {first} must be under to {last}")
+        for step in range(first, last):
+            if along_ring:
+                for a, b in zip(columns(step), columns(step + 1)) if step or not mirror else ((C - 1, C - 2), (C - 1, C)):
+                    state(edges, edge(vertex(i, a), vertex(i, b)), weight, where)
+            else:
+                for column in columns(j):
+                    state(edges, edge(vertex(step, column), vertex(step + 1, column)), weight, where)
+    boundary = [edge(vertex(i, j), vertex(i, j + 1)) for i in (0, R - 1) for j in range(wrap)]
+    if not closed:
+        boundary += [edge(vertex(i, j), vertex(i + 1, j)) for j in (0, N - 1) for i in range(R - 1)]
+    for key in boundary:
+        edges.setdefault(key, (rim, "sheet.rim"))
+    kept = sorted((key, weight) for key, (weight, _) in edges.items() if weight > 0)
+    pinned = sorted((key, weight) for key, (weight, _) in verts.items() if weight > 0)
+    return Sheet(V=V.copy(), faces=quads.ravel().astype(np.int32), counts=np.full(len(quads), 4, dtype=np.int32), smooth=np.ones(len(quads), dtype=bool),
+                 sharp=NO_SHARP, creases=np.array([key for key, _ in kept], dtype=np.int64).reshape(-1, 2), weights=np.array([w for _, w in kept], dtype=np.float64),
+                 corners=np.array([key for key, _ in pinned], dtype=np.int64), corner_weights=np.array([w for _, w in pinned], dtype=np.float64), rings=R, points=N)
 
 
 # --- reports -------------------------------------------------------------------------------------------------
