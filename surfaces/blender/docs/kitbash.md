@@ -139,8 +139,12 @@ matrix_basis = S_parent @ Rz(roll) @ FLIP @ inverse(S_child)        FLIP = half 
 with `S` each socket's frame in its own part at that part's stored params (`core.mate`). `attach`, `set_params`,
 `roll`, `aim` and `reach` write it; nothing else should.
 
-**What may mate** (`core.mate_refusal`): two sockets of one kit and one type whose sizes agree as the type's
-`match` says: `equal` within 1 percent of the larger, `fits` with the child at most the parent. `attach` also
+**What may mate** (`core.mate_refusal`): two sockets of one type whose sizes agree as the type's
+`match` says: `equal` within 1 percent of the larger, `fits` with the child at most the parent. Socket types are a
+vocabulary kits share: parts of two kits mate when both kits declare the socket's type with the same `match`
+(`cutters` declares `mount` as `mechanical` does, so a vent seats on a recess floor), and are refused, naming both
+kits and the type, when one does not declare it or declares it otherwise. KSP's attach nodes and LDraw's snap
+types are connector vocabularies of this kind: global, matched by type and size. `attach` also
 refuses, changing nothing:
 
 - a child that has a parent (`detach` it; `setObjectParent` with an empty parent clears a parent it was not
@@ -218,7 +222,7 @@ A part's report carries `closure`: `null`, or
 `residual` is the larger of the largest difference between the two origins and the largest entry of the sum of
 the two normals; `holds` is true when it is at most 1e-5 and nothing below applies. When it does not hold,
 `reason` says why in a sentence: the other part is gone (`to` is then `null`); the other part cannot be read
-against (not a kit part, of another kit, scaled by hand, or without that socket; `residual` is then `null`);
+against (not a kit part, scaled by hand, or without that socket; `residual` is then `null`);
 another part's closure names the same socket, which a duplicated closing part leaves behind and which makes
 both read not held until one is detached; or the two sockets stand apart. A closure is never seated. `set_params` on either end refuses a change
 after which the two sockets may no longer mate (a pin of another size), naming the closure. A change that only
@@ -243,7 +247,7 @@ child. Reports show it: a part's `connection` is `null`, or
 ```
 
 `residual` is the largest entry of the difference between the socket's world frame and the frame its mate asks
-for; `holds` is true when the parent is a kit part of the same kit, both sockets exist, the roll is a number,
+for; `holds` is true when the parent is a kit part, both sockets exist, the roll is a number,
 the parent inverse is the identity and the residual is at most 1e-5. The next `set_params` on the child or on
 its parent (with any param, even at its current value) seats it again. A child whose parent was cleared or
 replaced by something that is not a kit part reads `holds` false with a `null` residual, and `set_params`
@@ -252,31 +256,100 @@ A `kit_roll` that is not a finite number (only a hand can write one) reads `roll
 `set_params` on the child or its parent refuses it and leaves it as written: `detach` the child and `attach` it
 again. `detach` keeps the part where it stands in the world and leaves the parts attached to it attached.
 
-**`boolean`** adds a Boolean modifier named `Kit Boolean <cutter>` to a kit part, above its `Kit Bevel`, so the
-cut's edges are bevelled with the rest. The modifier's object is the cutter; the name is a label. The solver is
-always Exact with self-intersection on: a kit part is several overlapping closed shells, and without it the
-shells cancel where they overlap (the 1.8 m tank with a box cut through a cradle, the pad, a strap and the
-barrel keeps 0.251 m3 with self-intersection and 0.006 m3 without). The cost grows with the shells that
+**`boolean`** cuts a mesh, a kit part or any other, with another mesh object. A target carries at most one
+Boolean modifier per operation, `Kit Difference`, `Kit Union` and `Kit Intersect`, evaluated in that order above
+its `Kit Bevel` (so the cut's edges are bevelled with the rest), or at the end of the stack of a mesh that has no
+Bevel. Each modifier cuts with a collection, and `boolean` adds the cutter to it: the modifier's collection is the
+one statement of which cutters cut the target; its name (`<target> difference`) is a label, and it is linked to no
+scene, so it does not show in the outliner's scene tree. A cutter is listed once: `boolean` refuses one that
+already cuts the target under any operation. The target must not be scaled.
+
+The solver is always Exact with self-intersection on: a kit part is several overlapping closed shells, and
+without it the shells cancel where they overlap (the 1.8 m tank with a box cut through a cradle, the pad, a strap
+and the barrel keeps 0.251 m3 with self-intersection and 0.006 m3 without). The cost grows with the shells that
 overlap, so each turned body of the kit is one lathe. What carries from machine to machine is the ratio to the
 same part built as a stack of tubes: 0.31 for the tank's turned body (6 shells against 20), 0.33 for the nozzle
 (9 against 24) and 0.81 for a pipe fitting (14 against 19). As absolute times, a box cut from a part at its
 defaults, placed through the add-on with its Bevel below the Boolean, evaluated in 0.50 to 0.55 s for the tank
 (two sessions), 0.49 s for the nozzle and 0.31 s for a pipe fitting on Blender 5.3 on the workstation Starfire
 (medians of four processes of five evaluations). The tank's four lugs, shells 7 to 10, add 1 percent to a cut
-that misses them and 4 percent to one through them. The part pays this each time it is evaluated. Keep live booleans few and
-`apply` them when the shape is settled. `boolean`
-evaluates the part once and reports `evaluated: {faces, volume, nonManifoldEdges}`; `report` never evaluates a
-modifier. The cutter is any other mesh object and is not changed: hide it with `setObjectVisibility`. A cutter
-with no material leaves the part's material slots as they are; a cutter that has materials brings them, after
-the part's own, on the faces it makes.
+that misses them and 4 percent to one through them.
 
-**`apply`** bakes a part: its mesh becomes the evaluated mesh (booleans and bevel applied), every modifier goes,
-and `kit_baked` is set. The material slots are the part's own (an empty one it had included), followed by any
+One Boolean over a collection is why cutters share a modifier. On a shell like a mech's pod (a loft of 6 rings of
+8, Subsurf 3, Solidify 0.06: 5000 faces once cut) with 8 box and cylinder cutters placed by `cut`, one evaluation
+took 1.89 s through the collection modifier, 12.6 s with a Boolean modifier for each cutter, and 1.81 s with the
+eight cutters joined into one mesh (medians of five interleaved evaluations, Blender 5.3 on Starfire; an earlier
+probe with raw cutters read 2.04, 14.7 and 1.94 s). All three give the same faces and volume. The cost is the
+target's, hardly the cutters': one cutter on that shell already costs 1.4 s. The target pays it each time it is
+evaluated, and Blender evaluates it after every action that changes it or a cutter. `apply` a kit part when its
+shape is settled; a mesh that is not a kit part is baked by `exportGltf` with `applyModifiers`. `boolean`
+evaluates the target once and reports `evaluated: {faces, volume, nonManifoldEdges}`; `report` never evaluates a
+modifier. The cutter is any other mesh object and is not changed: hide it with `setObjectVisibility`. A cutter
+with no material leaves the target's material slots as they are; a cutter that has materials brings them, after
+the target's own, on the faces it makes.
+
+**`apply`** bakes a kit part: its mesh becomes the evaluated mesh (booleans and bevel applied), every modifier
+goes with the collections its Booleans held, and `kit_baked` is set. The cutter objects stay: a cutter placed by
+`cut` keeps its floor socket and what is attached to it. The material slots are the part's own (an empty one it had included), followed by any
 a cutter brought; faces a cutter made from an empty slot of its own take the part's first slot. A baked part
 keeps `kit_kit`, `kit_part`, `kit_params` and its connections: its sockets are still derived from the params,
 so what is attached to it stays attached and new parts can attach to it, and it can be cut and baked again.
 `set_params` refuses it, since the params no longer make the mesh. `exportGltf` with `applyModifiers` already
 exports the evaluated mesh; `apply` is for a baked `.blend`.
+
+## Cutting a shell
+
+An armor plate is not a kit part: it is any mesh, usually a subdivided cage with a Solidify. `cut` cuts it, or a
+kit part, where a ray meets it, and what it places is itself a kit part, of the kit `cutters`:
+
+| part | params (besides `depth`, `lift`) | socket |
+| --- | --- | --- |
+| `box` | `width` (x), `height` (y), `count`, `pitch` | `floor` (mount, size the smaller side) |
+| `cyl` | `r`, `count`, `pitch` | `floor` (mount, size `2*r`) |
+| `slot` | `width` (x, end to end), `height` (across; less than `width`), `count`, `pitch` | `floor`, `floor_l`, `floor_r` (mount, size `height`) |
+| `slab` | `gap` (x), `length` (y) | none |
+
+A cutter's frame has its origin where the ray met the surface, `z` along the surface normal (turned to face
+against the ray), `y` along the projection of `up` (default the target's +z; refused when it runs along the
+normal) and is then turned `roll` degrees about the normal, right-handed (`core.surface_frame`). Its geometry
+spans `z` from `-depth` to `+lift`: `depth` below the hit point and `lift` above it, so that a curved surface is
+cut cleanly across the whole cutter (raise `lift` for a wide cutter on a tight curve). A `depth` beyond the wall's
+thickness opens a hole. `count` copies stand `pitch` apart along `y`, centred on the frame: a row of gills (roll
+90 turns the row along `x`). A `slab` is a panel break: a thin slab standing on the normal, long along `y`.
+
+`axis` (default all zero: the surface normal) states the cutter's `z` instead. A slab on a sloping roof leans
+with the roof's normal; with an axis it stands where it is told, and the break's plane has the normal
+`up` cross `axis`. An axis that points into the surface is refused.
+
+The ray and `up` are given in the target's own frame, and the ray is cast at the target evaluated with its `Kit`
+Booleans off: a second cut on the ray of a through bay lands on the surface as designed, not on the far wall
+behind the bay. The target must not be scaled.
+
+The cutter object is parented to the target under an identity parent inverse and joins the collection of the
+target's `Kit Difference` modifier. It owns the cut: its `matrix_basis` is the recess frame and its params the
+recess size, and nothing else stores either. `setObjectTransform` on the cutter moves the cut, `set_params`
+resizes it, and deleting the cutter removes the cut. `cut` does not hide the cutter: `setObjectVisibility` does,
+and a hidden cutter still cuts.
+
+`box`, `cyl` and `slot` carry a socket, `floor`: on the bottom of the recess at `z = -depth`, at the frame's
+centre, facing out of the recess. A `slot` carries two more on the same floor, `floor_l` and `floor_r`, a third
+of its width to each side: a visor with three eyes. Machinery attaches there with the ordinary `attach` (a vent's `back`, a
+sensor's `mount`), is a child of the cutter, and so follows the cut when the cutter moves and is seated again
+when `set_params` changes its `depth`. With an even `count` and a `pitch` wider than the copies, the centre lies
+between the two middle copies: use an odd count, or a cutter of its own, for a recess that carries a part. A
+socket holds one part.
+
+`cut` reports `{object, cutter, booleans}`, the cutter as `report` would give it, with its floors in the world.
+Its own work is a few milliseconds and it evaluates no Boolean, but Blender evaluates a changed target after
+every action, so each `cut` costs one Boolean evaluation of the target: on the shell above 1.4 to 1.9 s, one
+cutter to eight. `cut_many` takes a JSON array of cutters (`name`, `part`, `origin`, `direction`, and optionally
+`params`, `up`, `roll`, `axis`), checks them all and casts every ray before it writes anything, places all of
+them or none, and costs one evaluation for the lot. On a pod with a Bevel under the Boolean (6500 faces once
+cut; one evaluation 5.2 s), 13 cutters placed by one `cut_many` took 4.9 s, and 15 placed by 15 `cut` actions
+took 113 s; the same cuts as one joined cutter, evaluated once and baked, took 4.6 s (Blender 5.3 on Starfire).
+Any later action that changes the target or a cutter (hiding the cutters, attaching a part to a floor) costs an
+evaluation again while the target is visible. `cut_many` reports `{object, cutters, booleans}` with the cutters
+by name.
 
 ## Expressions
 
@@ -300,14 +373,16 @@ vertices overflow.
 | `brokkr_kitbash.place_part` | `kit`, `part`, `object_name`, `params` | A new mesh object at the origin: the part's mesh, a `Kit Bevel` modifier when the part has a bevel, and the three ID properties. Refuses a name an object already has. |
 | `brokkr_kitbash.set_params` | `object_name`, `params` | Overlays `params` on the stored ones and rebuilds the mesh in the same datablock: modifiers and material slots stay, and the Bevel width follows. Per-face materials are carried by shape: each shape of the part keeps the material most of its faces had, whatever the new face count. Seats the part and the parts attached to it again; refuses a change that breaks a connection or a closure's mate, and a baked part. Reports the part and `closures`, every closure in the scene as `{part, to, holds}`: its own first, then the broken, then the rest; rows that would not fit a receipt are left off the end and counted in `closuresOmitted`. Each closure in the scene adds a few milliseconds (both its parts are built again to find their sockets). |
 | `brokkr_kitbash.report` | `object_name` (default: every kit part) | Each part as the scene has it: kit, part, params, faces, shells, each socket's world frame, `connection`, `closure` and `baked`. Changes nothing and evaluates no modifier. |
-| `brokkr_kitbash.attach` | `object_name` (the child), `socket`, `parent_name`, `parent_socket`, `roll` (degrees, -360 to 360, default 0) | Seats the child's socket on the parent's and parents it there. Reports the child. |
+| `brokkr_kitbash.attach` | `object_name` (the child), `socket`, `parent_name`, `parent_socket`, `roll` (degrees, -360 to 360, default 0) | Seats the child's socket on the parent's and parents it there; the two parts are of one kit or of two whose socket types agree. Reports the child. |
 | `brokkr_kitbash.detach` | `object_name` | Clears the part's connection and the closure it states; it stays where it stands. Refuses a part that has neither. |
 | `brokkr_kitbash.roll` | `object_name`, `roll` (degrees, -360 to 360) | Turns an attached part to that roll where it hangs. Refuses a part that is not attached. Reports the part and `closures` as `set_params` does. |
 | `brokkr_kitbash.aim` | `object_name`, `axis` (`+x`, `-x`, `+y`, `-y`, `+z` or `-z`, the part's own), `direction_x`, `direction_y`, `direction_z` (world, any length) | Solves the roll that turns the axis as far toward the direction as the pin lets it, and turns the part to it. Refuses an axis or direction along the pin. Reports the part, `aimed: {roll, dot}` and `closures`. |
 | `brokkr_kitbash.reach` | `object_name`, `socket` (one of the part's), `height` (metres, -1000 to 1000), `direction_x`, `direction_y`, `direction_z` (world; default 0, 0, 1) | Solves the roll that brings the socket's origin to `height` along the direction, the nearer of the two, and turns the part to it. Refuses a height out of reach, naming the range. Reports the part, `reached: {roll, residual}` and `closures`. |
 | `brokkr_kitbash.close` | `object_name` (the closing part), `socket`, `other_name`, `other_socket` | States that the closing part's socket meets the other part's, closing a loop. Accepted only when they already meet; moves nothing. Reports the closing part. |
-| `brokkr_kitbash.boolean` | `object_name`, `cutter`, `operation` (`DIFFERENCE`, `UNION` or `INTERSECT`; default `DIFFERENCE`) | Adds a live Exact Boolean above the Bevel. Refuses a cutter that is the part, is not a mesh, or already cuts it. Reports the part, `booleans: [{cutter, operation}]` and `evaluated`. |
-| `brokkr_kitbash.apply` | `object_name` | Bakes the evaluated mesh into the part and clears its modifiers. Refuses a part with no modifiers and a mesh another object shares. Reports the part, `faces`, `volume`, `nonManifoldEdges` and the `cutters` it no longer refers to. |
+| `brokkr_kitbash.boolean` | `object_name` (any mesh), `cutter`, `operation` (`DIFFERENCE`, `UNION` or `INTERSECT`; default `DIFFERENCE`) | Adds the cutter to the collection of the target's one live Exact Boolean for the operation, above the Bevel. Refuses a cutter that is the target, is not a mesh, or already cuts it, and a scaled target. Reports the part (or `object` for a mesh that is not one), `booleans: [{cutter, operation}]` (difference, union, intersect; each in the order added) and `evaluated`. |
+| `brokkr_kitbash.cut` | `object_name` (any mesh), `cutter_name`, `part` (`box`, `cyl`, `slot`, `slab`), `params`, `origin_x/y/z`, `direction_x/y/z`, `up_x/y/z` (default 0, 0, 1), `roll` (degrees, default 0), `axis_x/y/z` (default 0, 0, 0: the surface normal) | Places a `cutters` part where the ray meets the target, parented to it, and adds it to the target's difference Boolean. Refuses a ray that misses or has no direction, a name an object has, an `up` along the cutter's axis, an `axis` into the surface and a scaled target. Reports `object`, the `cutter` with its floor sockets, and `booleans`. |
+| `brokkr_kitbash.cut_many` | `object_name` (any mesh), `cuts` (a JSON array of 1 to 64 cutters) | `cut` for several cutters in one action: all placed or none, one evaluation of the target afterwards. Reports `object`, `cutters` (names) and `booleans`. |
+| `brokkr_kitbash.apply` | `object_name` | Bakes the evaluated mesh into the kit part and clears its modifiers and the collections its Booleans held. Refuses a part with no modifiers and a mesh another object shares. Reports the part, `faces`, `volume`, `nonManifoldEdges` and the `cutters` it no longer refers to. |
 
 `params` is `name=value; name=value`; a param left out takes the part's default (`place_part`) or keeps its stored
 value (`set_params`). A value outside its bounds is refused with the bounds in the message.
@@ -404,7 +479,9 @@ python -m unittest discover -s surfaces/blender/tests -p "test_kitbash.py" -v
 seated on a face that faces its `z`, and no build passes 20000 faces. Choose param ranges so every combination
 builds: a `min` or `max` in an expression keeps a derived length positive where two params could cross. A new
 part of `mechanical` also joins the part and socket list in `test_the_kit_is_the_eleven_parts_and_three_socket_types`.
-`MateTests` covers the mate arithmetic and what may mate, `PoseTests` the closed-form rolls. The operators are
-exercised in a real Blender by `tests/live/kitbash.py` (placing and re-parameterising),
-`tests/live/kitbash_assembly.py` (attach, detach, `set_params` on assemblies, a braced leg closed by `close`,
-boolean and apply) and `tests/live/kitbash_pose.py` (roll, aim and reach).
+`CuttersKitTests` holds `cutters` to the same, with each floor on its cutter's bottom, and `SurfaceFrameTests` the
+frame `cut` gives a cutter. `MateTests` covers the mate arithmetic and what may mate, within a kit and across two. The operators are exercised in a real Blender by
+`tests/live/kitbash.py` (placing and re-parameterising) and `tests/live/kitbash_assembly.py` (attach, detach,
+`set_params` on assemblies, a braced leg closed by `close`, boolean and apply) and `tests/live/kitbash_shell.py`
+(`cut` and `cut_many` on a cage that is not a kit part, a part on a cutter's floor, the three Boolean modifiers, an object in no
+collection). `PoseTests` covers the closed-form rolls and `tests/live/kitbash_pose.py` roll, aim and reach.

@@ -1,6 +1,6 @@
 """Live proof, in a background Blender, of brokkr_kitbash assembly through run_intent: attach and its refusals,
 set_params seating a part and the parts attached to it again, a braced leg closed by close and what set_params,
-attach and detach then do, drift and how it is cleared, a roll that is not a number, detach, boolean (Exact, self-intersection on, above the Bevel), and apply with its material slots. Not part
+attach and detach then do, drift and how it is cleared, a roll that is not a number, detach, boolean (one Exact Boolean modifier per operation over a collection of cutters, self-intersection on, above the Bevel), and apply with its material slots. Not part
 of the unittest run: it needs Blender.
 
   blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/kitbash_assembly.py -- <out>
@@ -176,8 +176,8 @@ def evaluated(obj):
 
 
 rows = [row["name"] for row in target.host_actions()[0] if row["name"].startswith("brokkr_kitbash.")]
-check("the twelve kitbash rows load as host actions with no errors", not R["hostErrors"] and rows == [f"brokkr_kitbash.{n}" for n in (
-    "place_part", "set_params", "describe", "report", "attach", "detach", "roll", "aim", "reach", "close", "boolean", "apply")], [R["hostErrors"], rows])
+check("the kitbash rows load as host actions with no errors", not R["hostErrors"] and rows == [f"brokkr_kitbash.{n}" for n in (
+    "place_part", "set_params", "describe", "report", "attach", "detach", "roll", "aim", "reach", "close", "boolean", "cut", "cut_many", "apply")], [R["hostErrors"], rows])
 
 # --- attach -------------------------------------------------------------------------------------------------------------
 tank = place("Tank", "tank", location=[1.0, 2.0, 3.0], rotation=[0.3, -0.2, 0.5])                 # port size 0.088
@@ -558,10 +558,12 @@ box = bpy.data.objects["Box"]
 box_was = (box.hide_render, box.hide_viewport, len(box.data.polygons), [m.name for m in box.modifiers], box.parent)
 raw = measure(tank.data)
 receipt, cut = send("brokkr_kitbash.boolean", object_name="Tank", cutter="Box")
-modifier = tank.modifiers.get("Kit Boolean Box")
-check("boolean adds a Boolean modifier above the Bevel: Exact, self-intersection on, difference, the cutter its object",
-      receipt["status"] == "accepted" and [m.name for m in tank.modifiers] == ["Kit Boolean Box", "Kit Bevel"] and modifier is not None and modifier.type == "BOOLEAN"
-      and (modifier.solver, modifier.use_self, modifier.operation, modifier.operand_type, modifier.object) == ("EXACT", True, "DIFFERENCE", "OBJECT", box),
+modifier = tank.modifiers.get("Kit Difference")
+check("boolean adds one Boolean modifier above the Bevel: Exact, self-intersection on, difference, over a collection that holds the cutter and is in no scene",
+      receipt["status"] == "accepted" and [m.name for m in tank.modifiers] == ["Kit Difference", "Kit Bevel"] and modifier is not None and modifier.type == "BOOLEAN"
+      and (modifier.solver, modifier.use_self, modifier.operation, modifier.operand_type, modifier.object) == ("EXACT", True, "DIFFERENCE", "COLLECTION", None)
+      and modifier.collection.objects[:] == [box] and modifier.collection.name == "Tank difference"
+      and not any(modifier.collection in c.children_recursive for c in [s.collection for s in bpy.data.scenes]),
       [receipt["message"], [m.name for m in tank.modifiers]])
 shown, shown_slots = evaluated(tank)
 check("boolean reports the evaluated mesh, with less volume than the uncut tank and no non-manifold edge", cut and cut["evaluated"] == shown
@@ -572,18 +574,17 @@ check("boolean reports the evaluated mesh, with less volume than the uncut tank 
 R["tank"] = {"raw": raw, "cut": cut and cut["evaluated"]}
 check("the cut tank shows the tank's two material slots and no other", shown_slots == ["Tank Paint", "Strap Steel"] and modifier is not None and modifier.material_mode == "TRANSFER", shown_slots)
 check("boolean leaves the cutter as it was", (box.hide_render, box.hide_viewport, len(box.data.polygons), [m.name for m in box.modifiers], box.parent) == box_was
-      and "kit_part" not in box, box_was)
+      and "kit_part" not in box and bpy.context.scene.collection in box.users_collection, box_was)
 refused("a cutter that already cuts the part", "brokkr_kitbash.boolean", {"object_name": "Tank", "cutter": "Box", "operation": "UNION"},
-        "'Box' is already the object of a Boolean on 'Tank'")
+        "'Box' already cuts 'Tank' (its Kit Difference modifier's collection)")
 refused("the part as its own cutter", "brokkr_kitbash.boolean", {"object_name": "Tank", "cutter": "Tank"}, "cannot cut itself")
 refused("a cutter that does not exist", "brokkr_kitbash.boolean", {"object_name": "Tank", "cutter": "Nothing"}, "No mesh object named 'Nothing'")
 send("createObject", objectType="EMPTY", name="Marker")
 refused("a cutter that is not a mesh", "brokkr_kitbash.boolean", {"object_name": "Tank", "cutter": "Marker"}, "No mesh object named 'Marker'")
-refused("boolean on a mesh that is not a kit part", "brokkr_kitbash.boolean", {"object_name": "Plain", "cutter": "Box"}, "'Plain' is not a kit part")
 receipt, report = send("brokkr_kitbash.set_params", object_name="Tank", params="segments=16")
 resized, _ = evaluated(tank)
 check("set_params on the cut tank rebuilds it under the live Boolean, and the tee stays on its port", receipt["status"] == "accepted"
-      and [m.name for m in tank.modifiers] == ["Kit Boolean Box", "Kit Bevel"] and tank.modifiers["Kit Boolean Box"].object == box
+      and [m.name for m in tank.modifiers] == ["Kit Difference", "Kit Bevel"] and tank.modifiers["Kit Difference"].collection.objects[:] == [box]
       and len(tank.data.polygons) == len(core.build(kit["parts"]["tank"], report["params"]).counts) != raw["faces"]
       and CUT < resized["volume"] < measure(tank.data)["volume"] - 0.005 and holds("Tee", "Tank", "b", "port_a", 180.0)[0], [receipt["message"], resized])
 
@@ -593,14 +594,15 @@ slots = [s.material and s.material.name for s in tank.material_slots]
 shown, shown_slots = evaluated(tank)
 index = np.zeros(len(tank.data.polygons), dtype=np.int32)
 tank.data.polygons.foreach_get("material_index", index)
-mesh_name, meshes = tank.data.name, len(bpy.data.meshes)
+mesh_name, meshes, collections = tank.data.name, len(bpy.data.meshes), len(bpy.data.collections)
 sockets_before = send("brokkr_kitbash.report", object_name="Tank")[1]["parts"][0]["sockets"]
 receipt, baked = send("brokkr_kitbash.apply", object_name="Tank")
 after = np.zeros(len(tank.data.polygons), dtype=np.int32)
 tank.data.polygons.foreach_get("material_index", after)
 check("apply makes the evaluated mesh the tank's mesh: the same faces and volume, no modifiers, one mesh datablock of the old name",
       receipt["status"] == "accepted" and baked and {k: baked[k] for k in ("faces", "volume", "nonManifoldEdges")} == shown == measure(tank.data)
-      and len(tank.modifiers) == 0 and tank.data.name == mesh_name and len(bpy.data.meshes) == meshes and baked["cutters"] == ["Box"], [receipt["message"], baked, shown])
+      and len(tank.modifiers) == 0 and tank.data.name == mesh_name and len(bpy.data.meshes) == meshes and baked["cutters"] == ["Box"]
+      and len(bpy.data.collections) == collections - 1 and "Tank difference" not in bpy.data.collections and "Box" in bpy.context.scene.objects, [receipt["message"], baked, shown])
 check("apply keeps the material slots exactly, and faces of both materials", slots == shown_slots == ["Tank Paint", "Strap Steel"]
       and [s.material and s.material.name for s in tank.material_slots] == slots and [m and m.name for m in tank.data.materials] == slots
       and index.max() == 1 and sorted(set(after.tolist())) == [0, 1], [slots, [m and m.name for m in tank.data.materials], sorted(set(after.tolist()))])
@@ -622,8 +624,9 @@ send("createObject", objectType="MESH", name="Slot", location=[0.1, -3.0, 0.0], 
 send("createObject", objectType="MESH", name="Hole", location=[-0.1, -3.0, 0.0], size=0.05)
 receipt, first = send("brokkr_kitbash.boolean", object_name="Plate", cutter="Slot")
 receipt, second = send("brokkr_kitbash.boolean", object_name="Plate", cutter="Hole")
-check("two cutters stack in the order they came, both above the Bevel", receipt["status"] == "accepted"
-      and [m.name for m in plate.modifiers] == ["Kit Boolean Slot", "Kit Boolean Hole", "Kit Bevel"]
+check("two cutters share one Boolean modifier above the Bevel, in its collection in the order they came", receipt["status"] == "accepted"
+      and [m.name for m in plate.modifiers] == ["Kit Difference", "Kit Bevel"]
+      and [o.name for o in plate.modifiers["Kit Difference"].collection.objects] == ["Slot", "Hole"]
       and second["booleans"] == [{"cutter": "Slot", "operation": "DIFFERENCE"}, {"cutter": "Hole", "operation": "DIFFERENCE"}]
       and second["evaluated"]["volume"] < first["evaluated"]["volume"] and first["evaluated"]["nonManifoldEdges"] == second["evaluated"]["nonManifoldEdges"] == 0
       and all(m.use_self and m.solver == "EXACT" for m in plate.modifiers if m.type == "BOOLEAN"),

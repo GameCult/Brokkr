@@ -1,0 +1,82 @@
+{
+ "schema": "brokkr.kit.v0",
+ "kit": "cutters",
+ "doc": "Cutters for brokkr_kitbash.cut: each part spans z from -depth to +lift in its frame, whose origin is where the ray met the surface and whose z is the surface normal; metres.",
+ "socketTypes": {
+  "mount": {"match": "fits", "doc": "flat seat; size is the free diameter around the socket"}
+ },
+ "parts": [
+  {
+   "name": "box",
+   "doc": "Rectangular recess or bay. Its floor socket faces out of the recess at the frame's centre (between the two middle copies when count is even).",
+   "params": [
+    {"name": "width", "type": "number", "min": 0.005, "max": 8, "default": 0.2, "doc": "across (x)"},
+    {"name": "height", "type": "number", "min": 0.005, "max": 8, "default": 0.2, "doc": "along up (y)"},
+    {"name": "depth", "type": "number", "min": 0.001, "max": 2, "default": 0.02, "doc": "how far the cut goes below the surface; the floor is at z = -depth"},
+    {"name": "lift", "type": "number", "min": 0, "max": 2, "default": 0.05, "doc": "how far the cutter stands above the hit point, so a curved surface is cut cleanly"},
+    {"name": "count", "type": "integer", "min": 1, "max": 64, "default": 1, "doc": "copies in a row along y, centred on the frame (roll 90 turns the row along x)"},
+    {"name": "pitch", "type": "number", "min": 0, "max": 4, "default": 0, "doc": "distance between copies"}
+   ],
+   "shapes": [
+    {"shape": "repeat", "count": "count", "step": [0, "pitch", 0], "of": {"shape": "box", "size": ["width", "height", "depth+lift"], "at": [0, "-(count-1)*pitch/2", "(lift-depth)/2"]}}
+   ],
+   "sockets": [
+    {"name": "floor", "type": "mount", "size": "min(width,height)", "at": [0, 0, "-depth"], "z": "+z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "cyl",
+   "doc": "Round recess or opening. Its floor socket faces out of the recess at the frame's centre (between the two middle copies when count is even).",
+   "params": [
+    {"name": "r", "type": "number", "min": 0.0025, "max": 4, "default": 0.1, "doc": "radius"},
+    {"name": "depth", "type": "number", "min": 0.001, "max": 2, "default": 0.02, "doc": "how far the cut goes below the surface; the floor is at z = -depth"},
+    {"name": "lift", "type": "number", "min": 0, "max": 2, "default": 0.05, "doc": "how far the cutter stands above the hit point, so a curved surface is cut cleanly"},
+    {"name": "count", "type": "integer", "min": 1, "max": 64, "default": 1, "doc": "copies in a row along y, centred on the frame (roll 90 turns the row along x)"},
+    {"name": "pitch", "type": "number", "min": 0, "max": 4, "default": 0, "doc": "distance between copies"}
+   ],
+   "shapes": [
+    {"shape": "repeat", "count": "count", "step": [0, "pitch", 0], "of": {"shape": "tube", "r0": "r", "r1": "r", "length": "depth+lift", "segments": 32, "at": [0, "-(count-1)*pitch/2", "-depth"]}}
+   ],
+   "sockets": [
+    {"name": "floor", "type": "mount", "size": "2*r", "at": [0, 0, "-depth"], "z": "+z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "slot",
+   "doc": "Round-ended slot, long along x: a visor, a gill, a vent. width must exceed height. Three floor sockets face out of the recess: floor at the frame's centre (between the two middle copies when count is even), floor_l and floor_r a third of the width to each side; each holds one part.",
+   "params": [
+    {"name": "width", "type": "number", "min": 0.01, "max": 8, "default": 0.3, "doc": "end to end (x); more than height"},
+    {"name": "height", "type": "number", "min": 0.005, "max": 4, "default": 0.05, "doc": "across the slot (y); the ends are half-rounds of this diameter"},
+    {"name": "depth", "type": "number", "min": 0.001, "max": 2, "default": 0.02, "doc": "how far the cut goes below the surface; the floor is at z = -depth"},
+    {"name": "lift", "type": "number", "min": 0, "max": 2, "default": 0.05, "doc": "how far the cutter stands above the hit point, so a curved surface is cut cleanly"},
+    {"name": "count", "type": "integer", "min": 1, "max": 64, "default": 1, "doc": "copies in a row along y, centred on the frame (roll 90 turns the row along x)"},
+    {"name": "pitch", "type": "number", "min": 0, "max": 4, "default": 0, "doc": "distance between copies"}
+   ],
+   "shapes": [
+    {"shape": "repeat", "count": "count", "step": [0, "pitch", 0], "of": {"shape": "box", "size": ["width-height", "height", "depth+lift"], "at": [0, "-(count-1)*pitch/2", "(lift-depth)/2"]}},
+    {"shape": "repeat", "count": "count", "step": [0, "pitch", 0], "of": {"shape": "tube", "r0": "height/2", "r1": "height/2", "length": "depth+lift", "segments": 32, "at": ["-(width-height)/2", "-(count-1)*pitch/2", "-depth"]}},
+    {"shape": "repeat", "count": "count", "step": [0, "pitch", 0], "of": {"shape": "tube", "r0": "height/2", "r1": "height/2", "length": "depth+lift", "segments": 32, "at": ["(width-height)/2", "-(count-1)*pitch/2", "-depth"]}}
+   ],
+   "sockets": [
+    {"name": "floor", "type": "mount", "size": "height", "at": [0, 0, "-depth"], "z": "+z", "y": "+y"},
+    {"name": "floor_l", "type": "mount", "size": "height", "at": ["-width/3", 0, "-depth"], "z": "+z", "y": "+y"},
+    {"name": "floor_r", "type": "mount", "size": "height", "at": ["width/3", 0, "-depth"], "z": "+z", "y": "+y"}
+   ]
+  },
+  {
+   "name": "slab",
+   "doc": "Panel break: a thin slab standing on the surface normal, long along y; roll turns it about the normal. No socket.",
+   "params": [
+    {"name": "gap", "type": "number", "min": 0.002, "max": 0.2, "default": 0.02, "doc": "the break's width (x)"},
+    {"name": "length", "type": "number", "min": 0.01, "max": 8, "default": 2, "doc": "along y"},
+    {"name": "depth", "type": "number", "min": 0.001, "max": 2, "default": 0.02, "doc": "how far the cut goes below the surface; the floor is at z = -depth"},
+    {"name": "lift", "type": "number", "min": 0, "max": 2, "default": 0.05, "doc": "how far the cutter stands above the hit point, so a curved surface is cut cleanly"}
+   ],
+   "shapes": [
+    {"shape": "box", "size": ["gap", "length", "depth+lift"], "at": [0, 0, "(lift-depth)/2"]}
+   ],
+   "sockets": [
+   ]
+  }
+ ]
+}

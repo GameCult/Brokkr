@@ -2,7 +2,7 @@
  "blender": "5.3.0",
  "checks": [
   {
-   "name": "the twelve kitbash rows load as host actions with no errors",
+   "name": "the kitbash rows load as host actions with no errors",
    "ok": true,
    "detail": null
   },
@@ -412,11 +412,10 @@
   "brokkr_kitbash.report",
   "brokkr_kitbash.attach",
   "brokkr_kitbash.detach",
-  "brokkr_kitbash.roll",
-  "brokkr_kitbash.aim",
-  "brokkr_kitbash.reach",
   "brokkr_kitbash.close",
   "brokkr_kitbash.boolean",
+  "brokkr_kitbash.cut",
+  "brokkr_kitbash.cut_many",
   "brokkr_kitbash.apply"
  ],
  "placed": {

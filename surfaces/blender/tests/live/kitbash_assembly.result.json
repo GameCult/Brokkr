@@ -2,7 +2,7 @@
  "blender": "5.3.0",
  "checks": [
   {
-   "name": "the twelve kitbash rows load as host actions with no errors",
+   "name": "the kitbash rows load as host actions with no errors",
    "ok": true,
    "detail": null
   },
@@ -452,7 +452,7 @@
    "detail": null
   },
   {
-   "name": "boolean adds a Boolean modifier above the Bevel: Exact, self-intersection on, difference, the cutter its object",
+   "name": "boolean adds one Boolean modifier above the Bevel: Exact, self-intersection on, difference, over a collection that holds the cutter and is in no scene",
    "ok": true,
    "detail": null
   },
@@ -488,11 +488,6 @@
   },
   {
    "name": "refused, scene unchanged: a cutter that is not a mesh",
-   "ok": true,
-   "detail": null
-  },
-  {
-   "name": "refused, scene unchanged: boolean on a mesh that is not a kit part",
    "ok": true,
    "detail": null
   },
@@ -542,7 +537,7 @@
    "detail": null
   },
   {
-   "name": "two cutters stack in the order they came, both above the Bevel",
+   "name": "two cutters share one Boolean modifier above the Bevel, in its collection in the order they came",
    "ok": true,
    "detail": null
   },
@@ -632,8 +627,8 @@
    "nonManifoldEdges": 0
   },
   "slotAndHole": {
-   "faces": 558,
-   "volume": 0.001411154,
+   "faces": 586,
+   "volume": 0.001411158,
    "nonManifoldEdges": 0
   }
  },

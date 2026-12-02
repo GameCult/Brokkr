@@ -1,7 +1,8 @@
 """The kit format: what a kit document may say, and the geometry and socket frames a part and its params produce.
 
 numpy and the standard library only, no Blender: tests/test_kitbash.py runs this file as it is. A kit is data
-(kits/<name>.v0.json beside this file). A part is a list of shapes (tube, box, lathe, and a repeat of one of
+(kits/<name>.v0.json beside this file: mechanical, the machine parts, and cutters, the parts brokkr_kitbash.cut
+places to cut a mesh, each with its recess floor as a socket). A part is a list of shapes (tube, box, lathe, and a repeat of one of
 them, a step apart or turned about an axis) whose numbers may be expressions over the part's params, and a list of
 sockets, each a frame on one of the part's flat faces. A lathe profile point may be marked sharp: its ring of edges
 is then a crease (Built.sharp). An expression is parsed with ast.parse and walked against a
@@ -11,7 +12,9 @@ whitelist; nothing in a kit is ever run as Python.
     built = build(part(kit, "tank"), {"length": 1.2})     # Built: V, faces, counts, smooth, sharp, shell_count, sockets
 
 Two sockets mate through mate (the child's matrix under its parent), mate_refusal (what may mate) and residual
-(how far a placed child stands from its mate). closure_residual is how far two sockets stand from meeting as a pin,
+(how far a placed child stands from its mate). Socket types are a vocabulary kits share: parts of two kits mate when
+both kits declare the socket's type with the same match rule. surface_frame is the frame a cutter takes where a ray
+met a surface. closure_residual is how far two sockets stand from meeting as a pin,
 whatever the roll: what closes a loop the tree of connections cannot state.
 
 A pin's roll is its one degree of freedom, and it is solved in closed form: roll_terms gives how a point or an axis
@@ -612,6 +615,22 @@ def _roll(degrees: float) -> np.ndarray:
     return turn
 
 
+def surface_frame(point, normal, up, roll_degrees: float = 0.0) -> np.ndarray:
+    """The 4x4 frame at a point of a surface: z the unit normal, y the unit projection of `up` off z, x = y cross z,
+    then turned roll_degrees about z (right-handed, as mate's roll). Refuses a zero normal and an up along it."""
+    point, z, up = (np.asarray(v, dtype=np.float64) for v in (point, normal, up))
+    if not np.isfinite(z).all() or not np.linalg.norm(z) > 0:
+        raise KitError(f"normal {normal} has no direction")
+    z = z / np.linalg.norm(z)
+    y = up - z * (up @ z)
+    if not np.isfinite(y).all() or not np.linalg.norm(y) > 1e-6 * np.linalg.norm(up):
+        raise KitError(f"up {up.tolist()} runs along the surface normal {np.round(z, 6).tolist()} (or is zero): give an up that crosses it")
+    y = y / np.linalg.norm(y)
+    frame = np.eye(4)
+    frame[:3, 0], frame[:3, 1], frame[:3, 2], frame[:3, 3] = np.cross(y, z), y, z, point
+    return frame @ _roll(roll_degrees)
+
+
 def mate(parent_socket: dict, child_socket: dict, roll_degrees: float = 0.0) -> np.ndarray:
     """The child's 4x4 in its parent's frame that seats child_socket on parent_socket: origins together, normals
     opposed, the child turned roll_degrees about the parent socket's z (right-handed; at 0 the two ys line up)."""
@@ -690,13 +709,20 @@ def closure_residual(world_a, socket_a: dict, world_b, socket_b: dict) -> float:
 EQUAL, SLACK = 0.01, 1e-9  # 'equal' sizes may differ by 1 percent of the larger; SLACK keeps a size at the limit inside it
 
 
-def mate_refusal(kit_types: dict, parent_socket: dict, child_socket: dict) -> str | None:
+def mate_refusal(kit_types: dict, parent_socket: dict, child_socket: dict, child_types: dict | None = None, kits=("the parent's", "the child's")) -> str | None:
     """None when the two sockets may mate, else a sentence naming both: they are of one type, and their sizes
-    agree as that type's match says ('equal': within 1 percent of the larger; 'fits': the child at most the parent)."""
+    agree as that type's match says ('equal': within 1 percent of the larger; 'fits': the child at most the parent).
+    kit_types is the socketTypes of the parent's kit. For parts of two kits, child_types is the socketTypes of the
+    child's and `kits` the two kits' names: socket types are a vocabulary kits share, and the two sockets mate only
+    when the child's kit declares the type with the same match."""
     p, c = parent_socket, child_socket
     both = f"socket {c['name']!r} ({c['type']}, size {c['size']:.6g}) and parent socket {p['name']!r} ({p['type']}, size {p['size']:.6g})"
     if p["type"] != c["type"]:
         return f"{both} are of different types"
+    if child_types is not None and child_types.get(c["type"], {}).get("match") != kit_types[p["type"]]["match"]:
+        theirs = child_types.get(c["type"], {}).get("match")
+        return (f"{both}: kit {kits[0]!r} declares socket type {p['type']!r} with match {kit_types[p['type']]['match']!r} and kit {kits[1]!r} "
+                f"{'with match ' + repr(theirs) if theirs else 'does not declare it'}; parts of two kits mate by socket types both declare alike")
     if kit_types[p["type"]]["match"] == "equal":
         if abs(p["size"] - c["size"]) > EQUAL * max(p["size"], c["size"]) * (1 + SLACK):
             return f"{both} are {p['type']} sockets, which mate at equal sizes (within 1 percent)"
@@ -706,11 +732,8 @@ def mate_refusal(kit_types: dict, parent_socket: dict, child_socket: dict) -> st
 
 
 def joint(parent_part: dict, parent_built: Built, parent_socket: str, child_part: dict, child_built: Built, child_socket: str):
-    """(parent socket, child socket) of a connection between two built parts, by socket name. Refuses parts of
-    different kits (socket types belong to a kit) and a name the part has no socket for."""
-    if parent_part["kit"] != child_part["kit"]:
-        raise KitError(f"part {child_part['name']!r} is of kit {child_part['kit']!r} and part {parent_part['name']!r} of kit "
-                       f"{parent_part['kit']!r}: socket types belong to a kit, so parts of different kits do not mate")
+    """(parent socket, child socket) of a connection between two built parts, of one kit or of two, by socket name.
+    Refuses a name the part has no socket for. Whether the two may mate is mate_refusal's: their socket types decide."""
     found = []
     for part, built, name in ((parent_part, parent_built, parent_socket), (child_part, child_built, child_socket)):
         match = [s for s in built.sockets if s["name"] == name]
