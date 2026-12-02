@@ -69,6 +69,7 @@ parts.append({
         S("front_a", "mount", "0.7*width", [0, "0.5*depth", "0.35*length"], "+y", "+z"), S("front_b", "mount", "0.7*width", [0, "0.5*depth", "0.65*length"], "+y", "+z"),
         S("back_a", "mount", "0.7*width", [0, "-0.5*depth", "0.35*length"], "-y", "+z"), S("back_b", "mount", "0.7*width", [0, "-0.5*depth", "0.65*length"], "-y", "+z"),
         S("side_l", "mount", "depth", ["-0.5*width", 0, "0.5*length"], "-x", "+z"), S("side_r", "mount", "depth", ["0.5*width", 0, "0.5*length"], "+x", "+z"),
+        S("hub_l", "mount", "depth", ["-0.66*width", 0, "length"], "-x", "+z"), S("hub_r", "mount", "depth", ["0.66*width", 0, "length"], "+x", "+z"),
     ]})
 
 parts.append({
@@ -85,6 +86,7 @@ parts.append({
     "sockets": [
         S("base", "flange", "2*ring_r", [0, 0, 0], "-z", "+y"), S("clevis", "pivot", "2*pin_r", [0, 0, "drop"], "-x", "+z"),
         S("front", "mount", "0.7*width", [0, "0.5*depth", "0.15*drop+0.1*ring_r"], "+y", "+z"), S("back", "mount", "0.7*width", [0, "-0.5*depth", "0.15*drop+0.1*ring_r"], "-y", "+z"),
+        S("hub_l", "mount", "depth", ["-0.66*width", 0, "drop"], "-x", "+z"), S("hub_r", "mount", "depth", ["0.66*width", 0, "drop"], "+x", "+z"),
     ]})
 
 parts.append({
@@ -308,8 +310,25 @@ parts.append({
     ],
     "sockets": [S("mount", "mount", "2*r", [0, 0, 0], "-z", "+y")]})
 
+parts.append({
+    "name": "bearing", "doc": "A large-diameter bearing cover on a hinge's end: a bolted rim, a stepped cap, a hub. Seats on a hub socket; its seat is counted as 0.8 r so a cover wider than the ear it sits on is admitted.",
+    "params": [P("r", 0.05, 1.5, 0.4), P("t", 0.02, 0.6, 0.12, "thickness"), P("bolts", 6, 32, 12, integer=True)],
+    "bevel": "0.04*t",
+    "shapes": [
+        {"shape": "lathe", "segments": 48, "smooth": True, "profile": [["r", 0], ["r", "0.45*t"], ["0.84*r", "0.45*t"], ["0.84*r", "0.8*t"], ["0.8*r", "t"], ["0.42*r", "t"], ["0.42*r", "1.3*t"], ["0.3*r", "1.4*t"], ["0.14*r", "1.4*t"], ["0.14*r", "1.15*t"]]},
+        around("bolts", ztube("0.045*r", "0.2*t", "0.92*r", 0, "0.45*t", 6, False)),
+        around(6, box(["0.36*r", "0.06*r", "0.12*t"], ["0.62*r", 0, "1.03*t"])),
+    ],
+    "sockets": [S("mount", "mount", "0.8*r", [0, 0, 0], "-z", "+y")]})
+
+talon = next(p for p in parts if p["name"] == "talon")
+trident = json.loads(json.dumps(talon))
+trident["name"], trident["doc"] = "trident", "A three-toed foot on an ankle pin (x) at z=0: the talon with a middle toe and a short heel."
+trident["shapes"] += [box(["0.26*width", "0.62*length", "0.46*drop"], [0, "0.5*length", "0.77*drop"]), box(["0.2*width", "0.2*length", "0.3*drop"], [0, "0.88*length", "0.85*drop"])]
+parts.append(trident)
+
 kit = {"schema": "brokkr.kit.v0", "kit": "mech", "doc": "Mech-scale structure for the armor-shell experiment: girders, yokes, slew rings, rams, lugs, feet, hull frames, guns.",
-       "socketTypes": {"flange": {"match": "equal", "doc": "bolted face; size is the bore diameter"}, "mount": {"match": "fits", "doc": "flat seat"}, "pivot": {"match": "equal", "doc": "pin joint on the pin's centre plane; size is the pin diameter"}},
+       "socketTypes": {"flange": {"match": "equal", "doc": "bolted pipe or duct face; size is the bore diameter"}, "mount": {"match": "fits", "doc": "flat seat; size is the free diameter around the socket"}, "pivot": {"match": "equal", "doc": "pin joint on the pin's centre plane; size is the pin diameter"}},
        "parts": parts}
 out = SURFACE / "brokkr_kitbash" / "kits" / "mech.v0.json"
 out.write_text(json.dumps(kit, indent=1), encoding="utf-8")

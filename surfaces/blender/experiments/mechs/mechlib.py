@@ -29,6 +29,7 @@ import json
 import math
 import os
 import sys
+import time
 from pathlib import Path
 
 import bmesh
@@ -99,7 +100,131 @@ def materials():
     material("structure", (0.34, 0.35, 0.36), 0.9, 0.42)
     material("glass", (0.01, 0.015, 0.02), 0.0, 0.04, coat=1.0)
     material("lamp", (0.02, 0.02, 0.02), 0.0, 0.2, emission=((1.0, 0.9, 0.7), 10.0))
+    weathered("olive", (0.075, 0.085, 0.048))
+    weathered("olive_light", (0.12, 0.125, 0.08))
+    weathered("gunmetal", (0.045, 0.047, 0.045), metallic=0.75, rough=0.5, wear=0.5)
+    weathered("khaki", (0.105, 0.1, 0.075))
+    weathered("stencil", (0.5, 0.5, 0.46), wear=0.15)
+    weathered("hazard", (0.55, 0.36, 0.04), wear=0.5)
+    mud_ground()
     material("ground", (0.2, 0.2, 0.2), 0.0, 0.7)
+
+
+def _mix(nodes, links, kind, a, b, fac, blend="MIX"):
+    """A colour Mix node; a, b and fac are sockets or constants."""
+    node = nodes.new("ShaderNodeMix")
+    node.data_type, node.blend_type = "RGBA", blend
+    for socket, value in ((node.inputs[0], fac), (node.inputs[6], a), (node.inputs[7], b)):
+        if hasattr(value, "is_linked"):
+            links.new(value, socket)
+        else:
+            socket.default_value = value if isinstance(value, float) else (*value, 1.0)
+    return node.outputs[2]
+
+
+def _math(nodes, links, op, a, b=None, clamp=False):
+    node = nodes.new("ShaderNodeMath")
+    node.operation, node.use_clamp = op, clamp
+    for socket, value in zip(node.inputs, (a, b)):
+        if value is None:
+            continue
+        if hasattr(value, "is_linked"):
+            links.new(value, socket)
+        else:
+            socket.default_value = value
+    return node.outputs[0]
+
+
+def weathered(name, color, metallic=0.0, rough=0.62, wear=1.0, mud_top=2.2):
+    """A painted, used surface for Cycles, from geometry alone (no UVs, no bake): paint mottled by object-space
+    noise; dirt where ambient occlusion is dark (cavities, seams, under bolts); bare metal where the Bevel node's
+    rounded normal leaves the true one on an exposed edge, broken up by fine noise; mud below `mud_top` metres of
+    world height, thinning upward. `wear` scales the edge wear."""
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    bsdf = nodes["Principled BSDF"]
+    coords = nodes.new("ShaderNodeTexCoord")
+    geo = nodes.new("ShaderNodeNewGeometry")
+
+    def noise(scale, detail=6.0, rough_=0.6):
+        node = nodes.new("ShaderNodeTexNoise")
+        node.inputs["Scale"].default_value, node.inputs["Detail"].default_value, node.inputs["Roughness"].default_value = scale, detail, rough_
+        links.new(coords.outputs["Object"], node.inputs["Vector"])
+        return node.outputs[0]
+
+    def ramp(value, lo, hi):
+        node = nodes.new("ShaderNodeMapRange")
+        node.inputs[1].default_value, node.inputs[2].default_value = lo, hi
+        links.new(value, node.inputs[0])
+        return node.outputs[0]
+
+    blotch, grain, streak = noise(1.3), noise(34.0, 3.0), noise(7.0, 8.0, 0.7)
+    paint = _mix(nodes, links, "c", tuple(c * 0.5 for c in color), tuple(min(1.0, c * 1.4) for c in color), ramp(blotch, 0.32, 0.68))
+    ao = nodes.new("ShaderNodeAmbientOcclusion")
+    ao.samples, ao.inputs["Distance"].default_value = 8, 0.3
+    cavity = _math(nodes, links, "MULTIPLY", ramp(ao.outputs["AO"], 0.92, 0.45), ramp(streak, 0.1, 0.6), clamp=True)
+    dirty = _mix(nodes, links, "c", paint, (0.035, 0.03, 0.022), _math(nodes, links, "MULTIPLY", cavity, 0.9))
+    bevel = nodes.new("ShaderNodeBevel")
+    bevel.samples, bevel.inputs["Radius"].default_value = 6, 0.04
+    dot = nodes.new("ShaderNodeVectorMath")
+    dot.operation = "DOT_PRODUCT"
+    links.new(bevel.outputs["Normal"], dot.inputs[0])
+    links.new(geo.outputs["Normal"], dot.inputs[1])
+    edge = ramp(dot.outputs["Value"], 0.998, 0.95)
+    exposed = ramp(ao.outputs["AO"], 0.6, 0.95)
+    chips = ramp(grain, 0.36, 0.56)
+    worn = _math(nodes, links, "MULTIPLY", _math(nodes, links, "MULTIPLY", edge, exposed), _math(nodes, links, "MULTIPLY", chips, wear), clamp=True)
+    scuff = _math(nodes, links, "MULTIPLY", ramp(noise(9.0, 10.0, 0.8), 0.64, 0.76), 0.6 * wear, clamp=True)
+    worn = _math(nodes, links, "MAXIMUM", worn, scuff)
+    surface = _mix(nodes, links, "c", dirty, (0.3, 0.29, 0.27), worn)
+    height = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(geo.outputs["Position"], height.inputs[0])
+    mud = _math(nodes, links, "MULTIPLY", ramp(height.outputs["Z"], mud_top, 0.05), ramp(streak, 0.2, 0.8), clamp=True)
+    mud = _math(nodes, links, "MULTIPLY", mud, 0.85)
+    final = _mix(nodes, links, "c", surface, (0.07, 0.055, 0.04), mud)
+    links.new(final, bsdf.inputs["Base Color"])
+    links.new(_math(nodes, links, "MULTIPLY", _math(nodes, links, "MAXIMUM", worn, metallic), _math(nodes, links, "SUBTRACT", 1.0, mud)), bsdf.inputs["Metallic"])
+    links.new(_math(nodes, links, "ADD", _math(nodes, links, "MULTIPLY", worn, -0.25), _math(nodes, links, "ADD", rough, _math(nodes, links, "MULTIPLY", cavity, 0.25))), bsdf.inputs["Roughness"])
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = 0.25, 0.01
+    links.new(_math(nodes, links, "ADD", grain, _math(nodes, links, "MULTIPLY", worn, -1.5)), bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    mat.diffuse_color = (*color, 1.0)
+    MATS[name] = mat
+    return mat
+
+
+def mud_ground():
+    """Wet churned ground: brown noise, bumps, standing water where the low-frequency noise dips."""
+    mat = bpy.data.materials.new("mud")
+    mat.use_nodes = True
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    bsdf = nodes["Principled BSDF"]
+    coords = nodes.new("ShaderNodeTexCoord")
+
+    def noise(scale, detail):
+        node = nodes.new("ShaderNodeTexNoise")
+        node.inputs["Scale"].default_value, node.inputs["Detail"].default_value = scale, detail
+        links.new(coords.outputs["Object"], node.inputs["Vector"])
+        return node.outputs[0]
+
+    def ramp(value, lo, hi):
+        node = nodes.new("ShaderNodeMapRange")
+        node.inputs[1].default_value, node.inputs[2].default_value = lo, hi
+        links.new(value, node.inputs[0])
+        return node.outputs[0]
+
+    low, fine = noise(0.12, 4.0), noise(1.6, 10.0)
+    water = ramp(low, 0.4, 0.36)
+    links.new(_mix(nodes, links, "c", _mix(nodes, links, "c", (0.035, 0.028, 0.022), (0.075, 0.062, 0.05), fine), (0.025, 0.025, 0.027), water), bsdf.inputs["Base Color"])
+    links.new(_math(nodes, links, "SUBTRACT", 0.75, _math(nodes, links, "MULTIPLY", water, 0.72)), bsdf.inputs["Roughness"])
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = 1.0, 0.12
+    links.new(_math(nodes, links, "MULTIPLY", _math(nodes, links, "ADD", fine, _math(nodes, links, "MULTIPLY", low, 3.0)), _math(nodes, links, "SUBTRACT", 1.0, water)), bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    MATS["mud"] = mat
+    return mat
 
 
 def assign(obj, mat):
@@ -133,9 +258,11 @@ def attach(child, socket, parent, parent_socket, roll=0.0):
 
 
 def reroll(child, roll):
-    socket, parent_socket, parent = child["kit_socket"], child["kit_parent_socket"], child.parent
-    bpy.ops.brokkr_kitbash.detach(object_name=child.name)
-    return attach(child, socket, parent, parent_socket, roll)
+    """brokkr_kitbash.roll: turn an attached part to a roll where it hangs."""
+    roll = ((roll + 360.0) % 720.0) - 360.0
+    bpy.ops.brokkr_kitbash.roll(object_name=child.name, roll=roll)
+    update()
+    return child
 
 
 def set_params(obj, **params):
@@ -186,22 +313,25 @@ def _signed_angle(axis, a, b):
     return math.degrees(math.atan2(axis.dot(a.cross(b)), a.dot(b)))
 
 
-def level_foot(foot, down=Vector((0, 0, -1)), bias=0.0):
-    """Turn an attached foot about its ankle pin until its sole (its own +z) faces `down`, plus `bias` degrees.
-    Analytic: the signed angle about the pin, both signs tried. Returns the roll it left the foot at."""
+AXES = {(1, 0, 0): "+x", (-1, 0, 0): "-x", (0, 1, 0): "+y", (0, -1, 0): "-y", (0, 0, 1): "+z", (0, 0, -1): "-z"}
+
+
+def aim_roll(child, local_axis, world_target, step=None):
+    """brokkr_kitbash.aim: the roll that turns one of the part's own axes as far toward a world direction as its
+    pin lets it, in closed form. Returns the roll."""
+    d = Vector(world_target)
+    bpy.ops.brokkr_kitbash.aim(object_name=child.name, axis=AXES[tuple(int(v) for v in local_axis)], direction_x=d.x, direction_y=d.y, direction_z=d.z)
     update()
-    best = None
-    axis = (foot.matrix_world.to_3x3() @ Vector((1, 0, 0))).normalized()
-    here = (foot.matrix_world.to_3x3() @ Vector((0, 0, 1))).normalized()
-    angle = _signed_angle(axis, here, down)
-    base = float(foot["kit_roll"])
-    for sign in (1, -1):
-        reroll(foot, base + sign * angle + bias)
-        score = (foot.matrix_world.to_3x3() @ Vector((0, 0, 1))).normalized().dot(down)
-        if best is None or score > best[0]:
-            best = (score, base + sign * angle + bias)
-    reroll(foot, best[1])
-    return best[1]
+    return float(child["kit_roll"])
+
+
+def level_foot(foot, down=Vector((0, 0, -1)), bias=0.0):
+    """Turn an attached foot about its ankle pin until its sole (its own +z) faces `down` (brokkr_kitbash.aim),
+    then `bias` degrees more. Returns the roll it left the foot at."""
+    roll = aim_roll(foot, (0, 0, 1), down)
+    if bias:
+        reroll(foot, roll + bias)
+    return float(foot["kit_roll"])
 
 
 def lug_on(name, parent, parent_socket, bore_r, height=None, width=None, roll=0.0):
@@ -233,15 +363,8 @@ def ram_between(name, lug_a, lug_b, bore_r, body_fraction=0.6):
     body = max(0.1, free * body_fraction)
     ram = place("ram", name, mat="machine", bore_r=bore_r, body_len=body, extension=free - body)
     attach(ram, "base", lug_a, "pivot", 0.0)
-    rod = sockets(ram)["rod_end"].translation
-    angle = _signed_angle(axis, rod - a.translation, b.translation - a.translation)
-    best = None
-    for sign in (1, -1):
-        reroll(ram, sign * angle)
-        miss = (sockets(ram)["rod_end"].translation - b.translation).length
-        if best is None or miss < best[0]:
-            best = (miss, sign * angle)
-    reroll(ram, best[1])
+    aim_roll(ram, (0, 0, 1), b.translation - a.translation)
+    best = ((sockets(ram)["rod_end"].translation - b.translation).length,)
     try:
         bpy.ops.brokkr_kitbash.close(object_name=ram.name, socket="rod_end", other_name=lug_b.name, other_socket="pivot")
         held = "closed"
@@ -459,7 +582,7 @@ def shell(name, rings, host, closed=True, thickness=0.05, levels=2, mat="plate_w
     sbm = bmesh.new()
     sbm.from_mesh(surface)
     bpy.data.meshes.remove(surface)
-    SHELLS[name] = {"obj": obj, "host": host, "thickness": thickness, "inside": inside, "surface": sbm, "bvh": BVHTree.FromBMesh(sbm), "cutters": Geo(), "cuts": 0, "details": Geo(), "stencils": {}}
+    SHELLS[name] = {"obj": obj, "host": host, "thickness": thickness, "inside": inside, "surface": sbm, "bvh": BVHTree.FromBMesh(sbm), "specs": [], "details": Geo(), "stencils": {}}
     return obj
 
 
@@ -474,43 +597,63 @@ def _hit(name, origin, direction):
     return location, normal
 
 
+def _cell(info, shape, frame, at, size, depth, lift, direction):
+    """Queue one cutter of the cutters kit: a ray through a point of the array's plane, the cutter on the array's axis."""
+    origin = frame @ Vector((at[0], at[1], 4.0))
+    long_y = shape == "slot" and size[1] > size[0]
+    if shape == "cyl":
+        params = f"r={size[0] / 2:.6g}; depth={depth:.6g}; lift={lift:.6g}"
+    elif shape == "slot":
+        params = f"width={max(size):.6g}; height={min(size) * 0.999:.6g}; depth={depth:.6g}; lift={lift:.6g}"
+    else:
+        params = f"width={size[0]:.6g}; height={size[1]:.6g}; depth={depth:.6g}; lift={lift:.6g}"
+    name = f"{info['obj'].name}.cut{len(info['specs']):02d}"
+    up = frame.col[0].xyz if long_y else frame.col[1].xyz
+    info["specs"].append({"name": name, "part": shape, "origin": list(origin), "direction": list(-frame.col[2].xyz), "params": params, "up": list(up),
+                          "axis": list(frame.col[2].xyz)})
+    return name
+
+
 def recess(name, origin, direction, size, depth=None, shape="box", up=(0, 0, 1), count=(1, 1), pitch=(0.0, 0.0), roll=0.0, flat=None):
-    """Cut into a shell where a ray meets it. `size` is (across, along up) of each cutter; depth beyond the
-    plate's thickness opens a hole. Returns the frame of the recess floor in the host's frame: origin on the
-    floor's centre, z outward, y up. `flat` forces the cutter's axis (else the surface normal)."""
+    """Queue a cut into a shell where a ray meets it, for brokkr_kitbash.cut_many at finish(). `size` is (across,
+    along up) of each cutter (box, cyl or slot); `count` and `pitch` make an array in the cutter's plane, every
+    cell a cutter of its own on the array's axis (`flat`, else the surface normal at the ray). A depth of None
+    opens a hole. Returns the frame of the recess floor in the host's frame (origin on the floor's centre, z
+    outward, y up); the cutters themselves, named <shell>.cutNN, carry `floor` sockets after finish()."""
     info = SHELLS[name]
     location, normal = _hit(name, origin, direction)
     through = depth is None
     depth = info["thickness"] * 3.0 if through else depth
-    frame = frame_at(location, Vector(flat) if flat is not None else normal, up) @ Matrix.Rotation(math.radians(roll), 4, "Z")
-    lift = 0.25 * max(size) + 0.05
-    geo = info["cutters"]
+    frame = Matrix(KB.core.surface_frame(tuple(location), tuple(Vector(flat) if flat is not None else normal), tuple(up), roll).tolist())
+    lift = min(2.0, 0.25 * max(size) + 0.05)
     for i in range(count[0]):
         for j in range(count[1]):
-            at = Vector(((i - (count[0] - 1) / 2) * pitch[0], (j - (count[1] - 1) / 2) * pitch[1], (lift - depth) / 2))
-            cell = frame @ Matrix.Translation(at)
-            if shape == "cyl":
-                geo.cylinder(cell, size[0] / 2, lift + depth, 32)
-            elif shape == "slot":
-                r = min(size) / 2
-                long_x = size[0] >= size[1]
-                half = (max(size) / 2 - r)
-                geo.box(cell, (size[0] - (2 * r if long_x else 0), size[1] - (0 if long_x else 2 * r), lift + depth))
-                for s in (-1, 1):
-                    geo.cylinder(cell @ Matrix.Translation((s * half, 0, 0) if long_x else (0, s * half, 0)), r, lift + depth, 24)
-            else:
-                geo.box(cell, (size[0], size[1], lift + depth))
-    info["cuts"] += count[0] * count[1]
-    floor = frame @ Matrix.Translation((0, 0, -min(depth, info["thickness"] * (3.0 if through else 1.0)) if not through else -info["thickness"]))
-    return floor
+            _cell(info, shape, frame, ((i - (count[0] - 1) / 2) * pitch[0], (j - (count[1] - 1) / 2) * pitch[1]), size, depth, lift, direction)
+    return frame @ Matrix.Translation((0, 0, -info["thickness"] if through else -depth))
+
+
+def last_cut(name):
+    """The name of the cutter the last recess() queued on a shell: a kit part with a `floor` socket after finish()."""
+    return SHELLS[name]["specs"][-1]["name"]
 
 
 def slab_cut(name, point, normal, width=0.02, extent=8.0):
-    """A panel break: a thin slab through the whole shell on a plane."""
+    """Queue a panel break: slab cutters of the cutters kit standing on a plane through `point`, one from every
+    side (+-x, +-y, +-z of the host frame, in the plane) whose ray meets the shell, each 2 m deep."""
     info = SHELLS[name]
-    frame = frame_at(point, normal)
-    info["cutters"].box(frame, (extent, extent, width))
-    info["cuts"] += 1
+    point, n = Vector(point), Vector(normal).normalized()
+    for axis in (Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))):
+        a = axis - n * axis.dot(n)
+        if a.length < 0.5:
+            continue
+        a.normalize()
+        for side in (a, -a):
+            try:
+                _hit(name, point + side * 10.0, -side)
+            except RuntimeError:
+                continue
+            info["specs"].append({"name": f"{info['obj'].name}.cut{len(info['specs']):02d}", "part": "slab", "origin": list(point + side * 10.0), "direction": list(-side),
+                                  "params": f"gap={width:.6g}; length={min(extent, 8.0):.6g}; depth=2; lift=2", "up": list(n.cross(side)), "axis": list(side)})
 
 
 def bolt_row(name, a, b, direction, count, r=0.012):
@@ -549,33 +692,33 @@ def stencil(name, origin, direction, size, up=(0, 0, 1), mat="accent", roll=0.0)
     return frame
 
 
-def finish(name, bevel=0.006):
-    """Solidify, bevel, apply the cutters in one Exact Boolean, bake, and parent to the host."""
+def finish(name, bevel=0.006, segments=2):
+    """Solidify and bevel the shell, place every queued cutter with brokkr_kitbash.cut_many (64 a call), bake the
+    evaluated mesh into it, and parent it to its host. `bevel` with `segments` 1 is a chamfered rim: the Bevel
+    takes only edges sharper than 50 degrees, which on a creased subdivision plate are the rim's two. The cutters stay, hidden, as kit parts parented to the
+    shell: their `floor` sockets are where machinery attaches."""
     info = SHELLS[name]
     obj = info["obj"]
-    solid = obj.modifiers.new("Solidify", "SOLIDIFY")
-    solid.thickness, solid.offset, solid.use_even_offset = info["thickness"], -1.0, True
+    if info["thickness"]:
+        solid = obj.modifiers.new("Solidify", "SOLIDIFY")
+        solid.thickness, solid.offset, solid.use_even_offset = info["thickness"], -1.0, True
     if bevel:
         mod = obj.modifiers.new("Bevel", "BEVEL")
-        mod.width, mod.segments, mod.limit_method, mod.angle_limit = bevel, 2, "ANGLE", math.radians(50)
-    cutter = None
-    if info["cuts"]:
-        cutter = info["cutters"].to_object(name + ".cutters", "frame")
-        boolean = obj.modifiers.new("Cuts", "BOOLEAN")
-        boolean.object, boolean.operation, boolean.solver = cutter, "DIFFERENCE", "EXACT"
-        boolean.use_self = True
+        mod.width, mod.segments, mod.limit_method, mod.angle_limit = bevel, segments, "ANGLE", math.radians(50)
+    specs = info["specs"]
+    for k in range(0, len(specs), 64):
+        bpy.ops.brokkr_kitbash.cut_many(object_name=obj.name, cuts=json.dumps(specs[k:k + 64]))
     bake(obj, 32.0)
-    if cutter is not None:
-        mesh = cutter.data
-        bpy.data.objects.remove(cutter)
-        bpy.data.meshes.remove(mesh)
+    for spec in specs:
+        cutter = bpy.data.objects[spec["name"]]
+        cutter.hide_render = cutter.hide_viewport = True
     obj.parent = info["host"]
     obj.matrix_parent_inverse = Matrix.Identity(4)
     if len(info["details"].bm.verts):
         info["details"].to_object(name + ".fittings", "machine", info["host"])
     for mat, geo in info["stencils"].items():
         geo.to_object(f"{name}.mark.{mat}", mat, info["host"])
-    print(f"SHELL {name}: {len(obj.data.polygons)} faces, {info['cuts']} cutters")
+    print(f"SHELL {name}: {len(obj.data.polygons)} faces, {len(specs)} cutters")
     return obj
 
 
@@ -781,7 +924,7 @@ def world_frame(obj, local):
 def bounds(objects=None):
     update()
     lo, hi = Vector((1e9, 1e9, 1e9)), Vector((-1e9, -1e9, -1e9))
-    for obj in objects or [o for o in bpy.context.scene.objects if o.type in {"MESH", "CURVE"} and not o.get("stage")]:
+    for obj in objects or [o for o in bpy.context.scene.objects if o.type in {"MESH", "CURVE", "FONT"} and not o.get("stage") and not o.hide_render]:
         for corner in obj.bound_box:
             p = obj.matrix_world @ Vector(corner)
             lo, hi = Vector(map(min, lo, p)), Vector(map(max, hi, p))
@@ -906,7 +1049,7 @@ def turntable(rig, cam, radius, out_dir, prefix, views=8, size=(1100, 1100), ele
 # --- limbs -------------------------------------------------------------------------------------------------------
 
 SIDE_SOCKETS = {"link": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "yoke": {"front": ("front",), "back": ("back",)},
-                "wrist": {"front": ("front",), "back": ("back",)}, "foot": {"front": ("instep",), "back": ("heel",)}, "talon": {"front": ("instep",), "back": ("heel",)}}
+                "wrist": {"front": ("front",), "back": ("back",)}, "foot": {"front": ("instep",), "back": ("heel",)}, "talon": {"front": ("instep",), "back": ("heel",)}, "trident": {"front": ("instep",), "back": ("heel",)}}
 
 
 def occupied(part, socket):
@@ -932,6 +1075,8 @@ def joint_ram(tag, a, b, bore, hub=None):
     chosen = None
     for scale in (1.0, 0.75, 0.55):
         r = bore * scale
+        if r < 0.021:       # the ram's and the lug's smallest
+            continue
         options = []
         for side in ("front", "back"):
             for sa in SIDE_SOCKETS[pa_kind][side]:
@@ -975,12 +1120,12 @@ def leg(tag, parent, parent_socket, links, rolls, yaw=0.0, pin_r=0.06, hip_r=0.2
     chain = [yk]
     for i, (length, width, depth) in enumerate(links):
         chain.append(attach(place("link", f"{tag}.Link{i}", length=length, width=width, depth=depth, pin_r=pin_r), "tongue", chain[-1], "clevis", rolls[i]))
-    if plant_z is not None:      # turn the last hinge until the ankle stands where a level sole meets the ground plane
-        last, base = chain[-1], rolls[len(links) - 1]
-        want = plant_z + foot[2]
-        got = best_roll(last, lambda: -abs(sockets(last)["clevis"].translation.z - want), around=base, reach=40.0)
-        rolls = list(rolls[:len(links) - 1]) + [got]
-        print(f"PLANT {tag}: last hinge {got:.1f} (asked {base:.0f}), miss {abs(sockets(last)['clevis'].translation.z - want):.4f}")
+    if plant_z is not None:      # brokkr_kitbash.reach: turn the last hinge until the ankle stands where a level sole meets the ground
+        last, want = chain[-1], plant_z + foot[2]
+        bpy.ops.brokkr_kitbash.reach(object_name=last.name, socket="clevis", height=want, direction_x=0.0, direction_y=0.0, direction_z=1.0)
+        update()
+        rolls = list(rolls[:len(links) - 1]) + [float(last["kit_roll"])]
+        print(f"PLANT {tag}: last hinge {float(last['kit_roll']):.1f}, miss {abs(sockets(last)['clevis'].translation.z - want):.5f}")
     ft = attach(place(foot_part, f"{tag}.Foot", width=foot[0], length=foot[1], drop=foot[2], pin_r=pin_r), "tongue", chain[-1], "clevis", 0.0)
     ankle = level_foot(ft, bias=foot_bias)
     update()
@@ -995,40 +1140,6 @@ def leg(tag, parent, parent_socket, links, rolls, yaw=0.0, pin_r=0.06, hip_r=0.2
 def wrap_rings(z_list, rx_list, ry_list, a0=-30.0, a1=210.0, n=7, power=3.5, y_list=None, turn=0.0):
     """Open rings round a limb's axis: a wrap that leaves a gap from a1 to a0 (90 is the front; turn 180 for the back)."""
     return [arc(rx, ry, a0 + turn, a1 + turn, n, z=z, y=(y_list[i] if y_list else 0.0), power=power) for i, (z, rx, ry) in enumerate(zip(z_list, rx_list, ry_list))]
-
-
-def best_roll(child, score, around=None, reach=180.0):
-    """Give an attached part the roll that scores highest. `score()` reads the scene after each trial. Coarse to
-    fine: every 20 degrees over `around` +- `reach` (the whole turn by default), then +-15 by 5, +-3 by 1, +-0.6 by
-    0.2: about 36 trials where a 1-degree scan took 360. Deterministic. Returns the roll, to 0.2 degrees."""
-    best = None
-
-    def probe(roll):
-        nonlocal best
-        reroll(child, roll)
-        value = score()
-        if best is None or value > best[0] + 1e-9:
-            best = (value, roll)
-
-    centre = 0.0 if around is None else around
-    k = 0
-    while k * 20.0 <= reach:
-        probe(centre + k * 20.0)
-        if k:
-            probe(centre - k * 20.0)
-        k += 1
-    for step in (5.0, 1.0, 0.2):
-        c = best[1]
-        for j in (-3, -2, -1, 1, 2, 3):
-            probe(c + j * step)
-    reroll(child, best[1])
-    return best[1]
-
-
-def aim_roll(child, local_axis, world_target, step=None):
-    """Give an attached part the roll that best points one of its own axes at a world direction."""
-    target, axis = Vector(world_target).normalized(), Vector(local_axis)
-    return best_roll(child, lambda: (child.matrix_world.to_3x3() @ axis).normalized().dot(target))
 
 
 def up_angle(host, world=(0, 0, 1)):
@@ -1050,3 +1161,298 @@ def finale(name, t0, hero=(35.0, 8.0), quick_views=((35, 8), (-145, 12)), hero_s
     else:
         bpy.ops.wm.save_as_mainfile(filepath=str(out / f"{name}.blend"))
         turntable(rig, cam, radius, out, name, hero=hero, hero_size=hero_size)
+
+
+# --- box armor ---------------------------------------------------------------------------------------------------
+
+def _inset(points, c):
+    """A convex polygon (counter-clockwise, 2D) moved in by c on every edge."""
+    out, n = [], len(points)
+    for i in range(n):
+        p0, p1, p2 = Vector(points[i - 1]), Vector(points[i]), Vector(points[(i + 1) % n])
+        e0, e1 = (p1 - p0).normalized(), (p2 - p1).normalized()
+        n0, n1 = Vector((-e0.y, e0.x)), Vector((-e1.y, e1.x))
+        miter = (n0 + n1).normalized()
+        out.append(p1 + miter * (c / max(miter.dot(n0), 0.3)))
+    return out
+
+
+class Plates:
+    """Box armor on one host: chamfered slab plates, each standing off the frame on posts, bolted at its corners,
+    all of one host in one mesh. Distinct from shell(): nothing is subdivided, every face is flat, and the form
+    comes from the outline (clipped corners, a taper), the chamfer and how the plates are set against each other.
+
+    Contract: plate() takes a frame in the host's frame (origin at the centre of the plate's outer face, z outward,
+    y up) and a size (across, up); corners are clipped by `corner` (one number or four, from bottom-left
+    counter-clockwise), the top edge narrowed by `taper` (0 to 0.9). The outer rim is chamfered by `chamfer`.
+    cut() queues a cutter of the cutters kit by ray (host frame), exactly as brokkr_kitbash.cut_many takes it.
+    finish() makes the mesh, places the cutters with cut_many, bakes, and parents plates and fittings to the host.
+    Action shape wanted: brokkr_kitbash.plate {host, frame or ray, size, corner, taper, thickness, chamfer,
+    standoff, bolts} placing one plate object with its posts and bolts, cut afterwards by cut_many."""
+
+    def __init__(self, name, host, mat="olive", thickness=0.07, chamfer=0.022, standoff=0.07, bolt_r=0.016):
+        self.name, self.host, self.mat = name, host, mat
+        self.thickness, self.chamfer, self.standoff, self.bolt_r = thickness, chamfer, standoff, bolt_r
+        self.geo, self.fit, self.specs, self.count = Geo(), Geo(), [], 0
+
+    def plate(self, frame, size, corner=0.0, taper=0.0, thickness=None, bolts=True, posts=True, standoff=None):
+        frame, (w, h) = Matrix(frame), size
+        t, c = thickness or self.thickness, min(self.chamfer, 0.3 * min(size))
+        cs = [corner] * 4 if isinstance(corner, (int, float)) else list(corner)
+        cs = [min(k, 0.45 * min(w, h)) for k in cs]
+        top = 0.5 * w * (1.0 - taper)
+        base = [(-0.5 * w, -0.5 * h), (0.5 * w, -0.5 * h), (top, 0.5 * h), (-top, 0.5 * h)]
+        outline = []
+        for i, k in enumerate(cs):
+            p, a, b = Vector(base[i]), Vector(base[i - 1]), Vector(base[(i + 1) % 4])
+            if k > 1e-6:
+                outline += [p + (a - p).normalized() * k, p + (b - p).normalized() * k]
+            else:
+                outline.append(p)
+        front = _inset(outline, c)
+        bm = self.geo.bm
+        loops = [[bm.verts.new(frame @ Vector((p[0], p[1], z))) for p in ring] for ring, z in ((outline, -t), (outline, -c), (front, 0.0))]
+        n = len(outline)
+        bm.faces.new(list(reversed(loops[0])))
+        bm.faces.new(loops[2])
+        for lower, upper in ((loops[0], loops[1]), (loops[1], loops[2])):
+            for i in range(n):
+                bm.faces.new((lower[i], lower[(i + 1) % n], upper[(i + 1) % n], upper[i]))
+        m = max(2.4 * c, 2.6 * self.bolt_r)
+        if bolts:
+            spots = [(sx * (0.5 * w * (1 - (taper if sy > 0 else 0)) - m - max(cs) * 0.5), sy * (0.5 * h - m)) for sx in (-1, 1) for sy in (-1, 1)]
+            if w > 0.9:
+                spots += [(0.0, sy * (0.5 * h - m)) for sy in (-1, 1)]
+            if h > 0.9:
+                spots += [(sx * (0.5 * w * (1 - 0.5 * taper) - m), 0.0) for sx in (-1, 1)]
+            for x, y in spots:
+                self.fit.cylinder(frame @ Matrix.Translation((x, y, self.bolt_r * 0.3)), self.bolt_r, self.bolt_r * 0.9, 6)
+        so = self.standoff if standoff is None else standoff
+        if posts and so > 0:
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    a = frame @ Vector((sx * 0.28 * w, sy * 0.28 * h, -t + 0.005))
+                    self.fit.rod(a, frame @ Vector((sx * 0.28 * w, sy * 0.28 * h, -t - so)), max(0.006, 0.28 * t), 8)
+        self.count += 1
+        return frame
+
+    def panels(self, frame, size, nx=1, ny=1, gap=0.03, **kw):
+        """A face broken into nx by ny plates with `gap` between them: panel seams by construction."""
+        w, h = (size[0] - (nx - 1) * gap) / nx, (size[1] - (ny - 1) * gap) / ny
+        for i in range(nx):
+            for j in range(ny):
+                self.plate(Matrix(frame) @ Matrix.Translation(((i - (nx - 1) / 2) * (w + gap), (j - (ny - 1) / 2) * (h + gap), 0)), (w, h), **kw)
+
+    def housing(self, centre, size, faces=("+x", "-x", "+y", "-y"), up="+z", corner=0.0, split=None, shrink=0.0, **kw):
+        """Plates on the named faces of a box (host frame): centre, size (x, y, z). Each plate is its face less
+        `shrink` on every side, so the box's edges stay open onto what it covers. `split` maps a face to (nx, ny)."""
+        centre, axes = Vector(centre), {"+x": Vector((1, 0, 0)), "-x": Vector((-1, 0, 0)), "+y": Vector((0, 1, 0)), "-y": Vector((0, -1, 0)), "+z": Vector((0, 0, 1)), "-z": Vector((0, 0, -1))}
+        frames = {}
+        for face in faces:
+            n = axes[face]
+            u = axes[up] if abs(n.dot(axes[up])) < 0.5 else axes["+y"]
+            frame = frame_at(centre + Vector((n.x * size[0], n.y * size[1], n.z * size[2])) * 0.5, n, u)
+            extent = Vector(size)
+            across = abs(frame.col[0].xyz.dot(extent)) if False else abs(Vector((abs(frame.col[0].x), abs(frame.col[0].y), abs(frame.col[0].z))).dot(extent))
+            along = abs(Vector((abs(frame.col[1].x), abs(frame.col[1].y), abs(frame.col[1].z))).dot(extent))
+            nx, ny = (split or {}).get(face, (1, 1))
+            self.panels(frame, (across - 2 * shrink, along - 2 * shrink), nx, ny, corner=corner, **kw)
+            frames[face] = frame
+        return frames
+
+    def cut(self, part, origin, direction, params, up=(0, 0, 1), axis=None, roll=0.0):
+        """Queue a cutters-kit cutter by ray (host frame). Returns the cutter's name: after finish() it is a kit
+        part parented to the plates, and its `floor` socket takes an attach."""
+        name = f"{self.name}.cut{len(self.specs):02d}"
+        spec = {"name": name, "part": part, "origin": list(Vector(origin)), "direction": list(Vector(direction)), "params": params, "up": list(Vector(up)), "roll": roll}
+        if axis is not None:
+            spec["axis"] = list(Vector(axis))
+        self.specs.append(spec)
+        return name
+
+    def finish(self):
+        bmesh.ops.recalc_face_normals(self.geo.bm, faces=self.geo.bm.faces[:])
+        mesh = bpy.data.meshes.new(self.name)
+        self.geo.bm.to_mesh(mesh)
+        self.geo.bm.free()
+        obj = bpy.data.objects.new(self.name, mesh)
+        bpy.context.scene.collection.objects.link(obj)
+        assign(obj, self.mat)
+        mod = obj.modifiers.new("Bevel", "BEVEL")
+        mod.width, mod.segments, mod.limit_method, mod.angle_limit = 0.006, 1, "ANGLE", math.radians(25)
+        update()
+        for k in range(0, len(self.specs), 64):
+            bpy.ops.brokkr_kitbash.cut_many(object_name=obj.name, cuts=json.dumps(self.specs[k:k + 64]))
+        bake(obj, 20.0)
+        for spec in self.specs:
+            cutter = bpy.data.objects[spec["name"]]
+            cutter.hide_render = cutter.hide_viewport = True
+        obj.parent = self.host
+        obj.matrix_parent_inverse = Matrix.Identity(4)
+        if len(self.fit.bm.verts):
+            self.fit.to_object(self.name + ".fittings", "gunmetal", self.host)
+        print(f"PLATES {self.name}: {self.count} plates, {len(obj.data.polygons)} faces, {len(self.specs)} cutters")
+        return obj
+
+
+def stencil_text(name, host, frame, text, height, mat="stencil"):
+    """A stencilled marking as geometry: text `height` tall, centred on a frame in the host's frame, 2 mm proud."""
+    curve = bpy.data.curves.new(name, "FONT")
+    curve.body, curve.size, curve.align_x, curve.align_y, curve.extrude = text, height, "CENTER", "CENTER", 0.002
+    obj = bpy.data.objects.new(name, curve)
+    bpy.context.scene.collection.objects.link(obj)
+    curve.materials.append(MATS[mat])
+    obj.parent = host
+    obj.matrix_parent_inverse = Matrix.Identity(4)
+    update()
+    turn = host.matrix_world.to_3x3() @ Matrix(frame).to_3x3()      # stand the text upright in the world: the quarter turn whose up is highest
+    k = max(range(4), key=lambda q: (turn @ (Matrix.Rotation(q * math.pi / 2, 3, "Z") @ Vector((0, 1, 0)))).z)
+    obj.matrix_basis = Matrix(frame) @ Matrix.Rotation(k * math.pi / 2, 4, "Z") @ Matrix.Translation((0, 0, 0.003))
+    return obj
+
+
+def stage_field(samples=128, seed=7):
+    """An overcast, muddy field: a grey sky, a weak low sun, wet churned ground, and a far line of dark blocks that
+    turns with the camera. Returns what stage() returns, for shot() and turntable()."""
+    import random
+    scene = bpy.context.scene
+    gpu(scene)
+    scene.cycles.samples, scene.cycles.use_denoising = samples, True
+    scene.view_settings.view_transform = "AgX"
+    try:
+        scene.view_settings.look = "AgX - Medium High Contrast"
+    except TypeError:
+        pass
+    lo, hi = bounds()
+    centre, radius = (lo + hi) / 2, (hi - lo).length / 2
+    world = bpy.data.worlds.new("Overcast")
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs[0].default_value = (0.5, 0.53, 0.58, 1.0)
+    world.node_tree.nodes["Background"].inputs[1].default_value = 1.15
+    scene.world = world
+    rig = bpy.data.objects.new("Rig", None)
+    scene.collection.objects.link(rig)
+    rig.location = centre
+    ground_geo = Geo()
+    ground_geo.box(Matrix.Translation((centre.x, centre.y, -0.5)), (radius * 400, radius * 400, 1.0))
+    floor = ground_geo.to_object("Ground", "mud", None, 80.0)
+    floor["stage"] = 1
+    rng, far = random.Random(seed), Geo()
+    for k in range(40):
+        ang = math.radians(rng.uniform(20, 160))
+        dist = radius * rng.uniform(70, 130)
+        w, h = radius * rng.uniform(2.0, 9.0), radius * rng.uniform(0.6, 4.0)
+        far.box(Matrix.Translation((dist * math.cos(ang), dist * math.sin(ang), h / 2 - centre.z)), (w, w, h))
+    material("haze", (0.42, 0.45, 0.49), 0.0, 1.0)
+    ruins = far.to_object("Horizon", "haze", None, 80.0)
+    ruins["stage"], ruins.parent = 1, rig
+    cam_data = bpy.data.cameras.new("Cam")
+    cam_data.lens, cam_data.clip_end = 70.0, 5000.0
+    cam = bpy.data.objects.new("Cam", cam_data)
+    scene.collection.objects.link(cam)
+    cam.parent = rig
+    scene.camera = cam
+    for name, kind, energy, location, size, color in (("Sun", "AREA", 420.0, (-1.2, -1.6, 3.2), 5.0, (1.0, 0.97, 0.92)), ("Bounce", "AREA", 60.0, (2.2, -1.6, 0.5), 4.0, (0.8, 0.85, 1.0)),
+                                                       ("Back", "AREA", 220.0, (1.0, 2.8, 2.2), 3.0, (0.85, 0.9, 1.0))):
+        data = bpy.data.lights.new(name, kind)
+        data.energy, data.color, data.size = energy * radius * radius, color, size * radius
+        obj = bpy.data.objects.new(name, data)
+        scene.collection.objects.link(obj)
+        obj.parent = rig
+        obj.location = Vector(location) * radius
+        obj.rotation_euler = (-obj.location).to_track_quat("-Z", "Y").to_euler()
+    return rig, cam, centre, radius
+
+
+def reskin(mapping):
+    """Swap materials scene-wide by name, e.g. the studio greys for weathered ones."""
+    for obj in bpy.data.objects:
+        if obj.type in {"MESH", "CURVE", "FONT"}:
+            for slot in obj.material_slots:
+                if slot.material and slot.material.name in mapping:
+                    slot.material = MATS[mapping[slot.material.name]]
+
+
+def outer(part, a, b, world=(1, 0, 0)):
+    """Whichever of two of a part's sockets faces more along a world direction."""
+    frames, w = sockets(part), Vector(world)
+    return a if frames[a].col[2].xyz.dot(w) >= frames[b].col[2].xyz.dot(w) else b
+
+
+def field_finale(name, t0, hero=(30.0, 4.0), hero_size=(2000, 2400), rear=(-150.0, 8.0), views=8):
+    """Render a mech in the overcast field: two quick views under MECH_QUICK, else a hero, a rear hero and a turntable."""
+    quick = os.environ.get("MECH_QUICK")
+    out = Path(os.environ["MECH_OUT"]) / name
+    out.mkdir(parents=True, exist_ok=True)
+    print("build s", round(time.time() - t0, 1), "objects", len(bpy.data.objects), "faces", sum(len(o.data.polygons) for o in bpy.data.objects if o.type == "MESH"))
+    rig, cam, centre, radius = stage_field(24 if quick else 192)
+    if quick:
+        shot(rig, cam, radius, hero[0], hero[1], out / "q_0.png", (1000, 1000))
+        shot(rig, cam, radius, rear[0], rear[1], out / "q_1.png", (1000, 1000))
+    else:
+        bpy.ops.wm.save_as_mainfile(filepath=str(out / f"{name}.blend"))
+        shot(rig, cam, radius, hero[0], hero[1], out / f"{name}_hero.png", hero_size, margin=0.86, lens=60.0)
+        shot(rig, cam, radius, rear[0], rear[1], out / f"{name}_hero_rear.png", hero_size, margin=0.86, lens=60.0)
+        for k in range(views):
+            shot(rig, cam, radius, k * 360.0 / views, 10.0, out / f"{name}_turn_{k:02d}.png", (1100, 1100))
+    print("total s", round(time.time() - t0, 1))
+
+
+def scales(prefix, host, z0, z1, n, rx, ry, a0=-40.0, a1=220.0, cols=7, overlap=0.3, flare=0.06, power=4.0, turn=0.0, y=(0.0, 0.0), thickness=0.06, mat="olive",
+           crease=0.9, rim=0.022):
+    """Overlapping scale plates down a limb: `n` subdivision shells between z0 and z1 of the host's axis, each
+    reaching `overlap` of its own length over the next and standing `flare` proud at its lower rim, so every plate
+    laps the one below like a tile and the frame shows in the gaps. rx, ry and y are (at z0, at z1). Returns the
+    shell names, uncut and unfinished: recess() into them, ribs() under them, then finish(name, bevel=rim,
+    segments=1) for the chamfered rim.
+    Needs from the tools: nothing new to build them; to make them an action, a cage generator (wrap rings by
+    params) beside brokkr_kitbash.cut_many, which today cuts a cage only after something else has made it."""
+    names, step = [], (z1 - z0) / n
+    lerp = lambda pair, t: pair[0] + (pair[1] - pair[0]) * t
+    for k in range(n):
+        top, bottom = z0 + k * step, min(z1 + (0.0 if k == n - 1 else 0.0), z0 + (k + 1 + (overlap if k < n - 1 else 0.0)) * step)
+        zs = (top, top + 0.3 * (bottom - top), top + 0.72 * (bottom - top), bottom)
+        lift = (0.0, 0.25 * flare, 0.7 * flare, flare)
+        rings = []
+        for z, up in zip(zs, lift):
+            t = (z - z0) / (z1 - z0)
+            rings.append(arc(lerp(rx, t) + up, lerp(ry, t) + up, a0 + turn, a1 + turn, cols, z=z, y=lerp(y, t), power=power))
+        name = f"{prefix}{k}"
+        shell(name, rings, host, closed=False, thickness=thickness, levels=3, mat=mat, inside=(0, lerp(y, 0.5), 0.5 * (zs[0] + zs[-1])), ring_crease={1: crease, 2: 0.4 * crease},
+              col_crease={j: (crease if j in (cols // 4, cols - 1 - cols // 4) else 0.6 * crease) for j in range(1, cols - 1)})
+        names.append(name)
+    return names
+
+
+def humanoid(cfg):
+    """A two-legged, two-armed skeleton from the mech kit, posed: pelvis, two legs (hip slew, yoke, links, foot,
+    rams), waist slew, chassis, and per arm a shoulder slew, an abduction hinge, an upper arm, a twist slew, an
+    elbow hinge, a forearm and optionally a barrel on its flange. One axis per joint; every roll is set with
+    brokkr_kitbash.aim or reach. Returns {pelvis, legs, waist, core, arms}."""
+    pel = place("pelvis", "Pelvis", **cfg["pelvis"])
+    legs = {}
+    for side, psock in (("L", "hip_l"), ("R", "hip_r")):
+        legs[side] = leg(f"Leg{side}", pel, psock, cfg["links"], cfg["rolls"][side], yaw=cfg["toe"] * (1 if side == "L" else -1), pin_r=cfg["pin_r"], hip_r=cfg["pelvis"]["ring_r"],
+                         hip_h=cfg["hip_h"], yoke=cfg["yoke"], foot=cfg["foot"], bore=cfg["bore"], slew_roll=180 if side == "L" else 0, plant_z=legs["L"]["sole_z"] if legs else None,
+                         foot_part=cfg.get("foot_part", "talon"))
+    ring, ch = cfg["pelvis"]["top_r"], cfg["chassis"]
+    waist = attach(place("slew_ring", "Waist", mat="machine", r=ring, height=cfg["waist_h"], bolts=30, teeth=90), "base", pel, "top")
+    core = attach(place("chassis", "Core", ring_r=ring, **ch), "bottom", waist, "top", cfg.get("twist", 0.0))
+    a, sr, arms = cfg["arm"], ch["side_r"], {}
+    for side, sock, sx in (("L", "left", -1), ("R", "right", 1)):
+        pin_dir, upper_dir, fore_dir = cfg["aims"][side]
+        sl = attach(place("slew_ring", f"Shoulder{side}", mat="machine", r=sr, height=0.47 * sr, bolts=18, teeth=60), "base", core, sock, 90)
+        yk = attach(place("yoke", f"ShoulderYoke{side}", ring_r=sr, drop=a["yoke"][0], width=a["yoke"][1], depth=a["yoke"][1], pin_r=a["pin_r"]), "base", sl, "top")
+        aim_roll(yk, (1, 0, 0), pin_dir)
+        up = attach(place("wrist", f"UpperArm{side}", ring_r=a["twist_r"], drop=a["upper"], width=a["yoke"][1], pin_r=a["pin_r"]), "tongue", yk, "clevis")
+        aim_roll(up, (0, 0, 1), upper_dir)
+        tw = attach(place("slew_ring", f"Twist{side}", mat="machine", r=a["twist_r"], height=max(0.03, 0.42 * a["twist_r"]), bolts=14, teeth=44), "base", up, "face")
+        ey = attach(place("yoke", f"ElbowYoke{side}", ring_r=a["twist_r"], drop=a["elbow"][0], width=a["elbow"][1], depth=a["elbow"][1], pin_r=0.9 * a["pin_r"]), "base", tw, "top")
+        aim_roll(ey, (1, 0, 0), (1, 0, 0))
+        gun = cfg["guns"].get(side)
+        fore = attach(place("wrist", f"Forearm{side}", ring_r=gun[0] if gun else a["twist_r"] * 0.9, drop=a["fore"], width=a["elbow"][1], pin_r=0.9 * a["pin_r"]), "tongue", ey, "clevis")
+        aim_roll(fore, (0, 0, 1), fore_dir)
+        ram = joint_ram(f"Elbow{side}", ey, fore, 0.8 * a["pin_r"])
+        cannon = attach(place("barrel", f"Cannon{side}", mat="machine", r=gun[0], length=gun[1], fins=12), "mount", fore, "face") if gun else None
+        arms[side] = dict(slew=sl, yoke=yk, upper=up, twist=tw, elbow=ey, fore=fore, cannon=cannon, ram=ram, sx=sx)
+    return dict(pelvis=pel, legs=legs, waist=waist, core=core, arms=arms)
