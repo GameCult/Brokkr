@@ -67,7 +67,7 @@ class BROKKR_REFERENCE_OT_solve_camera(PolishOperator):
         try:
             cam = core.solve(core.points(self.world, 3, "world"), core.points(self.pixels, 2, "pixels"), core.numbers(self.box, 4, "box"), model=self.model,
                              lens=self.lens or None, turned=tuple(self.turned.split()), pivot=core.numbers(self.pivot, 2, "pivot") if self.pivot.strip() else (0.0, 0.0))
-        except core.ReferenceError as refusal:
+        except core.ReferenceFitError as refusal:
             raise Refused(str(refusal)) from None
         report = {**cam, "residuals": {k: [round(v, 2) for v in r] for k, r in cam["residuals"].items()}, "camera": None}  # hundredths of a pixel: 280 points still fit a receipt
         if self.camera_name:

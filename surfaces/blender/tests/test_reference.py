@@ -14,6 +14,7 @@ tolerances round a known truth that no mutant claims. The mutants, each run once
   M5 shift_y's sign flipped in blender()                test_blender_params_draw_the_same_pixels
   M6 the turned group is not turned                     test_a_turned_torso_is_recovered_as_twist
   M7 square holds the yaw along y only                  test_square_solves_elevations_along_both_axes
+  M13 the walk stops after 20 steps each way            test_a_wide_band_is_walked_to_its_end
 """
 from __future__ import annotations
 
@@ -131,8 +132,9 @@ class SolveTests(unittest.TestCase):
         self.assertEqual((held["lens"], held["lens_band"], held["lens_at_bound"]), (low, [low, low], None))
 
     def test_the_band_is_walked_from_the_last_solve(self):
-        """M3: each step of the walk is one solve started at the one before. Counted: 16 starts, 13 left-out solves,
-        one per lens inside the band and one past each end; restarting from the grid costs 16 per step."""
+        """M3: each step of the walk is one solve started at the one before; restarting from the grid costs 16 per
+        step. lm calls: 34 shipped (16 starts, 13 left-out solves, 3 lenses inside the band and one past each end),
+        109 restarted, separation 3.2: bound 61."""
         world, pixels = marks(self.oblique, self.points, build=0.04)
         calls, lm = [0], core.lm
 
@@ -144,9 +146,16 @@ class SolveTests(unittest.TestCase):
             s = core.solve(world, pixels, BOX, model="upright")
         finally:
             core.lm = lm
-        inside = round(math.log(s["lens_band"][1] / s["lens_band"][0]) / core.STEP)
-        self.assertGreater(inside, 2)
-        self.assertEqual(calls[0], 16 + 13 + inside + 2)
+        self.assertGreater(s["lens_band"][1] / s["lens_band"][0], math.exp(2.5 * core.STEP))  # a band of steps to walk
+        self.assertLess(calls[0], 61)
+
+    def test_a_wide_band_is_walked_to_its_end(self):
+        """M13: a 135 mm view of a build 8 cm off cannot tell 72 mm from the bound, 32 steps above its best lens
+        (159.3 mm). The band's long end is 4000 mm shipped and 1177 (the best times e^2) when the walk stops after
+        20 steps, separation 3.4: bound 2170."""
+        s = core.solve(*marks(camera(self.points, 35, 20, 135), self.points, build=0.08), BOX, model="upright")
+        self.assertGreater(s["lens_band"][1], 2170)
+        self.assertEqual((s["lens_band"][1], s["lens_at_bound"]), (core.LENS_MM[1], None))  # the band reaches the bound; the best lens does not
 
     def test_long_lenses_stay_finite_and_inside_the_range(self):
         """long-lens-bounded, M4: with no bound the 400 mm view on a build 4 cm off runs log f to OverflowError and
@@ -196,10 +205,36 @@ class SolveTests(unittest.TestCase):
                  ((self.world, self.pixels, [100, 50, 100, 800]), {}, "no width"), ((self.world, self.pixels, [100, 50, 1100, 50]), {}, "no height"),
                  ((self.world, self.pixels, BOX), {"model": "x"}, "unknown model 'x'"), ((self.world, self.pixels, BOX), {"lens": 5000.0}, "5000"))
         for args, kwargs, said in cases:
-            with self.assertRaises(core.ReferenceError) as caught:
+            with self.assertRaises(core.ReferenceFitError) as caught:
                 core.solve(*args, **kwargs)
             self.assertIn(said, str(caught.exception))
-        self.assertTrue(issubclass(core.ReferenceError, ValueError))
+        self.assertTrue(issubclass(core.ReferenceFitError, ValueError))
+
+    def test_marks_that_decide_no_camera_are_refused(self):
+        """refusals: marks with no extent, in a line or in a plane are refused by which they are before any solve
+        (one pixel for every name was a bare ValueError, one world point a record of NaN). A plane is enough once
+        the lens is held and the centre is not solved."""
+        solved, lm = [], core.lm
+        core.lm = lambda *args, **kwargs: solved.append(1) or lm(*args, **kwargs)
+        self.addCleanup(setattr, core, "lm", lm)
+        plane = np.c_[self.points[:, :2], np.zeros(13)]
+        on_plane = dict(zip(NAMES, plane.tolist())), dict(zip(NAMES, core.project(self.oblique, plane).tolist()))
+        line = dict(zip(NAMES, np.outer(np.arange(13.0), [1.0, 2.0, 0.5]).tolist()))
+        cases = (((self.world, {k: [500.0, 400.0] for k in NAMES}), {}, "1 different pixels"),
+                 (({k: [1.0, 2.0, 3.0] for k in NAMES}, self.pixels), {}, "1 different world points"),
+                 ((self.world, {**self.pixels, **{k: self.pixels["p0"] for k in NAMES[:9]}}), {}, "5 different pixels are marked; six are needed ('p0' and 'p1'"),
+                 ((self.world, {k: [100.0 + 10 * i, 200.0 + 5 * i] for i, k in enumerate(NAMES)}), {}, "pixels lie on one line"),
+                 ((line, self.pixels), {}, "world points lie on one line"),
+                 (on_plane, {}, "one plane"), (on_plane, {"model": "upright"}, "one plane"), (on_plane, {"model": "free", "lens": 50.0}, "one plane"))
+        for args, kwargs, said in cases:
+            with self.assertRaises(core.ReferenceFitError) as caught:
+                core.solve(*args, BOX, **kwargs)
+            self.assertIn(said, str(caught.exception))
+        self.assertEqual(solved, [])
+        held = core.solve(*on_plane, BOX, model="upright", lens=50.0)
+        self.assertLess(held["rms"], 1e-3)
+        self.assertAlmostEqual(held["azimuth"], 35.0, delta=0.01)
+        self.assertNotIn("NaN", json.dumps(held))
 
 
 @unittest.skipIf(np is None, "numpy")
@@ -236,7 +271,7 @@ class CameraTests(unittest.TestCase):
         framed = core.camera_of(core.blender(self.cam, 1200))  # no box: the frame itself, in its own pixels
         self.assertEqual(framed["box"], [0.0, 0.0, 1200.0, 900.0])
         self.assertLess(np.abs(core.project(framed, self.points) - core.in_frame(self.cam, core.project(self.cam, self.points), 1200)).max(), 1e-6)
-        with self.assertRaises(core.ReferenceError):
+        with self.assertRaises(core.ReferenceFitError):
             core.camera_of(dict(core.blender(self.cam, 1200), sensor_fit="VERTICAL"))
 
     def test_a_lifted_pixel_lies_on_its_plane_and_draws_back(self):
@@ -248,7 +283,7 @@ class CameraTests(unittest.TestCase):
         self.assertEqual(core.points("a=1,2,3; b = 4, 5.5 ,6;", 3, "world"), {"a": [1.0, 2.0, 3.0], "b": [4.0, 5.5, 6.0]})
         self.assertEqual(core.numbers("100, 50,1100,800", 4, "box"), BOX)
         for text, size, said in (("a=1,2", 3, "'a'"), ("a=1,2,3; a=4,5,6", 3, "twice"), ("=1,2", 2, "no name"), ("a=1,nan", 2, "'a'"), ("a=1,x", 2, "'a'")):
-            with self.assertRaises(core.ReferenceError) as caught:
+            with self.assertRaises(core.ReferenceFitError) as caught:
                 core.points(text, size, "world")
             self.assertIn(said, str(caught.exception))
 

@@ -40,7 +40,7 @@ MODELS = {"upright": (), "rolled": ("roll",), "free": ("roll", "centre"), "squar
 QUARTER = math.pi / 2
 
 
-class ReferenceError(ValueError):  # noqa: A001  the package's refusal; the builtin of the same name (weakref) is not used here
+class ReferenceFitError(ValueError):
     """solve() or a field parser cannot take what it was given; the message names which."""
 
 
@@ -194,6 +194,26 @@ def _left_out(W, P, c0, model, logf, f_fixed, near, turned, pivot):
     return float(np.sqrt(np.mean(np.square(miss))))
 
 
+def _decidable(names, W, P, plane_will_do):
+    """Refuses marks that cannot decide a camera, by which they are, before anything is solved: the place is solved
+    in units of the marks' extent, so marks of no extent have no solve at all (a logarithm of zero, a record of
+    NaN). These are exact degeneracies, to nine digits of the marks' extent; points nearly in a line or a plane are
+    solved, and what they leave undecided is the band's to say."""
+    for what, A in (("world point", W), ("pixel", P)):
+        first = {}
+        twins = [(first[row], k) for k, row in zip(names, map(tuple, A.tolist())) if row in first or first.setdefault(row, k) is None]
+        if len(first) < 6:
+            raise ReferenceFitError(f"{len(first)} different {what}s are marked; six are needed ({twins[0][0]!r} and {twins[0][1]!r} share one)")
+    flat = lambda A: np.linalg.svd(A - A.mean(0), compute_uv=False)  # noqa: E731  the marks' extents along their own axes, widest first
+    w, p = flat(W), flat(P)
+    if p[1] <= 1e-9 * p[0]:
+        raise ReferenceFitError("the pixels lie on one line: marks along a line of the image cannot say how the camera is turned about it")
+    if w[1] <= 1e-9 * w[0]:
+        raise ReferenceFitError("the world points lie on one line: the camera could stand anywhere round it")
+    if w[2] <= 1e-9 * w[0] and not plane_will_do:
+        raise ReferenceFitError("the world points lie in one plane, which does not decide the lens or the centre: mark a point off the plane, or hold `lens` and name a model other than free")
+
+
 def solve(world, pixels, box, model="auto", lens=None, turned=(), pivot=(0.0, 0.0)):
     """world {name: [x, y, z]}, pixels {name: [u, v]}: the camera that draws the names both hold. `box` is the
     view's box on the image [u0, v0, u1, v1]. `model` is one of MODELS: "upright" holds the camera level and its
@@ -208,26 +228,33 @@ def solve(world, pixels, box, model="auto", lens=None, turned=(), pivot=(0.0, 0.
     they were given.
 
     Returns the camera record: {"C", "R", "f", "c", "box", "lens" (mm), "lens_band" [low, high] (the lenses that
-    refit within BAND of the best rms, walked out from the best: an equal-error band, not a confidence interval),
+    refit within BAND of the best rms, walked out from the best in steps of STEP in log f, about 10%, to the first
+    that misses: an equal-error band, not a confidence interval, and no finer than its step, so [x, x] says the
+    band is narrower than one step each way, not that the lens is exact),
     "lens_at_bound" (None, or "short" or "long" when the solve stopped at an end of LENS_MM), "rms", "median"
     (pixels), "worst" [name, pixels], "left_out" (the leave-one-out rms), "model", "tried" {model: rms, left_out,
     lens}, "azimuth", "elevation" (degrees: where the camera stands round the points' middle), "distance", "roll",
-    "twist" (degrees), "residuals" {name: [du, dv]}}. Refuses with ReferenceError."""
+    "twist" (degrees), "residuals" {name: [du, dv]}}. Every number in it is finite.
+
+    Refuses with ReferenceFitError, before solving, what cannot decide a camera: fewer than six shared names, or
+    fewer than six different world points or different pixels among them; pixels on one line; world points on one
+    line; world points in one plane, unless `lens` is held and the model is upright, rolled or square."""
     if model != "auto" and model not in MODELS:
-        raise ReferenceError(f"unknown model {model!r}: one of auto, {', '.join(MODELS)}")
+        raise ReferenceFitError(f"unknown model {model!r}: one of auto, {', '.join(MODELS)}")
     box = [float(v) for v in box]
     if len(box) != 4 or not all(math.isfinite(v) for v in box) or box[2] - box[0] <= 0 or box[3] - box[1] <= 0:
-        raise ReferenceError(f"box {box} has no {'width' if len(box) != 4 or not box[2] - box[0] > 0 else 'height'}: it is u0, v0, u1, v1 with u1 past u0 and v1 past v0")
+        raise ReferenceFitError(f"box {box} has no {'width' if len(box) != 4 or not box[2] - box[0] > 0 else 'height'}: it is u0, v0, u1, v1 with u1 past u0 and v1 past v0")
     width = box[2] - box[0]
     if lens is not None and not LENS_MM[0] <= lens <= LENS_MM[1]:
-        raise ReferenceError(f"lens {lens} mm is outside {LENS_MM[0]:g} to {LENS_MM[1]:g} mm")
+        raise ReferenceFitError(f"lens {lens} mm is outside {LENS_MM[0]:g} to {LENS_MM[1]:g} mm")
     names = [k for k in pixels if k in world]
     if len(names) < 6:
-        raise ReferenceError(f"{len(names)} points are named in both world and pixels; six are needed")
+        raise ReferenceFitError(f"{len(names)} points are named in both world and pixels; six are needed")
     for k in names:
         if len(world[k]) != 3 or len(pixels[k]) != 2 or not all(math.isfinite(v) for v in (*world[k], *pixels[k])):
-            raise ReferenceError(f"point {k!r} is not three finite world numbers and two finite pixel numbers: {list(world[k])}, {list(pixels[k])}")
+            raise ReferenceFitError(f"point {k!r} is not three finite world numbers and two finite pixel numbers: {list(world[k])}, {list(pixels[k])}")
     W, P = np.array([world[k] for k in names], float), np.array([pixels[k] for k in names], float)
+    _decidable(names, W, P, lens is not None and model not in ("auto", "free"))
     T = np.array([k in turned for k in names])
     c0 = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
     logf = (math.log(LENS_MM[0] * width / SENSOR), math.log(LENS_MM[1] * width / SENSOR))
@@ -254,6 +281,8 @@ def solve(world, pixels, box, model="auto", lens=None, turned=(), pivot=(0.0, 0.
             step += 1
     off = cam["C"] - X.mean(0)
     res = project(cam, X) - P
+    if not (math.isfinite(rms) and math.isfinite(left) and np.isfinite(cam["C"]).all() and np.isfinite(res).all()):
+        raise ReferenceFitError("the solve did not come to finite numbers: the marks do not decide a camera")
     worst = int(np.argmax(np.linalg.norm(res, axis=1)))
     edge = None if fixed is not None else "short" if best <= logf[0] + 1e-9 else "long" if best >= logf[1] - 1e-9 else None
     return {"C": [float(v) for v in cam["C"]], "R": [[float(v) for v in row] for row in cam["R"]], "f": float(cam["f"]), "c": [float(v) for v in cam["c"]],
@@ -285,7 +314,7 @@ def camera_of(params, box=None, width=None):
     the frame in the image's pixels; without one it is the frame itself from (0, 0), `width` pixels across (the
     render's own width when that is not given either)."""
     if params.get("sensor_fit", "HORIZONTAL") != "HORIZONTAL":
-        raise ReferenceError(f"sensor fit {params['sensor_fit']!r}: camera_of reads a HORIZONTAL fit only")
+        raise ReferenceFitError(f"sensor fit {params['sensor_fit']!r}: camera_of reads a HORIZONTAL fit only")
     M = np.asarray(params["matrix_world"], float)
     if box is None:
         rx, ry = params["resolution"]
@@ -306,18 +335,18 @@ def in_frame(cam, pixels, width):
 
 
 def numbers(text, count, what):
-    """'1, 2.5, 3' as `count` finite floats; ReferenceError names `what`."""
+    """'1, 2.5, 3' as `count` finite floats; ReferenceFitError names `what`."""
     try:
         values = [float(v) for v in text.split(",")]
     except ValueError:
         values = []
     if len(values) != count or not all(math.isfinite(v) for v in values):
-        raise ReferenceError(f"{what} {text.strip()!r} is not {count} finite numbers with commas between")
+        raise ReferenceFitError(f"{what} {text.strip()!r} is not {count} finite numbers with commas between")
     return values
 
 
 def points(text, size, what):
-    """'a=1,2,3; b=4,5,6' as {name: [numbers]}, each of `size` numbers; ReferenceError names `what` and the entry.
+    """'a=1,2,3; b=4,5,6' as {name: [numbers]}, each of `size` numbers; ReferenceFitError names `what` and the entry.
     A name given twice is refused: which of the two was meant is not this parser's to choose."""
     out = {}
     for entry in (piece.strip() for piece in text.split(";")):
@@ -326,8 +355,8 @@ def points(text, size, what):
         name, _, values = entry.partition("=")
         name = name.strip()
         if not name:
-            raise ReferenceError(f"{what} entry {entry!r} has no name")
+            raise ReferenceFitError(f"{what} entry {entry!r} has no name")
         if name in out:
-            raise ReferenceError(f"{what} names {name!r} twice")
+            raise ReferenceFitError(f"{what} names {name!r} twice")
         out[name] = numbers(values, size, f"{what} point {name!r}:")
     return out
