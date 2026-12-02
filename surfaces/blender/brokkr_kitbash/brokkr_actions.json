@@ -686,7 +686,9 @@
             "C",
             "T",
             "L",
-            "box"
+            "box",
+            "wedge",
+            "gusset"
           ],
           "default": "T",
           "doc": "the longerons' section; its up faces the plate"
