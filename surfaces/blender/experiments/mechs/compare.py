@@ -7,8 +7,13 @@ with `quick`). Writes, under MECH_OUT/compare/:
                           view | both laid over each other at one height, feet together (concept red, ours blue);
                           and, where the sheet carries a front silhouette icon, that icon against our front view
   <name>_joints.png       each joint inset of the sheet beside the same view of the build
-  <name>_trace.png        the traced outline drawn on the concept, to check the trace itself"""
+  <name>_trace.png        the traced outline drawn on the concept, to check the trace itself
+  <name>_proportions.png  the concept's rear and hero views with their marked skeleton (concepts.json) drawn on,
+                          each beside the build's same view with its own joints projected on (<name>_skeleton.json,
+                          from mechlib.field_views), and skeleton.table() of each pair: joint heights, spans and
+                          segment lengths in figure heights"""
 import json, os, sys
+import skeleton
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
@@ -139,9 +144,57 @@ if rows:
         canvas.paste(c, (x, 0))
         x += c.width + 8
     canvas.save(dst / f"{name}_joints.png")
-for f in ("vs_concept", "silhouette", "joints"):
+BONES = (("shoulder_l", "shoulder_r"), ("hip_l", "hip_r"), ("waist", "shoulder_l"), ("waist", "shoulder_r"), ("waist", "hip_l"), ("waist", "hip_r")) + tuple(
+    (a + s, b + s) for s in ("_l", "_r") for a, b in (("shoulder", "elbow"), ("elbow", "wrist"), ("hip", "knee"), ("knee", "ankle")))
+
+
+def bones(img, joints, ground, top, scale=1.0, offset=(0, 0)):
+    """A view with its skeleton drawn on: bones, joints (the mech's left red, its right blue), the ground and top lines."""
+    img = img.convert("RGB")
+    d = ImageDraw.Draw(img)
+    at = lambda q: ((q[0] - offset[0]) * scale, (q[1] - offset[1]) * scale)
+    for y in (ground, top):
+        d.line((0, (y - offset[1]) * scale, img.width, (y - offset[1]) * scale), fill=(255, 220, 0), width=2)
+    for a, b in BONES:
+        if a in joints and b in joints:
+            d.line((at(joints[a]), at(joints[b])), fill=(255, 255, 255), width=4)
+    for k, q in joints.items():
+        x, y = at(q)
+        d.ellipse((x - 9, y - 9, x + 9, y + 9), fill=(255, 60, 60) if k.endswith("_l") else (70, 140, 255) if k.endswith("_r") else (255, 220, 0), outline=(0, 0, 0))
+    return img
+
+
+sk_path = src / f"{name}_skeleton.json"
+if "skeleton" in spec and sk_path.exists():
+    sk, ours = spec["skeleton"], json.loads(sk_path.read_text(encoding="utf-8"))
+    ks = sheet.width / sk["unit"]
+    try:
+        mono = ImageFont.truetype("consola.ttf", 24)
+    except OSError:
+        mono = font
+    panels = []
+    for view, render in (("rear", rear), ("hero", hero)):
+        cv, ov = sk["views"][view], ours["views"][view]
+        box = cv["box"]
+        concept_img = bones(sheet.crop(tuple(int(v * ks) for v in box)), cv["joints"], cv["ground"], cv["top"], ks, box[:2])
+        mask = Image.open(src / f"{name}_sil_{view}.png").split()[-1].point(lambda v: 255 if v > 96 else 0)
+        _, top, _, ground = mask.getbbox()
+        ov = {"joints": ov["joints"], "ground": ground, "top": top}
+        ours_img = bones(render, ov["joints"], ground, top, render.width / ours["views"][view]["size"][0])
+        lines, worst = skeleton.table(skeleton.ratios(cv), skeleton.ratios(ov))
+        print(f"PROPORTIONS {name} {view}: worst difference {worst:.3f} H")
+        for line in lines:
+            print("   " + line)
+        text = Image.new("RGB", (560, H), (24, 24, 24))
+        td = ImageDraw.Draw(text)
+        body = [f"{view} view, in figure heights", "(up: from the ground; span: left to right)", ""] + lines + ["", f"worst {worst:.3f}"]
+        td.text((14, 44), chr(10).join(body), fill=(235, 235, 235), font=mono, spacing=8)
+        panels += [label(fit(concept_img, H), f"concept, {view}: marked skeleton"), label(fit(ours_img, H), f"ours, {view}: the build's joints"), text]
+    row(panels, H).save(dst / f"{name}_proportions.png")
+
+for f in ("vs_concept", "silhouette", "joints", "proportions"):
     p = dst / f"{name}_{f}.png"
     if p.exists():
         im = Image.open(p)
-        im.resize((1800, max(1, round(im.height * 1800 / im.width))), Image.LANCZOS).convert("RGB").save(dst / f"{name}_{f}_small.jpg", quality=88)
+        im.resize((2400 if f == "proportions" else 1800, max(1, round(im.height * (2400 if f == "proportions" else 1800) / im.width))), Image.LANCZOS).convert("RGB").save(dst / f"{name}_{f}_small.jpg", quality=88)
 print("WROTE", dst)

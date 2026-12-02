@@ -461,6 +461,38 @@ class Geo:
         bmesh.ops.create_cone(self.bm, cap_ends=True, segments=segments, radius1=r, radius2=r, depth=depth, matrix=matrix)
         return self
 
+    def lathe(self, matrix, profile, segments=48):
+        """A profile of (radius, height) points turned about the matrix's z. A point at radius 0 is one vertex; an
+        end that is not on the axis is filled flat."""
+        rings = []
+        for r, z in profile:
+            if r < 1e-6:
+                rings.append([self.bm.verts.new(matrix @ Vector((0, 0, z)))])
+            else:
+                rings.append([self.bm.verts.new(matrix @ Vector((r * math.cos(2 * math.pi * k / segments), r * math.sin(2 * math.pi * k / segments), z))) for k in range(segments)])
+        for lower, upper in zip(rings, rings[1:]):
+            for k in range(segments):
+                j = (k + 1) % segments
+                if len(lower) == 1 and len(upper) == 1:
+                    break
+                if len(lower) == 1:
+                    self.bm.faces.new((lower[0], upper[j], upper[k]))
+                elif len(upper) == 1:
+                    self.bm.faces.new((lower[k], lower[j], upper[0]))
+                else:
+                    self.bm.faces.new((lower[k], lower[j], upper[j], upper[k]))
+        for ring, flip in ((rings[0], True), (rings[-1], False)):
+            if len(ring) > 1:
+                self.bm.faces.new(list(reversed(ring)) if flip else ring)
+        return self
+
+    def bolts(self, matrix, r, count, size, height=None, start=0.0):
+        """`count` hex heads on a circle of radius r in the matrix's xy plane, standing along its z."""
+        for k in range(count):
+            a = start + 2 * math.pi * k / count
+            self.cylinder(matrix @ Matrix.Translation((r * math.cos(a), r * math.sin(a), 0.5 * (height or size))), size, height or size, 6)
+        return self
+
     def truss(self, a, b, up, height, bays, chord=0.04, web=0.014):
         """Two chords `height` apart along `up`, verticals and alternating diagonals."""
         a, b, up = Vector(a), Vector(b), Vector(up).normalized()
@@ -1035,15 +1067,20 @@ def stage(samples=96):
     return rig, cam, centre, radius
 
 
-def shot(rig, cam, radius, azimuth, elevation, path, size, margin=0.95, lens=70.0, lift=0.0):
+def shot(rig, cam, radius, azimuth, elevation, path, size, margin=0.95, lens=70.0, lift=0.0, eye=None):
     """azimuth 0 looks at the mech's front (+y) from in front; positive goes round to its left side. The distance
-    fits the scene's bounding sphere, times `margin`, in the narrower of the frame's two angles."""
+    fits the scene's bounding sphere, times `margin`, in the narrower of the frame's two angles. `eye` puts the
+    camera at that height above the ground instead of at `elevation`: a short lens and a low eye are how the
+    concept sheets draw their hero views."""
     scene = bpy.context.scene
     cam.data.lens = lens
     el = math.radians(elevation)
     narrow = min(size) / max(size) * cam.data.sensor_width / 2
     d = radius * margin / math.sin(math.atan(narrow / lens))
     cam.location = Vector((0.0, -d * math.cos(el), d * math.sin(el) + lift * radius))
+    if eye is not None:
+        z = eye - rig.location.z
+        cam.location = Vector((0.0, -math.sqrt(max(d * d - z * z, 0.01)), z))
     cam.rotation_euler = (Vector((0, 0, lift * radius * 0.5)) - cam.location).to_track_quat("-Z", "Y").to_euler()
     rig.rotation_euler = (0, 0, math.radians(180 + azimuth))
     scene.render.resolution_x, scene.render.resolution_y = size
@@ -1586,7 +1623,7 @@ def biped(cfg):
         ft = place(cfg.get("foot_part", "talon"), f"{tag}.Foot", width=fw, length=fl, drop=fd, pin_r=pin)
         sx, cross = (-1 if side == "L" else 1), None
         if cfg.get("ankle", "pin") == "cross":
-            cross = ankle_cross(tag, sh, ft, cfg.get("cross_drop", 0.3), pin, sx)
+            cross = ankle_cross(tag, sh, ft, cfg.get("cross_drop", 0.3), pin, sx, cfg.get("ankle_drive", "geared") == "geared")
         else:
             attach(ft, "tongue", sh, "clevis")
             level_foot(ft)
@@ -1636,7 +1673,7 @@ def hinge_drive(tag, a, b, bore, design, sx=1):
     return []
 
 
-def ankle_cross(tag, shin, foot, drop, pin_r, sx=1):
+def ankle_cross(tag, shin, foot, drop, pin_r, sx=1, drive=True):
     """CROSS ANKLE: two axes, one at a time. A spider (kit part `cross`) swings fore and aft on the shin's pin and
     carries the foot on a second pin along the foot's length, so the sole can roll to a side slope. Both are aimed
     level (brokkr_kitbash.aim). A drive on the cross's outer side turns the pitch. Returns the cross."""
@@ -1645,7 +1682,8 @@ def ankle_cross(tag, shin, foot, drop, pin_r, sx=1):
     aim_roll(cross, (0, 0, 1), (0, 0, -1))
     attach(foot, "tongue_roll", cross, "clevis")
     aim_roll(foot, (0, 0, 1), (0, 0, -1))
-    seat_on(place("drive", f"{tag}.AnkleDrive", mat="machine", r=0.55 * drop, t=0.5 * drop, motor=0.8), "mount", cross, outer(cross, "side_l", "side_r", (sx, 0, 0)), 180)
+    if drive:
+        seat_on(place("drive", f"{tag}.AnkleDrive", mat="machine", r=0.55 * drop, t=0.5 * drop, motor=0.8), "mount", cross, outer(cross, "side_l", "side_r", (sx, 0, 0)), 180)
     return cross
 
 
@@ -1711,7 +1749,7 @@ def pod(name, rings, host, cap=0.45, levels=2, mat="khaki", **kw):
     return shell(name, rings, host, closed=True, thickness=0.0, levels=levels, mat=mat, capped=True, **kw)
 
 
-def silhouette(rig, cam, radius, azimuth, elevation, path, size, margin=0.95, lens=70.0):
+def silhouette(rig, cam, radius, azimuth, elevation, path, size, margin=0.95, lens=70.0, eye=None):
     """The same view as shot(), as a mask: the mech's alpha on a transparent film, the stage hidden, one sample."""
     scene = bpy.context.scene
     hidden = [o for o in scene.objects if o.get("stage") and not o.hide_render]
@@ -1720,7 +1758,7 @@ def silhouette(rig, cam, radius, azimuth, elevation, path, size, margin=0.95, le
         o.hide_render = True
     scene.cycles.samples, scene.cycles.use_denoising, scene.render.film_transparent = 1, False, True
     scene.render.image_settings.color_mode = "RGBA"
-    shot(rig, cam, radius, azimuth, elevation, path, size, margin, lens)
+    shot(rig, cam, radius, azimuth, elevation, path, size, margin, lens, eye=eye)
     scene.cycles.samples, scene.cycles.use_denoising, scene.render.film_transparent, scene.render.image_settings.color_mode = keep
     for o in hidden:
         o.hide_render = False
@@ -1734,11 +1772,24 @@ def closeup(rig, cam, target, span, azimuth, elevation, path, size=(1000, 1000),
     rig.location = keep
 
 
-def field_views(name, t0, hero=(30.0, 3.0), rear=(180.0, 6.0), hero_size=(2000, 2400), samples=96, turns=(), closeups=()):
-    """Round 4's finale. Under MECH_QUICK: hero and rear at 24 samples and 1000 px. Else the .blend, hero and rear
+def project(cam, points, size):
+    """World points in the pixels of the view the camera was last set for."""
+    from bpy_extras.object_utils import world_to_camera_view
+    update()
+    out = {}
+    for k, p in points.items():
+        c = world_to_camera_view(bpy.context.scene, cam, Vector(p))
+        out[k] = [round(c.x * size[0], 1), round((1.0 - c.y) * size[1], 1)]
+    return out
+
+
+def field_views(name, t0, hero=(30.0, 3.0), rear=(180.0, 6.0), hero_size=(2000, 2400), samples=96, turns=(), closeups=(), joints=None, hero_cam=None, rear_cam=None):
+    """The finale. Under MECH_QUICK: hero and rear at 24 samples and 1000 px. Else the .blend, hero and rear
     at `samples`, and any `turns` azimuths. `closeups` are (tag, object, point in its frame, span, azimuth,
     elevation): joint close-ups, <name>_joint_<tag>.png. Always: silhouette masks of the hero, rear and straight-front views
-    (<name>_sil_hero.png, _sil_rear.png, _sil_front.png), for compare.py."""
+    (<name>_sil_hero.png, _sil_rear.png, _sil_front.png), for compare.py. `hero_cam` and `rear_cam` are shot()'s
+    lens, eye and margin for those views. `joints` (joint_points()) are written, projected into the hero and rear masks' pixels, to
+    <name>_skeleton.json for the proportions sheet."""
     quick = os.environ.get("MECH_QUICK")
     out = Path(os.environ["MECH_OUT"]) / name
     assert out.is_absolute()
@@ -1746,16 +1797,24 @@ def field_views(name, t0, hero=(30.0, 3.0), rear=(180.0, 6.0), hero_size=(2000, 
     print("build s", round(time.time() - t0, 1), "objects", len(bpy.data.objects), "faces", sum(len(o.data.polygons) for o in bpy.data.objects if o.type == "MESH"))
     rig, cam, centre, radius = stage_field(24 if quick else samples)
     size = (1000, 1200) if quick else hero_size
+    cams = {"hero": {"lens": 60.0, "margin": 0.86, **(hero_cam or {})}, "rear": {"lens": 60.0, "margin": 0.86, **(rear_cam or {})}, "front": dict(lens=60.0, margin=0.86)}
+    views = {}
     for tag, (az, el) in (("hero", hero), ("rear", rear), ("front", (0.0, 3.0))):
-        silhouette(rig, cam, radius, az, el, out / f"{name}_sil_{tag}.png", (1000, 1200), margin=0.86, lens=60.0)
+        silhouette(rig, cam, radius, az, el, out / f"{name}_sil_{tag}.png", (1000, 1200), **cams[tag])
+        if joints:
+            views[tag] = {"size": [1000, 1200], "joints": project(cam, joints, (1000, 1200))}
+    if joints:
+        (out / f"{name}_skeleton.json").write_text(json.dumps({"views": views, "world": {k: [round(c, 3) for c in v] for k, v in joints.items()}}, indent=1), encoding="utf-8")
+    if os.environ.get("MECH_SKELETON_ONLY"):
+        return
     if not quick:
         bpy.ops.wm.save_as_mainfile(filepath=str(out / f"{name}.blend"))
     stem = "q" if quick else name
-    shot(rig, cam, radius, hero[0], hero[1], out / f"{stem}_hero.png", size, margin=0.86, lens=60.0)
-    shot(rig, cam, radius, rear[0], rear[1], out / f"{stem}_hero_rear.png", size, margin=0.86, lens=60.0)
+    shot(rig, cam, radius, hero[0], hero[1], out / f"{stem}_hero.png", size, **cams["hero"])
+    shot(rig, cam, radius, rear[0], rear[1], out / f"{stem}_hero_rear.png", size, **cams["rear"])
     update()
     for tag, obj, local, span, az, el in closeups:
-        closeup(rig, cam, obj.matrix_world @ Vector(local), span, az, el, out / f"{stem}_joint_{tag}.png")
+        closeup(rig, cam, obj.matrix_world @ Vector(local), span, az, el, out / f"{stem}_joint_{tag}.png", size=(700, 700) if quick else (1000, 1000))
     for az in (() if quick else turns):
         shot(rig, cam, radius, az, 10.0, out / f"{name}_turn_{int(az) % 360:03d}.png", (1100, 1100))
     print("total s", round(time.time() - t0, 1))
@@ -1784,3 +1843,218 @@ def foot_blocks(name, foot, dims, toes=((-0.5, -15, 0.0), (0.0, 0, 0.14), (0.5, 
         ft.block(frame_at(Vector((0.4 * s * k, -0.25 * k, fd)) + along * 0.45 * k, down, along), (0.52 * k, 0.7 * k), 0.42 * k, corner=0.08 * k, top=(0.82, 0.62), shift=(0, -0.06 * k))
         seat_loose(place("bearing", f"{name}.Roller{j}", mat="machine", r=0.28 * k, t=0.12 * k, bolts=8), "mount", foot, frame_at((0.78 * s * k, 0.02, fd - 0.35 * k), (s, 0, 0), (0, 1, 0)))
     return ft, faces
+
+
+# --- round 5: the proportion skeleton, and a mechanism per joint class ---------------------------------------------
+
+def joint_points(body):
+    """World positions of a biped()'s joints, named as skeleton.py names them (hip_l is the mech's left hip)."""
+    update()
+    out = {"waist": body["waist"].matrix_world.translation.copy()}
+    for side, leg in body["legs"].items():
+        s, (th, sh) = side.lower(), leg["links"]
+        out[f"hip_{s}"] = th.matrix_world.translation.copy()
+        out[f"knee_{s}"] = sockets(th)["clevis"].translation
+        out[f"ankle_{s}"] = sockets(sh)["clevis"].translation
+    for side, arm in body["arms"].items():
+        s = side.lower()
+        out[f"shoulder_{s}"] = sockets(arm["yoke"])["clevis"].translation
+        out[f"elbow_{s}"] = sockets(arm["elbow"])["clevis"].translation
+        out[f"wrist_{s}"] = sockets(arm["fore"])["face"].translation
+    return out
+
+
+def lay(sk, cfg, hull_top, depth, elbow_y, splay=1.0):
+    """A biped() cfg laid on a solved skeleton (skeleton.solve): link lengths, the feet's drop, the pelvis's span
+    and height, the chassis's width, height and shoulder line, the upper arm's length and the leg and upper-arm
+    aims are derived; widths, radii and the pose in depth stay the caller's. `hull_top` is the chassis's top in
+    metres (the skeleton's height is the figure's, radiators and all). `depth` is {side: (knee, ankle)}: how far
+    each stands in front of the hip axis; the links take the left leg's lengths and the right is re-solved by
+    biped(). `elbow_y` is {side: the elbow's depth}. The legs have no splay joint, so they stand between the hip's
+    half-span (`splay` 0) and the mean of the hip's, knee's and ankle's (`splay` 1). Returns cfg, changed."""
+    J = sk["joints"]
+    hip, knee, ankle, sh, el, waist = (Vector(J[k]) for k in ("hip", "knee", "ankle", "shoulder", "elbow", "waist"))
+    (_, w1, d1), (_, w2, d2) = cfg["links"]
+    ky, ay = depth["L"]
+    cfg["links"] = [(math.hypot(hip.y - knee.y, ky), w1, d1), (math.hypot(knee.y - ankle.y, ky - ay), w2, d2)]
+    cfg["foot"] = (cfg["foot"][0], cfg["foot"][1], ankle.y)
+    cfg["leg_aims"] = {side: ((0, k, knee.y - hip.y), (0, a - k, ankle.y - knee.y)) for side, (k, a) in depth.items()}
+    leg_x = hip.x + splay * ((hip.x + knee.x + ankle.x) / 3 - hip.x)
+    cfg["pelvis"].update(span=2 * (leg_x - cfg["hip_h"] - 0.5 * w1), height=2 * (waist.y - hip.y))
+    ch, arm = cfg["chassis"], cfg["arm"]
+    ch["height"] = hull_top - waist.y - cfg["waist_h"]
+    ch["shoulder"] = (sh.y - waist.y - cfg["waist_h"]) / ch["height"]
+    ch["width"] = 2 * (sh.x - 0.47 * ch["side_r"] - arm["yoke"][0])
+    aims = {}
+    for side, sx in (("L", -1), ("R", 1)):
+        upper = Vector((sx * (el.x - sh.x), elbow_y[side], el.y - sh.y))
+        aims[side] = (cfg["aims"][side][0], tuple(upper), cfg["aims"][side][2])
+        arm["upper"] = upper.length - 0.42 * arm["twist_r"] - arm["elbow"][0]
+    cfg["aims"] = aims
+    return cfg
+
+
+def report_skeleton(name, body):
+    """Print the build's joints against the concept's rear view, both in figure heights (skeleton.table)."""
+    import skeleton
+    lo, hi = bounds()
+    H = hi.z - lo.z
+    ours = {k: (p.x / H, (p.z - lo.z) / H) for k, p in joint_points(body).items()}
+    lines, worst = skeleton.table(skeleton.solve(name)["ratios"]["rear"], ours)
+    print(f"SKELETON {name}: build height {H:.2f} m; rear view, in figure heights")
+    for line in lines:
+        print("  " + line)
+    print(f"SKELETON {name}: worst difference {worst:.3f} H")
+    return worst
+
+
+def slew_bearing(name, host, frame, r, t, mat="gunmetal"):
+    """SLEW RING, the large-diameter bearing of a hip: one outer race bolted round its rim, a seal groove, one
+    inner cap that turns in it, stepped once and dished to a hub, bolted on its own circle. Concentric, one piece
+    of machinery; armor goes over its upper part, it is not stacked from offset discs. `frame` is in the host's
+    frame, z out of the face it sits on."""
+    g, up = Geo(), Matrix.Translation
+    g.lathe(frame, [(r, 0), (r, 0.42 * t), (0.95 * r, 0.5 * t), (0.8 * r, 0.5 * t), (0.8 * r, 0.28 * t), (0.75 * r, 0.28 * t), (0.75 * r, 0.82 * t), (0.7 * r, 0.9 * t),
+                    (0.42 * r, 0.9 * t), (0.42 * r, 0.72 * t), (0.27 * r, 0.72 * t), (0.27 * r, t), (0.2 * r, 1.08 * t), (0, 1.08 * t)], 64)
+    g.bolts(frame @ up((0, 0, 0.5 * t)), 0.875 * r, 24, 0.035 * r, 0.06 * t + 0.01)
+    g.bolts(frame @ up((0, 0, 0.9 * t)), 0.56 * r, 8, 0.05 * r, 0.06 * t + 0.012, math.pi / 8)
+    g.box(frame @ up((0, -0.56 * r, 0.9 * t + 0.01)), (0.3 * r, 0.12 * r, 0.02))
+    return g.to_object(name, mat, host, 40.0)
+
+
+def clevis_knee(name, thigh, r, cheek=0.09, strap=0.9, mat="gunmetal"):
+    """YOKE AND CLEVIS, a knee: over each ear of the thigh's clevis a thick tombstone cheek (a strap down the thigh
+    ending in a round eye on the pin), two ribs along it, a trunnion cap on the eye with a castle nut on the pin's
+    end. The shin's tongue shows between the cheeks. In the thigh's frame."""
+    params = json.loads(thigh["kit_params"])
+    L, w = float(params["length"]), float(params["width"])
+    g = Geo()
+    for s in (-1, 1):
+        x = s * (0.5 * w + 0.5 * cheek + 0.05)
+        side = frame_at((x - s * 0.5 * cheek, 0, L), (s, 0, 0), (0, 0, -1))          # on the cheek's inner face, z outward
+        g.lathe(side, [(r, 0), (r, cheek - 0.015), (r - 0.015, cheek)], 40)
+        g.box(Matrix.Translation((x, 0, L - 0.5 * strap)), (cheek, 1.5 * r, strap))
+        for y in (-0.5, 0.5):
+            g.box(Matrix.Translation((x + s * 0.5 * cheek, y * r, L - 0.55 * strap)), (0.05, 0.05, 0.8 * strap))
+        cap = side @ Matrix.Translation((0, 0, cheek))
+        g.lathe(cap, [(0.66 * r, 0), (0.66 * r, 0.05), (0.56 * r, 0.09), (0.34 * r, 0.09)], 40)
+        g.bolts(cap, 0.82 * r, 10, 0.045 * r, 0.03)
+        g.cylinder(cap @ Matrix.Translation((0, 0, 0.14)), 0.3 * r, 0.1, 6)
+        g.cylinder(cap @ Matrix.Translation((0, 0, 0.21)), 0.14 * r, 0.06, 16)
+        g.rod(cap @ Vector((-0.2 * r, 0, 0.2)), cap @ Vector((0.2 * r, 0, 0.2)), 0.012, 6)
+    return g.to_object(name, mat, thigh, 40.0)
+
+
+def sleeve_hinge(name, yoke, r, sleeve=(0.6, 0.6), ribs=5, mat="gunmetal"):
+    """SLEEVE HINGE, an elbow: the joint's frame inside a ribbed rectangular boot from the yoke's flange down to
+    the pin, and at the pin a barrel hinge across the arm, three knuckles on one pin with a nut on each end. A cowl
+    plate from the upper arm goes over it (the caller's). In the yoke's frame; rigid, it does not follow a pose."""
+    params = json.loads(yoke["kit_params"])
+    drop, w = float(params["drop"]), float(params["width"])
+    boot, g = Geo(), Geo()
+    z0, z1 = 0.04, drop - 1.05 * r
+    step = (z1 - z0) / (2 * ribs - 1)
+    for k in range(2 * ribs - 1):
+        grow = 0.1 if k % 2 == 0 else 0.0
+        boot.box(Matrix.Translation((0, 0, z0 + (k + 0.5) * step)), (sleeve[0] + grow, sleeve[1] + grow, step * (1.02 if k % 2 else 0.8)))
+    boot.to_object(name + ".boot", "rubber", yoke, 20.0)
+    for x0, x1, rr in ((-0.74 * w, -0.24 * w, r), (-0.22 * w, 0.22 * w, 1.12 * r), (0.24 * w, 0.74 * w, r)):
+        g.lathe(frame_at((x0, 0, drop), (1, 0, 0), (0, 0, 1)), [(rr - 0.015, 0), (rr, 0.015), (rr, x1 - x0 - 0.015), (rr - 0.015, x1 - x0)], 32)
+    for s in (-1, 1):
+        cap = frame_at((s * 0.74 * w, 0, drop), (s, 0, 0), (0, 0, 1))
+        g.cylinder(cap @ Matrix.Translation((0, 0, 0.035)), 0.5 * r, 0.07, 6)
+        g.cylinder(cap @ Matrix.Translation((0, 0, 0.09)), 0.24 * r, 0.05, 12)
+        g.box(Matrix.Translation((s * 0.5 * w, 0, drop - 1.1 * r)), (0.4 * w, 1.6 * r, 0.06))       # the leaf that carries the outer knuckle
+    return g.to_object(name, mat, yoke, 40.0)
+
+
+def recessed_rams(tag, shin, foot, bore, x, z_top, heel, lift=None):
+    """RECESSED RAMS, a lower leg: two rams side by side down the back of the shin, each from a lug high on the
+    shin's back (z_top along it, `x` either side of the centre plane) to a lug on the foot's heel (`heel`: (back
+    of the ankle pin, below it) in the foot's frame), driving the ankle. The armor's cheeks stand further back
+    than the rams, which is the recess (the caller's blocks). Lugs are seated loose; the rams are kit rams, closed
+    on the heel lugs. Returns the rams that fitted."""
+    d = float(json.loads(shin["kit_params"])["depth"])
+    lift = lift or 2.6 * bore
+    rams = []
+    for k, s in enumerate((-1, 1)):
+        la = seat_loose(place("lug", f"{tag}.RamLugA{k}", mat="machine", pin_r=bore / 2, height=lift, width=2.6 * bore), "mount", shin, frame_at((s * x, -0.5 * d, z_top), (0, -1, 0), (0, 0, 1)))
+        lb = place("lug", f"{tag}.RamLugB{k}", mat="machine", pin_r=bore / 2, height=lift, width=2.6 * bore)
+        for roll in (0.0, 180.0):
+            seat_loose(lb, "mount", foot, frame_at((s * x, -heel[0], heel[1]), (0, -0.35, -1), (0, 1, 0)), roll)
+            if sockets(la)["pivot"].col[2].xyz.dot(sockets(lb)["pivot"].col[2].xyz) > 0:
+                break
+        ram = ram_between(f"{tag}.RecessRam{k}", la, lb, bore, body_fraction=0.62)
+        if ram is not None:
+            rams.append(ram)
+    return rams
+
+
+class Shields:
+    """Faceted shield plates on one host, all in one mesh: organic armor as the concepts draw it, flat faces
+    with crisp edges and a bevelled rim, standing off a visible frame. Nothing is subdivided.
+
+    plate(frame, length, rows, ...): `frame` is in the host's frame, origin at the middle of the plate's outer
+    face, z outward, y along the plate. `rows` are (v, half-width) from v=0 (the -y end) to v=1: the outline, so
+    a kite, a lozenge or a tombstone is a list of four or five rows. Across, the plate has four facets: a rim
+    band each side and two faces meeting on a centre ridge (`ridge` raises it). The first and last rows are rim
+    too. `bend` is the radius the plate wraps about its own y axis; the facets stay flat. `crown` is how far the
+    faces stand above the rim's edge, `t` the thickness, `standoff` the length of the four struts behind it.
+    Action shape wanted: brokkr_kitbash.shield {host, frame, length, rows, bend, crown, ridge, thickness, standoff}."""
+
+    def __init__(self, name, host, mat="khaki", t=0.07, crown=0.05, standoff=0.12):
+        self.name, self.host, self.mat, self.t, self.crown, self.standoff = name, host, mat, t, crown, standoff
+        self.geo, self.fit, self.count = Geo(), Geo(), 0
+
+    def plate(self, frame, length, rows, bend=None, crown=None, ridge=0.0, t=None, standoff=None, rim=0.16):
+        frame, t, crown = Matrix(frame), t or self.t, self.crown if crown is None else crown
+        so = self.standoff if standoff is None else standoff
+        us = (-1.0, -1.0 + rim, 0.0, 1.0 - rim, 1.0)
+
+        def at(u, v, w, z):
+            x, y = u * w, (v - 0.5) * length
+            if bend:
+                a = x / bend
+                return frame @ Vector(((bend + z) * math.sin(a), y, (bend + z) * math.cos(a) - bend))
+            return frame @ Vector((x, y, z))
+        bm = self.geo.bm
+        outer, inner = [], []
+        for i, (v, w) in enumerate(rows):
+            edge = i in (0, len(rows) - 1)
+            lift = [0.0 if (edge or j in (0, 4)) else crown + (ridge if j == 2 else 0.0) for j in range(5)]
+            outer.append([bm.verts.new(at(u, v, w, z)) for u, z in zip(us, lift)])
+            inner.append([bm.verts.new(at(u, v, w, -t)) for u in us])
+        for i in range(len(rows) - 1):
+            for j in range(4):
+                for a, b, c in ((outer[i][j], outer[i][j + 1], outer[i + 1][j + 1]), (outer[i][j], outer[i + 1][j + 1], outer[i + 1][j])) if (j < 2) == (i % 2 == 0) else                                ((outer[i][j], outer[i][j + 1], outer[i + 1][j]), (outer[i][j + 1], outer[i + 1][j + 1], outer[i + 1][j])):
+                    bm.faces.new((a, b, c))
+                bm.faces.new((inner[i][j], inner[i + 1][j], inner[i + 1][j + 1], inner[i][j + 1]))
+            for j in (0, 4):
+                bm.faces.new((outer[i][j], outer[i + 1][j], inner[i + 1][j], inner[i][j]))
+        for i in (0, len(rows) - 1):
+            for j in range(4):
+                bm.faces.new((outer[i][j], outer[i][j + 1], inner[i][j + 1], inner[i][j]))
+        if so > 0:
+            mid = rows[len(rows) // 2][1]
+            for u in (-0.45, 0.45):
+                for v in (0.3, 0.7):
+                    self.fit.rod(at(u, v, mid, -t + 0.01), at(u, v, mid, -t - so), 0.035, 8)
+        self.count += 1
+        return frame
+
+    def finish(self):
+        bmesh.ops.recalc_face_normals(self.geo.bm, faces=self.geo.bm.faces[:])
+        mesh = bpy.data.meshes.new(self.name)
+        self.geo.bm.to_mesh(mesh)
+        self.geo.bm.free()
+        obj = bpy.data.objects.new(self.name, mesh)
+        bpy.context.scene.collection.objects.link(obj)
+        assign(obj, self.mat)
+        mod = obj.modifiers.new("Bevel", "BEVEL")
+        mod.width, mod.segments, mod.limit_method, mod.angle_limit = 0.012, 1, "ANGLE", math.radians(12)
+        obj.parent = self.host
+        obj.matrix_parent_inverse = Matrix.Identity(4)
+        if len(self.fit.bm.verts):
+            self.fit.to_object(self.name + ".struts", "gunmetal", self.host)
+        print(f"SHIELDS {self.name}: {self.count} plates, {len(mesh.polygons)} faces")
+        return obj
