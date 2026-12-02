@@ -445,8 +445,10 @@ except Exception:  # noqa: BLE001  whatever it was, it is a failed check with a 
 finally:
     R["ok"] = all(c["ok"] for c in R["checks"])
     R["readings"] = {name: float(f"{value:.2g}") for name, value in sorted(R["readings"].items())}
+    costs = R.pop("costs", None)  # wall time is this machine's: printed, and kept out of the result file
     Path(OUT + ".result.json").write_text(json.dumps(R, indent=1, default=str), encoding="utf-8")
     for c in R["checks"]:
         print("CHECK", "ok  " if c["ok"] else "FAIL", c["name"], "" if c["ok"] else c["detail"], flush=True)
-    print("READINGS", R["readings"], R["costs"], flush=True)
+    print("READINGS", R["readings"], flush=True)
+    print("SECONDS", costs, flush=True)
 sys.exit(0 if R["ok"] else 1)

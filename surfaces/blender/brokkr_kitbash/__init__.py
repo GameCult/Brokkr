@@ -1,5 +1,5 @@
 """Kitbash parts: place parametric machine parts from a kit, mate them socket to socket, cut them and any other
-mesh, and bake them.
+mesh, and freeze them.
 
 A host add-on for Brokkr beside brokkr_mesh_polish and brokkr_rig (it imports the polish package's operator base,
 Refused and mesh_object, and nothing from Brokkr): brokkr_actions.json beside this file lists the operators agents
@@ -10,15 +10,16 @@ WindowManager.brokkr_mesh_polish_result, as the polish operators do.
 What a placed part is lives on its object as three ID properties: kit_kit, kit_part and kit_params. The mesh is
 derived from them (set_params rebuilds it), and socket frames are derived again at every report: nothing else in
 the scene stores them. Two things would give a part a second owner and are refused: a mesh datablock shared with
-another object (set_params, apply), and a world transform that scales, mirrors or shears (a part's size is its
+another object (set_params), and a world transform that scales, mirrors or shears (a part's size is its
 params).
 
 A connection belongs to the child: its parent pointer (under an identity parent inverse) and three more ID
 properties, kit_socket, kit_parent_socket and kit_roll. Its matrix_basis is derived from them and both parts'
 params by core.mate; attach and set_params write it, and a report says how far the child stands from it.
 write_connection is the one writer of a connection. roll, aim and reach rewrite an attached part's roll through it,
-in place: roll states the roll, aim and reach solve it in closed form (core.aim_roll, core.reach_roll). kit_baked
-says apply replaced the mesh with the evaluated one: the params then only place the part's sockets. Placing a
+in place: roll states the roll, aim and reach solve it in closed form (core.aim_roll, core.reach_roll). kit_frozen
+is the frozen state: freeze holds the live mesh there while the object carries its evaluated one with every modifier
+off, and thaw is its one undo. Placing a
 loose part, hiding a cutter, materials and export are Brokkr's own rows (setObjectTransform, setObjectVisibility,
 assignMaterial, exportGltf).
 
@@ -33,7 +34,7 @@ identity parent inverse: its matrix_basis is the recess frame and its params the
 the cutter object moves the cut and its floor socket together, and nothing else stores either. Machinery attaches
 to a floor socket with the ordinary attach. Blender evaluates a changed target after every action, so each cut costs
 one Boolean evaluation; cut_many places many cutters for one. Every action that evaluates an object (boolean, cut,
-cut_many, apply) first refuses one Blender does not evaluate (evaluable). A report's list that would not fit a
+cut_many, freeze) first refuses one Blender does not evaluate (evaluable). A report's list that would not fit a
 receipt is trimmed by fitted, the rows left off counted beside it: the scene keeps what they would have said.
 
 ribs derives the frame under an armor cage from the cage: ribs behind the plate along plane sections, stopped where
@@ -86,7 +87,9 @@ except ImportError as error:  # register() says so; the classes below only need 
 from . import core, route
 
 KIT, PART, PARAMS = "kit_kit", "kit_part", "kit_params"
-SOCKET, PARENT_SOCKET, ROLL, BAKED = "kit_socket", "kit_parent_socket", "kit_roll", "kit_baked"
+SOCKET, PARENT_SOCKET, ROLL = "kit_socket", "kit_parent_socket", "kit_roll"
+FROZEN = "kit_frozen"  # on a frozen object: an ID pointer to its live mesh; its presence is the frozen state. hold writes it and nothing else does
+KEPT = "kit_kept"  # on a live mesh a frozen object holds: an ID pointer to that object's frozen mesh, beside the fake user that keeps the live mesh through a purge. hold writes both
 CLOSE, CLOSE_TO, CLOSE_TO_SOCKET = "kit_close_socket", "kit_close_to", "kit_close_to_socket"
 HELD = 1e-5  # a connection or a closure holds when its residual is at most this (as RIGID)
 BEVEL = "Kit Bevel"
@@ -181,7 +184,7 @@ def kit_part_of(obj, kits=None):
 
 
 def built_part(obj, kits=None):
-    """(part, the part built at the object's stored params): where its sockets are, baked or not."""
+    """(part, the part built at the object's stored params): where its sockets are."""
     part, stored = kit_part_of(obj, kits)
     return part, core.build(part, stored)
 
@@ -349,12 +352,83 @@ def scene_closures(context, report: dict, ends=()) -> list:
 
 
 def part_report(obj, part, built) -> dict:
-    """A part as the scene has it. Reads stored properties and matrices only: no modifier is evaluated."""
-    return {"object": obj.name, "kit": part["kit"], "part": part["name"], "params": built.params,
-            "faces": len(obj.data.polygons), "shells": built.shell_count, "bevel": round(built.bevel, 6),
-            "sockets": core.socket_rows(built.sockets, np.array(obj.matrix_world)),
-            "connection": connection_report(obj, part, built), "closure": closure_report(obj, part, built),
-            "baked": bool(obj.get(BAKED, False))}
+    """A part as the scene has it. Reads stored properties and matrices only: no modifier is evaluated. `faces` is the
+    live mesh's count, frozen or not; a frozen part adds `evaluated`, the count of the frozen mesh it carries. A frozen
+    part with a modifier shown again (by hand: no action does it) is `dirty`, the modifiers named, and not `frozen`:
+    Blender applies them on top of the frozen mesh, so what it shows and exports is not what was frozen."""
+    held = obj.get(FROZEN)
+    report = {"object": obj.name, "kit": part["kit"], "part": part["name"], "params": built.params,
+              "faces": len((held if isinstance(held, bpy.types.Mesh) else obj.data).polygons), "shells": built.shell_count, "bevel": round(built.bevel, 6),
+              "sockets": core.socket_rows(built.sockets, np.array(obj.matrix_world)),
+              "connection": connection_report(obj, part, built), "closure": closure_report(obj, part, built),
+              "frozen": FROZEN in obj and not shown(obj)}
+    if FROZEN in obj:
+        report["evaluated"] = {"faces": len(obj.data.polygons)}
+        if shown(obj):
+            report["dirty"] = shown(obj)
+    return report
+
+
+def shown(obj) -> list:
+    """The modifiers Blender evaluates for the object, in a viewport or a render, by name."""
+    return [modifier.name for modifier in obj.modifiers if modifier.show_viewport or modifier.show_render]
+
+
+def live(obj, doing: str) -> None:
+    """Refuses a frozen object: its mesh is its frozen evaluation and its modifiers are off, so a write would land on
+    a mesh thaw discards, or under a stack nothing evaluates. A dirty one is named dirty, as its report names it."""
+    if FROZEN in obj:
+        dirty = shown(obj)
+        raise Refused(f"{obj.name!r} is frozen" + (f" and dirty ({', '.join(dirty)} shown again)" if dirty else "")
+                      + f", and {doing} it needs its live mesh and modifiers: thaw it first; nothing changed.")
+
+
+def hold(obj=None, frozen=None) -> None:
+    """The one writer of the frozen state: kit_frozen on an object, and kit_kept and the fake user on a live mesh.
+    Given an object and its frozen mesh, the object takes that mesh and its kit_frozen takes the live one; given an
+    object alone, its live mesh comes back from kit_frozen, which goes. Then, given one or not, every live mesh is
+    settled against the objects there are. One that a frozen object holds has a fake user and kit_kept, a pointer to
+    that object's frozen mesh. One that no kit_frozen points at loses both and is Blender's to purge, unless an object
+    still carries the frozen mesh its kit_kept names: that object's kit_frozen was lost by hand, and thaw names the
+    mesh. So a deleted frozen object releases its live mesh, by an action or by hand, and a hand edit of either
+    property is put right or reported. The fake user is this function's alone: one she gave a live mesh herself goes
+    when the mesh is released. Writes only what differs, so settled() may call it after every depsgraph update."""
+    if obj is not None:
+        hold()  # what a hand edit left is settled against the holders as they were, before this write changes them
+        if frozen is None:
+            obj.data = obj[FROZEN]
+            del obj[FROZEN]
+        else:
+            obj[FROZEN], obj.data = obj.data, frozen
+    carried, holders = set(), {}
+    for other in bpy.data.objects:
+        if other.type == "MESH":
+            carried.add(other.data.as_pointer())
+            held = other.get(FROZEN)
+            if isinstance(held, bpy.types.Mesh):
+                holders.setdefault(held.as_pointer(), []).append(other.data)
+    for held in bpy.data.meshes:
+        carrying, kept = holders.get(held.as_pointer()), held.get(KEPT)
+        if carrying:
+            if not (isinstance(kept, bpy.types.Mesh) and kept in carrying):
+                held[KEPT] = carrying[0]
+            if not held.use_fake_user:
+                held.use_fake_user = True
+        elif KEPT in held and not (isinstance(kept, bpy.types.Mesh) and kept.as_pointer() in carried):
+            del held[KEPT]
+            held.use_fake_user = False
+
+
+@bpy.app.handlers.persistent
+def settled(*_) -> None:
+    """After a depsgraph update and before a save: hold() with no object. A frozen object deleted by any means, the
+    bridge's deleteObject or a key press, is seen here."""
+    hold()
+
+
+def kept_for(obj) -> list:
+    """The live meshes whose kit_kept names the mesh this object carries, by name."""
+    return sorted(mesh.name for mesh in bpy.data.meshes if isinstance(mesh.get(KEPT), bpy.types.Mesh) and mesh[KEPT] == obj.data)
 
 
 def own_mesh(obj, doing: str) -> None:
@@ -402,14 +476,14 @@ def uncut(target, cutter) -> None:
 
 def evaluated_of(context, obj):
     """(depsgraph, obj with its modifier stack evaluated). An Exact Boolean costs from a few tenths of a second (a
-    kit part) to a few seconds (a subdivided shell), so only cut, boolean and apply call this; no report does."""
+    kit part) to a few seconds (a subdivided shell), so only boolean, freeze (through evaluable) and ribs call this; no report does."""
     depsgraph = context.evaluated_depsgraph_get()
     return depsgraph, obj.evaluated_get(depsgraph)
 
 
 def evaluable(context, obj):
     """evaluated_of, for an object Blender evaluates: refuses one the evaluated depsgraph does not hold, which has no
-    evaluated mesh to cast at, cut or bake. Membership of the depsgraph is the test, whatever keeps the object out
+    evaluated mesh to cast at, cut or freeze. Membership of the depsgraph is the test, whatever keeps the object out
     of it. Every action that evaluates calls this before its first write."""
     depsgraph, evaluated = evaluated_of(context, obj)
     if not evaluated.is_evaluated:
@@ -472,6 +546,7 @@ def place_cutters(context, target, specs) -> list:
     first did, and no Boolean is evaluated here. Blender evaluates the changed target once after the action, however
     many cutters it placed."""
     rigid(target)
+    live(target, "cutting")
     kit, made, names = core.load_kit(CUTTERS), [], set()
     for spec in specs:
         name = spec["name"]
@@ -558,9 +633,7 @@ class BROKKR_KITBASH_OT_set_params(PolishOperator):
     def work(self, context):
         obj = mesh_object(self.object_name)
         part, stored = kit_part_of(obj)
-        if obj.get(BAKED):
-            raise Refused(f"{obj.name!r} is baked: apply replaced its mesh, and its params now only place its sockets. "
-                          "place_part a new part to change them; nothing changed.")
+        live(obj, "setting params of")
         own_mesh(obj, "rebuilding")
         built = core.build(part, core.resolve_params(part, core.parse_params(self.params), stored))
         closing = closure(obj)  # a closure this part is an end of must still be one its new sockets may make; where they stand is only reported
@@ -797,6 +870,7 @@ class BROKKR_KITBASH_OT_boolean(PolishOperator):
             raise Refused(f"{obj.name!r} cannot cut itself; nothing changed.")
         report = part_report(obj, *built_part(obj)) if PART in obj else {"object": obj.name}
         rigid(obj)
+        live(obj, "cutting")
         uncut(obj, cutter)
         evaluable(context, obj)
         operation_collection(obj, self.operation, True).objects.link(cutter)
@@ -879,43 +953,68 @@ class BROKKR_KITBASH_OT_cut_many(PolishOperator):
         return report
 
 
-class BROKKR_KITBASH_OT_apply(PolishOperator):
-    """Bake a kit part: its mesh becomes its evaluated mesh (Booleans and Bevel applied), every modifier goes with
-    the collections its Booleans held, its material slots stay, and it is marked baked; its sockets and connections
-    stay as they are, and so do the cutter objects"""
-    bl_idname = "brokkr_kitbash.apply"
-    bl_label = "Apply Kit Part"
-    object_name: bpy.props.StringProperty(name="Object")
+class BROKKR_KITBASH_OT_freeze(PolishOperator):
+    """Freeze a mesh object that has modifiers, a kit part or any other: its mesh becomes its evaluated mesh, its live
+    mesh is held by its kit_frozen property, and every modifier stays in the stack, off in viewports and renders, with
+    its collections; Blender then evaluates no Boolean for it until thaw"""
+    bl_idname = "brokkr_kitbash.freeze"
+    bl_label = "Freeze Cut Object"
+    object_name: bpy.props.StringProperty(name="Object", description="A mesh with modifiers: a kit part, a shell or any mesh")
 
     @kit_work
     def work(self, context):
         obj = mesh_object(self.object_name)
-        evaluable(context, obj)
-        part, built = built_part(obj)
-        own_mesh(obj, "baking")
+        live(obj, "freezing")
         if not obj.modifiers:
-            raise Refused(f"{obj.name!r} has no modifiers to apply; nothing changed.")
-        cutters, slots = [row["cutter"] for row in booleans(obj)], len(obj.data.materials)
-        depsgraph, evaluated = evaluated_of(context, obj)
-        baked = bpy.data.meshes.new_from_object(evaluated, preserve_all_data_layers=True, depsgraph=depsgraph)
-        while len(baked.materials) > slots and baked.materials[len(baked.materials) - 1] is None:
-            baked.materials.pop()  # a Boolean gives a part that had no material slot one empty slot
-        index = np.zeros(len(baked.polygons), dtype=np.int32)
-        baked.polygons.foreach_get("material_index", index)
+            raise Refused(f"{obj.name!r} has no modifiers to freeze; nothing changed.")
+        off = [modifier.name for modifier in obj.modifiers if not (modifier.show_viewport and modifier.show_render)]
+        if off:
+            raise Refused(f"{obj.name!r} has {', '.join(off)} off in viewports or renders, and thaw turns every modifier on: "
+                          "it would not give this stack back. Show them, or remove them; nothing changed.")
+        report = part_report(obj, *built_part(obj)) if PART in obj else {"object": obj.name}
+        depsgraph, evaluated = evaluable(context, obj)
+        slots = len(obj.data.materials)
+        frozen = bpy.data.meshes.new_from_object(evaluated, preserve_all_data_layers=True, depsgraph=depsgraph)
+        while len(frozen.materials) > slots and frozen.materials[len(frozen.materials) - 1] is None:
+            frozen.materials.pop()  # a Boolean gives a part that had no material slot one empty slot
+        index = np.zeros(len(frozen.polygons), dtype=np.int32)
+        frozen.polygons.foreach_get("material_index", index)
         if (index < 0).any():  # faces from a cutter's empty slot: slot 0, as faces from a cutter with no material
-            baked.polygons.foreach_set("material_index", np.maximum(index, 0))
-        old, name = obj.data, obj.data.name
-        held = [found for found in (operation_collection(obj, operation) for operation in OPERATIONS) if found is not None]
-        obj.data = baked
-        obj.modifiers.clear()
-        for collection in held:  # a collection another object's modifier still reads (a copied part) stays
-            if collection.users == 0:
-                bpy.data.collections.remove(collection)
-        if old.users == 0:
-            bpy.data.meshes.remove(old)
-        baked.name = name
-        obj[BAKED] = True
-        return {**part_report(obj, part, built), **measured(baked), "cutters": cutters}
+            frozen.polygons.foreach_set("material_index", np.maximum(index, 0))
+        frozen.name = f"{obj.name} frozen"
+        hold(obj, frozen)
+        for modifier in obj.modifiers:
+            modifier.show_viewport = modifier.show_render = False
+        report.update(frozen=True, faces=len(obj[FROZEN].polygons), evaluated=measured(frozen), modifiers=[modifier.name for modifier in obj.modifiers])
+        report["booleans"] = fitted(report, "booleans", booleans(obj))
+        return report
+
+
+class BROKKR_KITBASH_OT_thaw(PolishOperator):
+    """Thaw a frozen object: its live mesh comes back from kit_frozen, every modifier is turned on, and the frozen mesh
+    goes; evaluates nothing itself (Blender evaluates the object once afterwards)"""
+    bl_idname = "brokkr_kitbash.thaw"
+    bl_label = "Thaw Frozen Object"
+    object_name: bpy.props.StringProperty(name="Object", description="A frozen mesh object")
+
+    @kit_work
+    def work(self, context):
+        obj = mesh_object(self.object_name)
+        held, frozen = obj.get(FROZEN), obj.data
+        if not isinstance(held, bpy.types.Mesh):
+            kept = kept_for(obj)
+            if FROZEN not in obj and not kept:
+                raise Refused(f"{obj.name!r} is not frozen; nothing changed.")
+            raise Refused(f"{obj.name!r} carries a frozen mesh and its {FROZEN} " + ("is gone" if FROZEN not in obj else "no longer points at a mesh")
+                          + (f": freeze kept its live mesh {', '.join(repr(name) for name in kept)}. Point {FROZEN} back at it by hand "
+                             f"(object[{FROZEN!r}] = bpy.data.meshes[{kept[0]!r}]) and thaw" if kept else
+                             ", and no kept live mesh names the mesh it carries: there is nothing to thaw to") + "; nothing changed.")
+        hold(obj)
+        for modifier in obj.modifiers:
+            modifier.show_viewport = modifier.show_render = True
+        if not bpy.data.user_map(subset=[frozen])[frozen]:  # users is no test: a glTF export that applied modifiers leaves the count one high
+            bpy.data.meshes.remove(frozen)
+        return {"object": obj.name, "frozen": False, "modifiers": [modifier.name for modifier in obj.modifiers], "faces": len(held.polygons)}
 
 
 RIBS = "kit_ribs"  # on a ribs object: the request that derived it, as JSON; nothing reads it to decide geometry
@@ -1029,6 +1128,7 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
     def work(self, context):
         cage = mesh_object(self.object_name)
         rigid(cage)
+        live(cage, "deriving ribs from")
         depsgraph, _ = evaluable(context, cage)
         if not 1 <= len(self.ribs_name) <= 63 or self.ribs_name in bpy.data.objects:
             raise Refused(f"ribs_name {self.ribs_name!r} must be 1 to 63 characters and no object's name; nothing changed.")
@@ -1336,6 +1436,7 @@ class BROKKR_KITBASH_OT_shell(PolishOperator):
             if obj.type != "MESH" or SHELL not in obj:
                 raise Refused(f"An object named {obj.name!r} exists and is no shell (it carries no {SHELL}): shell rebuilds only what shell made; nothing changed.")
             rigid(obj)
+            live(obj, "rebuilding")
             own_mesh(obj, "rebuilding")
             if self.count_folds:
                 unseen = [modifier.name for modifier in obj.modifiers if modifier.name in (SUBSURF, SOLIDIFY) and not modifier.show_viewport]
@@ -1452,6 +1553,7 @@ class BROKKR_KITBASH_OT_hose(PolishOperator):
         if hose is not None:
             if hose.type != "MESH" or HOSE not in hose:
                 raise Refused(f"An object named {hose.name!r} exists and is no hose (it carries no {HOSE}): hose rebuilds only what hose made; nothing changed.")
+            live(hose, "rebuilding")
             own_mesh(hose, "rebuilding")
         sizes = route.bundle(self.count, self.radius, self.spread, self.clearance, self.bend)
         r, need, floor, lead, half_width = self.radius, sizes["need"], sizes["floor"], sizes["lead"], sizes["envelope"] - self.radius
@@ -1833,7 +1935,7 @@ class BROKKR_KITBASH_OT_describe(PolishOperator):
 
 class BROKKR_KITBASH_OT_report(PolishOperator):
     """Report placed kit parts as the scene has them: kit, part, params, faces, shells, each socket's world frame,
-    the connection and the closure and whether each holds, and whether the part is baked"""
+    the connection and the closure and whether each holds, and whether the part is frozen"""
     bl_idname = "brokkr_kitbash.report"
     bl_label = "Report Kit Parts"
     bl_options = {"REGISTER"}
@@ -1848,8 +1950,12 @@ class BROKKR_KITBASH_OT_report(PolishOperator):
 
 classes = (BROKKR_KITBASH_OT_place_part, BROKKR_KITBASH_OT_set_params, BROKKR_KITBASH_OT_describe, BROKKR_KITBASH_OT_report,
            BROKKR_KITBASH_OT_attach, BROKKR_KITBASH_OT_detach, BROKKR_KITBASH_OT_roll, BROKKR_KITBASH_OT_aim, BROKKR_KITBASH_OT_reach,
-           BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_cut, BROKKR_KITBASH_OT_cut_many, BROKKR_KITBASH_OT_apply, BROKKR_KITBASH_OT_ribs,
+           BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_cut, BROKKR_KITBASH_OT_cut_many, BROKKR_KITBASH_OT_freeze, BROKKR_KITBASH_OT_thaw,
+           BROKKR_KITBASH_OT_ribs,
            BROKKR_KITBASH_OT_shell, BROKKR_KITBASH_OT_hose)
+
+
+SETTLED_ON = (bpy.app.handlers.depsgraph_update_post, bpy.app.handlers.save_pre)
 
 
 def register():
@@ -1857,8 +1963,12 @@ def register():
         raise RuntimeError(f"brokkr_kitbash needs brokkr_mesh_polish enabled first ({MISSING or 'its result property is not registered'}).")
     for cls in classes:
         bpy.utils.register_class(cls)
+    for handlers in SETTLED_ON:
+        handlers.append(settled)
 
 
 def unregister():
+    for handlers in SETTLED_ON:
+        handlers.remove(settled)
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

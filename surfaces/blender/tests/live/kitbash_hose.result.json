@@ -302,6 +302,21 @@
    "detail": null
   },
   {
+   "name": "a hose given a modifier freezes",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a rebuild of a frozen hose",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the thawed hose rebuilds",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "refused, scene unchanged: two pins crossed",
    "ok": true,
    "detail": null

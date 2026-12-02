@@ -1,6 +1,6 @@
 """Live proof, in a background Blender, of brokkr_kitbash assembly through run_intent: attach and its refusals,
 set_params seating a part and the parts attached to it again, a braced leg closed by close and what set_params,
-attach and detach then do, drift and how it is cleared, a roll that is not a number, detach, boolean (one Exact Boolean modifier per operation over a collection of cutters, self-intersection on, above the Bevel), and apply with its material slots. Not part
+attach and detach then do, drift and how it is cleared, a roll that is not a number, detach, boolean (one Exact Boolean modifier per operation over a collection of cutters, self-intersection on, above the Bevel), and freeze and thaw: the frozen shape, the round trip, the refusals, and what a frozen part costs. Not part
 of the unittest run: it needs Blender.
 
   blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/kitbash_assembly.py -- <out>
@@ -21,6 +21,7 @@ import math
 import os
 import re
 import sys
+import time
 import traceback
 import tempfile
 import types
@@ -85,6 +86,12 @@ KEPT = 2.1e-4
 # intersection off: overlapping shells cancel); separation 6.5 each side. A box through the barrel alone no longer
 # tells the two apart: the barrel is one shell.
 CUT = 0.039
+# Seconds the scene's update takes after an orphan mesh is removed with three cut tanks frozen, over the same with them
+# live (medians of three, interleaved; every other Boolean in the scene frozen first). Shipped 0.0022 (0.0023 s over 1.05 s); least
+# claimed mutant 1.5 (F1, freeze leaves the modifiers on: the Booleans run again, on the frozen mesh); the
+# geometric mean, separation 26 each side. A ratio of two times read in one process: what other work
+# on the machine does to it is far under the separation.
+FROZEN_COST = 0.057
 # Metres an attached child is moved to read holds false. HELD is a rule, 1e-5; least claimed mutant 1e-2 (K12);
 # the geometric mean of the two, separation 32 each side.
 NUDGE = 3.2e-4
@@ -178,6 +185,10 @@ def measure(mesh):
     return row
 
 
+def stack(obj):
+    return [m.name for m in obj.modifiers]
+
+
 def evaluated(obj):
     """(faces, volume, non-manifold edges, material slot names) of the object with its modifiers, read here and not through the add-on."""
     shown = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
@@ -199,8 +210,7 @@ try:
     radiator = place("Radiator", "radiator_stack", location=[0.0, 10.0, 0.0])
     send("createObject", objectType="MESH", name="Plain", location=[0.0, 12.0, 0.0], size=0.3)
     receipt, report = send("brokkr_kitbash.report", object_name="Tank")
-    check("a part nobody attached reports connection null and baked false", report and report["parts"][0]["connection"] is None
-          and report["parts"][0]["baked"] is False, report)
+    check("a part nobody attached reports connection null", report and report["parts"][0]["connection"] is None, report)
 
     receipt, report = send("brokkr_kitbash.attach", object_name="Nozzle", socket="mount", parent_name="Tee", parent_socket="c", roll=37.0)
     check("attach parents the nozzle to the tee under an identity parent inverse and stores the three properties", receipt["status"] == "accepted"
@@ -599,35 +609,173 @@ try:
           and len(tank.data.polygons) == len(core.build(kit["parts"]["tank"], report["params"]).counts) != raw["faces"]
           and CUT < resized["volume"] < measure(tank.data)["volume"] - 0.005 and holds("Tee", "Tank", "b", "port_a", 180.0)[0], [receipt["message"], resized])
 
-    # --- apply ------------------------------------------------------------------------------------------------------------------------
-    refused("apply on a mesh that is not a kit part", "brokkr_kitbash.apply", {"object_name": "Plain"}, "'Plain' is not a kit part")
+    # --- freeze and thaw ----------------------------------------------------------------------------------------------------------
+    THAW = "thaw it first"
+    refused("freeze on a mesh with no modifiers", "brokkr_kitbash.freeze", {"object_name": "Plain"}, "'Plain' has no modifiers to freeze")
+    refused("thaw on a live part", "brokkr_kitbash.thaw", {"object_name": "Tank"}, "'Tank' is not frozen")
+    tank.modifiers["Kit Bevel"].show_render = False
+    refused("freeze on a part with a modifier already off names it", "brokkr_kitbash.freeze", {"object_name": "Tank"}, "'Tank' has Kit Bevel off in viewports or renders")
+    tank.modifiers["Kit Bevel"].show_render = True
     slots = [s.material and s.material.name for s in tank.material_slots]
     shown, shown_slots = evaluated(tank)
     index = np.zeros(len(tank.data.polygons), dtype=np.int32)
     tank.data.polygons.foreach_get("material_index", index)
-    mesh_name, meshes, collections = tank.data.name, len(bpy.data.meshes), len(bpy.data.collections)
+    mesh_name, live_faces, meshes, collections = tank.data.name, len(tank.data.polygons), len(bpy.data.meshes), len(bpy.data.collections)
     sockets_before = send("brokkr_kitbash.report", object_name="Tank")[1]["parts"][0]["sockets"]
-    receipt, baked = send("brokkr_kitbash.apply", object_name="Tank")
+    receipt, frozen = send("brokkr_kitbash.freeze", object_name="Tank")
     after = np.zeros(len(tank.data.polygons), dtype=np.int32)
     tank.data.polygons.foreach_get("material_index", after)
-    check("apply makes the evaluated mesh the tank's mesh: the same faces and volume, no modifiers, one mesh datablock of the old name",
-          receipt["status"] == "accepted" and baked and {k: baked[k] for k in ("faces", "volume", "nonManifoldEdges")} == shown == measure(tank.data)
-          and len(tank.modifiers) == 0 and tank.data.name == mesh_name and len(bpy.data.meshes) == meshes and baked["cutters"] == ["Box"]
-          and len(bpy.data.collections) == collections - 1 and "Tank difference" not in bpy.data.collections and "Box" in bpy.context.scene.objects, [receipt["message"], baked, shown])
-    check("apply keeps the material slots exactly, and faces of both materials", slots == shown_slots == ["Tank Paint", "Strap Steel"]
+    facts = frozen and frozen["evaluated"]
+    check("freeze makes the evaluated mesh the tank's mesh: the same faces, volume and non-manifold edges, and the tank still evaluates to them",
+          receipt["status"] == "accepted" and facts == shown == measure(tank.data) == evaluated(tank)[0] and tank.data.name == "Tank frozen"
+          and len(bpy.data.meshes) == meshes + 1, [receipt["message"], facts, shown])
+    check("freeze holds the live mesh in kit_frozen and keeps the stack, off, with its collection and cutter", frozen and frozen["frozen"] is True and frozen["faces"] == live_faces
+          and tank["kit_frozen"].name == mesh_name and len(tank["kit_frozen"].polygons) == live_faces and stack(tank) == frozen["modifiers"] == ["Kit Difference", "Kit Bevel"]
+          and not any(m.show_viewport or m.show_render for m in tank.modifiers) and tank.modifiers["Kit Difference"].collection.objects[:] == [box]
+          and frozen["booleans"] == [{"cutter": "Box", "operation": "DIFFERENCE"}] and len(bpy.data.collections) == collections and "Box" in bpy.context.scene.objects,
+          [frozen, [(m.name, m.show_viewport, m.show_render) for m in tank.modifiers]])
+    check("freeze keeps the material slots exactly, and faces of both materials", slots == shown_slots == ["Tank Paint", "Strap Steel"]
           and [s.material and s.material.name for s in tank.material_slots] == slots and [m and m.name for m in tank.data.materials] == slots
           and index.max() == 1 and sorted(set(after.tolist())) == [0, 1], [slots, [m and m.name for m in tank.data.materials], sorted(set(after.tolist()))])
-    check("apply marks the part baked and keeps what it is", tank.get("kit_baked") is True and baked and baked["baked"] is True and tank["kit_part"] == "tank"
-          and json.loads(tank["kit_params"])["segments"] == 16, dict(tank.items()))
-    refused("set_params on a baked part", "brokkr_kitbash.set_params", {"object_name": "Tank", "params": "length=1.0"}, "'Tank' is baked")
-    refused("apply on a baked part with no modifiers left", "brokkr_kitbash.apply", {"object_name": "Tank"}, "'Tank' has no modifiers to apply")
+    check("a frozen part keeps what it is", frozen and tank["kit_part"] == "tank" and json.loads(tank["kit_params"])["segments"] == 16 and frozen["part"] == "tank", dict(tank.items()))
+    RAY = {"origin": [0.0, 0.0, 3.0], "direction": [0.0, 0.0, -1.0], "up": [0.0, 1.0, 0.0]}
+    refused("set_params on a frozen part", "brokkr_kitbash.set_params", {"object_name": "Tank", "params": "length=1.0"}, THAW)
+    refused("boolean on a frozen part", "brokkr_kitbash.boolean", {"object_name": "Tank", "cutter": "Plain"}, THAW)
+    refused("cut on a frozen part", "brokkr_kitbash.cut", {"object_name": "Tank", "cutter_name": "Late", "part": "box", "origin_x": 0.0, "origin_y": 0.0, "origin_z": 3.0,
+                                                         "direction_x": 0.0, "direction_y": 0.0, "direction_z": -1.0, "up_y": 1.0, "up_z": 0.0}, THAW)
+    refused("cut_many on a frozen part", "brokkr_kitbash.cut_many", {"object_name": "Tank", "cuts": json.dumps([{"name": "Late", "part": "box", **RAY}])}, THAW)
+    refused("freeze on a frozen part", "brokkr_kitbash.freeze", {"object_name": "Tank"}, THAW)
     receipt, report = send("brokkr_kitbash.report", object_name="Tank")
-    check("a baked part still reports its sockets where its params put them, and what is attached to it still holds", report and report["parts"][0]["baked"] is True
-          and report["parts"][0]["sockets"] == sockets_before and report["parts"][0]["faces"] == baked["faces"] and holds("Tee", "Tank", "b", "port_a", 180.0)[0]
+    check("a frozen part still reports its sockets where its params put them, and what is attached to it still holds", report and report["parts"][0]["frozen"] is True
+          and report["parts"][0]["sockets"] == sockets_before and report["parts"][0]["faces"] == live_faces != shown["faces"] and report["parts"][0]["evaluated"] == {"faces": shown["faces"]}
+          and "dirty" not in report["parts"][0] and holds("Tee", "Tank", "b", "port_a", 180.0)[0]
           and holds("Nozzle", "Tee", "mount", "c", 37.0)[0], report)
     receipt, report = send("brokkr_kitbash.attach", object_name="Radiator", socket="base", parent_name="Tank", parent_socket="saddle")
-    check("a new part attaches to a baked one", receipt["status"] == "accepted" and held(report)
+    check("a new part attaches to a frozen one", receipt["status"] == "accepted" and held(report)
           and reading("seated", seated(radiator, "base", tank, "saddle", 0.0)) < SEATED, receipt["message"])
+    receipt, chilled = send("brokkr_kitbash.freeze", object_name="Tee")
+    receipt, report = send("brokkr_kitbash.roll", object_name="Tee", roll=90.0)
+    check("a frozen child rolls where it hangs on a frozen parent, and what hangs on it follows", receipt["status"] == "accepted" and chilled and chilled["frozen"] is True
+          and holds("Tee", "Tank", "b", "port_a", 90.0)[0] and reading("seated", seated(tee, "b", tank, "port_a", 90.0)) < SEATED
+          and holds("Nozzle", "Tee", "mount", "c", 37.0)[0], [receipt["message"], connection("Tee")])
+    send("brokkr_kitbash.roll", object_name="Tee", roll=180.0)
+    bpy.ops.outliner.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
+    check("the held live mesh survives a purge of orphans", bpy.data.meshes.get(mesh_name) is not None and tank["kit_frozen"] == bpy.data.meshes[mesh_name]
+          and len(tank["kit_frozen"].polygons) == live_faces, sorted(m.name for m in bpy.data.meshes))
+    # kit_* belongs to the kit: the bridge's property setter refuses it, so kit_frozen keeps its one writer
+    for name in ("kit_frozen", "customProperties.kit_frozen", "kit_roll", "kit_anything"):
+        refused(f"setObjectCustomProperty on {name}", "setObjectCustomProperty", {"targetObjectName": "Tank", "propertyName": name, "value": "oops"}, "is brokkr_kitbash's own state (kit_*)")
+    # a modifier shown again by hand on a frozen part: the report says dirty, not frozen, and an export that applies modifiers refuses it
+    tank.modifiers["Kit Bevel"].show_viewport = True
+    dirty = send("brokkr_kitbash.report", object_name="Tank")[1]["parts"][0]
+    check("a frozen part with a modifier shown again reports dirty with the modifier, and not frozen", dirty["frozen"] is False and dirty["dirty"] == ["Kit Bevel"]
+          and dirty["faces"] == live_faces, dirty)
+    for label, fields in (("the scene", {}), ("the part by name", {"selection": ["Tank"]})):
+        refused(f"exportGltf applying modifiers over a dirty frozen part: {label}", "exportGltf", {"filepath": "dirty.glb", "applyModifiers": True, **fields},
+                "Tank: frozen (brokkr_kitbash.freeze) with a modifier shown again")
+    refused("set_params on a dirty frozen part, named dirty as its report names it", "brokkr_kitbash.set_params", {"object_name": "Tank", "params": "length=1.0"},
+            "'Tank' is frozen and dirty (Kit Bevel shown again), and setting params of it needs its live mesh and modifiers: thaw it first")
+    tank.modifiers["Kit Bevel"].show_viewport = False
+    tank.modifiers["Kit Bevel"].show_render = True  # shown in renders only: dirty by the same rule, in the report and at the export
+    check("a frozen part with a modifier shown in renders only reports dirty", send("brokkr_kitbash.report", object_name="Tank")[1]["parts"][0].get("dirty") == ["Kit Bevel"])
+    refused("exportGltf applying modifiers over a frozen part dirty in renders only", "exportGltf", {"filepath": "dirty.glb", "applyModifiers": True, "selection": ["Tank"]},
+            "Tank: frozen (brokkr_kitbash.freeze) with a modifier shown again")
+    tank.modifiers["Kit Bevel"].show_render = False
+    check("with the modifier hidden again the part reports frozen; the refused exports wrote nothing", "dirty" not in send("brokkr_kitbash.report", object_name="Tank")[1]["parts"][0]
+          and send("brokkr_kitbash.report", object_name="Tank")[1]["parts"][0]["frozen"] is True and not (WORK / "dirty.glb").exists(), sorted(p.name for p in WORK.iterdir()))
+    for name in ("Tee", "Tank"):
+        receipt, thawed = send("brokkr_kitbash.thaw", object_name=name)
+    check("thaw puts the live mesh back, turns every modifier on and removes the frozen mesh", receipt["status"] == "accepted" and tank.data.name == mesh_name and "kit_frozen" not in tank
+          and thawed == {"object": "Tank", "frozen": False, "modifiers": ["Kit Difference", "Kit Bevel"], "faces": live_faces} and stack(tank) == ["Kit Difference", "Kit Bevel"]
+          and all(m.show_viewport and m.show_render for m in tank.modifiers) and "Tank frozen" not in bpy.data.meshes and "kit_frozen" not in tee
+          and len(bpy.data.collections) == collections and not tank.data.use_fake_user and "kit_kept" not in tank.data and tank.data.users == 1,
+          [receipt["message"], thawed, sorted(m.name for m in bpy.data.meshes), tank.data.users])
+    check("the thawed tank evaluates to what it did before freeze, and reports frozen false", evaluated(tank)[0] == shown
+          and send("brokkr_kitbash.report", object_name="Tank")[1]["parts"][0]["frozen"] is False, [evaluated(tank)[0], shown])
+    lost = place("Lost", "plate", location=[0.0, -24.0, 0.0])
+    lost_mesh = lost.data.name
+    send("brokkr_kitbash.freeze", object_name="Lost")
+    lost["kit_frozen"] = "oops"  # by hand: no action writes it. The live mesh has lost its one real user
+    bpy.ops.outliner.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
+    check("a live mesh whose kit_frozen was overwritten by hand survives a purge of orphans", lost_mesh in bpy.data.meshes and bpy.data.meshes[lost_mesh].use_fake_user,
+          sorted(m.name for m in bpy.data.meshes))
+    refused("thaw on a frozen part whose kit_frozen was overwritten names the kept mesh", "brokkr_kitbash.thaw", {"object_name": "Lost"},
+            f"its kit_frozen no longer points at a mesh: freeze kept its live mesh {lost_mesh!r}. Point kit_frozen back at it by hand")
+    lost["kit_frozen"] = bpy.data.meshes[lost_mesh]  # the way back, by hand, that the refusal names
+    receipt, _ = send("brokkr_kitbash.thaw", object_name="Lost")
+    check("and with the kept mesh put back in kit_frozen it thaws", receipt["status"] == "accepted" and lost.data.name == lost_mesh and not lost.data.use_fake_user, receipt["message"])
+    send("brokkr_kitbash.freeze", object_name="Lost")
+    bpy.data.meshes.remove(lost["kit_frozen"])
+    refused("thaw on a frozen part whose held mesh was removed", "brokkr_kitbash.thaw", {"object_name": "Lost"}, "no kept live mesh names the mesh it carries: there is nothing to thaw to")
+
+    # --- the frozen state has one writer, hold: what it does when the holder goes, by an action or by hand, and what an import may not bring ---
+    def purge():
+        bpy.ops.outliner.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
+
+    def saved_meshes(name):
+        """The meshes a save writes, read from the file: a save and reload keeps these and no others."""
+        bpy.ops.wm.save_as_mainfile(filepath=str(WORK / name), copy=True)
+        with bpy.data.libraries.load(str(WORK / name)) as (source, _):
+            return sorted(source.meshes)
+
+    def kept_state(name):
+        mesh = bpy.data.meshes.get(name)
+        return mesh and [mesh.use_fake_user, getattr(mesh.get("kit_kept"), "name", mesh.get("kit_kept"))]
+
+    target.configure_action_dirs(str(WORK), str(WORK))
+    gone = place("Gone", "plate", location=[0.0, -27.0, 0.0])
+    gone_mesh = gone.data.name
+    send("brokkr_kitbash.freeze", object_name="Gone")
+    receipt, _ = send("exportGltf", filepath="gone_applied.glb", applyModifiers=True, selection=["Gone"])
+    send("brokkr_kitbash.thaw", object_name="Gone")
+    check("thaw after an export that applied modifiers leaves no frozen mesh behind", receipt["status"] == "accepted" and "Gone frozen" not in bpy.data.meshes
+          and gone.data.name == gone_mesh, [receipt["message"], sorted(m.name for m in bpy.data.meshes)])
+    send("brokkr_kitbash.freeze", object_name="Gone")
+    check("freeze gives the live mesh a fake user and kit_kept, a pointer to the frozen mesh; a save writes both", kept_state(gone_mesh) == [True, "Gone frozen"]
+          and {gone_mesh, "Gone frozen"} <= set(saved_meshes("held.blend")), kept_state(gone_mesh))
+    receipt, _ = send("exportGltf", filepath="gone.glb", applyModifiers=False, extras=True, selection=["Gone"])
+    exported = receipt["status"]
+    receipt, _ = send("deleteObject", targetObjectName="Gone")
+    purge()
+    check("deleteObject on a frozen object releases its live mesh: a purge takes it and the frozen mesh", receipt["status"] == "accepted" and exported == "accepted"
+          and gone_mesh not in bpy.data.meshes and "Gone frozen" not in bpy.data.meshes, [kept_state(gone_mesh), sorted(m.name for m in bpy.data.meshes)])
+    receipt, _ = send("importGltf", filepath="gone.glb")
+    back = bpy.data.objects.get("Gone")
+    check("importGltf drops the kit_* properties a file's extras carry, and says so: the imported object is not frozen and not a part", receipt["status"] == "accepted"
+          and back is not None and not [key for holder in (back, back.data) for key in holder.keys() if key.startswith("kit_")]
+          and "Dropped the file's kit_* properties from Gone" in receipt["message"], [receipt["message"], back and dict(back.items())])
+    refused("thaw on the imported object", "brokkr_kitbash.thaw", {"object_name": "Gone"}, "'Gone' is not frozen")
+    send("deleteObject", targetObjectName="Gone")
+    purge()
+    plain = place("Plain_gone", "plate", location=[0.0, -30.0, 0.0])
+    plain_mesh = plain.data.name
+    send("brokkr_kitbash.freeze", object_name="Plain_gone")
+    with bpy.context.temp_override(selected_objects=[plain]):
+        deleted = bpy.ops.object.delete()
+    written = saved_meshes("deleted.blend")
+    purge()
+    check("a frozen object deleted in Blender, by no action: a save writes neither mesh, and a purge takes both", deleted == {"FINISHED"} and "Plain_gone" not in bpy.data.objects
+          and plain_mesh not in written and "Plain_gone frozen" not in written and plain_mesh not in bpy.data.meshes and "Plain_gone frozen" not in bpy.data.meshes,
+          [deleted, written, sorted(m.name for m in bpy.data.meshes)])
+    hand = place("Hand", "plate", location=[0.0, -33.0, 0.0])
+    hand_mesh = hand.data.name
+    send("brokkr_kitbash.freeze", object_name="Hand")
+    del bpy.data.meshes[hand_mesh]["kit_kept"]  # by hand
+    receipt, _ = send("brokkr_kitbash.thaw", object_name="Hand")
+    check("a kept mesh whose kit_kept was cleared by hand still gives its fake user back at thaw", receipt["status"] == "accepted" and kept_state(hand_mesh) == [False, None]
+          and hand.data.name == hand_mesh, [receipt["message"], kept_state(hand_mesh)])
+    send("brokkr_kitbash.freeze", object_name="Hand")
+    del hand["kit_frozen"]  # by hand: the object still carries the frozen mesh the kept mesh names
+    purge()
+    check("a live mesh whose kit_frozen was deleted by hand stays kept through a purge and a save", kept_state(hand_mesh) == [True, "Hand frozen"]
+          and hand_mesh in saved_meshes("lost.blend"), kept_state(hand_mesh))
+    refused("thaw on a frozen part whose kit_frozen was deleted names the kept mesh", "brokkr_kitbash.thaw", {"object_name": "Hand"},
+            f"'Hand' carries a frozen mesh and its kit_frozen is gone: freeze kept its live mesh {hand_mesh!r}. Point kit_frozen back at it by hand")
+    hand["kit_frozen"] = bpy.data.meshes[hand_mesh]
+    receipt, _ = send("brokkr_kitbash.thaw", object_name="Hand")
+    check("and with kit_frozen pointed back it thaws and the mesh is released", receipt["status"] == "accepted" and hand.data.name == hand_mesh
+          and kept_state(hand_mesh) == [False, None] and "Hand frozen" not in bpy.data.meshes, [receipt["message"], kept_state(hand_mesh)])
+    target.configure_action_dirs("", str(WORK))
 
     # --- the second target: a plate with no material slot, cut twice ----------------------------------------------------------------------
     plate = place("Plate", "plate", location=[0.0, -3.0, 0.0])
@@ -643,33 +791,35 @@ try:
           and all(m.use_self and m.solver == "EXACT" for m in plate.modifiers if m.type == "BOOLEAN"),
           [[m.name for m in plate.modifiers], first and first["evaluated"], second and second["evaluated"]])
     R["plate"] = {"raw": measure(plate.data), "slot": first and first["evaluated"], "slotAndHole": second and second["evaluated"]}
-    twin = plate.copy()
+    twin = plate.copy()  # a linked duplicate: it shares the live mesh, and keeps it
     twin.name = "Plate_twin"
     bpy.context.scene.collection.objects.link(twin)
-    refused("apply on a mesh a linked duplicate shares", "brokkr_kitbash.apply", {"object_name": "Plate"}, "shares its mesh 'Plate' with 1 other user(s): baking it")
-    bpy.data.objects.remove(twin)
     shown, shown_slots = evaluated(plate)
-    receipt, baked = send("brokkr_kitbash.apply", object_name="Plate")
-    check("apply on a part with no material slot leaves it with none (Blender's Boolean shows it with one empty slot)", receipt["status"] == "accepted"
-          and shown_slots == [None] and len(plate.data.materials) == 0 and len(plate.material_slots) == 0 and baked["cutters"] == ["Slot", "Hole"]
-          and {k: baked[k] for k in ("faces", "volume", "nonManifoldEdges")} == shown, [shown_slots, len(plate.data.materials), len(plate.material_slots), baked])
+    receipt, frozen = send("brokkr_kitbash.freeze", object_name="Plate")
+    check("freeze on a part with no material slot leaves the frozen mesh with none (Blender's Boolean shows it with one empty slot); a linked duplicate keeps the live mesh",
+          receipt["status"] == "accepted" and shown_slots == [None] and len(plate.data.materials) == 0 and len(plate.material_slots) == 0
+          and frozen["booleans"] == second["booleans"] and frozen["evaluated"] == shown
+          and twin.data.name == "Plate" and plate["kit_frozen"] == twin.data and all(m.show_viewport for m in twin.modifiers),
+          [shown_slots, len(plate.data.materials), len(plate.material_slots), frozen])
+    bpy.data.objects.remove(twin)
+    send("brokkr_kitbash.thaw", object_name="Plate")
     send("assignMaterial", targetObjectName="Plate", materialName="Plate Paint", color=[0.35, 0.35, 0.35])
     send("createObject", objectType="MESH", name="Boss", location=[0.0, -3.0, 0.1], size=0.06)
     send("assignMaterial", targetObjectName="Boss", materialName="Boss Brass", color=[0.6, 0.5, 0.2])
     send("setObjectTransform", targetObjectName="Boss", location=[0.0, -3.0, 0.02])
     receipt, third = send("brokkr_kitbash.boolean", object_name="Plate", cutter="Boss", operation="UNION")
     shown, shown_slots = evaluated(plate)
-    receipt, baked = send("brokkr_kitbash.apply", object_name="Plate")
+    receipt, frozen = send("brokkr_kitbash.freeze", object_name="Plate")
     used = np.zeros(len(plate.data.polygons), dtype=np.int32)
     plate.data.polygons.foreach_get("material_index", used)
-    check("a baked part is cut and baked again; a cutter that has a material brings it after the part's own slots, on the faces it made",
-          receipt["status"] == "accepted" and third["booleans"] == [{"cutter": "Boss", "operation": "UNION"}] and third["baked"] is True
+    check("a thawed part is cut and frozen again; a cutter that has a material brings it after the part's own slots, on the faces it made",
+          receipt["status"] == "accepted" and third["booleans"][-1] == {"cutter": "Boss", "operation": "UNION"} and third["frozen"] is False and frozen["frozen"] is True
           and third["evaluated"]["volume"] > R["plate"]["slotAndHole"]["volume"] and shown_slots == ["Plate Paint", "Boss Brass"]
           and [m and m.name for m in plate.data.materials] == ["Plate Paint", "Boss Brass"] and sorted(set(used.tolist())) == [0, 1]
-          and len(plate.modifiers) == 0, [third and third["evaluated"], shown_slots, [m and m.name for m in plate.data.materials], sorted(set(used.tolist()))])
+          and stack(plate) == ["Kit Difference", "Kit Union", "Kit Bevel"], [third and third["evaluated"], shown_slots, [m and m.name for m in plate.data.materials], sorted(set(used.tolist()))])
     vent = place("Vent", "vent", "width=0.2; height=0.15")
     receipt, report = send("brokkr_kitbash.attach", object_name="Vent", socket="back", parent_name="Plate", parent_socket="front")
-    check("a vent that fits attaches to the baked plate's front", receipt["status"] == "accepted" and held(report)
+    check("a vent that fits attaches to the frozen plate's front", receipt["status"] == "accepted" and held(report)
           and reading("seated", seated(vent, "back", plate, "front", 0.0)) < SEATED, receipt["message"])
     refused("a loop of two", "brokkr_kitbash.attach", {"object_name": "Plate", "socket": "back", "parent_name": "Vent", "parent_socket": "back"},
             "'Vent' is below 'Plate'")
@@ -686,14 +836,14 @@ try:
     check("a tee with a box cut from it has no non-manifold edge: its branch hub is narrower than its run hub", receipt["status"] == "accepted" and cut
           and cut["evaluated"]["nonManifoldEdges"] == 0 and 0.004 < cut["evaluated"]["volume"] < 0.008, [receipt["message"], cut and cut["evaluated"]])
 
-    # --- apply and empty material slots -----------------------------------------------------------------------------------------------
+    # --- freeze and empty material slots ----------------------------------------------------------------------------------------------
     keeper = place("Keeper", "plate", location=[0.0, -9.0, 0.0])
     send("assignMaterial", targetObjectName="Keeper", materialName="Plate Paint", color=[0.35, 0.35, 0.35])
     keeper.data.materials.append(None)                                                                 # an empty last slot the part was given
     send("createObject", objectType="MESH", name="Bare", location=[0.1, -9.0, 0.0], size=0.1)
     send("brokkr_kitbash.boolean", object_name="Keeper", cutter="Bare")
-    receipt, baked = send("brokkr_kitbash.apply", object_name="Keeper")
-    check("apply keeps a part's own empty last slot when the cutter has no material", receipt["status"] == "accepted"
+    receipt, frozen = send("brokkr_kitbash.freeze", object_name="Keeper")
+    check("freeze keeps a part's own empty last slot when the cutter has no material", receipt["status"] == "accepted" and keeper.data.name == "Keeper frozen"
           and [m and m.name for m in keeper.data.materials] == ["Plate Paint", None] and len(keeper.material_slots) == 2,
           [receipt["message"], [m and m.name for m in keeper.data.materials]])
     gapped = place("Gapped", "plate", location=[0.0, -12.0, 0.0])
@@ -704,10 +854,10 @@ try:
     gap.data.materials.append(bpy.data.materials["Boss Brass"])
     gap.data.polygons[0].material_index = gap.data.polygons[1].material_index = 1                      # two of its faces are brass; the rest stay in the empty slot
     send("brokkr_kitbash.boolean", object_name="Gapped", cutter="Gap")
-    receipt, baked = send("brokkr_kitbash.apply", object_name="Gapped")
+    receipt, frozen = send("brokkr_kitbash.freeze", object_name="Gapped")
     used = np.zeros(len(gapped.data.polygons), dtype=np.int32)
     gapped.data.polygons.foreach_get("material_index", used)
-    check("apply leaves no face outside the material slots when a cutter's first slot is empty", receipt["status"] == "accepted" and len(used) > 44
+    check("freeze leaves no face outside the material slots when a cutter's first slot is empty", receipt["status"] == "accepted" and len(used) > 44
           and used.min() >= 0 and used.max() < len(gapped.data.materials) and not gapped.data.validate_material_indices() and not gapped.data.validate(verbose=False),
           [receipt["message"], int(used.min()), int(used.max()), [m and m.name for m in gapped.data.materials]])
     names = [m and m.name for m in gapped.data.materials]
@@ -716,6 +866,54 @@ try:
     check("and each face keeps its own slot: the cutter's brass faces are brass, the faces from its empty slot and the plate's own are the plate's paint",
           names[0] == "Plate Paint" and 0 < len(brass) < len(used) and far and all(used[i] == 0 for i in far)
           and all(abs((gapped.matrix_world @ gapped.data.polygons[i].center).x - 0.1) < 0.051 for i in brass), [names, len(brass), len(far), sorted(set(used.tolist()))])
+
+    # --- a frozen part is cheap -------------------------------------------------------------------------------------------------------
+    # Blender re-evaluates every live collection Boolean in the scene after any datablock is removed (docs/kitbash.md). Every
+    # other cut object is frozen first, so the update timed here evaluates the three tanks' Booleans or none.
+    for obj in [o for o in bpy.context.scene.objects if o.type == "MESH" and any(m.type == "BOOLEAN" and m.show_viewport for m in o.modifiers)]:
+        send("brokkr_kitbash.freeze", object_name=obj.name)
+    tanks = []
+    for n in range(3):
+        tanks.append(place(f"Cold{n}", "tank", location=[6.0, 3.0 * n, 0.0]))
+        send("createObject", objectType="MESH", name=f"ColdBox{n}", location=[6.3, 3.0 * n, 0.0], size=0.3)
+        send("brokkr_kitbash.boolean", object_name=f"Cold{n}", cutter=f"ColdBox{n}")
+    SEEN = []
+
+    def seen(scene, depsgraph):
+        SEEN.extend(u.id.original.name for u in depsgraph.updates if isinstance(u.id, bpy.types.Object) and u.is_updated_geometry
+                    and u.id.original.type == "MESH" and any(m.type == "BOOLEAN" and m.show_viewport for m in u.id.original.modifiers))
+
+    def orphan_removed():
+        """(seconds the scene's update takes after an orphan mesh is removed, the objects with a shown Boolean it re-evaluated)"""
+        mesh = bpy.data.meshes.new("Orphan")
+        bpy.context.view_layer.update()
+        SEEN.clear()
+        start = time.perf_counter()
+        bpy.data.meshes.remove(mesh)
+        bpy.context.view_layer.update()
+        return time.perf_counter() - start, sorted(set(SEEN))
+
+    bpy.app.handlers.depsgraph_update_post.append(seen)
+    costs = {"live": [], "frozen": []}
+    for _ in range(3):
+        bpy.context.view_layer.update()
+        costs["live"].append(orphan_removed())
+        for obj in tanks:
+            send("brokkr_kitbash.freeze", object_name=obj.name)
+        bpy.context.view_layer.update()
+        costs["frozen"].append(orphan_removed())
+        for obj in tanks:
+            send("brokkr_kitbash.thaw", object_name=obj.name)
+    bpy.app.handlers.depsgraph_update_post.remove(seen)
+    medians = {state: sorted(seconds for seconds, _ in rows)[1] for state, rows in costs.items()}
+    # wall time is this machine's: printed, and kept out of the result file, which carries what was re-evaluated
+    SECONDS = {"live": [round(s, 4) for s, _ in costs["live"]], "frozen": [round(s, 5) for s, _ in costs["frozen"]], "frozenOverLive": medians["frozen"] / medians["live"]}
+    print("SECONDS", SECONDS, flush=True)
+    R["frozenCost"] = {state: [names for _, names in rows] for state, rows in costs.items()}
+    check("removing an orphan mesh re-evaluates the three live cut tanks, and none of them frozen", all(names == ["Cold0", "Cold1", "Cold2"] for _, names in costs["live"])
+          and all(names == [] for _, names in costs["frozen"]), R["frozenCost"])
+    check("and the update with them frozen costs under the bound of what it costs with them live",
+          SECONDS["frozenOverLive"] < FROZEN_COST, SECONDS)
 except Exception:  # noqa: BLE001  whatever it was, it is a failed check with a name, printed and written, not a missing result file
     check(f"no uncaught error after: {R['checks'][-1]['name'] if R['checks'] else 'the start'}", False, traceback.format_exc().splitlines()[-6:])
 

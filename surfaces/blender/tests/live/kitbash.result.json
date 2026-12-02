@@ -479,7 +479,8 @@
   "brokkr_kitbash.boolean",
   "brokkr_kitbash.cut",
   "brokkr_kitbash.cut_many",
-  "brokkr_kitbash.apply",
+  "brokkr_kitbash.freeze",
+  "brokkr_kitbash.thaw",
   "brokkr_kitbash.ribs",
   "brokkr_kitbash.shell",
   "brokkr_kitbash.hose"

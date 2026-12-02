@@ -67,6 +67,15 @@ def fake_render():
     return FakeRender()
 
 
+class Extras(dict):
+    """An ID with custom properties: a mapping, and the attributes it is given."""
+    def __init__(self, properties=(), **attributes):
+        super().__init__(properties)
+        self.__dict__.update(attributes)
+
+    __hash__ = object.__hash__
+
+
 class Objects(dict):
     """bpy.data.objects: a mapping with keys() and get(); like bpy_prop_collection, iterating it yields the objects."""
 
@@ -89,7 +98,7 @@ class FakeUndo:
 
 class FakeBpy:
     def __init__(self):
-        self.imported = []
+        self.imported, self.import_extras, self.import_mesh_extras = [], {}, {}
         self.rendered = []
         self.scene = NS(name="Scene", camera=None, world=None, render=fake_render())
         self.camera_data = NS(lens=50.0, type="PERSP", ortho_scale=6.0, clip_start=0.1, clip_end=100.0,
@@ -114,6 +123,7 @@ class FakeBpy:
         for o in self.data.objects.values():
             o.selected = o is self.mesh
             o.select_get = (lambda o=o: o.selected)
+            o.modifiers, o.get = [], (lambda key, default=None: default)  # no modifier, no custom property
             o.select_set = (lambda state, o=o: setattr(o, "selected", state))
         add = lambda kind: (lambda mode, undo, **kw: self.add_object(kind, kw, (mode, undo)))
         self.ops = NS(import_scene=NS(gltf=self.import_gltf), render=NS(render=self.render_still),
@@ -140,7 +150,7 @@ class FakeBpy:
     def import_gltf(self, mode, undo, filepath):
         assert (mode, undo) == ("EXEC_DEFAULT", False)
         self.imported.append(filepath)
-        self.data.objects["Imported"] = NS(name="Imported", type="MESH", data=None)
+        self.data.objects["Imported"] = Extras(self.import_extras, name="Imported", type="MESH", data=Extras(self.import_mesh_extras))
 
     def export_gltf(self, mode, undo, **kwargs):
         assert (mode, undo) == ("EXEC_DEFAULT", False)
@@ -192,6 +202,18 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(receipt["status"], "accepted")
         self.assertEqual(self.bpy.imported, [str(self.root / "in" / "model.glb")])
         self.assertEqual(receipt["objectName"], "Imported")
+        self.assertEqual(receipt["message"], "Imported 1 object(s) from model.glb.")
+
+    def test_import_drops_the_kit_properties_a_file_carries(self):
+        """kit_* is brokkr_kitbash's own state: what setObjectCustomProperty refuses, importGltf does not bring in from extras."""
+        self.bpy.import_extras = {"kit_frozen": None, "kit_part": "tank", "kit_params": "{}", "note": "kept", "kitchen": 1}
+        self.bpy.import_mesh_extras = {"kit_kept": True, "source": "scan"}
+        receipt = self.run_action(action="importGltf", filepath="model.glb")
+        imported = self.bpy.data.objects["Imported"]
+        self.assertEqual((receipt["status"], dict(imported), dict(imported.data)), ("accepted", {"note": "kept", "kitchen": 1}, {"source": "scan"}))
+        self.assertIn("Dropped the file's kit_* properties from Imported", receipt["message"])
+        self.assertEqual(bt.kit_owned("kit_frozen") and bt.kit_owned("kit_anything"), True)
+        self.assertEqual(bt.kit_owned("kitchen") or bt.kit_owned("akit_x"), False)
 
     def test_import_outside_the_import_dir_is_refused_before_bpy(self):
         for path in ("../secret.glb", str(self.root / "secret.glb"), "/etc/passwd.glb", "sub/../../secret.glb"):
@@ -290,6 +312,24 @@ class ActionTests(unittest.TestCase):
         self.assertTrue(call["use_selection"])
         self.assertEqual(call["selected_at_call"], ["Cam", "Lamp"])
         self.assertEqual([o.name for o in self.bpy.data.objects.values() if o.selected], ["Cube"])
+
+    def test_export_applying_modifiers_refuses_a_frozen_object_with_a_modifier_shown(self):
+        mesh = self.bpy.data.objects["Cube"]
+        mesh.get = lambda key, default=None: "live mesh" if key == "kit_frozen" else default
+        mesh.modifiers = [NS(show_viewport=False, show_render=False), NS(show_viewport=True, show_render=False)]
+        for fields in ({}, {"selection": ["Cube"]}):
+            receipt = self.run_action(action="exportGltf", filepath="dirty.glb", **fields)
+            self.assertEqual(receipt["status"], "failed", receipt)
+            self.assertIn("Cube: frozen (brokkr_kitbash.freeze) with a modifier shown again", receipt["message"])
+        self.assertEqual((self.bpy.exported, list((self.root / "out").iterdir())), ([], []))
+        for fields in ({"applyModifiers": False}, {"selection": ["Cam"]}):  # nothing applied, or the object not exported
+            receipt = self.run_action(action="exportGltf", filepath=f"ok{len(self.bpy.exported)}.glb", **fields)
+            self.assertEqual(receipt["status"], "accepted", receipt)
+        mesh.modifiers[1].show_viewport = False
+        mesh.modifiers[0].show_render = True  # shown in renders only: dirty by the rule brokkr_kitbash's report uses
+        self.assertIn("with a modifier shown again", self.run_action(action="exportGltf", filepath="render.glb")["message"])
+        mesh.modifiers[0].show_render = False
+        self.assertEqual(self.run_action(action="exportGltf", filepath="frozen.glb")["status"], "accepted")
 
     def test_export_without_a_selection_never_touches_selection(self):
         def explode(*a, **k):

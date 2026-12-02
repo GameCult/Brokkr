@@ -46,6 +46,8 @@ DEFAULT_DEBUG_MIRROR_ROOT = "//.brokkr/blender-editor-debug"
 HOST_SNAPSHOT_SCHEMA = "brokkr.blender.host_snapshot.v0"
 HOST_ACTIONS_FILE = "brokkr_actions.json"
 HOST_RESULT_LIMIT = 16000  # characters of a host operator's result copied into a receipt
+KIT_RESERVED = "kit_"  # brokkr_kitbash owns every custom property so named: kit_owned is the one test, setObjectCustomProperty refuses them and importGltf drops them
+KIT_FROZEN = "kit_frozen"  # brokkr_kitbash's frozen state (its FROZEN): read here only, to refuse an export that would apply a stack twice
 COMMAND_INTENT_SCHEMA = "brokkr.blender.command_intent.v0"
 COMMAND_RECEIPT_SCHEMA = "brokkr.blender.command_receipt.v0"
 SYNC_SESSION_SCHEMA = "brokkr.sync.session.v0"
@@ -944,6 +946,9 @@ class BrokkrBlenderTarget:
         property_name = command["propertyName"]
         if property_name.startswith("customProperties."):
             property_name = property_name[len("customProperties."):]
+        if kit_owned(property_name):
+            raise sa.ActionRefused(f"{property_name!r} is brokkr_kitbash's own state ({KIT_RESERVED}*): its actions write it, and a value set "
+                                   "here would leave the object and the property disagreeing. Use the brokkr_kitbash action; nothing changed.")
         modifier_name = na.drives_modifier_input(obj, property_name)
         if modifier_name:
             return self._receipt(command, "failed", f"{property_name!r} is an input of Geometry Nodes modifier {modifier_name!r}; "
@@ -1003,7 +1008,19 @@ class BrokkrBlenderTarget:
         before = set(self.bpy.data.objects.keys())
         self.bpy.ops.import_scene.gltf("EXEC_DEFAULT", False, filepath=str(path))
         added = sorted(set(self.bpy.data.objects.keys()) - before)
-        return self._receipt(command, "accepted", f"Imported {len(added)} object(s) from {path.name}.", added[0] if added else "")
+        # A file's extras become custom properties, and kit_* is brokkr_kitbash's own state, as setObjectCustomProperty
+        # has it: an imported kit_frozen would make a frozen object with no live mesh to thaw to.
+        dropped = []
+        for name in added:
+            obj = self.bpy.data.objects[name]
+            for holder in (obj, obj.data):
+                for key in [key for key in (holder.keys() if holder is not None else ()) if kit_owned(key)]:
+                    del holder[key]
+                    dropped.append(name)
+        dropped = sorted(set(dropped))
+        return self._receipt(command, "accepted", f"Imported {len(added)} object(s) from {path.name}." + (
+            f" Dropped the file's {KIT_RESERVED}* properties from {', '.join(dropped)}: they are brokkr_kitbash's own state and its actions write them." if dropped else ""),
+            added[0] if added else "")
 
     def _exportGltf(self, context: Any, command: dict[str, Any]) -> dict[str, Any]:
         """Write the scene (or the named objects) as .glb or .gltf under the output directory."""
@@ -1027,6 +1044,13 @@ class BrokkrBlenderTarget:
             off_layer = [o.name for o in chosen if o.name not in context.view_layer.objects]
             if off_layer:
                 raise sa.ActionRefused(f"Selection object is not in the active view layer: {off_layer[0]}")
+        if command["applyModifiers"]:
+            # A frozen object's mesh is already its stack's result: a modifier shown on it again would be applied twice.
+            dirty = sorted(o.name for o in (chosen or context.view_layer.objects.values())
+                           if o.get(KIT_FROZEN) is not None and any(m.show_viewport or m.show_render for m in o.modifiers))
+            if dirty:
+                raise sa.ActionRefused(f"{', '.join(dirty)}: frozen (brokkr_kitbash.freeze) with a modifier shown again, so the export would apply "
+                                       "the stack on top of its own result. Thaw it (brokkr_kitbash.thaw), or hide its modifiers in viewports and renders; nothing written.")
         # The exporter writes into a fresh staging folder beside the target, never onto the output
         # directory: it may also write a .bin and texture files whose names Brokkr does not choose. Only
         # after it finishes does every file move into place, each refused if its name is taken, so no
@@ -1914,6 +1938,11 @@ def _sync_session(session_id: str, display_name: str, updated_at: str) -> dict[s
         "createdAt": updated_at,
         "updatedAt": updated_at,
     }
+
+
+def kit_owned(property_name: str) -> bool:
+    """A custom property brokkr_kitbash owns: no bridge action writes one from outside input."""
+    return property_name.startswith(KIT_RESERVED)
 
 
 def _unity_custom_property_path(component_type: str, property_path: str) -> str:

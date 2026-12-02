@@ -222,17 +222,62 @@
    "detail": null
   },
   {
-   "name": "apply removes the three collections its modifiers held and leaves every cutter in the scene",
+   "name": "freeze keeps the three modifiers, off, the three collections they read and every cutter in the scene",
    "ok": true,
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: apply on the cage, which is not a kit part",
+   "name": "freeze takes the cage, which is not a kit part: its evaluated wall, its stack off, its cutters still its children",
    "ok": true,
    "detail": null
   },
   {
-   "name": "M6: apply keeps a collection a copied part's modifier still reads",
+   "name": "refused, scene unchanged: ribs from a frozen cage",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut on a frozen cage",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: cut_many on a frozen cage",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: boolean on a frozen cage",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "thaw gives both back: the live meshes, every modifier on, the frozen meshes gone, and the same evaluated shapes",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "M6: a frozen part and its copy still read the one collection, and the copy stays live",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "freeze takes a shell: the wall its Kit Subsurf and Kit Solidify make",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a rebuild of a frozen shell",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a rebuild of a frozen shell that counts folds",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and thawed, the shell rebuilds",
    "ok": true,
    "detail": null
   },
@@ -327,12 +372,12 @@
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: apply on a part disabled in viewports",
+   "name": "refused, scene unchanged: freeze on a part disabled in viewports",
    "ok": true,
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: apply on a part in a collection outside the view layer",
+   "name": "refused, scene unchanged: freeze on a part in a collection outside the view layer",
    "ok": true,
    "detail": null
   },
