@@ -30,6 +30,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.geometry import normal as triangle_normal
 
 SURFACE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SURFACE / "tools"))
@@ -84,10 +85,10 @@ SOLID = 0.0313
 # Metres between the thickness and the distance from a vertex of the wall's inner face to the designed surface. Shipped
 # 0.0001 (a float32 mesh under three levels of subdivision); least claimed mutant 0.024 (S6: the inner face is subdivided again and pulls in); the geometric mean, separation 15 each side.
 EVEN = 1.5e-3
-# Metres: the thickness at which the wedge of shell-fold folds, (W / 2^levels) / tan(phi) of its narrower facet. The
-# wall is built at FOLD / FOLD_STEP (no inner face turned) and at FOLD x FOLD_STEP (some turned). Least claimed mutant:
-# F1, the wider facet's reach taken (max for min in core.fold_depths), which reads 0.25, 3.3 of shipped; FOLD_STEP is
-# the 1.2 separation the margin rule asks on each side of the onset.
+# Metres: the thickness at which the wedge of shell-fold folds, (W / 2^levels) / tan(phi) of its narrower facet, as
+# measured on flat facets (docs/kitbash.md, Thickness at a crease). The wall is built at FOLD / FOLD_STEP (no inner
+# face folded) and at FOLD x FOLD_STEP (some folded); FOLD_STEP is the 1.2 separation the margin rule asks on each
+# side of the onset. The counts themselves are exact: count_folds is held to this script's own count, face for face.
 FOLD, FOLD_STEP = 0.075, 1.2
 
 
@@ -213,7 +214,7 @@ try:
           and sorted(stored) == ["bevel", "levels", "offset", "sheet", "thickness"] and stored["sheet"] == PAULDRON
           and (stored["levels"], stored["offset"]) == (3, -1.0) and abs(stored["thickness"] - WALL) < 1e-7, [receipt["message"], stored])
     check("shell reports cage facts: rings, points, quads, creased edges, the subdivided count, an upward facing, no children",
-          report and sorted(report) == ["cageFaces", "children", "corners", "creases", "facing", "fold", "levels", "object", "offset", "points", "rebuilt", "rings", "subdividedFaces", "thickness"]
+          report and sorted(report) == ["cageFaces", "children", "corners", "creases", "facing", "folded", "levels", "object", "offset", "points", "rebuilt", "rings", "subdividedFaces", "thickness"]
           and (report["object"], report["rebuilt"], report["rings"], report["points"], report["cageFaces"], report["creases"], report["corners"], report["subdividedFaces"], report["levels"],
                report["thickness"], report["offset"], report["children"]) == ("Pauldron", False, 6, 6, 25, 25, 0, 1600, 3, 0.06, -1.0, [])
           and report["facing"][2] > 0.5 and abs(np.linalg.norm(report["facing"]) - 1.0) < 1e-5, report)
@@ -252,34 +253,47 @@ try:
     surface.free()
     check("shell-crisp: a sheet whose rim is soft keeps its four corners", R["readings"]["corner"] < CORNER, R["readings"])
 
-    # --- shell-fold: the receipt's fold onset, against the evaluated wall ---------------------------------------------------------
+    # --- shell-fold: count_folds, against this script's own count on the evaluated wall -------------------------------------------
     section("shell-fold")
     # a ridge of two flat facets 0.3 and 1.0 wide, each tilted 45 degrees, full crease, levels 2: the narrower facet binds, (0.3 / 4) / tan 45 = 0.075
     wedge = {"rings": [[[-1.0 * math.sqrt(0.5), y, -1.0 * math.sqrt(0.5)], [0.0, y, 0.0], [0.3 * math.sqrt(0.5), y, -0.3 * math.sqrt(0.5)]] for y in (0.0, 0.5, 1.0)],
              "creases": [{"column": 1, "from": 0, "to": 2, "weight": 1.0}]}
 
-    def folded(name, thickness, offset=-1.0):
-        """(the receipt's fold, inner faces of the evaluated wall whose normal runs with their outer face's)."""
-        _, told = send("brokkr_kitbash.shell", object_name=name, sheet=json.dumps(wedge), thickness=thickness, offset=offset, levels=2)
-        wall_mesh = evaluated(bpy.data.objects[name])
+    def own_folds(obj):
+        """This script's count on its own evaluation: inner faces of the wall (Subsurf and Solidify alone) with a corner
+        whose triangle, the corner and its two neighbours, faces with their outer twin's normal (mathutils' normals)."""
+        wall_mesh = evaluated(obj, off=("BOOLEAN", "BEVEL"))
         wall_mesh.faces.ensure_lookup_table()
-        count = len(bpy.data.objects[name].data.polygons) * 4 ** 2  # Solidify lists the outer faces, then their inner twins in the same order, then the rim
-        turned = sum(1 for k in range(count) if wall_mesh.faces[k].normal.dot(wall_mesh.faces[count + k].normal) > 0)
+        count = len(obj.data.polygons) * 4 ** obj.modifiers["Kit Subsurf"].levels  # Solidify lists the outer faces, then their inner twins in the same order, then the rim
+        found = 0
+        for k in range(count):
+            at = [v.co for v in wall_mesh.faces[count + k].verts]
+            found += any(triangle_normal(at[i - 1], at[i], at[(i + 1) % len(at)]).dot(wall_mesh.faces[k].normal) > 0 for i in range(len(at)))
         wall_mesh.free()
-        return told["fold"], turned
+        return found
 
-    under, over = folded("FoldUnder", FOLD / FOLD_STEP), folded("FoldOver", FOLD * FOLD_STEP)
+    def folded(name, sheet, thickness, offset=-1.0, levels=2, **asked):
+        """[the report's folded (-1: no report), this script's own count]."""
+        _, told = send("brokkr_kitbash.shell", object_name=name, sheet=json.dumps(sheet), thickness=thickness, offset=offset, levels=levels, **asked)
+        return [told.get("folded", -1) if told else -1, own_folds(bpy.data.objects[name]) if name in bpy.data.objects else -1]
+
+    under, over = folded("FoldUnder", wedge, FOLD / FOLD_STEP, count_folds=True), folded("FoldOver", wedge, FOLD * FOLD_STEP, count_folds=True)
     reading("foldUnder", under[1])
     reading("foldOver", over[1], least=True)
-    check("shell-fold: the receipt names the fold onset of a creased ridge by its narrower facet, the margin and the edge, and the evaluated wall folds over it and not under it",
-          abs(under[0]["onset"] - FOLD) < 1e-6 and abs(under[0]["margin"] - FOLD_STEP) < 1e-3 and abs(over[0]["margin"] - 1 / FOLD_STEP) < 1e-3
-          and under[0]["edge"] in ([[0, 1], [1, 1]], [[1, 1], [2, 1]]) and under[0]["weight"] == 1.0 and under[1] == 0 and over[1] > 0, [under, over])
-    outward = folded("FoldOut", 0.3, offset=1.0)
-    half = folded("FoldHalf", FOLD / FOLD_STEP, offset=0.0)
-    check("shell-fold: a ridge under a wall grown outward has no fold to name, and a wall half behind the surface holds twice the thickness",
-          outward == (None, 0) and abs(half[0]["onset"] - 2 * FOLD) < 1e-6 and half[1] == 0, [outward, half])
-    for name in ("FoldUnder", "FoldOver", "FoldOut", "FoldHalf"):
-        bpy.data.objects.remove(bpy.data.objects[name])
+    check("shell-fold: count_folds counts no folded face on a creased ridge under the thickness its narrower facet holds, and the faces this script counts over it",
+          under == [0, 0] and over[0] == over[1] > 0, [under, over])
+    unasked, outward = folded("FoldUnasked", wedge, FOLD * FOLD_STEP), folded("FoldOut", wedge, 0.3, offset=1.0, count_folds=True)
+    check("shell-fold: folded is null unless count_folds asks, whatever the wall does, and a ridge under a wall grown outward folds nowhere",
+          unasked[0] is None and unasked[1] == over[1] and outward == [0, 0], [unasked, outward])
+    lofts = json.loads((SURFACE / "tests" / "fixtures" / "fold_lofts.json").read_text(encoding="utf-8"))["lofts"]
+    seeded = {f"{loft['seed']} offset {loft['offset']:g}": folded(f"Loft{loft['seed']}", loft["sheet"], loft["thickness"], offset=loft["offset"], levels=loft["levels"], count_folds=True) for loft in lofts}
+    held = {f"{loft['seed']} offset {loft['offset']:g}": folded(f"Held{loft['seed']}", loft["sheet"], loft["holds"], offset=loft["offset"], levels=loft["levels"], count_folds=True) for loft in lofts if loft["holds"]}
+    R["folds"] = {"seeded": seeded, "held": held}
+    check("shell-fold: on seeded lofts whose walls fold under any figure of the cage, at offsets -1, 0 and 1, count_folds counts the faces this script counts, and none at a thickness the wall holds",
+          len(seeded) == 3 and all(told == own > 0 for told, own in seeded.values()) and held and all(pair == [0, 0] for pair in held.values()), [seeded, held])
+    for name in ["FoldUnder", "FoldOver", "FoldUnasked", "FoldOut"] + [f"{kind}{loft['seed']}" for loft in lofts for kind in ("Loft", "Held")]:
+        if name in bpy.data.objects:
+            bpy.data.objects.remove(bpy.data.objects[name])
 
     # --- shell-solid ------------------------------------------------------------------------------------------------------------
     section("shell-solid")
@@ -356,15 +370,22 @@ try:
     plate = evaluated(again)
     check("shell-rebuild: the rebuilt plate is still cut, and closed", sum(1 for e in plate.edges if not e.is_manifold) == 0 and len(plate.faces) > 2 * 400 + 4 * 20 + 20, len(plate.faces))
     plate.free()
+    receipt, report = send("brokkr_kitbash.shell", object_name="Pauldron", sheet=json.dumps(MOVED), thickness=0.05, levels=2, bevel=0.004, count_folds=True)
+    check("shell-rebuild: count_folds under cutters counts the wall as this script does and leaves the stack shown, in order",
+          receipt["status"] == "accepted" and report and report["folded"] == own_folds(again) and [(m.name, m.show_viewport) for m in again.modifiers]
+          == [("Kit Subsurf", True), ("Kit Solidify", True), ("Kit Difference", True), ("Kit Bevel", True)], [receipt["message"], report and report.get("folded"), [(m.name, m.show_viewport) for m in again.modifiers]])
 
     # --- costs: wall times of this run, never bounded -----------------------------------------------------------------------------
     section("costs")
-    times = {"shell": [], "evaluation": [], "rebuildUnderCuts": []}
+    times = {"shell": [], "shellCountingFolds": [], "evaluation": [], "rebuildUnderCuts": [], "rebuildCall": [], "rebuildCallCountingFolds": []}
     for k in range(3):
         name = f"Timed{k}"
         start = time.perf_counter()
         bpy.ops.brokkr_kitbash.shell(object_name=name, sheet=json.dumps(PAULDRON), thickness=WALL)
         times["shell"].append(time.perf_counter() - start)
+        start = time.perf_counter()
+        bpy.ops.brokkr_kitbash.shell(object_name=name + "Counted", sheet=json.dumps(PAULDRON), thickness=WALL, count_folds=True)
+        times["shellCountingFolds"].append(time.perf_counter() - start)
         bpy.data.objects[name].update_tag()  # Blender's own update after the action evaluated it already: once more, alone
         start = time.perf_counter()
         faces = len(bpy.data.objects[name].evaluated_get(bpy.context.evaluated_depsgraph_get()).data.polygons)  # one whole evaluation: Subdivision and Solidify
@@ -373,6 +394,10 @@ try:
         bpy.ops.brokkr_kitbash.shell(object_name="Pauldron", sheet=json.dumps(MOVED if k % 2 else PAULDRON), thickness=WALL, bevel=0.004)
         cut_faces = len(pauldron.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.polygons)  # with its one Boolean of six cutters
         times["rebuildUnderCuts"].append(time.perf_counter() - start)
+        for counting in (False, True):  # the call alone: what count_folds adds to a rebuild under six cutters
+            start = time.perf_counter()
+            bpy.ops.brokkr_kitbash.shell(object_name="Pauldron", sheet=json.dumps(MOVED if k % 2 else PAULDRON), thickness=WALL, bevel=0.004, count_folds=counting)
+            times["rebuildCallCountingFolds" if counting else "rebuildCall"].append(time.perf_counter() - start)
     R["costs"] = {name: float(f"{statistics.median(values):.2g}") for name, values in times.items()}
     check("costs: the timed shells evaluated whole", faces == 3360 and cut_faces > 3360, [faces, cut_faces])
 
@@ -405,6 +430,9 @@ try:
             "sheet.creases[0].to must be a whole number from 0 to 5, not 6")
     refused("two weights on one edge", {"object_name": "Mixed", "sheet": json.dumps({**PAULDRON, "creases": [{"ring": 1, "from": 0, "to": 2, "weight": 1}, {"ring": 1, "from": 1, "to": 3, "weight": 0.5}]})},
             "sheet.creases[1] gives an edge weight 0.5 that sheet.creases[0] gives 1")
+    mixed.modifiers["Kit Solidify"].show_viewport = False
+    refused("count_folds on a shell whose Kit Solidify is hidden", {"object_name": "Mixed", "sheet": SHEET, "count_folds": True}, "'Mixed' has its Kit Solidify hidden in viewports")
+    mixed.modifiers["Kit Solidify"].show_viewport = True
     refused("a sheet that is not JSON", {"object_name": "Mixed", "sheet": "{rings"}, "sheet is not JSON")
     refused("a sheet with an unknown key", {"object_name": "New", "sheet": json.dumps({**PAULDRON, "inside": [0, 0, 0]})}, "sheet has no key 'inside'")
     dense = {"rings": [[[j / 10, 0, i / 10] for j in range(34)] for i in range(34)]}

@@ -37,12 +37,17 @@
    "detail": null
   },
   {
-   "name": "shell-fold: the receipt names the fold onset of a creased ridge by its narrower facet, the margin and the edge, and the evaluated wall folds over it and not under it",
+   "name": "shell-fold: count_folds counts no folded face on a creased ridge under the thickness its narrower facet holds, and the faces this script counts over it",
    "ok": true,
    "detail": null
   },
   {
-   "name": "shell-fold: a ridge under a wall grown outward has no fold to name, and a wall half behind the surface holds twice the thickness",
+   "name": "shell-fold: folded is null unless count_folds asks, whatever the wall does, and a ridge under a wall grown outward folds nowhere",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "shell-fold: on seeded lofts whose walls fold under any figure of the cage, at offsets -1, 0 and 1, count_folds counts the faces this script counts, and none at a thickness the wall holds",
    "ok": true,
    "detail": null
   },
@@ -78,6 +83,11 @@
   },
   {
    "name": "shell-rebuild: the rebuilt plate is still cut, and closed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "shell-rebuild: count_folds under cutters counts the wall as this script does and leaves the stack shown, in order",
    "ok": true,
    "detail": null
   },
@@ -132,6 +142,11 @@
    "detail": null
   },
   {
+   "name": "refused, scene unchanged: count_folds on a shell whose Kit Solidify is hidden",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "refused, scene unchanged: a sheet that is not JSON",
    "ok": true,
    "detail": null
@@ -169,9 +184,34 @@
   "solid": 0.027
  },
  "costs": {
-  "shell": 0.0074,
-  "evaluation": 0.0015,
-  "rebuildUnderCuts": 1.1
+  "shell": 0.0059,
+  "shellCountingFolds": 0.0091,
+  "evaluation": 0.0022,
+  "rebuildUnderCuts": 1.7,
+  "rebuildCall": 1.6,
+  "rebuildCallCountingFolds": 1.6
+ },
+ "folds": {
+  "seeded": {
+   "5185 offset -1": [
+    2,
+    2
+   ],
+   "5101 offset 0": [
+    13,
+    13
+   ],
+   "5196 offset 1": [
+    4,
+    4
+   ]
+  },
+  "held": {
+   "5185 offset -1": [
+    0,
+    0
+   ]
+  }
  },
  "creaseRibs": "Operator brokkr_kitbash.ribs finished.",
  "ok": true

@@ -57,6 +57,7 @@ solves a loop: a closure never places a part, and a report says how far its two 
 bl_info = {"name": "Brokkr Kitbash", "author": "GameCult", "version": (0, 1, 0), "blender": (5, 3, 0),
            "category": "Object", "description": "Parametric machine parts from kits, with socket frames; agent-callable through Brokkr."}
 
+import contextlib
 import json
 import math
 
@@ -1304,6 +1305,7 @@ class BROKKR_KITBASH_OT_shell(PolishOperator):
     offset: bpy.props.FloatProperty(name="Offset", default=-1.0, min=-1.0, max=1.0, description="-1: the wall grows inward from the designed surface; 1: outward")
     levels: bpy.props.IntProperty(name="Levels", default=3, min=1, max=4, description="Subdivision levels")
     bevel: bpy.props.FloatProperty(name="Bevel", default=0.0, min=0.0, max=0.1, description="Width of the Kit Bevel on the plate's edges; 0: none")
+    count_folds: bpy.props.BoolProperty(name="Count Folds", default=False, description="Evaluate the wall and report how many of its inner faces fold")
 
     # the action table states thickness from 0.001: a float property rounds 0.001 up, so its bound stands just under
     @kit_work
@@ -1316,6 +1318,13 @@ class BROKKR_KITBASH_OT_shell(PolishOperator):
                 raise Refused(f"An object named {obj.name!r} exists and is no shell (it carries no {SHELL}): shell rebuilds only what shell made; nothing changed.")
             rigid(obj)
             own_mesh(obj, "rebuilding")
+            if self.count_folds:
+                unseen = [modifier.name for modifier in obj.modifiers if modifier.name in (SUBSURF, SOLIDIFY) and not modifier.show_viewport]
+                if unseen:
+                    raise Refused(f"{obj.name!r} has its {' and '.join(unseen)} hidden in viewports, and count_folds reads the wall those two make. "
+                                  "Show them, or leave count_folds off; nothing changed.")
+                with self.wall_alone(obj):
+                    evaluable(context, obj)
         try:
             document = json.loads(self.sheet)
         except ValueError as error:
@@ -1355,19 +1364,45 @@ class BROKKR_KITBASH_OT_shell(PolishOperator):
         corners = built.V[built.faces.reshape(-1, 4)]
         facing = np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]).sum(axis=0)  # twice the quads' vector areas, summed
         cancels = np.linalg.norm(facing) <= 1e-9 * np.linalg.norm(np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]), axis=1).sum()
-        pairs, depths, ridges, weights = core.fold_depths(built, self.levels)
-        behind, front = 0.5 * (1.0 - self.offset), 0.5 * (1.0 + self.offset)  # the wall's share behind the designed surface, and in front of it
-        with np.errstate(divide="ignore"):
-            onsets = depths / np.where(ridges, behind, front)  # the thickness at which each cage edge's concave side holds its fold depth
-        first = int(onsets.argmin()) if len(onsets) and np.isfinite(onsets.min()) else None
-        fold = None if first is None else {
-            "onset": round(float(onsets[first]), 6), "margin": round(float(onsets[first]) / self.thickness, 4),
-            "edge": [[int(v) // built.points, int(v) % built.points] for v in pairs[first]], "weight": round(float(weights[first]), 6)}
         return {"object": obj.name, "rebuilt": rebuilt, "rings": built.rings, "points": built.points, "cageFaces": cage_faces, "creases": len(built.creases),
-                "fold": fold,
+                "folded": self.folded_faces(context, obj, cage_faces * 4 ** self.levels) if self.count_folds else None,
                 "corners": len(built.corners), "subdividedFaces": cage_faces * 4 ** self.levels,
                 "facing": None if cancels else [round(float(v), 6) for v in facing / np.linalg.norm(facing)],
                 "thickness": round(self.thickness, 6), "offset": round(self.offset, 6), "levels": self.levels, "children": sorted(child.name for child in obj.children)}
+
+    @staticmethod
+    @contextlib.contextmanager
+    def wall_alone(shell):
+        """The shell with every modifier but its Kit Subsurf and Kit Solidify hidden, and shown again on the way out: what
+        an evaluation inside reads is the wall, and no Boolean runs for it."""
+        hidden = [modifier for modifier in shell.modifiers if modifier.name not in (SUBSURF, SOLIDIFY) and modifier.show_viewport]
+        for modifier in hidden:
+            modifier.show_viewport = False
+        try:
+            yield
+        finally:
+            for modifier in hidden:
+                modifier.show_viewport = True
+
+    @staticmethod
+    def folded_faces(context, shell, faces: int) -> int:
+        """How many inner faces of a shell's wall fold, counted on the wall as Blender evaluates it (wall_alone): Kit
+        Solidify lists the `faces` subdivided faces of the designed surface, then their inner twins in the same order,
+        each wound the other way. An inner face folds when the turn at any of its corners runs with its outer twin's
+        normal instead of against it: the corner has passed over its neighbour. 0 is a wall that nowhere folds."""
+        with BROKKR_KITBASH_OT_shell.wall_alone(shell):
+            _, evaluated = evaluable(context, shell)
+            mesh = evaluated.to_mesh()
+            try:
+                points, corners = np.zeros(3 * len(mesh.vertices)), np.zeros(len(mesh.loops), dtype=np.int32)
+                mesh.vertices.foreach_get("co", points)
+                mesh.loops.foreach_get("vertex_index", corners)
+                quads = points.reshape(-1, 3)[corners[:8 * faces].reshape(2, faces, 4)]
+                outward = np.cross(quads[0, :, 2] - quads[0, :, 0], quads[0, :, 3] - quads[0, :, 1])
+                turns = np.cross(quads[1] - np.roll(quads[1], 1, axis=1), np.roll(quads[1], -1, axis=1) - quads[1])
+                return int((np.einsum("fkc,fc->fk", turns, outward) > 0).any(axis=1).sum())
+            finally:
+                evaluated.to_mesh_clear()
 
 
 class BROKKR_KITBASH_OT_describe(PolishOperator):

@@ -1558,34 +1558,6 @@ class SheetTests(unittest.TestCase):
         with self.assertRaisesRegex(core.KitError, r"\.to must be a whole number from 0 to 3, not 4"):
             core.sheet({**closed, "creases": [{"ring": 0, "from": 0, "to": 4, "weight": 1}]})
 
-    def test_fold_depths_are_the_narrower_facets_first_row_over_the_tangent(self):
-        """A ridge of two flat facets 1.0 and 0.3 wide, each tilted 45 degrees: the crease's fold depth is
-        (0.3 / 2^levels) / tan 45, the narrower facet's (F1: the wider facet's reach reads 0.25 at levels 2); the
-        facets fall away from their normals, a ridge, and turned over they are a valley; coplanar facets never fold."""
-        h = math.sqrt(0.5)
-
-        def wedge(sign, flat=False):
-            return core.sheet({"rings": [[[-h, y, 0.0 if flat else -sign * h], [0.0, y, 0.0], [0.3 * h, y, 0.0 if flat else -sign * 0.3 * h]] for y in (0.0, 0.5, 1.0)],
-                               "creases": [{"column": 1, "from": 0, "to": 2, "weight": 1.0}]})
-
-        pairs, depths, ridges, weights = core.fold_depths(wedge(1), 2)
-        crease = [k for k, pair in enumerate(pairs.tolist()) if pair in ([1, 4], [4, 7])]
-        self.assertEqual(len(pairs), 4)  # the two crease edges and the middle ring's edge on each facet: an edge of the rim has one quad and no fold
-        self.assertEqual(len(crease), 2)
-        for k in crease:
-            self.assertAlmostEqual(depths[k], 0.075, places=12)
-            self.assertTrue(ridges[k])
-            self.assertEqual(weights[k], 1.0)
-        self.assertTrue(all(math.isinf(depths[k]) and weights[k] == 0.0 for k in range(len(pairs)) if k not in crease))  # an edge inside a flat facet
-        self.assertAlmostEqual(core.fold_depths(wedge(1), 3)[1][crease[0]], 0.0375, places=12)  # a level more halves the first row
-        valley = core.fold_depths(wedge(-1), 2)
-        self.assertAlmostEqual(valley[1][crease[0]], 0.075, places=12)
-        self.assertFalse(valley[2][crease[0]])
-        self.assertTrue(np.isinf(core.fold_depths(wedge(1, flat=True), 2)[1]).all())
-        steep = core.sheet({"rings": [[[-0.5, y, -math.sqrt(0.75)], [0.0, y, 0.0], [0.5, y, -math.sqrt(0.75)]] for y in (0.0, 1.0)]})  # facets 60 degrees off level, no crease stated
-        self.assertAlmostEqual(core.fold_depths(steep, 1)[1][0], 0.5 / math.tan(math.radians(60)), places=12)
-        self.assertEqual(core.fold_depths(steep, 1)[3][0], 0.0)
-
 
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
         "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach", "brokkr_kitbash.close",
@@ -1656,16 +1628,18 @@ class HostFileTests(unittest.TestCase):
             with self.assertRaises(at.IntentInvalid, msg=str(bad)):
                 at.validate(bad, host)
         for row in self.document["actions"][4:]:
-            self.assertTrue(all(field["type"] in ("string", "number", "integer") for field in row["fields"]), row["name"])
+            self.assertTrue(all(field["type"] in ("string", "number", "integer", "boolean") for field in row["fields"]), row["name"])
+        self.assertEqual([(row["name"], field["name"], field["default"]) for row in self.document["actions"] for field in row["fields"] if field["type"] == "boolean"],
+                         [("brokkr_kitbash.shell", "count_folds", False)])  # the one evaluation shell makes is asked for, never the default
         self.assertEqual([(row["name"], field["name"]) for row in self.document["actions"] for field in row["fields"] if field["type"] == "integer"],
                          [("brokkr_kitbash.shell", "levels")])
         sheet = json.dumps({"rings": [[[0, 0, 0], [1, 0, 0]], [[0, 0, 1], [1, 0, 1]]]})
         shell = {**envelope, "action": "brokkr_kitbash.shell", "object_name": "Plate", "sheet": sheet}
-        self.assertEqual([at.validate(shell, host)[k] for k in ("thickness", "offset", "levels", "bevel")], [0.05, -1, 3, 0])
+        self.assertEqual([at.validate(shell, host)[k] for k in ("thickness", "offset", "levels", "bevel", "count_folds")], [0.05, -1, 3, 0, False])
         self.assertEqual(at.validate({**shell, "thickness": 0.001, "levels": 4}, host)["levels"], 4)
         for bad in ({**shell, "levels": 5}, {**shell, "levels": 2.5}, {**shell, "levels": 0}, {**shell, "thickness": 0.0005}, {**shell, "offset": 1.5}, {**shell, "bevel": 0.2},
                     {**shell, "sheet": "{" + " " * 32000}, {**shell, "sheet": ""}, {k: v for k, v in shell.items() if k != "sheet"}, {**shell, "object_name": "x" * 64},
-                    {**shell, "rings": []}):
+                    {**shell, "rings": []}, {**shell, "count_folds": 1}):
             with self.assertRaises(at.IntentInvalid, msg=str(bad)[:200]):
                 at.validate(bad, host)
 
@@ -1749,9 +1723,9 @@ class OwnershipTests(unittest.TestCase):
         self.assertLess(place.index("evaluable("), place.index("modifier.show_viewport = True"))
         # unevaluable-target: every action that evaluates refuses an object Blender does not evaluate before its first write
         for body, first_write in ((place, "bpy.data.meshes.new("), (bodies["boolean"], ".objects.link("), (bodies["apply"], "bpy.data.meshes.new_from_object("),
-                                  (bodies["ribs"], "show_viewport = False")):
+                                  (bodies["ribs"], "show_viewport = False"), (bodies["shell"], "clear_geometry()")):
             self.assertLess(body.index("evaluable("), body.index(first_write))
-        self.assertEqual([name for name, body in bodies.items() if "evaluable(" in body], ["boolean", "apply", "ribs"])
+        self.assertEqual([name for name, body in bodies.items() if "evaluable(" in body], ["boolean", "apply", "ribs", "shell"])
         ribs = bodies["ribs"]  # every refusal before the ribs object is written, and the cage's modifiers shown again whatever happened
         self.assertLess(ribs.rindex("raise Refused("), ribs.index("mesh = bpy.data.meshes.new(self.ribs_name)"))
         self.assertLess(ribs.index("finally:"), ribs.index("modifier.show_viewport = True"))
@@ -1759,14 +1733,22 @@ class OwnershipTests(unittest.TestCase):
         for body in (place, *(source.split(f"class BROKKR_KITBASH_OT_{name}(")[1].split("class BROKKR_KITBASH_OT_")[0] for name in ("cut", "cut_many"))):
             self.assertNotIn("view_layer.update", body)  # an update after a cutter joins would evaluate the Boolean
             self.assertEqual(body.count("place_cutters("), 0 if body is place else 1)
-        shell = bodies["shell"]  # shell evaluates nothing: Blender's own update after the action evaluates the plate once
-        for call in ("evaluated_of(", "evaluable(", "to_mesh(", "view_layer.update", "evaluated_get(", "depsgraph"):
+        shell, count = bodies["shell"].split("    def folded_faces(")  # shell evaluates nothing unless count_folds asks, and then the wall alone: no Boolean runs for it
+        shell, alone = shell.split("    def wall_alone(")
+        for call in ("evaluated_of(", "to_mesh(", "view_layer.update", "evaluated_get(", "depsgraph"):
             self.assertNotIn(call, shell)
+        self.assertEqual((shell.count("evaluable("), shell.count("folded_faces("), shell.count("self.count_folds")), (1, 1, 2))
+        self.assertLess(shell.index("if self.count_folds:"), shell.index("with self.wall_alone(obj):"))
+        self.assertLess(shell.index("with self.wall_alone(obj):"), shell.index("evaluable("))
+        self.assertIn("self.folded_faces(context, obj, cage_faces * 4 ** self.levels) if self.count_folds else None", shell)
+        self.assertLess(count.index("wall_alone(shell):"), count.index("evaluable("))
+        self.assertEqual((count.count("evaluable("), count.count("to_mesh("), source.count("folded_faces("), source.count("wall_alone(")), (1, 1, 2, 3))
+        self.assertLess(alone.index("finally:"), alone.index("modifier.show_viewport = True"))
         self.assertLess(shell.rindex("raise Refused("), shell.index("clear_geometry()"))  # every refusal before any write
         self.assertLess(shell.index("core.sheet("), shell.index("clear_geometry()"))
         self.assertLess(shell.index("clear_geometry()"), shell.index("bpy.data.meshes.new("))
         self.assertNotIn("objects.remove(", shell)  # a rebuild rewrites the mesh in place: a new object would orphan its cutters and ribs
-        self.assertEqual(source.count("to_mesh("), 4)  # boolean's report, and in ribs the designed surface, the plate's two faces and the holed webs
+        self.assertEqual(source.count("to_mesh("), 5)  # boolean's report, in ribs the designed surface, the plate's two faces and the holed webs, and shell's fold count
 
     def test_only_ribs_writes_kit_ribs(self):
         """kit_ribs is the request a ribs object was derived from: ribs assigns it once and nothing reads it back to

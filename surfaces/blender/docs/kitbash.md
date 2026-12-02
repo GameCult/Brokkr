@@ -351,9 +351,9 @@ The object carries the cage, `crease_edge` and `crease_vert`, and the modifiers 
 used) then `Kit Solidify` (`thickness`, `offset`, even, rim filled), then any Booleans `cut` adds, then the `Kit
 Bevel` when `bevel` is over 0. `kit_shell` on it is the request, and it owns the cage as `kit_params` owns a
 part's mesh: an edit of the cage by hand is lost at the next `shell` call. `shell` reports `object`, `rebuilt`,
-`rings`, `points`, `cageFaces`, `creases` (edges with a weight over 0), `fold` (see Thickness at a crease),
-`corners`, `subdividedFaces`, `facing`, `thickness`, `offset`, `levels` and `children`, all facts of the cage: it
-reads no evaluated mesh.
+`rings`, `points`, `cageFaces`, `creases` (edges with a weight over 0), `folded` (see Thickness at a crease),
+`corners`, `subdividedFaces`, `facing`, `thickness`, `offset`, `levels` and `children`. All but `folded` are facts
+of the cage: without `count_folds`, `shell` reads no evaluated mesh.
 
 **Rebuilding.** `shell` on a name that is already a shell rewrites its cage in place. The object, its mesh
 datablock, its material slots, its cutters, its ribs and its Booleans stay, so a plate can be reshaped after it is
@@ -370,7 +370,7 @@ the outline, and the plate left between two bites is a tab.
 it; a rib deeper than the room a tight crease leaves is refused with the size to lower.
 
 **Thickness at a crease.** `shell` takes any `thickness` in its range and does not refuse one the cage cannot
-hold: it reads no evaluated mesh, and the limit is a fact of the subdivided one. Even thickness moves a vertex on a
+hold: the limit is a fact of the subdivided mesh, not of the cage. Even thickness moves a vertex on a
 full crease along the crease's bisector, which slides it `thickness` x tan(phi) across each facet, phi being half
 the angle between the two facets' normals; the vertices beside it move straight in. Where that slide is longer than
 the first row of subdivided faces, the wall's far face folds over itself beside the crease: at a wall depth over
@@ -384,16 +384,27 @@ uncreased edge folds too, at 1.17 to 4.2 of it. The fold is inside the wall and 
 designed surface is unchanged and the mesh has no open or non-manifold edge, but the solid passes through itself
 there, and a cut through that place is untested.
 
-`shell` reports this at the call, from the cage: `fold` is `{onset, margin, edge, weight}`, or null where no cage
-edge has a wall on its concave side. `onset` is the least `thickness` at which the figure above says some cage edge
-folds, every edge between two quads taken as a full crease between flat facets, and the wall's share on that edge's
-concave side taken from `offset`; `margin` is `onset` over the `thickness` asked, so under 1 the wall is expected to
-fold; `edge` is that edge as two `[ring, point]` (points as built: 2C - 1 on a mirrored ring), and `weight` its
-crease. It is an estimate: a `weight` under 1 folds later than `onset`, and where a crease runs out to the rim
-through a tapering quad the wall can fold sooner. On the Seraph's fourteen creased plates the evaluated wall first
-folded at 0.74 to 1.2 of `onset` in thirteen and at 2.6 of it in one, whose binding edge had a crease of 0.6
-(`experiments/mechs`, 2026-12-02). Keep `margin` over about 1.4 where a plate is cut near a crease, with a thinner
-wall, fewer `levels` or wider facets, and count the turned inner faces of the evaluated wall when it matters.
+No figure read from the cage bounds this. The flat-facet figure above, taken over every cage edge, is neither a
+floor nor a ceiling on a real plate: on seeded lofts of planar trapezoid facets with partial crease runs the
+evaluated wall first folded at 0.44 of it with the wall grown inward, at 0.03 of it at `offset` 0 and at 0.08 of it
+grown outward, and on the Seraph's plates a first face normal turned at 0.74 to 2.6 of it (`tests/fixtures/fold_lofts.json` holds three of
+those lofts; 2026-12-02). So `shell` counts instead of estimating: with `count_folds` it evaluates the wall alone,
+`Kit Subsurf` and `Kit Solidify` with every other modifier hidden for the reading and shown again, and reports
+`folded`, the number of the wall's inner faces that fold. An inner face folds when the turn at any of its corners
+runs with its outer twin's normal: the corner has passed over its neighbour. That is sooner than the face's own
+normal turning: on the Seraph's cap a corner turned at 0.033 and no face normal had at 0.0416. Without `count_folds`, `folded` is null
+and nothing is evaluated. The count cost 3.9 ms on a new plate of 1600 subdivided faces (a call of 7.7 ms against
+3.8 ms), and nothing measurable on a rebuild under six cutters (0.94 s against 0.92 s, the call's own Boolean),
+medians of three interleaved calls in the live suite (Blender 5.3 on Starfire). On a shell whose `Kit Subsurf` or
+`Kit Solidify` is hidden in viewports `count_folds` is refused before anything is written.
+
+`folded` 0 is not yet a wall an Exact Boolean takes cleanly. Short of the fold the inner quads at a tight rim corner
+are twisted, and the Boolean, which cuts quads into triangles, can read the wall as passing through itself and
+leave edges with four faces. On the Seraph's cap that began at 0.91 of the thickness at which the first face
+folds (0.0301 against 0.033), on the left cap and not on its mirror, the right; on its breast plate at 0.91 as
+well (0.032 against 0.035). Read `nonManifoldEdges` after cutting (`boolean`, `apply`, or a count on the evaluated
+mesh), and keep `thickness` clear of the first folding one with a thinner wall, fewer `levels` or wider facets at
+the corner.
 
 Refused, each before anything is written and naming the field and index: a missing or unknown key; a non-finite
 number; fewer than 2 or more than 64 rings or points; rings of unequal counts; a quad under 1e-8 m2 (a collapsed
@@ -598,7 +609,7 @@ vertices overflow.
 | `brokkr_kitbash.cut_many` | `object_name` (any mesh), `cuts` (a JSON array of 1 to 64 cutters) | `cut` for several cutters in one action: all placed or none, one evaluation of the target afterwards. Reports `object`, `cutters` (names) and `booleans` (with `booleansOmitted`, as `boolean`). |
 | `brokkr_kitbash.apply` | `object_name` | Bakes the evaluated mesh into the kit part and clears its modifiers and the collections its Booleans held. Refuses a part with no modifiers, a mesh another object shares and a part Blender does not evaluate. Reports the part, `faces`, `volume`, `nonManifoldEdges` and the `cutters` it no longer refers to. |
 | `brokkr_kitbash.ribs` | `object_name` (the cage), `ribs_name`, `planes` (a JSON array of 1 to 64 `{origin, normal}`, up to 16000 characters), `standoff`, `depth`, `thickness`, `step`, `holes`, `posts`, `post_r`, `bridge`, `clearance`, `longerons` (a JSON array of 0 to 16 `{origin, axis, toward}`, up to 8000 characters), `longeron`, `longeron_w`, `longeron_h`, `longeron_t` | Derives ribs, lightening holes, posts and longerons from the cage as it is cut, as one mesh object under it. Refuses before it writes anything, naming the plane or longeron. Reports `object`, `ribs`, `thickness`, `sections: [{plane, chains, pieces, length, open}]`, `posts`, `holes`, `longerons: [{index, stations}]` (trimmed to a receipt, with `longeronsOmitted`), `faces`, `volume` and `nonManifoldEdges`. |
-| `brokkr_kitbash.shell` | `object_name`, `sheet` (a JSON object `{rings, closed, mirror, creases, rim, flip}`, up to 32000 characters), `thickness`, `offset`, `levels`, `bevel` | Makes a faceted, hollow armor shell from a loft of rings with crease runs, or rebuilds a shell's cage in place under its cutters and ribs. Refuses before it writes anything, naming the field and index. Reports `object`, `rebuilt`, `rings`, `points`, `cageFaces`, `creases`, `fold` (`{onset, margin, edge, weight}`: the thickness at which the cage says the wall first folds beside an edge, or null), `corners`, `subdividedFaces`, `facing`, `thickness`, `offset`, `levels` and `children`. |
+| `brokkr_kitbash.shell` | `object_name`, `sheet` (a JSON object `{rings, closed, mirror, creases, rim, flip}`, up to 32000 characters), `thickness`, `offset`, `levels`, `bevel`, `count_folds` | Makes a faceted, hollow armor shell from a loft of rings with crease runs, or rebuilds a shell's cage in place under its cutters and ribs. Refuses before it writes anything, naming the field and index. Reports `object`, `rebuilt`, `rings`, `points`, `cageFaces`, `creases`, `folded` (with `count_folds`, the number of the evaluated wall's inner faces that fold; else null), `corners`, `subdividedFaces`, `facing`, `thickness`, `offset`, `levels` and `children`. |
 
 `params` is `name=value; name=value`; a param left out takes the part's default (`place_part`) or keeps its stored
 value (`set_params`). A value outside its bounds is refused with the bounds in the message.
