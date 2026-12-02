@@ -16,18 +16,31 @@ the coupler bar at c's, the ram at a's plus each of `offsets`.
 
     pose(m, degrees)                      every body's rotation, the ram's base and eye, L, dL/dtheta, per angle
     length(m, degrees)                    pin-to-pin ram length
-    extension(m, ram, barrel, degrees)    rod extension from closed
+    barrel_length(m, ram)                 the barrel the range's shorter end leaves room for
+    extension(m, ram, degrees)            rod extension from closed
     fit(m, ram, ...)                      the gates over the range: assembly, stroke, arm, load, clearance
-    clearance(m, ram, barrel, degrees, distance)   the clearance gate's reading at any angles
+    clearance(m, ram, degrees, distance)  the clearance gate's reading at any angles, per member and part
     search(kind, hinge, ram, seats, ...)  the best of a seat grid, or the tally and the nearest miss
-    record(m, ram, barrel), from_record   the JSON record a rig or runtime drives from
+    record(m, ram), from_record           the JSON record a rig or runtime drives from
     swept(fit, body, ...)                 points of the swept ram's surface in a body's rest frame
 
-Clearance takes a distance oracle, distance(body, points) -> distances, body one of BODIES[kind] and points (N, 3)
-in that body's rest frame. The oracle may cap what it returns at Ram.reach(spacing): nothing farther is asked.
+Clearance. The record names the mechanism's `parts`, each a piece of one body (part -> the body whose rest frame
+it turns with: a thigh's core, the bracket that carries the rocker's pivot, a link's plates, a pin), and `touch`:
+for each member of MEMBERS[kind], the parts it may touch. A member may touch what it is pinned to and what is
+stacked on its pins: the pin, its own eye and clevis, the plates beside it on that pin, the bracket or horn the pin
+stands in. Those pairs are skipped whole and every other (member, part) pair is checked; nothing is exempt by a
+name, a length or the member's own body. Every body of the kind owns at least one part, or the gate refuses.
+
+The oracle is distance(part, points) -> distances, points (N, 3) in the rest frame of the part's body. A distance
+is signed: negative inside the part, by any depth. The oracle may cap what it returns at Ram.reach(spacing),
+outside a part only: a point inside reads negative however deep it lies. An oracle that cannot tell inside from
+outside (a nearest-surface query on an open mesh) raises instead of answering; nan is refused here.
+
+A RamError of a gate (assembly, stroke, toggle, arm, load, clash) names the angle and the pin; one of the record
+or of a call (an unknown kind, a range, a grid over the limit, a version) names the pin or the field it refuses.
 """
 import math
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 
 import numpy as np
 
@@ -35,16 +48,20 @@ KINDS = ("direct", "four_bar", "bell_crank")
 BODIES = {"direct": ("parent", "child"), "four_bar": ("parent", "child", "rocker", "coupler"),
           "bell_crank": ("parent", "child", "rocker", "coupler")}
 PINS = {"direct": ("a", "b"), "four_bar": ("a", "rocker", "p", "c", "d"), "bell_crank": ("a", "rocker", "p", "c", "d")}
+MEMBERS = {"direct": ("barrel", "rod"), "four_bar": ("barrel", "rod", "rocker", "coupler"),
+           "bell_crank": ("barrel", "rod", "rocker", "coupler", "rocker arm")}
 GATES = ("assembly", "stroke", "toggle", "arm", "load", "clash")
+SCHEMA, VERSION = "brokkr.ram", 1
+COMPLIANCE = ("stiffness", "damping", "travel")     # reserved: a load-path ram's settle, solved by a later version
 BAND = 1e-9        # the loop is refused within this of a dead centre of the rocker and coupler
 
 
 class RamError(ValueError):
-    """A refusal: the mechanism kind, the gate, and the angle or pin it failed at. `fit` holds the readings when
+    """A refusal: the mechanism kind, the gate, the angle and the pin it failed at. `fit` holds the readings when
     the gates got far enough to take them."""
 
     def __init__(self, kind, gate, message, angle=None, pin=None, fit=None):
-        where = f" at {angle:g} deg" if angle is not None else f" (pin {pin})" if pin else ""
+        where = (f" at {angle:g} deg" if angle is not None else "") + (f" (pin {pin})" if pin else "")
         super().__init__(f"{kind} ram: {gate}{where}: {message}")
         self.kind, self.gate, self.angle, self.pin, self.fit = kind, gate, angle, pin, fit
 
@@ -115,6 +132,8 @@ class Mechanism:
     c: np.ndarray = None
     d: np.ndarray = None
     offsets: tuple = (0.0,)
+    parts: dict = field(default_factory=dict)     # part -> the body it turns with
+    touch: dict = field(default_factory=dict)     # member -> the parts it may touch
 
     def __post_init__(self):
         if self.kind not in KINDS:
@@ -130,10 +149,21 @@ class Mechanism:
             raise RamError(self.kind, "record", f"the axis is a unit vector, length {np.linalg.norm(self.axis):.6f}", pin="axis")
         self.lo, self.hi = float(self.lo), float(self.hi)
         if not self.lo < self.hi or self.hi - self.lo > 360.0:
-            raise RamError(self.kind, "record", f"lo < hi and hi - lo <= 360, got {self.lo:g}..{self.hi:g}")
+            raise RamError(self.kind, "record", f"lo < hi and hi - lo <= 360, got {self.lo:g}..{self.hi:g}", angle=self.lo)
         self.offsets = tuple(float(o) for o in self.offsets)
         if not self.offsets:
-            raise RamError(self.kind, "record", "at least one offset")
+            raise RamError(self.kind, "record", "at least one offset: where the ram stands along the axis from a", pin="a")
+        self.parts = {str(part): body for part, body in dict(self.parts).items()}
+        for part, body in self.parts.items():
+            if body not in BODIES[self.kind]:
+                raise RamError(self.kind, "record", f"part {part!r} turns with {body!r}; this kind has {', '.join(BODIES[self.kind])}")
+        self.touch = {member: tuple(parts) for member, parts in dict(self.touch).items()}
+        for member, parts in self.touch.items():
+            if member not in MEMBERS[self.kind]:
+                raise RamError(self.kind, "record", f"touch names {member!r}; this kind's members are {', '.join(MEMBERS[self.kind])}")
+            for part in parts:
+                if part not in self.parts:
+                    raise RamError(self.kind, "record", f"{member} may touch {part!r}, which is no part of the record")
         for name in ("a", "b", "rocker", "p", "c", "d"):
             needed, given = name in PINS[self.kind], getattr(self, name) is not None
             if needed != given:
@@ -191,7 +221,7 @@ def pose(m, degrees):
     if bad.any():
         i = int(np.argmax(bad))
         raise RamError(m.kind, "assembly", f"|c - R| is {dist[i]:.4f}, outside ({lo:.4f}, {hi:.4f}): the rocker ({m.lr:.4f}) and coupler "
-                                           f"({m.lc:.4f}) cannot close the loop, or reach a dead centre where the branch would change", angle=float(deg[i]))
+                                           f"({m.lc:.4f}) cannot close the loop, or reach a dead centre where the branch would change", angle=float(deg[i]), pin="c")
     x = (m.lr * m.lr - m.lc * m.lc + dist * dist) / (2.0 * dist)
     h = np.sqrt(np.maximum(m.lr * m.lr - x * x, 0.0))
     across = g / dist[:, None]
@@ -221,31 +251,38 @@ def length(m, degrees):
     return pose(m, degrees).L
 
 
-def extension(m, ram, barrel, degrees):
+def barrel_length(m, ram):
+    """The barrel the mechanism leaves room for: the ram's length at the shorter end of the range, less the
+    overtravel, the base clevis (or nothing, on a trunnion) and the eye. L runs one way over a range that fits
+    (the toggle gate), so that end is the least. Derived, never stored: a record holds the pins and the ram."""
+    return _barrel(ram, pose(m, (m.lo, m.hi)).L)
+
+
+def _barrel(ram, ends):
+    return float(min(ends[0], ends[-1])) - ram.over - ram.back - ram.e_b
+
+
+def extension(m, ram, degrees):
     """Rod extension from closed at each angle: L - (back + barrel + e_b)."""
-    return pose(m, degrees).L - (ram.back + barrel + ram.e_b)
+    return pose(m, degrees).L - (ram.back + barrel_length(m, ram) + ram.e_b)
 
 
 def _members(m, ram, barrel, p):
-    """(name, start (S, 3), end (S, 3), radius, own body) of every member in the parent frame, clevis ends left
-    out: e_a at the ram's base (the barrel starts there), 0.4 e_b at its eye, 1.5 link_r at a link's pins."""
-    n = m.axis
+    """(member, label, start (S, 3), end (S, 3), radius, (pin at start, pin at end)) of every member in the parent
+    frame, each from pin to pin: the barrel from its back end, the rod to the eye, a bar between its pins."""
+    n, eye = m.axis, "b" if m.kind == "direct" else "d"
     for off in m.offsets:
-        base, eye = p.base + off * n, p.eye + off * n
+        base, tip = p.base + off * n, p.eye + off * n
         front = base + p.u * (ram.back + max(barrel, 1e-6))
-        yield f"barrel[{off:g}]", base + p.u * ram.back, front, ram.barrel_r, None
-        yield f"rod[{off:g}]", front, eye - p.u * (0.4 * ram.e_b), ram.rod, None
+        yield "barrel", f"barrel[{off:g}]", base + p.u * ram.back, front, ram.barrel_r, ("a", eye)
+        yield "rod", f"rod[{off:g}]", front, tip, ram.rod, ("a", eye)
     if m.kind == "direct":
         return
     R = np.broadcast_to(m.rocker, p.P.shape)
-    bars = [("rocker", R, p.P - n * ((p.P - R) @ n)[:, None], "rocker"), ("coupler", p.P - n * ((p.P - p.C) @ n)[:, None], p.C, "coupler")]
+    yield "rocker", "rocker", R, p.P - n * ((p.P - R) @ n)[:, None], ram.link_r, ("rocker", "p")
+    yield "coupler", "coupler", p.P - n * ((p.P - p.C) @ n)[:, None], p.C, ram.link_r, ("p", "c")
     if m.kind == "bell_crank":
-        bars.append(("rocker arm", R, p.eye - n * ((p.eye - R) @ n)[:, None], "rocker"))
-    for name, start, end, own in bars:
-        along = end - start
-        span = np.linalg.norm(along, axis=1)[:, None]
-        cut = along / np.maximum(span, 1e-12) * np.minimum(1.5 * ram.link_r, span / 2.0)
-        yield name, start + cut, end - cut, ram.link_r, own
+        yield "rocker arm", "rocker arm", R, p.eye - n * ((p.eye - R) @ n)[:, None], ram.link_r, ("rocker", "d")
 
 
 def _into(m, p, body, pts):
@@ -260,41 +297,63 @@ def _into(m, p, body, pts):
     return m.p + _rot(pts - p.P[:, None, :], n, -p.psi[:, None])
 
 
-def clearance(m, ram, barrel, degrees, distance, spacing=None, at=None):
-    """The clearance gate's reading: (margin per angle, (angle, member, body) of the least). A member is clear
-    where margin >= 0: each sample of its axis, taken at most `spacing` apart (default barrel_r), is at least
-    radius + gap + spacing / 2 from every body, measured in that body's rest frame at that angle. A sample is at
-    most spacing / 2 from any point of the axis, so the member's surface keeps the gap. Every member meets every
-    body of the mechanism but its own."""
-    p = pose(m, degrees) if at is None else at
+@dataclass
+class Clearance:
+    margin: np.ndarray         # (S,) the least margin of any checked pair at each angle
+    where: tuple               # (angle, member label, part, pin) of the least: the pin is the member's nearer one
+    pairs: dict                # (member label, part) -> (least margin, angle) of every pair checked
+    allowed: list              # (member label, part) of every pair the record's `touch` skipped
+
+
+def clearance(m, ram, degrees, distance, spacing=None):
+    """The clearance gate's reading. A member is clear where margin >= 0: each sample of its axis, taken at most
+    `spacing` apart (default barrel_r), is at least radius + gap + spacing / 2 from every part, measured in the
+    rest frame of the part's body at that angle. A sample is at most spacing / 2 from any point of the axis, so
+    the member's surface keeps the gap. Every member meets every part of the record but those `touch` gives it."""
+    return _clearance(m, ram, barrel_length(m, ram), pose(m, degrees), distance, spacing)
+
+
+def _clearance(m, ram, barrel, p, distance, spacing):
+    for body in BODIES[m.kind]:
+        if body not in m.parts.values():
+            raise RamError(m.kind, "record", f"no part turns with body {body}: the clearance gate would pass it unseen")
     step = ram.spacing(spacing)
-    margin, least, where = np.full(len(p.degrees), math.inf), math.inf, None
-    for name, start, end, radius, own in _members(m, ram, barrel, p):
+    out = Clearance(np.full(len(p.degrees), math.inf), None, {}, [])
+    least = math.inf
+    for member, label, start, end, radius, pins in _members(m, ram, barrel, p):
         count = max(int(math.ceil(float(np.linalg.norm(end - start, axis=1).max()) / step)) + 1, 2)
         pts = start[:, None, :] + (end - start)[:, None, :] * np.linspace(0.0, 1.0, count)[None, :, None]
         need = radius + ram.gap + step / 2.0
-        for body in BODIES[m.kind]:
-            if body == own:
+        seen = {}
+        for part, body in m.parts.items():
+            if part in m.touch.get(member, ()):
+                out.allowed.append((label, part))
                 continue
-            got = np.asarray(distance(body, _into(m, p, body, pts).reshape(-1, 3)), dtype=float).reshape(len(p.degrees), count)
+            if body not in seen:
+                seen[body] = _into(m, p, body, pts).reshape(-1, 3)
+            got = np.asarray(distance(part, seen[body]), dtype=float).reshape(len(p.degrees), count)
+            if np.isnan(got).any():
+                raise RamError(m.kind, "oracle", f"the distance oracle answered nan for part {part!r}")
             row = got.min(axis=1) - need
-            margin = np.minimum(margin, row)
+            out.margin = np.minimum(out.margin, row)
             i = int(np.argmin(row))
+            out.pairs[(label, part)] = (float(row[i]), float(p.degrees[i]))
             if row[i] < least:
-                least, where = float(row[i]), (float(p.degrees[i]), name, body)
-    return margin, where
+                least = float(row[i])
+                out.where = (float(p.degrees[i]), label, part, pins[int(np.argmin(got[i])) * 2 >= count])
+    return out
 
 
 @dataclass
 class Fit:
     m: Mechanism
     ram: Ram
-    why: list                  # (gate, angle or None, message) of every gate that failed; empty when it fits
+    why: list                  # (gate, angle, pin, message) of every gate that failed; empty when it fits
     degrees: np.ndarray
     l_min: float
     l_max: float
     travel: float              # L_max - L_min
-    barrel: float              # barrel length
+    barrel: float              # barrel length: barrel_length(m, ram)
     closed: float              # pin to pin with the rod home: back + barrel + e_b
     stroke: float              # travel the barrel holds
     spare: float               # stroke - (travel + 2 over): negative when the stroke does not fit
@@ -306,7 +365,9 @@ class Fit:
     mu_c: float = None         # least transmission angle at c, degrees: reported, never gated
     mu_p: float = None         # least transmission angle at p
     clear_min: float = math.inf   # least clearance beyond what the gate asks; inf with no oracle
-    clear_at: tuple = None     # (angle, member, body) of it
+    clear_at: tuple = None     # (angle, member, part, pin) of it
+    pairs: dict = field(default_factory=dict)     # (member, part) -> (least margin, angle) of every pair checked
+    allowed: list = field(default_factory=list)   # (member, part) of every pair `touch` skipped
     table: list = field(default_factory=list)   # (angle, L, dL/dtheta, clearance margin) per step
 
     @property
@@ -314,12 +375,12 @@ class Fit:
         return not self.why
 
     def error(self):
-        gate, angle, message = self.why[0]
-        return RamError(self.m.kind, gate, message, angle=angle, fit=self)
+        gate, angle, pin, message = self.why[0]
+        return RamError(self.m.kind, gate, message, angle=angle, pin=pin, fit=self)
 
     def report(self):
         """One line for a log or a sheet."""
-        state = "OK" if self.ok else "NO (" + "; ".join(f"{g}: {msg}" for g, _, msg in self.why) + ")"
+        state = "OK" if self.ok else "NO (" + "; ".join(f"{g}: {msg}" for g, _, _, msg in self.why) + ")"
         links = "" if self.m.kind == "direct" else f", rocker swing {self.swing:.1f}, pin load <= {self.load_max:.2f}, transmission >= {min(self.mu_c, self.mu_p):.1f} deg"
         return (f"{state}: L {self.l_min:.3f}..{self.l_max:.3f}, barrel {self.barrel:.3f}, stroke {self.stroke:.3f} for travel {self.travel:.3f} "
                 f"(spare {self.spare:+.3f}), arm >= {self.arm_min:.3f}{links}, clear {self.clear_min:+.3f}")
@@ -333,8 +394,9 @@ def _fit(m, ram, steps=25, distance=None, spacing=None, clear=True):
         pose(m, np.linspace(0.0, m.lo if m.lo > 0.0 else m.hi, steps))     # the branch is carried from rest: no dead centre on the way
     p = pose(m, np.linspace(m.lo, m.hi, steps))
     l_min, l_max = float(p.L.min()), float(p.L.max())
+    eye = "b" if m.kind == "direct" else "d"
     travel = l_max - l_min
-    barrel = l_min - ram.over - ram.back - ram.e_b
+    barrel = _barrel(ram, p.L)        # the samples' ends are lo and hi: barrel_length's own two angles
     stroke = barrel - ram.gland
     spare = stroke - (travel + 2.0 * ram.over)
     i = int(np.argmin(np.abs(p.dL)))
@@ -343,33 +405,35 @@ def _fit(m, ram, steps=25, distance=None, spacing=None, clear=True):
     arm_sign = int(signs.pop()) if len(signs) == 1 else 0
     f = Fit(m, ram, [], p.degrees, l_min, l_max, travel, barrel, ram.back + barrel + ram.e_b, stroke, spare, arm_min, arm_at, arm_sign)
     if barrel <= ram.gland or spare < -1e-9:
-        f.why.append(("stroke", None, f"travel {travel:.3f} needs {travel + 3.0 * ram.over + ram.gland + ram.back + ram.e_b:.3f} closed, L_min is {l_min:.3f}"))
+        f.why.append(("stroke", float(p.degrees[int(np.argmin(p.L))]), eye, f"travel {travel:.3f} needs {travel + 3.0 * ram.over + ram.gland + ram.back + ram.e_b:.3f} closed, L_min is {l_min:.3f}"))
     if arm_sign == 0:
         flip = np.nonzero(np.sign(p.dL[1:]) != np.sign(p.dL[:-1]))[0]
-        f.why.append(("toggle", float(p.degrees[flip[0] + 1]) if len(flip) else arm_at, "dL/dtheta changes sign: a dead centre inside the range"))
+        f.why.append(("toggle", float(p.degrees[flip[0] + 1]) if len(flip) else arm_at, eye, "dL/dtheta changes sign: a dead centre inside the range"))
     elif arm_min < ram.min_arm:
-        f.why.append(("arm", arm_at, f"least effective arm {arm_min:.3f} under {ram.min_arm:.3f}"))
+        f.why.append(("arm", arm_at, eye, f"least effective arm {arm_min:.3f} under {ram.min_arm:.3f}"))
     if m.kind != "direct":
         phi = np.degrees(np.unwrap(p.phi))
         j = int(np.argmax(p.load))
         f.swing, f.load_max = float(phi.max() - phi.min()), float(p.load[j])
         f.mu_c, f.mu_p = float(p.mu_c.min()), float(p.mu_p.min())
         if f.load_max > ram.max_load:
-            f.why.append(("load", float(p.degrees[j]), f"coupler pin load {f.load_max:.2f} x the ram force, over {ram.max_load:.2f}"))
+            f.why.append(("load", float(p.degrees[j]), "c", f"coupler pin load {f.load_max:.2f} x the ram force, over {ram.max_load:.2f}"))
     margin = np.full(steps, math.inf)
     if distance is not None and clear:
-        margin, f.clear_at = clearance(m, ram, barrel, None, distance, spacing, at=p)
+        c = _clearance(m, ram, barrel, p, distance, spacing)
+        margin, f.clear_at, f.pairs, f.allowed = c.margin, c.where, c.pairs, c.allowed
         f.clear_min = float(margin.min())
         if f.clear_min < 0.0:
-            angle, member, body = f.clear_at
-            f.why.append(("clash", angle, f"{member} is {-f.clear_min:.3f} inside the clearance of body {body}"))
+            angle, member, part, pin = f.clear_at
+            f.why.append(("clash", angle, pin, f"{member} is {-f.clear_min:.3f} inside the clearance of part {part!r} ({m.parts[part]})"))
     f.table = [tuple(row) for row in np.stack([p.degrees, p.L, p.dL, margin], axis=1).tolist()]
     return f
 
 
 def fit(m, ram, steps=25, distance=None, spacing=None):
     """Check one mechanism from lo to hi. Gates, in order, each over all steps at once: assembly; stroke; effective
-    arm (one sign, and at least min_arm); coupler pin load (linkages); clearance, when a distance oracle is given.
+    arm (one sign, and at least min_arm); coupler pin load (linkages); clearance, when a distance oracle is given
+    (see clearance: the record's parts and touch say what it meets).
     Returns the Fit; a failed gate raises RamError, its `fit` holding the readings."""
     f = _fit(m, ram, steps, distance, spacing)
     if not f.ok:
@@ -404,7 +468,8 @@ def _polar(n, centre, toward, radii, step):
 def candidates(kind, hinge, seats):
     """The pins of every candidate of a seat grid. direct: seats['a'] x seats['b']. Linkages: seats['rocker'] x
     seats['c'] x p on a polar grid about R (lengths seats['link'] = (lo, hi, n), every 15 degrees) x seats['a'],
-    and for a bell crank x d on a polar grid about R (seats['d'] = (lo, hi, n), every 30 degrees)."""
+    and for a bell crank x d on a polar grid about R (seats['d'] = (lo, hi, n), every 30 degrees). The ram's eye
+    (d, and a four-bar's p) stands at a's place along the axis, so the ram runs across it."""
     n = np.asarray(hinge["axis"], dtype=float)
     if kind == "direct":
         return [{"a": a, "b": b} for a in seats["a"] for b in seats["b"]]
@@ -414,15 +479,22 @@ def candidates(kind, hinge, seats):
         for c in seats["c"]:
             for p in _polar(n, R, c, np.linspace(*seats["link"]), 15):
                 eyes = [p] if kind == "four_bar" else _polar(n, R, p, np.linspace(*seats["d"]), 30)
-                out.extend({"a": a, "rocker": R, "p": p, "c": c, "d": d} for a in seats["a"] for d in eyes)
+                for a in seats["a"]:
+                    a = np.asarray(a, dtype=float)
+                    for d in eyes:
+                        d = d - n * ((d - a) @ n)
+                        out.append({"a": a, "rocker": R, "p": d if kind == "four_bar" else p, "c": c, "d": d})
     return out
 
 
-def search(kind, hinge, ram, seats, distance=None, limit=20000, steps=25, spacing=None):
+def search(kind, hinge, ram, seats, world=None, limit=20000, steps=25, spacing=None):
     """Seat a mechanism from a grid (see candidates). hinge = {pivot, axis, lo, hi, offsets (optional)}. Best
     first: every gate but clearance over all candidates, then clearance in order of least arm, greatest first;
-    the first clear one wins. A grid past `limit` candidates is refused naming the count. A miss returns the
-    tally and the nearest miss (the least total shortfall: stroke, arm, load excess, clearance)."""
+    the first clear one wins. world(m) -> (parts, touch, distance) builds a candidate's own parts, the brackets
+    and links its pins place among them, and the oracle that answers for them: a linkage's links are the
+    candidate's, so no one oracle serves a grid. A grid past `limit` candidates is refused naming the count. A
+    miss returns the tally and the nearest miss (the least total shortfall: stroke, arm, load excess,
+    clearance)."""
     pins = candidates(kind, hinge, seats)
     if len(pins) > limit:
         raise RamError(kind, "search", f"{len(pins)} candidates, over the limit of {limit}: thin the seat grid")
@@ -430,7 +502,7 @@ def search(kind, hinge, ram, seats, distance=None, limit=20000, steps=25, spacin
 
     def missed(f, seat):
         nonlocal miss
-        for gate in {g for g, _, _ in f.why}:
+        for gate in {g for g, _, _, _ in f.why}:
             tally[gate] = tally.get(gate, 0) + 1
         short = (max(-f.spare, 0.0) + max(ram.min_arm - f.arm_min, 0.0) + (ram.min_arm if f.arm_sign == 0 else 0.0)
                  + max(f.load_max - ram.max_load, 0.0) + (max(-f.clear_min, 0.0) if f.clear_min < math.inf else 0.0))
@@ -450,32 +522,45 @@ def search(kind, hinge, ram, seats, distance=None, limit=20000, steps=25, spacin
             missed(f, seat)
     passed.sort(key=lambda entry: -entry[0].arm_min)
     for f, seat in passed:
-        if distance is None:
+        if world is None:
             return Search(f, True, len(pins), len(passed), tally, seat)
-        f = _fit(f.m, ram, steps, distance, spacing)
+        parts, touch, distance = world(f.m)
+        f = _fit(replace(f.m, parts=parts, touch=touch), ram, steps, distance, spacing)
         if f.ok:
             return Search(f, True, len(pins), len(passed), tally, seat)
         missed(f, seat)
     return Search(miss[1] if miss else None, False, len(pins), len(passed), tally, miss[2] if miss else None)
 
 
-def record(m, ram, barrel):
+def record(m, ram):
     """The mechanism record: plain JSON types, everything a rig or runtime needs to drive the ram from the hinge
-    angle (from_record, then length or extension)."""
-    out = {"kind": m.kind, "hinge": {"pivot": m.pivot.tolist(), "axis": m.axis.tolist(), "lo": m.lo, "hi": m.hi},
-           "pins": {name: getattr(m, name).tolist() for name in PINS[m.kind]}, "offsets": list(m.offsets),
-           "ram": {f.name: getattr(ram, f.name) for f in fields(Ram)}, "barrel": float(barrel), "closed": float(ram.back + barrel + ram.e_b)}
-    if m.kind != "direct":
-        out["links"] = {"rocker": m.lr, "coupler": m.lc}
-    return out
+    angle (from_record, then length or extension). It holds what is authored and nothing derived from it: barrel,
+    closed length and link lengths come from the pins and the ram. `compliance` is reserved for a load-path ram's
+    settle (COMPLIANCE: stiffness, damping, travel); version 1 writes it null and solves none."""
+    return {"schema": SCHEMA, "version": VERSION, "kind": m.kind,
+            "hinge": {"pivot": m.pivot.tolist(), "axis": m.axis.tolist(), "lo": m.lo, "hi": m.hi},
+            "pins": {name: getattr(m, name).tolist() for name in PINS[m.kind]}, "offsets": list(m.offsets),
+            "ram": {f.name: getattr(ram, f.name) for f in fields(Ram)},
+            "parts": dict(m.parts), "touch": {member: list(parts) for member, parts in m.touch.items()}, "compliance": None}
 
 
 def from_record(data):
-    """(Mechanism, Ram, barrel) of a record."""
-    ram = Ram(**data["ram"])
+    """(Mechanism, Ram) of a record. A record of another schema or version, with a key this version does not
+    know, or with a compliance block is refused whole: nothing is read past and dropped."""
+    kind = str(data.get("kind"))
+    if data.get("schema") != SCHEMA or data.get("version") != VERSION:
+        raise RamError(kind, "record", f"this reader reads {SCHEMA} version {VERSION}; the record is {data.get('schema')} version {data.get('version')}")
+    keys = {"schema", "version", "kind", "hinge", "pins", "offsets", "ram", "parts", "touch", "compliance"}
+    for name, given, known in (("record", set(data), keys), ("ram", set(data.get("ram", ())), {f.name for f in fields(Ram)}),
+                               ("hinge", set(data.get("hinge", ())), {"pivot", "axis", "lo", "hi"})):
+        if given != known:
+            raise RamError(kind, "record", f"the {name}'s keys are not version {VERSION}'s: unknown {sorted(given - known)}, missing {sorted(known - given)}")
+    if data["compliance"] is not None:
+        raise RamError(kind, "record", f"a compliance block ({', '.join(COMPLIANCE)}) is a later version's: version {VERSION} solves none and will not drop it")
     hinge = data["hinge"]
-    m = Mechanism(data["kind"], hinge["pivot"], hinge["axis"], hinge["lo"], hinge["hi"], offsets=tuple(data["offsets"]), **data["pins"])
-    return m, ram, float(data["barrel"])
+    m = Mechanism(data["kind"], hinge["pivot"], hinge["axis"], hinge["lo"], hinge["hi"], offsets=tuple(data["offsets"]),
+                  parts=data["parts"], touch=data["touch"], **data["pins"])
+    return m, Ram(**data["ram"])
 
 
 def swept(f, body, margin=0.0, steps=13, around=8):
