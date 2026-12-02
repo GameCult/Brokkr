@@ -834,7 +834,8 @@ class OwnershipTests(unittest.TestCase):
                r"\bsolver\s*=\s*[\"']MANIFOLD|\buse_self\s*=\s*False",  # a boolean is Exact with self-intersection, nothing else
                r"hide_render|hide_viewport|display_type",                # a cutter's visibility is setObjectVisibility's
                r"kit_parent_name|kit_parent\b|matrix_world_stored",      # obj.parent has no second owner
-               r"SCREW|\"ARRAY\"|spin\(")                                # core makes every vertex: no modifier or bmesh op makes kit geometry
+               r"SCREW|\"ARRAY\"|spin\(",                                # core makes every vertex: no modifier or bmesh op makes kit geometry
+               r"Kit Boolean |operand_type\s*=\s*[\"']OBJECT")           # cutters cut through one collection Boolean per operation, never a modifier each
     CORE = r"^import bpy|^from bpy|^import bmesh"
     SCHEMAS = r"brokkr\.kit\.v0"
 
@@ -889,7 +890,8 @@ class OwnershipTests(unittest.TestCase):
 
     def test_the_patterns_bite(self):
         planted = ("value = eval(text)", "from brokkr_bridge import x", 'modifier.solver = "MANIFOLD"', "cutter.hide_render = True", 'obj["kit_parent"] = parent.name',
-                   'obj.modifiers.new("Turn", "SCREW")')
+                   'obj.modifiers.new("Turn", "SCREW")', 'modifier.operand_type = "OBJECT"')
+        self.assertIsNotNone(re.search(self.PACKAGE[6], 'obj.modifiers.new("Kit Boolean " + cutter.name, "BOOLEAN")'))
         for text in ('obj.modifiers.new("Bolts", "ARRAY")', "bmesh.ops.spin(bm, geom=geom)"):
             self.assertIsNotNone(re.search(self.PACKAGE[5], text))
         self.assertEqual(len(planted), len(self.PACKAGE))
