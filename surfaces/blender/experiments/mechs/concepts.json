@@ -255,11 +255,11 @@
        150
       ],
       "elbow_l": [
-       708,
+       727,
        245
       ],
       "elbow_r": [
-       1000,
+       967,
        245
       ],
       "waist": [
@@ -290,7 +290,8 @@
        935,
        478
       ]
-     }
+     },
+     "note": "Round 10: the elbows re-marked at the middle of each arm's outline (they were on its outer edge)."
     },
     "hero": {
      "box": [
@@ -304,58 +305,319 @@
      "joints": {
       "shoulder_r": [
        232,
-       80
+       78
       ],
       "shoulder_l": [
-       540,
-       80
+       545,
+       72
       ],
       "elbow_r": [
-       230,
-       190
+       228,
+       188
       ],
       "elbow_l": [
-       590,
-       215
-      ],
-      "wrist_r": [
-       150,
-       235
-      ],
-      "wrist_l": [
-       560,
-       255
+       585,
+       195
       ],
       "waist": [
        372,
-       205
-      ],
-      "hip_r": [
-       270,
-       258
-      ],
-      "hip_l": [
-       470,
-       262
+       208
       ],
       "knee_r": [
-       270,
-       355
+       243,
+       360
       ],
       "knee_l": [
-       512,
-       365
+       505,
+       355
       ],
       "ankle_r": [
-       262,
-       482
+       258,
+       490
       ],
       "ankle_l": [
-       522,
-       497
+       515,
+       488
       ]
-     }
+     },
+     "note": "Round 10: re-marked. The hips are left out (the tassets and thigh plates cover them) and the wrists (the forearm is a housing with no wrist). The knees and ankles are the leg's middle, not the bearing caps on its face.",
+     "station": {
+      "azimuth": 12.0,
+      "eye": 4.5,
+      "distance": 11.0,
+      "why": "The marked joints lie in one plane and are the same either side of the middle, so they do not place the camera (camsolve.solve wanders: 90 m off and under the ground, or the solve overflows). Its station is read off the sheet: the right cannon's muzzle is drawn 1.7 times the body's scale and stands 4.5 m in front of it (a camera about 10 m off), the hood's roof and the toes' tops show (an eye above the hips), both shoulder blocks show their faces and the left one its outer side (round to the mech's left). Over stations from 8 to 25 m and 1.5 to 6 m up the joints' error is flat at 19 to 21 px, so they neither confirm nor refute it."
+     },
+     "frame": [
+      -70,
+      -100,
+      738,
+      620
+     ]
     }
+   }
+  },
+  "flow": {
+   "unit": 1024,
+   "note": "Round 10: the hero view's long lines, traced by the agent on the sheet (no operator markup exists for this mech). The first ten are the character line (the hunched top line: shoulder block, hood, shoulder block) and the chest's lines under it.",
+   "lines": {
+    "block_r_top": {
+     "points": [
+      [
+       197,
+       50
+      ],
+      [
+       262,
+       47
+      ]
+     ]
+    },
+    "block_r_outer": {
+     "points": [
+      [
+       191,
+       52
+      ],
+      [
+       193,
+       112
+      ]
+     ]
+    },
+    "hood_top": {
+     "points": [
+      [
+       364,
+       23
+      ],
+      [
+       436,
+       22
+      ]
+     ]
+    },
+    "brow": {
+     "points": [
+      [
+       345,
+       47
+      ],
+      [
+       443,
+       46
+      ]
+     ]
+    },
+    "block_l_top": {
+     "points": [
+      [
+       482,
+       23
+      ],
+      [
+       566,
+       18
+      ],
+      [
+       609,
+       27
+      ]
+     ]
+    },
+    "block_l_inner": {
+     "points": [
+      [
+       481,
+       26
+      ],
+      [
+       481,
+       100
+      ]
+     ]
+    },
+    "block_l_outer": {
+     "points": [
+      [
+       611,
+       32
+      ],
+      [
+       613,
+       100
+      ]
+     ]
+    },
+    "glacis_r": {
+     "points": [
+      [
+       323,
+       57
+      ],
+      [
+       270,
+       96
+      ]
+     ]
+    },
+    "glacis_l": {
+     "points": [
+      [
+       441,
+       56
+      ],
+      [
+       457,
+       88
+      ]
+     ]
+    },
+    "jaw": {
+     "points": [
+      [
+       264,
+       133
+      ],
+      [
+       303,
+       150
+      ],
+      [
+       374,
+       153
+      ],
+      [
+       414,
+       141
+      ]
+     ]
+    },
+    "cannon_r": {
+     "points": [
+      [
+       243,
+       168
+      ],
+      [
+       152,
+       214
+      ],
+      [
+       108,
+       246
+      ]
+     ]
+    },
+    "shin_r": {
+     "points": [
+      [
+       176,
+       340
+      ],
+      [
+       168,
+       392
+      ],
+      [
+       186,
+       440
+      ]
+     ]
+    },
+    "thigh_r": {
+     "points": [
+      [
+       298,
+       232
+      ],
+      [
+       204,
+       318
+      ]
+     ]
+    }
+   }
+  },
+  "components": {
+   "cockpit": {
+    "box": [
+     0,
+     580,
+     250,
+     755
+    ],
+    "label": "COCKPIT DETAIL",
+    "parts": "torso: hood, visor, brow"
+   },
+   "chest": {
+    "box": [
+     255,
+     580,
+     512,
+     755
+    ],
+    "label": "CHEST WEAPONS",
+    "parts": "weapons_energy.breaker_chest_cannon in the prow"
+   },
+   "cannon": {
+    "box": [
+     515,
+     580,
+     790,
+     755
+    ],
+    "label": "FOREARM CANNON",
+    "parts": "weapons_ballistic.breaker_cannon, breaker_housing"
+   },
+   "elbow": {
+    "box": [
+     792,
+     580,
+     1024,
+     755
+    ],
+    "label": "ELBOW ASSEMBLY",
+    "parts": "joints.elbow_shroud, upper_arm plates"
+   },
+   "hip": {
+    "box": [
+     0,
+     790,
+     250,
+     985
+    ],
+    "label": "HIP JOINT (large diameter bearing)",
+    "parts": "joints.bearing_knee: the full views put it at the knee"
+   },
+   "lowerleg": {
+    "box": [
+     255,
+     790,
+     500,
+     985
+    ],
+    "label": "LOWER LEG (REAR)",
+    "parts": "joints.twin_rams_lowerleg, shin plates"
+   },
+   "foot": {
+    "box": [
+     505,
+     790,
+     752,
+     985
+    ],
+    "label": "FOOT DETAIL",
+    "parts": "foot: toes, heels, instep"
+   },
+   "back": {
+    "box": [
+     756,
+     790,
+     1024,
+     985
+    ],
+    "label": "BACK DETAIL",
+    "parts": "back, radiator (surface.radiator_bank)"
    }
   }
  },

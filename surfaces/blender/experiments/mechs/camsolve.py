@@ -19,6 +19,7 @@ solve() says so: "lens_range" is the span of lenses whose error is within a tent
   project(cam, points)                       pixels of world points
   ray(cam, pixel)                            (origin, unit direction) of a pixel's line of sight, in the world
   lift(cam, pixel, plane_point, plane_normal)  where that line of sight meets a plane: a traced 2D point made 3D
+  station(world, pixels, box, azimuth, eye, distance)   pan, tilt and focal length only, the camera's place given
   blender(cam, width)                        (matrix_world rows, lens, shift_x, shift_y, resolution) for a 36 mm
                                              sensor fitted to the frame's width, the frame being the view's box
   python camsolve.py <mech> <MECH_OUT>/<mech>/<mech>_skeleton.json   solves the hero and rear views, prints them
@@ -118,7 +119,7 @@ def _fit(W, P, c0, model, f_fixed=None, near=None, turned=None, pivot=(0.0, 0.0)
         if "square" in extra:
             yaw = math.pi * round(yaw0 / math.pi)
         roll = p.pop(0) if "roll" in extra else 0.0
-        f = f_fixed if f_fixed is not None else math.exp(p.pop(0))
+        f = f_fixed if f_fixed is not None else math.exp(max(-30.0, min(30.0, p.pop(0))))   # a trial step can run the lens off to infinity: clamp it, the step is then refused
         c = [p.pop(0), p.pop(0)] if "centre" in extra else c0
         return {"C": np.array(C), "R": _rotation(yaw, pitch, roll), "f": f, "c": np.array(c, float)}, (p.pop(0) if twist else 0.0)
 
@@ -226,6 +227,37 @@ def solve(world, pixels, box, model="auto", unit=None, height_px=None, turned=()
             "azimuth": float(math.degrees(math.atan2(-off[0], off[1]))), "elevation": float(math.degrees(math.atan2(off[2], math.hypot(off[0], off[1])))),
             "distance": float(np.linalg.norm(off)), "roll": float(math.degrees(p[5])) if "roll" in MODELS[kind] else 0.0, "twist": float(math.degrees(angle)),
             "residuals": {k: [float(v) for v in r] for k, r in zip(names, res)}, "solved": {k: [float(v) for v in x] for k, x in zip(names, X)}}
+
+
+def station(world, pixels, box, azimuth, eye, distance, unit=None, height_px=None, about=(0.0, 0.0)):
+    """The camera of a view whose marked points cannot place it: a biped's joints seen from in front lie nearly in
+    one plane and are the same either side of the middle, so neither how far round the camera stands nor how near
+    moves them much, and solve() wanders (BREAKER's hero: 90 m off and under the ground). Here the caller gives the
+    station (degrees round to the mech's left of straight ahead, eye height, distance from the vertical through
+    `about`), read from the view's perspective cues, and only pan, tilt and focal length are solved from the
+    points. Returns solve()'s dict, model "station"."""
+    names = [k for k in pixels if k in world]
+    W, P = np.array([world[k] for k in names], float), np.array([pixels[k] for k in names], float)
+    a = math.radians(azimuth)
+    C = np.array([about[0] - distance * math.sin(a), about[1] + distance * math.cos(a), eye])
+    c0 = np.array([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2])
+
+    def cam_of(p):
+        return {"C": C, "R": _rotation(p[0], p[1], 0.0), "f": math.exp(p[2]), "c": c0}
+    mid = W.mean(0)
+    start = [a + math.pi, math.atan2(mid[2] - eye, distance), math.log(np.ptp(P, axis=0).max() * distance / np.ptp(W, axis=0).max())]
+    p, _ = lm(lambda q: (project(cam_of(q), W) - P).ravel(), start, rounds=200)
+    cam = cam_of(p)
+    res = project(cam, W) - P
+    rms = math.sqrt((res * res).sum() / len(W))
+    worst = int(np.argmax(np.linalg.norm(res, axis=1)))
+    off = C - mid
+    lens = cam["f"] * 36.0 / (box[2] - box[0])
+    return {"C": [float(v) for v in C], "R": [[float(v) for v in row] for row in cam["R"]], "f": float(cam["f"]), "c": [float(v) for v in c0], "box": list(box), "unit": unit, "names": names,
+            "rms": float(rms), "rms_h": float(rms / height_px) if height_px else None, "median": float(np.median(np.linalg.norm(res, axis=1))), "worst": [names[worst], float(np.linalg.norm(res[worst]))],
+            "left_out": float("nan"), "model": "station", "tried": {"station": {"rms": float(rms), "left_out": float("nan"), "lens": float(lens)}}, "lens": float(lens), "lens_range": [float(lens), float(lens)],
+            "azimuth": float(math.degrees(math.atan2(-off[0], off[1]))), "elevation": float(math.degrees(math.atan2(off[2], math.hypot(off[0], off[1])))), "distance": float(np.linalg.norm(off)),
+            "roll": 0.0, "twist": 0.0, "pitch": float(math.degrees(p[1])), "residuals": {k: [float(v) for v in r] for k, r in zip(names, res)}, "solved": {k: [float(v) for v in x] for k, x in zip(names, W)}}
 
 
 def blender(cam, width):
