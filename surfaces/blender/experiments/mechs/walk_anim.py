@@ -73,9 +73,9 @@ if mode == "settle":
     print(f"SETTLE frames {a}..{b}: right strut settles to {max(g['strut']['R'][a - 1:b]) * 1000:.0f} mm; load peak {max(g['load']['R'][a - 1:b]):.2f} body weights; pelvis sinks {max(g['sink'][a - 1:b]) * 1000:.0f} mm")
 elif clip_name == "turn":
     lo, hi = pel[:, :2].min(axis=0), pel[:, :2].max(axis=0)
-    ctr, span = 0.5 * (lo + hi), max(hi - lo) + 4.5 * H
-    cam.data.lens = 35
-    S.look(cam, (ctr[0] + 0.75 * span, ctr[1] - 0.9 * span, 0.55 * span), (ctr[0], ctr[1], 0.75 * H))
+    ctr, span = 0.5 * (lo + hi), max(hi - lo) + 2.2 * H
+    cam.data.lens = 40
+    S.look(cam, (ctr[0] + 1.0 * span, ctr[1] - 1.0 * span, 0.6 * span), (ctr[0], ctr[1], 0.8 * H))
 else:
     ys = T.spring(np.interp(np.arange(g["n"]), [0, g["n"] - 1], [pel[0, 1], pel[-1, 1]]) * 0.35 + pel[:, 1] * 0.65, 1 / FPS, 0.25, 1.0)
     for i in range(g["n"]):
