@@ -44,7 +44,7 @@ a cutter. The ribs object is a bake of the cage at that call, and kit_ribs on it
 nothing reads it to decide geometry, and ribs is its one writer. The one Manifold Boolean in the package is the hole
 cut inside ribs, on webs it built as closed shells that do not cross; a target's live Booleans stay Exact.
 
-shell makes the cage that cut and ribs work on: a loft of rings with crease runs (core.sheet) under a Kit Subsurf
+shell makes the cage that cut and ribs work on: a loft of rings or a free cage, with creases (core.sheet), under a Kit Subsurf
 and a Kit Solidify. kit_shell on the object is the request, and it owns the cage mesh as kit_params owns a part's:
 shell is the one writer of the mesh, its crease attributes and those two modifiers, and calling it again on the
 object rewrites the mesh in place, leaving the object, its cutters, ribs, Booleans and material slots. shell
@@ -106,7 +106,7 @@ RIBS_LIMIT = 64  # planes in one ribs
 LONGERONS_LIMIT = 16  # longerons in one ribs
 SHELL = "kit_shell"  # on a shell: the request its cage is derived from, as JSON; its presence admits a rebuild, and nothing reads it to decide geometry
 SUBSURF, SOLIDIFY = "Kit Subsurf", "Kit Solidify"  # a shell's own modifiers, in that order, before any of its Booleans and the Kit Bevel
-SHELL_FACES_LIMIT = 262144  # faces of a shell's subdivided surface: cage quads times 4 to the levels
+SHELL_FACES_LIMIT = 262144  # faces of a shell's subdivided surface: core.subdivided_faces
 HOSE = "kit_hose"  # on a hose: the request it was routed from, as JSON; its presence admits a rebuild, and another hose reads its two ends to know that it crosses the same pin
 HOSE_CLAMPS = 8  # clamps in one hose: each is one more leg to search
 HOSE_VOXELS = 2 ** 19  # voxels of one leg's search box: 1.8 s of capped nearest-face queries at 3.4 us each
@@ -1585,13 +1585,13 @@ class BROKKR_KITBASH_OT_ribs(PolishOperator):
 
 
 class BROKKR_KITBASH_OT_shell(PolishOperator):
-    """Make a faceted, hollow armor shell from a loft of rings: a quad cage with crease runs and a creased rim, under
-    a Subdivision and a Solidify; on an object that is already a shell, rebuild its cage in place under its cutters,
+    """Make a faceted, hollow armor shell from a cage, a loft of rings or a free cage of vertices and faces of 3 or 4
+    sides, with creases and a creased rim, under a Subdivision and a Solidify; on an object that is already a shell, rebuild its cage in place under its cutters,
     ribs and Booleans"""
     bl_idname = "brokkr_kitbash.shell"
     bl_label = "Make A Shell"
     object_name: bpy.props.StringProperty(name="Object", description="The shell's name: a new object, or a shell to rebuild")
-    sheet: bpy.props.StringProperty(name="Sheet", description="A JSON object {rings, closed, mirror, creases, rim, flip}: rings of [x, y, z] points in the shell's own frame")
+    sheet: bpy.props.StringProperty(name="Sheet", description="A JSON object, a loft {rings, closed, mirror, creases, rim, flip} or a free cage {verts, faces, creases, corners, poles, mirror, rim, flip}, in the shell's own frame")
     thickness: bpy.props.FloatProperty(name="Thickness", default=0.05, min=0.0009, max=1.0, description="The wall's thickness")
     offset: bpy.props.FloatProperty(name="Offset", default=-1.0, min=-1.0, max=1.0, description="-1: the wall grows inward from the designed surface; 1: outward")
     levels: bpy.props.IntProperty(name="Levels", default=3, min=1, max=4, description="Subdivision levels")
@@ -1622,9 +1622,9 @@ class BROKKR_KITBASH_OT_shell(PolishOperator):
         except ValueError as error:
             raise Refused(f"sheet is not JSON ({error}); nothing changed.") from None
         built = core.sheet(document)
-        cage_faces = len(built.counts)
-        if cage_faces * 4 ** self.levels > SHELL_FACES_LIMIT:
-            raise Refused(f"sheet: {cage_faces} cage quads at {self.levels} levels subdivide to {cage_faces * 4 ** self.levels} faces, over {SHELL_FACES_LIMIT}. "
+        subdivided = core.subdivided_faces(built, self.levels)
+        if subdivided > SHELL_FACES_LIMIT:
+            raise Refused(f"sheet: {len(built.counts)} cage faces at {self.levels} levels subdivide to {subdivided} faces, over {SHELL_FACES_LIMIT}. "
                           "Use fewer levels or a sparser sheet; nothing changed.")
         rebuilt = obj is not None
         if rebuilt:
@@ -1653,12 +1653,14 @@ class BROKKR_KITBASH_OT_shell(PolishOperator):
         wall.thickness, wall.offset, wall.use_even_offset, wall.use_rim = self.thickness, self.offset, True, True
         sync_bevel(obj, self.bevel)
         obj[SHELL] = json.dumps({"sheet": document, "thickness": self.thickness, "offset": self.offset, "levels": self.levels, "bevel": self.bevel})
-        corners = built.V[built.faces.reshape(-1, 4)]
-        facing = np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]).sum(axis=0)  # twice the quads' vector areas, summed
-        cancels = np.linalg.norm(facing) <= 1e-9 * np.linalg.norm(np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]), axis=1).sum()
-        return {"object": obj.name, "rebuilt": rebuilt, "rings": built.rings, "points": built.points, "cageFaces": cage_faces, "creases": len(built.creases),
-                "folded": self.folded_faces(context, obj, cage_faces * 4 ** self.levels) if self.count_folds else None,
-                "corners": len(built.corners), "subdividedFaces": cage_faces * 4 ** self.levels,
+        starts = np.cumsum(built.counts) - built.counts
+        first, second, third, last = (built.V[built.faces[starts + k]] for k in (0, 1, 2, built.counts - 1))
+        areas = np.where((built.counts == 3)[:, None], np.cross(second - first, third - first), np.cross(third - first, last - second))  # twice each face's vector area
+        facing = areas.sum(axis=0)
+        cancels = np.linalg.norm(facing) <= 1e-9 * np.linalg.norm(areas, axis=1).sum()
+        return {"object": obj.name, "rebuilt": rebuilt, "rings": built.rings, "points": built.points, **core.cage_report(built),
+                "folded": self.folded_faces(context, obj, subdivided) if self.count_folds else None,
+                "subdividedFaces": subdivided,
                 "facing": None if cancels else [round(float(v), 6) for v in facing / np.linalg.norm(facing)],
                 "thickness": round(self.thickness, 6), "offset": round(self.offset, 6), "levels": self.levels, "children": sorted(child.name for child in obj.children)}
 
