@@ -1,0 +1,184 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "host files admitted with the fit_shell row",
+   "ok": true,
+   "detail": [
+    "brokkr_mesh_polish.audit",
+    "brokkr_mesh_polish.repair",
+    "brokkr_mesh_polish.orient",
+    "brokkr_mesh_polish.delight",
+    "brokkr_mesh_polish.scrub_markings",
+    "brokkr_mesh_polish.cut_parts",
+    "brokkr_mesh_polish.pick",
+    "brokkr_kitbash.place_part",
+    "brokkr_kitbash.set_params",
+    "brokkr_kitbash.describe",
+    "brokkr_kitbash.report",
+    "brokkr_kitbash.attach",
+    "brokkr_kitbash.detach",
+    "brokkr_kitbash.roll",
+    "brokkr_kitbash.aim",
+    "brokkr_kitbash.reach",
+    "brokkr_kitbash.joint",
+    "brokkr_kitbash.slide",
+    "brokkr_kitbash.joints",
+    "brokkr_kitbash.close",
+    "brokkr_kitbash.boolean",
+    "brokkr_kitbash.cut",
+    "brokkr_kitbash.cut_many",
+    "brokkr_kitbash.freeze",
+    "brokkr_kitbash.thaw",
+    "brokkr_kitbash.ribs",
+    "brokkr_kitbash.shell",
+    "brokkr_kitbash.hose",
+    "brokkr_reference.solve_camera",
+    "brokkr_reference.flow_score",
+    "brokkr_reference.fit_shell"
+   ]
+  },
+  {
+   "name": "the designed shell: the camera frames all four runs, and flow_score reads each traced line on a built edge",
+   "ok": true,
+   "detail": {
+    "crease": 1.0,
+    "crease_m": 1.0,
+    "rim": 1.0,
+    "rim_m": 0.963
+   }
+  },
+  {
+   "name": "fit_shell returns a sheet with every trace explained within 3 px, and a row for each of the 12 moved points",
+   "ok": true,
+   "detail": {
+    "traces": [
+     {
+      "miss_px": 0.004,
+      "unexplained_px": 0.021
+     },
+     {
+      "miss_px": 0.008,
+      "unexplained_px": 0.082
+     },
+     {
+      "miss_px": 0.005,
+      "unexplained_px": 0.071
+     },
+     {
+      "miss_px": 0.003,
+      "unexplained_px": 0.055
+     }
+    ],
+    "seconds": 0.12,
+    "chars": 2059
+   }
+  },
+  {
+   "name": "fit_shell wrote nothing: the shell's request and its cage are as they were",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the fitted runs stand within 5 mm of the designed ones, from a blocking over 0.05 m off them",
+   "ok": true,
+   "detail": [
+    0.0006199003550468113,
+    0.132354157889395
+   ]
+  },
+  {
+   "name": "every moved point reports metres per pixel and a prior share from 0 to 1",
+   "ok": true,
+   "detail": 0.617
+  },
+  {
+   "name": "applied with brokkr_kitbash.shell, flow_score reads the four traced lines on a built edge over 0.747 in the mean: the geometric mean of the fitted build's reading (0.991) and the blocked build's (0.563), separation 1.33 each side; no fitted line reads under 0.9",
+   "ok": true,
+   "detail": {
+    "blocked": {
+     "crease": 0.713,
+     "crease_m": 0.613,
+     "rim": 0.138,
+     "rim_m": 0.787
+    },
+    "fitted": {
+     "crease": 1.0,
+     "crease_m": 1.0,
+     "rim": 1.0,
+     "rim_m": 0.963
+    }
+   }
+  },
+  {
+   "name": "at one level Blender builds the rim run and the crease, on both halves, where core.crease_run says, within 1e-4 m",
+   "ok": true,
+   "detail": {
+    "crease": 1.341720156294607e-07,
+    "crease_m": 1.341720156294607e-07,
+    "rim": 1.6729111618262465e-07,
+    "rim_m": 1.6729111618262465e-07
+   }
+  },
+  {
+   "name": "a trace doubled back over itself is refused, naming the trace and the span no built run draws",
+   "ok": true,
+   "detail": "Error: traces[1] is not explained: 281 px of the trace, between 110 and 466 px along it, lie more than 3 px from the run as built, up to 15.7 px. Nothing is returned as a fit. The trace draws something this run does not build (an overdrawn or doubled stroke, another edge, a bend the cage has too few points for): redraw it, or give the run more points. Nothing changed."
+  },
+  {
+   "name": "an unknown camera is refused naming the trace",
+   "ok": true,
+   "detail": "Error: traces[0]: 'Nobody' is not a camera object."
+  },
+  {
+   "name": "an object that is no shell is refused",
+   "ok": true,
+   "detail": "Error: 'View' is not a shell brokkr_kitbash.shell made (a mesh carrying kit_shell)."
+  },
+  {
+   "name": "a scaled shell is refused",
+   "ok": true,
+   "detail": "Error: 'Plate' is scaled (2.0, 2.0, 2.0): a sheet is in metres of the shell's own frame. Apply or clear the scale."
+  },
+  {
+   "name": "no refusal changed the shell",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "hostRows": [
+  "brokkr_mesh_polish.audit",
+  "brokkr_mesh_polish.repair",
+  "brokkr_mesh_polish.orient",
+  "brokkr_mesh_polish.delight",
+  "brokkr_mesh_polish.scrub_markings",
+  "brokkr_mesh_polish.cut_parts",
+  "brokkr_mesh_polish.pick",
+  "brokkr_kitbash.place_part",
+  "brokkr_kitbash.set_params",
+  "brokkr_kitbash.describe",
+  "brokkr_kitbash.report",
+  "brokkr_kitbash.attach",
+  "brokkr_kitbash.detach",
+  "brokkr_kitbash.roll",
+  "brokkr_kitbash.aim",
+  "brokkr_kitbash.reach",
+  "brokkr_kitbash.joint",
+  "brokkr_kitbash.slide",
+  "brokkr_kitbash.joints",
+  "brokkr_kitbash.close",
+  "brokkr_kitbash.boolean",
+  "brokkr_kitbash.cut",
+  "brokkr_kitbash.cut_many",
+  "brokkr_kitbash.freeze",
+  "brokkr_kitbash.thaw",
+  "brokkr_kitbash.ribs",
+  "brokkr_kitbash.shell",
+  "brokkr_kitbash.hose",
+  "brokkr_reference.solve_camera",
+  "brokkr_reference.flow_score",
+  "brokkr_reference.fit_shell"
+ ],
+ "ok": true
+}
