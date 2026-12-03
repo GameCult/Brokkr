@@ -546,7 +546,7 @@ SPAN_RAM = 0.848        # the ram's span with its base 0.1 from the rocker's piv
 
 SMALL = (0.009, 0.015)  # the sides of a turned-over bar welded along a unit cube's edge whose regions hold 6.75e-5 and 1.93e-4 of the extent cubed: THIN, 1.1e-4, is 1.63 and 1.75 from them
 MECH_SAMPLE = (17, 4, 3, 89, 12)    # the mech sample's rows: inside out, crossing, open, pass; and the mirrored among them
-KIT_VARIANTS = 316      # kit parts built over the corners of their params
+KIT_VARIANTS = 386      # kit parts built over the corners of their params
 
 
 @unittest.skipIf(np is None, "numpy is not installed")

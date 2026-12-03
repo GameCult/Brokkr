@@ -245,7 +245,7 @@ class CheckKitTests(unittest.TestCase):
         for name in ("../x", "mechanical.v0", "Mechanical", "", "a/b", "x" * 33, 3):
             with self.assertRaisesRegex(core.KitError, "must be 1 to 32 of"):
                 core.load_kit(name)
-        with self.assertRaisesRegex(core.KitError, "no kit named 'absent'; kits: cutters, frame, mechanical"):
+        with self.assertRaisesRegex(core.KitError, "no kit named 'absent'; kits: cutters, fittings, frame, mechanical"):
             core.load_kit("absent")
         with self.assertRaisesRegex(core.KitError, "has no part 'wing'; its parts: nozzle, tank"):
             core.part(core.load_kit("mechanical"), "wing")
@@ -923,6 +923,59 @@ class FrameKitTests(unittest.TestCase):
 
 
 @unittest.skipIf(np is None, "numpy is not installed")
+class FittingsKitTests(unittest.TestCase):
+    """kits/fittings.v0.json: what brokkr_kitbash.plate stands on a face."""
+    PARTS = ["bolt", "slot", "pit", "vents", "access_port", "port_bolts", "handle", "eye", "louvres"]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.kit = core.load_kit("fittings")
+
+    def shells(self, built):
+        """Each shape's faces as a Built of their own: a part's shells stand through each other, and each is held closed."""
+        counts = built.counts.tolist()
+        starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+        for index in sorted(set(built.shape.tolist())):
+            own = [k for k in range(len(counts)) if built.shape[k] == index]
+            yield built._replace(faces=np.concatenate([built.faces[starts[k]:starts[k] + counts[k]] for k in own]), counts=np.array([counts[k] for k in own]))
+
+    def test_the_kit_is_its_nine_parts_and_no_sockets(self):
+        self.assertEqual(list(self.kit["parts"]), self.PARTS)
+        self.assertEqual(self.kit["socketTypes"], {})
+        self.assertEqual([part["sockets"] for part in self.kit["parts"].values()], [[]] * 9)
+
+    def test_every_part_builds_closed_and_wound_out_from_the_face(self):
+        for name, part in self.kit["parts"].items():
+            rng = random.Random(f"fittings.{name}")
+            draws = [{}] + [{p["name"]: rng.randint(p["min"], p["max"]) if p["type"] == "integer" else rng.uniform(p["min"], p["max"]) for p in part["params"]} for _ in range(16)]
+            for draw in draws:
+                if name == "louvres" and draw and draw["frame"] >= min(draw["w"], draw["h"]):
+                    with self.assertRaises(core.KitError):
+                        core.build(part, draw)
+                    continue
+                if name == "handle" and draw and draw["r"] > 0.25 * min(0.4 * draw["lift"], 0.2 * draw["length"]):
+                    try:                                                      # a bar thick against its bend may fold on the inside of a turn: core refuses it by name
+                        core.build(part, draw)
+                    except core.KitError as error:
+                        self.assertIn("the section folds there", str(error))
+                    continue
+                built = core.build(part, draw)
+                self.assertTrue(closed_and_oriented(built), (name, draw))
+                for shell in self.shells(built):
+                    self.assertGreater(signed_volume(shell), 0, (name, draw))
+                self.assertGreater(float(built.V[:, 2].max()), 0.0, (name, draw))
+            floor = float(core.build(part).V[:, 2].min())
+            self.assertGreaterEqual(floor, {"bolt": -0.0005, "handle": -0.004, "eye": -0.002, "louvres": -0.008}.get(name, 0.0), name)   # what a part sinks into the face at its defaults
+
+    def test_the_bolt_is_the_tracks_washer_and_head(self):
+        built = core.build(self.kit["parts"]["bolt"], {"r": 0.017})
+        washer, head = built.V[:28], built.V[28:]
+        self.assertLess(float(np.abs(np.linalg.norm(washer[:, :2], axis=1) - 1.55 * 0.017).max()), 1e-15)
+        self.assertLess(float(np.abs(np.linalg.norm(head[:, :2], axis=1) - 0.017).max()), 1e-15)
+        self.assertEqual(sorted(set(np.round(built.V[:, 2], 12).tolist())), [-0.0005, 0.0035, 0.0035 + 0.7 * 0.017])
+        self.assertLess(abs(float(head[0, 0])), 1e-15)                         # a corner on +y, as the tracks' heads stand
+
+
 class SurfaceFrameTests(unittest.TestCase):
     """surface-frame: the frame brokkr_kitbash.cut gives a cutter. Bounds: a shipped reading is float rounding (worst
     4.4e-16 over the draws) and the least mutant's is 0.31 (S4, the roll dropped, at roll 18); 1e-9 separates them by
@@ -2509,7 +2562,7 @@ class OwnershipTests(unittest.TestCase):
         return {p.name: p.read_text(encoding="utf-8") for p in sorted((SURFACE / "brokkr_kitbash").rglob("*")) if p.suffix in (".py", ".json")}
 
     def test_no_pattern_matches(self):
-        self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "cutters.v0.json", "frame.v0.json", "mechanical.v0.json", "plate.py", "ram.py", "route.py"])
+        self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "cutters.v0.json", "fittings.v0.json", "frame.v0.json", "mechanical.v0.json", "plate.py", "ram.py", "route.py"])
         for pattern in self.PACKAGE:
             for name, text in self.sources().items():
                 if pattern is self.PACKAGE[2] and name == "__init__.py":
