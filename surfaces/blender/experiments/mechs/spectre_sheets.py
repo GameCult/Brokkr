@@ -1,15 +1,19 @@
-"""Comparison sheets for SPECTRE against concept sheet 31. Plain Python (Pillow, numpy); no Blender.
-usage: python spectre_sheets.py      (MECH_OUT, MECH_CONCEPTS as compare.py)
+"""Comparison sheets for SPECTRE (second pass) against concept sheet 31 and against its first pass. Plain Python
+(Pillow, numpy); no Blender.
+usage: python spectre_sheets.py      (MECH_OUT, MECH_CONCEPTS as compare.py; SPECTRE_FIRST: the first pass's renders)
 Reads MECH_OUT/spectre/ (spectre.py's renders); writes under MECH_OUT/compare/:
-  spectre_camera.png      each view of the sheet with its marks (yellow) and the layout's points through the solved
-                          camera (cyan); the marks the hero camera was not solved from in red
+  spectre_camera.png      each view of the sheet with its marks (yellow) and the layout's points, in that view's pose,
+                          through the solved camera (cyan)
   spectre_flowlines.png   the hero view with its traced lines (red) | our render with the same lines (red), the built
-                          creases projected through the camera (yellow) and every built edge the camera sees (cyan)
-  spectre_vs_concept.png  hero, rear and side: concept | ours at the solved camera | our silhouette's outline on the concept
+                          runs projected through the camera (yellow) and every built edge the camera sees (cyan)
+  spectre_vs_concept.png  hero, rear and side: concept | ours at the solved camera, in that view's pose | our outline on the concept
   spectre_character.png   the brow: concept crop | ours in the same pixels, traced (red) and built (yellow) lines on both
   spectre_components.png  per component: the sheet's inset | the hero's crop | ours alone at the hero camera
+  spectre_fit.png         the traced plate edges (green) and the fitted cages' wires through the cameras, with each
+                          trace's reading from brokkr_reference.fit_shell
+  spectre_before_after.png  concept | first pass | second pass, the three views and four crops of the hero
 Scores go to MECH_OUT/spectre/spectre_scores.json: per traced line, the mean distance in pixels from the line to the
-built crease that answers it."""
+built run that answers it."""
 import json, os
 from pathlib import Path
 
@@ -90,19 +94,18 @@ def crop(box, h):
 
 
 # --- camera ---------------------------------------------------------------------------------------------------------------
-world = SS.points()
 panels = []
 for tag, cam in cams.items():
+    world = SS.points(tag)
     box = cam["box"]
     img = crop(box, 760)
     marks = SS.MARKS[tag]
     held = [k for k in marks if k in cam["residuals"]]
     img = draw(img, box, marks=[marks[k] for k in held])
-    img = draw(img, box, marks=[marks[k] for k in marks if k not in held], mark_color=RED)
     img = draw(img, box, marks=[list(p) for p in core.project(cam, [world[k] for k in marks])], mark_color=CYAN)
     text = f"{tag}: {len(held)} marks, rms {cam['rms']:.1f} px ({100 * cam['rms'] / cam['height_px']:.1f}% of the figure), lens {cam['lens']:.0f} mm" + (" (held)" if tag != "hero" or cam.get("free_lens") else "")
     panels.append(label(img, text))
-note = f"yellow: marked on the sheet; cyan: the layout through the solved camera; red: marks the camera was not solved from. Hero lens held at {cams['hero']['lens']:.0f} mm (free: {cams['hero']['free_lens']['lens']:.0f}, band {cams['hero']['free_lens']['band'][0]:.0f} to {cams['hero']['free_lens']['band'][1]:.0f})"
+note = f"yellow: marked on the sheet; cyan: the layout, in the view's own pose, through the solved camera. The hero's left leg is in the solve. Hero lens held at {cams['hero']['lens']:.0f} mm (free: {cams['hero']['free_lens']['lens']:.0f}, band {cams['hero']['free_lens']['band'][0]:.0f} to {cams['hero']['free_lens']['band'][1]:.0f})"
 label(row(panels), note).save(dst / "spectre_camera.png")
 
 # --- flow lines -----------------------------------------------------------------------------------------------------------
@@ -124,7 +127,7 @@ def gap(line, target, n=40):
     return float(best.mean())
 
 
-ANSWERS = {"brow": "brow", "ridge": "ridge", "cheek": "cheek", "jaw": "cheek", "gun_r": "gun_r", "gun_l": "gun_l"}
+ANSWERS = {k: k for k in SS.FLOW}
 scores = {k: round(gap(SS.FLOW[k], built[v]), 1) for k, v in ANSWERS.items()}
 (src / "spectre_scores.json").write_text(json.dumps({"flow_px": scores, "figure_px": cams["hero"]["height_px"], "cameras": {t: c["rms"] for t, c in cams.items()}}, indent=1), encoding="utf-8")
 print("FLOW", scores)
@@ -147,18 +150,18 @@ for tag, h in (("hero", 900), ("rear", 700), ("side", 700)):
     rim = Image.eval(sil.filter(ImageFilter.FIND_EDGES), lambda v: 255 if v > 40 else 0).filter(ImageFilter.MaxFilter(3))
     over = c.copy()
     over.paste(Image.new("RGB", c.size, CYAN), (0, 0), rim.resize(c.size))
-    rows.append(row([label(c, f"concept, {tag}"), label(o.resize(c.size), "ours, the solved camera (the hero's pose in every view)"), label(over, "our silhouette's outline on the concept")]))
+    rows.append(row([label(c, f"concept, {tag}"), label(o.resize(c.size), f"ours, the solved camera, the {tag} view's pose"), label(over, "our silhouette's outline on the concept")]))
 stack(rows).save(dst / "spectre_vs_concept.png")
 
 # --- character --------------------------------------------------------------------------------------------------------------
 C = SS.CHARACTER
-lines = [SS.FLOW[k] for k in ("brow", "ridge", "cheek", "jaw")]
-mine = [built[k] for k in ("brow", "ridge", "cheek")]
+lines = [SS.FLOW[k] for k in ("brow", "far_edge", "shoulder", "chine")]
+mine = [built[k] for k in ("brow", "far_edge", "shoulder", "chine")]
 a = draw(crop(C, 700), C, lines=lines, width=2)
 o = fit(ours("spectre_character.png"), 700)
 b = draw(draw(o, C, lines=mine, color=YELLOW, width=2), C, lines=lines, width=2)
 label(row([label(crop(C, 700), "concept: the brow"), label(a, "traced"), label(b, "ours: traced (red), built creases (yellow)"), label(o, "ours")]),
-      "the character line: the spine wall's lower edge, from the tail down the beak to its tip over the visor slot").save(dst / "spectre_character.png")
+      "the character line: the roof slab's edge, from behind the pods down to the visor and along the aperture's top to the beak's tip").save(dst / "spectre_character.png")
 
 # --- components -------------------------------------------------------------------------------------------------------------
 cells = []
@@ -166,4 +169,84 @@ for tag, spec in SS.COMPONENTS.items():
     parts = ([label(crop(spec["inset"], 380), "inset")] if spec["inset"] else []) + [label(crop(spec["box"], 380), "hero"), label(fit(ours(f"spectre_part_{tag}.png"), 380), "ours, alone")]
     cells.append(label(row(parts), spec["label"]))
 stack([row(cells[:2]), row(cells[2:4]), row(cells[4:])]).save(dst / "spectre_components.png")
+
+# --- the fits ----------------------------------------------------------------------------------------------------------------
+import spectre_cages as CG
+sys_path_work = Path(__file__).resolve().parent
+fits = json.loads(CG.FITS.read_text(encoding="utf-8")) if CG.FITS.exists() else {}
+
+
+def wires(view, box, k, names, traces):
+    """A crop of a view, k times, with cages' wires (cyan, creases red) and traced lines (green)."""
+    import math
+    import splayleg as SL
+    c = sheet.crop(tuple(box)).resize(((box[2] - box[0]) * k, (box[3] - box[1]) * k), Image.LANCZOS)
+    d = ImageDraw.Draw(c)
+    px = lambda q: ((q[0] - box[0]) * k, (q[1] - box[1]) * k)  # noqa: E731
+
+    def leg(link):
+        ch = SS.legs(view)["R"]
+        down, fwd, thigh, pin = SL._basis(SS.POSES[view]["R"], 1.0)
+        o, z = {"thigh": (ch["abduct"], thigh)}[link]
+        x = -pin
+        y = np.cross(z, x)
+        return lambda p: o - p[0] * x + p[1] * y + p[2] * z
+    for name in names:
+        spec = CG.CAGES[name]()
+        doc = CG.sheet(spec)
+        hard = {tuple(sorted((a, b))) for a, b, w in spec["creases"]}
+        places = [leg("thigh")] if name == "thigh" else [(lambda p, m=m: np.array(SS.hull_point([m * p[0], p[1], p[2]], view))) for m in ((1, -1) if spec.get("mirror") else (1,))]
+        for place in places:
+            uv = core.project(cams[view], [list(place(v)) for v in spec["verts"]])
+            for f in doc["faces"]:
+                for i in range(len(f)):
+                    a, b = f[i], f[(i + 1) % len(f)]
+                    d.line([px(uv[a]), px(uv[b])], fill=RED if tuple(sorted((a, b))) in hard else CYAN, width=2 if tuple(sorted((a, b))) in hard else 1)
+    for line in traces:
+        d.line([px(q) for q in line], fill=(60, 255, 60), width=2)
+    return c
+
+
+def reading(name):
+    f = fits.get(name, {})
+    if f.get("refused"):
+        return f"{name}: REFUSED, {f['refused'][:110]}"
+    held = sum(1 for p in f.get("points", []) if p["prior_share"] >= 0.2)
+    return f"{name}: " + "; ".join(f"{t['run']} ({t['view']}) {t.get('unexplained_px', 0):.1f} px" for t in f.get("traces", [])) + f"; {len(f.get('points', []))} vertices moved up to {max((p['moved_m'] for p in f.get('points', [])), default=0):.2f} m, {held} held in depth by the blocking"
+
+
+tr = lambda names, view: [t["line"] for n in names for t in SS.TRACES.get(n, []) if t["view"] == view]  # noqa: E731
+panels = [label(fit(wires("hero", (290, 20, 560, 200), 4, ["roof", "cheek"], tr(["roof", "cheek"], "hero")), 560), "roof and cheek, hero"),
+          label(fit(wires("side", (870, 385, 970, 470), 8, ["roof", "cheek"], tr(["roof", "cheek"], "side")), 560), "roof and cheek, side"),
+          label(fit(wires("side", (790, 375, 900, 450), 8, ["pod_prow"], tr(["pod_prow"], "side")), 560), "pod, side"),
+          label(fit(wires("rear", (930, 20, 1024, 140), 8, ["pod_prow"], tr(["pod_prow"], "rear")), 560), "pod, rear"),
+          label(fit(wires("hero", (240, 240, 420, 420), 4, ["thigh"], tr(["thigh"], "hero")), 560), "thigh's leaf, hero"),
+          label(fit(wires("side", (805, 470, 930, 580), 6, ["thigh"], tr(["thigh"], "side")), 560), "thigh's leaf, side")]
+out = row(panels)
+for name in ("thigh", "pod_prow", "cheek", "roof"):
+    out = label(out, reading(name))
+label(out, "brokkr_reference.fit_shell: traced edges (green), the fitted free cages through the solved cameras (cyan; creases red). A reading is the trace's 90th-percentile distance from its built run; the action refuses over 5.2 px").save(dst / "spectre_fit.png")
+
+# --- before and after ---------------------------------------------------------------------------------------------------------
+first = Path(os.environ.get("SPECTRE_FIRST", ""))
+if first.is_dir():
+    def then(name):
+        img = Image.open(first / name).convert("RGBA")
+        bg = Image.new("RGBA", img.size, BG + (255,))
+        bg.alpha_composite(img)
+        return bg.convert("RGB")
+    rows = []
+    for tag, h in (("hero", 820), ("rear", 620), ("side", 620)):
+        c = crop(cams[tag]["box"], h)
+        rows.append(row([label(c, f"concept, {tag}"), label(then(f"full_{tag}.png").resize(c.size, Image.LANCZOS), "first pass"), label(ours(f"full_{tag}.png").resize(c.size, Image.LANCZOS), "second pass")]))
+    HB = cams["hero"]["box"]
+    a, b = then("full_hero.png"), ours("full_hero.png")
+
+    def cut(img, box):
+        k = img.width / (HB[2] - HB[0])
+        return fit(img.crop((round(box[0] * k), round(box[1] * k), round(box[2] * k), round(box[3] * k))), 360)
+    cells = []
+    for title, box in (("cockpit: the aperture", [290, 80, 480, 200]), ("the long gun: receiver and height", [20, 190, 330, 430]), ("thigh: the leaf", [230, 240, 430, 480]), ("foot: hinged toes", [180, 560, 420, 700])):
+        cells.append(label(row([label(crop(box, 360), "concept"), label(cut(a, box), "first"), label(cut(b, box), "second")]), title))
+    stack(rows + [row(cells[:2]), row(cells[2:])]).save(dst / "spectre_before_after.png")
 print("sheets written to", dst)

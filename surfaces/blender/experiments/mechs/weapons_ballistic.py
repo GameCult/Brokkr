@@ -104,39 +104,52 @@ def seraph_cannon(b, size="M", vambrace=True, rails=6):
 
 
 @weapon("Ballistic", "SPECTRE, LEFT ARM WEAPON (130 mm electromagnetic gun)", "31.webp", (213, 722, 408, 925), view=(-30, 8, 0.9),
-        sweeps=[("sight=False", {"sight": False}), ("facets=6", {"facets": 6}), ("barrel=3.0 (hero view)", {"barrel": 3.0})])
-def spectre_em_gun(b, size="M", facets=8, sight=True, barrel=1.3):
-    """SPECTRE, LEFT ARM WEAPON inset and the hero's far arm. A long shroud of `facets` flat armour faces (a
-    brokkr_kitbash.shell sleeve, its columns creased, panel lines cut across it), stepping down through a faceted
-    collar to a dark recoil sleeve of three rings; from it a smooth barrel ending in a long plain muzzle sleeve
-    with a deep bore. On the collar's upper corner a sight box: a square face with a ringed lens and a lamp."""
+        sweeps=[("sight=False", {"sight": False}), ("receiver=1.6", {"receiver": 1.6}), ("barrel=2.0", {"barrel": 2.0})])
+def spectre_em_gun(b, size="M", sight=True, barrel=1.15, receiver=2.4, nose=0.8, R=0.11):
+    """SPECTRE, LEFT ARM WEAPON inset, the hero's far arm and the side view. A long BOXY receiver: a slab-sided
+    sleeve `receiver` long, 0.62 by 0.66 m, its four long corners clipped by a narrow chamfer (a brokkr_kitbash.shell
+    sleeve, the eight columns creased, panel lines cut across it), stepped cover plates lapped along its top and its
+    sides; a smaller box nose `nose` long stepping down from it, a sight box with a ringed lens and a lamp on the
+    nose's lower outboard corner; a dark recoil sleeve of three rings; a smooth barrel of radius `R` (0.11: a 130 mm
+    bore) ending in a plain muzzle sleeve with one band and a deep bore. The receiver's axis is the bore's, and the
+    mount is on it at the rear: the gun turns on a pin through the receiver's own rear end (the hero's shoulder disc),
+    it does not hang under one. (The first build's shroud was an octagon of equal faces, 2 m long.)"""
     H.begin(b, size)
-    d, R = b["gunmetal"], 0.17
+    d, k = b["gunmetal"], b["khaki"]
+    w, h, c = 0.62, 0.66, 0.085
 
-    def ring(y, rx, rz):
-        return [[rx * math.cos(a) * (1.0 if abs(math.cos(a)) > 0.5 else 0.96), y, rz * math.sin(a)] for a in (math.radians(360 * (j + 0.5) / facets) for j in range(facets))]
+    def ring(y, g=1.0):
+        return [[x * g, y, z * g] for x, z in ((w / 2, -h / 2 + c), (w / 2, h / 2 - c), (w / 2 - c, h / 2), (-w / 2 + c, h / 2), (-w / 2, h / 2 - c), (-w / 2, -h / 2 + c), (-w / 2 + c, -h / 2), (w / 2 - c, -h / 2))]
 
     name = b.name + ".shroud"
-    sheet = {"closed": True, "rings": [ring(0.25, 0.52, 0.52), ring(0.8, 0.6, 0.6), ring(2.0, 0.6, 0.6), ring(2.3, 0.52, 0.52)],
-             "creases": [{"column": j, "from": 0, "to": 3, "weight": 1.0} for j in range(facets)] + [{"ring": 1, "from": 0, "to": facets, "weight": 0.7}, {"ring": 2, "from": 0, "to": facets, "weight": 0.7}]}
+    sheet = {"closed": True, "rings": [ring(-0.3, 0.86), ring(-0.05), ring(receiver), ring(receiver + 0.12, 0.84)],
+             "creases": [{"column": j, "from": 0, "to": 3, "weight": 1.0} for j in range(8)] + [{"ring": 1, "from": 0, "to": 8, "weight": 0.8}, {"ring": 2, "from": 0, "to": 8, "weight": 0.8}]}
     M.shell_action(name, sheet, b, "khaki", thickness=0.05, levels=2, bevel=0.008)
-    M.cuts_action(name, [{"name": f"{name}.line{i}", "part": "slab", "params": "gap=0.022; length=1.6; depth=0.02", "origin": [0, y, 3], "direction": [0, 0, -1], "up": [1, 0, 0]} for i, y in enumerate((0.9, 1.5))]
-                  + [{"name": f"{name}.side{i}", "part": "box", "params": "width=0.5; height=0.14; depth=0.02", "origin": [3 * s, 1.3, 0.0], "direction": [-s, 0, 0], "up": [0, 0, 1]} for i, s in enumerate((-1, 1))])
-    d.lathe(Y(0.3), [(0.5, 0), (0.5, 1.9), (0.3, 1.9)], facets)                                                         # the liner the plates stand on
-    b["khaki"].lathe(Y(2.3) @ RZ(180 / facets), [(0.4, 0), (0.4, 0.3), (0.36, 0.34), (0.2, 0.34)], facets)                # the collar
-    b["khaki"].lathe(Y(2.3) @ RZ(180 / facets), [(0.46, -0.02), (0.46, 0.08), (0.4, 0.1)], facets)
-    at = Y(2.64)
-    H.barrel(d, at, [(0, 0.3), (0.1, 0.3), (0.1, 0.25), (0.2, 0.25), (0.2, 0.3), (0.3, 0.3), (0.3, 0.25), (0.4, 0.25), (0.4, 1.3 * R), (0.55, 1.3 * R), (0.58, R), (barrel, R)], 0.6 * R, depth=0.4)
+    M.cuts_action(name, [{"name": f"{name}.line{i}", "part": "slab", "params": "gap=0.022; length=1.6; depth=0.02", "origin": [0, y * receiver, 3], "direction": [0, 0, -1], "up": [1, 0, 0]} for i, y in enumerate((0.3, 0.62))]
+                  + [{"name": f"{name}.side{i}", "part": "slab", "params": "gap=0.022; length=1.6; depth=0.02", "origin": [3 * s, 0.46 * receiver, 0.0], "direction": [-s, 0, 0], "up": [0, 0, 1]} for i, s in enumerate((-1, 1))])
+    d.box(T((0, 0.5 * receiver - 0.1, 0)), (w - 0.1, receiver + 0.2, h - 0.1))                                              # the liner the plates stand on
+    k.prism(T((0, 0.34 * receiver, h / 2)), M.rect(0.42, 0.5 * receiver, 0.05), 0.07, 0.02)                             # the stepped covers along the top
+    k.prism(T((0.03, 0.2 * receiver, h / 2 + 0.07)), M.rect(0.26, 0.2 * receiver, 0.04), 0.05, 0.015)
+    k.prism(T((0, 0.82 * receiver, h / 2)), M.rect(0.46, 0.24 * receiver, 0.05), 0.05, 0.02)
+    for s in (-1, 1):
+        k.prism(side(s * w / 2, 0.3 * receiver, 0.02, s), M.rect(0.44 * receiver, 0.4, 0.06), 0.045, 0.015)
+        k.prism(side(s * w / 2, 0.8 * receiver, -0.04, s), M.rect(0.26 * receiver, 0.34, 0.05), 0.04, 0.015)
+        d.box(T((s * (w / 2 + 0.03), 0.57 * receiver, -0.2)), (0.05, 0.2, 0.1))
+    y0 = receiver + 0.1
+    H.slab_box(k, Y(y0 + 0.5 * nose, 0, -0.03), (0.47, 0.5, nose), 0.07, 0.02)                                          # the box nose
+    k.prism(T((0, y0 + 0.45 * nose, 0.22)), M.rect(0.32, 0.6 * nose, 0.04), 0.05, 0.015)
+    d.box(T((0, y0 + 0.5 * nose, -0.31)), (0.3, 0.8 * nose, 0.08))
+    at = Y(y0 + nose - 0.02)
+    H.barrel(d, at, [(0, 0.2), (0.09, 0.2), (0.09, 0.17), (0.17, 0.17), (0.17, 0.2), (0.26, 0.2), (0.26, 1.35 * R), (0.42, 1.35 * R), (0.46, R), (barrel, R)], 0.6 * R, depth=0.4)
     sleeve = at @ T((0, 0, barrel - 0.02))
-    H.barrel(d, sleeve, [(0, R), (0.03, 1.45 * R), (0.75, 1.45 * R), (0.8, 1.36 * R)], 0.92 * R, depth=0.5)
-    H.bands(d, sleeve, 1.45 * R, [0.14], 0.05, 0.012)
+    H.barrel(d, sleeve, [(0, R), (0.03, 1.45 * R), (0.58, 1.45 * R), (0.63, 1.36 * R)], 0.6 * R, depth=0.5)
+    H.bands(d, sleeve, 1.45 * R, [0.12], 0.05, 0.012)
     if sight:
-        box = T((0.3, 2.55, 0.34))
-        d.prism(box @ F((0, -0.3, 0), (0, 1, 0), (0, 0, 1)), M.rect(0.38, 0.36, 0.06), 0.6, 0.03)
-        H.lens(b, box @ Y(0.3, -0.03, 0.02), 0.1, steps=2, depth=0.05)
-        b["lamp"].cylinder(box @ Y(0.305, 0.13, -0.12), 0.026, 0.02, 10)
-        b["khaki"].prism(box @ T((0, 0.0, 0.18)), M.rect(0.4, 0.5, 0.05), 0.04, 0.012)
-    return H.mount(b, size, REAR, 0.3, muzzle=sleeve @ T((0, 0, 0.8)))
+        box = T((0.2, y0 + nose - 0.34, -0.3))
+        d.prism(box @ F((0, -0.22, 0), (0, 1, 0), (0, 0, 1)), M.rect(0.26, 0.24, 0.04), 0.5, 0.02)
+        H.lens(b, box @ Y(0.28, -0.02, 0.0), 0.075, steps=2, depth=0.04)
+        b["lamp"].cylinder(box @ Y(0.285, 0.09, -0.07), 0.022, 0.02, 10)
+    return H.mount(b, size, REAR, 0.3, muzzle=sleeve @ T((0, 0, 0.63)))
 
 
 @weapon("Ballistic", "SPECTRE, hero view, right arm gun", "31.webp", (440, 200, 660, 370), view=(-32, 6, 0.9),

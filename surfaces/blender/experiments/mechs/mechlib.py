@@ -38,6 +38,9 @@ Round 4 (massing first, then attachment, then layering), none of it a Brokkr act
   silhouette / closeup / field_views, compare.py   masks, joint close-ups and the comparison sheets. Needs: a
       concept outline that is not traced by hand (concepts.json).
 
+  cache_kits                           each checked kit kept for the session. Needs: core.load_kit to keep a kit
+      by its file's modification time (it checks the whole file at every call of every action).
+
 Round 8:
 
   canted_hip / lay(cant=True)          the legs' splay: the hip's slew ring on a wedge, its axis tipped by the lean of
@@ -73,6 +76,7 @@ from mathutils.bvhtree import BVHTree
 SURFACE = Path(os.environ["BROKKR_SURFACE"]) if os.environ.get("BROKKR_SURFACE") else Path(__file__).resolve().parents[2]  # the add-on tree: a cut's worktree when set
 FLIP = Matrix.Diagonal((-1.0, 1.0, -1.0, 1.0))
 SHELLS = {}
+CAGES = {}   # free-cage shell name: the counts brokkr_kitbash.shell reported (cageVerts, cageFaces, triangles, creases, poles, closed)
 FOLDED = {}  # shell name: the inner faces of its wall that fold, as brokkr_kitbash.shell counted them at the call (count_folds)
 MATS = {}
 KB = None
@@ -97,6 +101,15 @@ def setup():
     import brokkr_kitbash
     KB = brokkr_kitbash
     materials()
+
+
+def cache_kits():
+    """Keep each checked kit for the session. core.load_kit reads and checks the whole kit file at every call, and
+    every kit action calls it several times: 183 calls and 23 of the 27 seconds of one 13-part foot. A kit file
+    edited after this is not read again."""
+    import functools
+    if not hasattr(KB.core.load_kit, "cache_info"):
+        KB.core.load_kit = functools.lru_cache(maxsize=None)(KB.core.load_kit)
 
 
 def material(name, color, metallic=0.0, rough=0.5, emission=None, coat=0.0):
@@ -711,8 +724,9 @@ def _turn_and_stretch(name, to_host):
 
 
 def shell_action(name, sheet, build, mat, thickness=0.05, offset=-1.0, levels=3, bevel=0.0):
-    """A faceted, hollow plate by brokkr_kitbash.shell on a Build's host: `sheet` is its document ({rings, closed,
-    mirror, creases, rim, flip}) in the component's frame. The shell is parented to build.host and stands where
+    """A faceted, hollow plate by brokkr_kitbash.shell on a Build's host: `sheet` is its document, a loft ({rings,
+    closed, mirror, creases, rim, flip}) or a free cage ({verts, faces, creases, corners, poles, mirror, rim, flip}),
+    in the component's frame. The shell is parented to build.host and stands where
     Build.done puts a Geo: the turn and move of build.to_host are the object's matrix, and its sizes and mirror are
     written into the ring points, since the kitbash actions cut and rib only an unscaled object. A mirror reverses
     `flip`, so the wall stays on the plate's inside; on a sheet that is itself mirrored about x it changes nothing. A
@@ -724,16 +738,20 @@ def shell_action(name, sheet, build, mat, thickness=0.05, offset=-1.0, levels=3,
     turn, stretch = _turn_and_stretch(name, Matrix.Identity(4) if build.to_host is None else Matrix(build.to_host))
     sx, sy, sz = (stretch[k][k] for k in range(3))
     sheet = dict(sheet)
-    if sheet.get("mirror"):
-        sheet["rings"] = [[[abs(sx) * p[0], sy * p[1], sz * p[2]] for p in ring] for ring in sheet["rings"]]  # the cage is its own mirror image about x
+    mx = abs(sx) if sheet.get("mirror") else sx                                                             # a mirrored cage is its own mirror image about x
+    if "verts" in sheet:
+        sheet["verts"] = [[mx * p[0], sy * p[1], sz * p[2]] for p in sheet["verts"]]
     else:
-        sheet["rings"] = [[[sx * p[0], sy * p[1], sz * p[2]] for p in ring] for ring in sheet["rings"]]
-        if sx < 0:
-            sheet["flip"] = not sheet.get("flip", False)
+        sheet["rings"] = [[[mx * p[0], sy * p[1], sz * p[2]] for p in ring] for ring in sheet["rings"]]
+    if mx < 0:
+        sheet["flip"] = not sheet.get("flip", False)
     result = bpy.ops.brokkr_kitbash.shell(object_name=name, sheet=json.dumps(sheet), thickness=thickness, offset=offset, levels=levels, bevel=bevel, count_folds=True)
     if "FINISHED" not in result:
         raise SystemExit(f"shell {name}: {result}")
-    FOLDED[name] = json.loads(getattr(bpy.context.window_manager, KB.RESULT))["folded"]
+    report = json.loads(getattr(bpy.context.window_manager, KB.RESULT))
+    FOLDED[name] = report["folded"]
+    if "verts" in sheet:
+        CAGES[name] = {key: report[key] for key in ("cageVerts", "cageFaces", "triangles", "creases", "poles", "closed", "subdividedFaces")}
     if FOLDED[name]:
         print(f"FOLD {name}: {FOLDED[name]} inner faces of the wall fold at thickness {thickness:g}, levels {levels}", flush=True)
     obj = bpy.data.objects[name]
@@ -1282,7 +1300,7 @@ def turntable(rig, cam, radius, out_dir, prefix, views=8, size=(1100, 1100), ele
 # --- limbs -------------------------------------------------------------------------------------------------------
 
 SIDE_SOCKETS = {"link": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "thigh": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "yoke": {"front": ("front",), "back": ("back",)},
-                "wrist": {"front": ("front",), "back": ("back",)}, "foot": {"front": ("instep",), "back": ("heel",)}, "talon": {"front": ("instep",), "back": ("heel",)}, "trident": {"front": ("instep",), "back": ("heel",)}}
+                "wrist": {"front": ("front",), "back": ("back",)}, "foot": {"front": ("instep",), "back": ("heel",)}, "talon": {"front": ("instep",), "back": ("heel",)}, "trident": {"front": ("instep",), "back": ("heel",)}, "foot_core": {"front": ("instep",), "back": ("heel",)}}
 
 
 def occupied(part, socket):
@@ -1848,7 +1866,7 @@ def canted_hip(tag, saddle, sock, slew, r, cant, sx):
 
 # --- joint designs: one axis each, each a helper -------------------------------------------------------------------
 
-TWIN = {sfx: {kind: {"front": tuple(n + sfx for n in v["front"]), "back": tuple(n + sfx for n in v["back"])} for kind, v in SIDE_SOCKETS.items() if kind in ("link", "thigh", "talon", "foot", "trident")}
+TWIN = {sfx: {kind: {"front": tuple(n + sfx for n in v["front"]), "back": tuple(n + sfx for n in v["back"])} for kind, v in SIDE_SOCKETS.items() if kind in ("link", "thigh", "talon", "foot", "trident", "foot_core")}
         for sfx in ("_l", "_r")}
 
 
