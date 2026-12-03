@@ -1036,14 +1036,28 @@ about the point, over 4 pi: about a closed mesh the whole number of times the su
 inside, 2 where two solids overlap. A point is inside the part at 0.5 or more. The joint library's plates are one
 mesh of four bars, a side's two overlapping about the pivot (`tests/fixtures/ram_plates.json`, with 29 points
 inside them, 13 inside two bars): each reads inside, as does the overlap of two boxes welded at a corner and a
-staircase prism a line crosses six times. Faces are wound counterclockwise seen from outside; a mesh wound inside
-out reads outside everywhere. An open mesh is answered, not refused: the number is the closed mesh's less the
-missing faces' share of the sphere about the point, so a cube with a face open reads inside up to the hole's plane
-(0.5009 at 0.001 under the centre of a unit face) and the sign turns on that plane with no face there. The gate's
-proof between samples assumes a distance changes by no more than the way between two points, which holds across a
-face and not across a hole: a part with a hole the axis may reach is closed before it is given. The depth is to the
-nearest face of any of the part's meshes, one buried inside another included, so inside two overlapping solids a
-point may read shallower than its depth below their union.
+staircase prism a line crosses six times.
+
+`Signed` checks what the winding number needs before it answers, and refuses a part by its reason when the oracle is
+made (`ram.solids`, a `RamError` at gate `signed`). A part's faces fall into solids, the faces joined across an
+edge. Every solid is closed: each edge one face runs is run the other way by another, and a solid with an edge
+that is not (a boundary edge, or two faces wound against each other) is refused with the count of such edges. Every
+solid is wound counterclockwise seen from outside: one of negative volume is refused with its number, its first
+face and its volume, a turned-over bar beside a whole cube included, whose volume in all is positive. Nothing is
+repaired or guessed. The shipped plates are four closed solids of 84 faces each, and the 12 parts of both R-3 knees
+pass. What it gives up: a part exported open is capped before it is given, a part mirrored by a negative scale has
+its faces turned back, and a cavity cut as its own inward shell is refused with the inside-out solids.
+
+With every solid closed the number is whole, so `ram.inside` reads the same at any bound over 0 and up to 1; 0.5 is
+pinned in the unit suite on a test-only open cube, where the number is 0.527 under the hole and 0.473 over it.
+
+Outside, the distance is to the nearest face of all. Inside, the depth is to the nearest exposed face: one whose
+centroid, set 1e-6 of the part's extent off the face along its normal, is not inside the part. A face buried in
+another of the part's solids is left out, so a pin sunk 0.056 into a slab with a thin sheet buried along it reads
+0.056 and is refused by a zone of depth 0.01. A face that crosses another solid is kept or left whole by where its
+centroid is, not split: left out, the depth by it reads greater than it is, which the gate takes as a refusal;
+kept, a point by its buried stretch reads shallower than the union's surface is (a boss through a wall: 0.500 for
+0.502 and 0.539 for 0.583 in the live readings).
 
 | drive | reading |
 | --- | --- |
@@ -1061,7 +1075,11 @@ zones (the own plates, stated with no slack, to the floor); the samples alone to
 (20,000) is 30 to 40 s. On the meshes the bell crank's 60 pairs at 49 steps took 0.80 to 1.00 s capped (two runs), the
 winding number as the plain sum over a part's 124 to 408 triangles in numpy (single precision over double offsets,
 blocks of 32,768 pairs) and the depth a Python loop of BVH queries, and the 13,824-candidate search with its 22
-worlds 34.5 and 38.5 s (two runs). With the angles in double precision the search took 47.7 to 47.9 s (three runs).
+worlds 34.5 and 38.5 s (two runs) on a quiet machine. With the angles in double precision the search took 47.7 to
+47.9 s (three runs). The live result reports the search's seconds as a reading and no check holds it: beside other
+agents' Blenders at full load the same search took 61 to 94 s. With the refusals and
+the exposed faces found as each of its 22 worlds is made it took 66.8 s, run after 59.3 s for the oracle before
+them under that load (one pair); finding the solids of a 336-face part takes 1.6 ms.
 
 ## The actions
 

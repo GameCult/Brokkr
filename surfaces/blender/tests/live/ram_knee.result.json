@@ -17,7 +17,17 @@
    "detail": null
   },
   {
-   "name": "inside-reads-inside: no point inside the jointlib rocker plates' bars, in two welded boxes' overlap or in a cube with a face open reads outside, and none outside the boxes reads inside",
+   "name": "inside-reads-inside: no point inside the jointlib rocker plates' bars or in two welded boxes' overlap reads outside, and none outside the boxes reads inside",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "no-inside-is-refused: an open part is refused by its solid and edge count, an inside-out one by its solid and volume, a turned-over bar beside a whole cube included",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "depth-is-to-the-surface: a face buried in another solid of the part is not read: by a buried box the cube reads as the cube alone",
    "ok": true,
    "detail": null
   },
@@ -108,21 +118,40 @@
   "bell crank: least margin of a zoned pair, 251 steps uncapped": 0.000118,
   "bell crank: pairs": 60,
   "bell crank: pairs refused with nothing let": 19,
-  "bell crank: seconds, 49 steps capped": 0.8,
+  "bell crank: seconds, 49 steps capped": 1.34,
   "bell crank: zoned pairs": 20,
+  "boss through a wall (faces that cross a solid are kept or left whole): in both (the surface is 0.502 off), in the wall (0.583), in the boss (0.2), off it (0.1)": [
+   -0.5,
+   -0.5385164618492126,
+   -0.2999999523162842,
+   0.10000002384185791
+  ],
+  "buried box: depth by it, at the cube's centre, under the cube's face, at the box's centre; outside": [
+   -0.44999998807907104,
+   -1.0,
+   -0.050000011920928955,
+   -0.5,
+   0.20000004768371582
+  ],
   "four bar: barrel inside the shin's clearance": -0.122,
   "jointlib plates: inside points read outside, of 29": 0,
   "moved x: both": -0.0543,
   "moved x: the coupler at x 0.25, inside the horn's 0.23..0.31": -0.02,
   "moved x: the rocker at x 0.25, inside the bracket's 0.13..0.35": -0.0543,
-  "open cube: inside points read outside, of 4000": 0,
   "search: candidates": 13824,
   "search: pass the gates before clearance": 78,
   "search: refused on their own parts": 21,
-  "search: seconds": 34.5,
+  "search: seconds": 66.8,
   "search: worlds built": 22,
   "the base clevis's foot inside the thigh": -0.01,
   "welded boxes: points missigned, of 6000 (91 in the overlap)": 0
+ },
+ "refusals": {
+  "top off": "mesh ram: signed: part 'cube' is open: solid 0 of 1 has 4 edges no face runs the other way",
+  "two faces off": "mesh ram: signed: part 'cube' is open: solid 0 of 1 has 6 edges no face runs the other way",
+  "turned over": "mesh ram: signed: part 'cube' is wound inside out: solid 0 of 1 (6 faces from face 0) has volume -1",
+  "mirrored": "mesh ram: signed: part 'cube' is wound inside out: solid 0 of 1 (6 faces from face 0) has volume -1",
+  "a turned-over bar beside a cube": "mesh ram: signed: part 'cube' is wound inside out: solid 1 of 2 (6 faces from face 6) has volume -0.5"
  },
  "zones": {
   "barrel[0] | parent.seat": {
@@ -496,9 +525,9 @@
   }
  },
  "renders": [
-  "F:/aeth-wt/fable-ramlows/scratch/out/h3f.r3_0.png",
-  "F:/aeth-wt/fable-ramlows/scratch/out/h3f.r3_62p5.png",
-  "F:/aeth-wt/fable-ramlows/scratch/out/h3f.r3_125.png"
+  "F:/aeth-wt/fable-ramlows/scratch/out/live_h4b.r3_0.png",
+  "F:/aeth-wt/fable-ramlows/scratch/out/live_h4b.r3_62p5.png",
+  "F:/aeth-wt/fable-ramlows/scratch/out/live_h4b.r3_125.png"
  ],
  "ok": true
 }

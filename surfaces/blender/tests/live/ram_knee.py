@@ -12,7 +12,8 @@ without them). <out> is an absolute path; writes <out>.result.json and <out>.r3_
 The oracle is ram.Signed: a point is inside a part where the winding number of the part's faces about it is 0.5 or
 more. tests/fixtures/ram_plates.json holds the rocker plates as Imagination's jointlib builds them, four closed bars
 joined into one mesh, a side's two overlapping, and 29 points inside them: none reads outside. Nor does a point where
-two welded boxes overlap, or inside a cube with a face left open.
+two welded boxes overlap. A part that is open or wound inside out is refused when the oracle is made, and the depth
+is to the part's surface: a face buried in another of the part's solids is not read.
 
 A clearance verdict is a sign, the gate's own. FLAT follows lodur:ruling:deterministic-bound-margin. The checks run
 inside one try: an uncaught error is a failed check that names its section, and the result file is always written.
@@ -326,7 +327,7 @@ try:
     # outside); the fixture's 29 points are 0.001 or more inside a bar, 13 of them inside two. A count of points
     fixture = json.loads((SURFACE / "tests" / "fixtures" / "ram_plates.json").read_text(encoding="utf-8"))
     plates = Signed({"plates": [(np.array(fixture["verts"]), fixture["faces"])]})("plates", np.array(fixture["inside"]))
-    # two boxes cut through one another and welded at the corner they share; and a cube with its top left open
+    # two boxes cut through one another and welded at the corner they share
     def wound(lo, hi):
         verts = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])], float)
         return verts, [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
@@ -336,14 +337,43 @@ try:
     truth = ((cloud >= 0) & (cloud <= 1)).all(axis=1) | ((cloud >= 0) & (cloud <= (2, 0.5, 0.5))).all(axis=1)
     both = ((cloud >= 0) & (cloud <= (1, 0.5, 0.5))).all(axis=1)
     got = Signed({"welded": [welded]})("welded", cloud) < 0
-    inner = rng.uniform(0.001, 0.999, (4000, 3))
-    opened = Signed({"open": [(v1, [face for face in f1 if face != (1, 5, 7, 3)])]})("open", inner)
     RES["readings"]["jointlib plates: inside points read outside, of %d" % len(plates)] = int((plates >= 0).sum())
     RES["readings"]["welded boxes: points missigned, of %d (%d in the overlap)" % (len(cloud), int(both.sum()))] = int((got != truth).sum())
-    RES["readings"]["open cube: inside points read outside, of %d" % len(inner)] = int((opened >= 0).sum())
-    check("inside-reads-inside: no point inside the jointlib rocker plates' bars, in two welded boxes' overlap or in a cube with a face open reads outside, and none outside the boxes reads inside",
-          len(plates) == 29 and int((plates >= 0).sum()) == 0 and int(both.sum()) > 50 and int((got != truth).sum()) == 0 and int((opened >= 0).sum()) == 0,
-          [int((plates >= 0).sum()), int(both.sum()), int((got != truth).sum()), int((opened >= 0).sum())])
+    check("inside-reads-inside: no point inside the jointlib rocker plates' bars or in two welded boxes' overlap reads outside, and none outside the boxes reads inside",
+          len(plates) == 29 and int((plates >= 0).sum()) == 0 and int(both.sum()) > 50 and int((got != truth).sum()) == 0,
+          [int((plates >= 0).sum()), int(both.sum()), int((got != truth).sum())])
+
+    # a part with no inside to sign is refused when the oracle is made, by its reason: a cube with its top off, or
+    # two adjacent faces off, is open; a cube turned over, mirrored, or a turned-over bar beside a whole cube (a
+    # positive volume in all) is wound inside out. Every part of both knees made here passed the same two checks
+    turned = [face[::-1] for face in f1]
+    said = {}
+    for name, made in (("top off", [(v1, [face for face in f1 if face != (1, 5, 7, 3)])]), ("two faces off", [(v1, [face for face in f1 if face not in ((1, 5, 7, 3), (2, 3, 7, 6))])]),
+                       ("turned over", [(v1, turned)]), ("mirrored", [(v1 * (-1, 1, 1), f1)]), ("a turned-over bar beside a cube", [(v1, f1), (v2 + (0, 2, 0), [face[::-1] for face in f2])])):
+        try:
+            Signed({"cube": made})
+            said[name] = None
+        except R.RamError as error:
+            said[name] = str(error)
+    RES["refusals"] = said
+    want = {"top off": "is open: solid 0 of 1 has 4 edges", "two faces off": "is open: solid 0 of 1 has 6 edges", "turned over": "is wound inside out: solid 0 of 1 (6 faces from face 0) has volume -1",
+            "mirrored": "is wound inside out: solid 0 of 1 (6 faces from face 0) has volume -1", "a turned-over bar beside a cube": "is wound inside out: solid 1 of 2 (6 faces from face 6) has volume -0.5"}
+    check("no-inside-is-refused: an open part is refused by its solid and edge count, an inside-out one by its solid and volume, a turned-over bar beside a whole cube included",
+          all(said[name] is not None and "part 'cube' " + text in said[name] for name, text in want.items()), said)
+
+    # the depth is to the part's surface, not to a face buried in another of its solids: a cube of half side 1 with a
+    # box of side 0.2 buried about (0.5, 0.5, 0.5) reads its own depth by the box and at its centre (the nearest face
+    # of all is the buried box's: 0.05 and 0.693). A boss through a wall is read, not checked: its side faces cross the
+    # wall and are kept whole by their centroids, so in the wall by the boss the depth reads to their buried stretch
+    cube, small = wound((-1, -1, -1), (1, 1, 1)), wound((0.4, 0.4, 0.4), (0.6, 0.6, 0.6))
+    boss = wound((0.9, -0.5, -0.5), (1.5, 0.5, 0.5))
+    at = np.array([(0.5, 0.5, 0.55), (0.0, 0.0, 0.0), (0.5, 0.5, 0.95), (0.5, 0.5, 0.5), (1.2, 0.0, 0.0)])
+    alone, buried, bossed = Signed({"p": [cube]})("p", at), Signed({"p": [cube, small]})("p", at), Signed({"p": [cube, boss]})("p", np.array([(0.95, 0.0, 0.0), (0.7, 0.0, 0.0), (1.2, 0.0, 0.0), (1.6, 0.0, 0.0)]))
+    RES["readings"]["buried box: depth by it, at the cube's centre, under the cube's face, at the box's centre; outside"] = buried.tolist()
+    RES["readings"]["boss through a wall (faces that cross a solid are kept or left whole): in both (the surface is 0.502 off), in the wall (0.583), in the boss (0.2), off it (0.1)"] = bossed.tolist()
+    check("depth-is-to-the-surface: a face buried in another solid of the part is not read: by a buried box the cube reads as the cube alone",
+          float(np.abs(buried - (-0.45, -1.0, -0.05, -0.5, 0.2)).max()) < FLAT and float(np.abs(buried - alone).max()) < FLAT,
+          [buried.tolist(), alone.tolist()])
 
     SECTION[0] = "seat"
     seat = np.concatenate([v for v, _ in shells["parent.seat"]])
