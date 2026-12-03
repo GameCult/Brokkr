@@ -1,24 +1,31 @@
 """WYVERN: the concept sheet images/35.webp and its design prompt (batch3-design-prompts.md, ruling
-aetheria-release:ruling:concept-prompt-is-design-intent). A first build by the mass-first method.
+aetheria-release:ruling:concept-prompt-is-design-intent). Second pass (ruling second-passes-all-mechs): the part
+functions rebuilt mass first; the first pass's skeleton, front and rear cameras and kit chains kept.
 
-Order (mech-pass2-common): the character is the wings, built first and alone (wyvern_wingbench.py, wings.py over
-bodyplan.folding_limb: kit joints wing_bearing, wing_spread, wing_fold with limits and the deployment diagram's three
-poses); then the torso as one closed mass (massing.py, wyvern_body.py), its wells, its plates; then the rest.
+What the second pass changes, from what the first read wrong at figure scale:
+  hero camera   solved, not framed: with the wings' pose, from 17 marks (wyvern_hero.py; 20.5 px rms, the wings'
+                marks 23.5 px where the first pass's missed by 41 to 207).
+  wings         sized and posed to the hero: 8.0 m from bearing to tip, a 3.15 m root chord (2.6), the bearing's
+                race toed 45 degrees outboard so the spread wing's leading edge runs out, forward and down as the
+                hero draws it; both faces plated; stowed they hang down behind the back as a tent, the outer
+                panels folded up (wings.POSES), and the fold is checked by sweeping the poses (clearance()).
+  torso         a tall narrow hull raked 16 degrees forward along its keel (wyvern_body.torso_mass), wells cut,
+                then flat chamfered plates each at its own depth (applique), the two lapels a mirrored free cage
+                fitted to their traced edges (wyvern.py, WYVERN_FIT=1); the projector in a hexagonal shroud at the prow.
+  legs, feet    slabs, not sleeves; feet.wyvern_landing rebuilt from the FOOT DESIGN inset.
 
-Where the sheet and the prompt disagree the prompt is the intent and the inset gives the look:
-  legs               the sheet draws a two-link leg; the prompt says long and digitigrade: three links (bodyplan.legs)
-  missile batteries  the sheet sets them on the wing's front face; the prompt beneath the wing roots, in housings
-  jump units         the sheet shows one LEG PROPULSION UNIT inset and none in the views; the prompt: in the calves
-  wing nozzles       the sheet hangs pods under the wing; the prompt: integrated: three bells in the wing's aft
-                     structure, firing past the trailing edge
-  radiators          not legible on the sheet; the prompt: recessed radiator surfaces: louvred recesses cut in the
-                     upper sections
-  chest projector    the views draw a lens on a boss; the prompt: in a deep cylindrical socket with reinforcement
-                     and cooling channels (weapons_energy.wyvern_particle_projector)
-  forearm lasers     the inset shows one forearm; the prompt: each forearm
+Where the sheet disagrees with itself the hero view is favoured, and where the sheet and the prompt disagree the
+prompt is the intent and the inset gives the look:
+  wing sweep         the hero's wings are swept forward (solved); the side elevation draws them swept 5 m aft
+  legs               the hero draws a two-link leg; the prompt says long and digitigrade: three links (bodyplan.legs)
+  missile batteries  the prompt: beneath the wing roots, in housings: in the root's notch
+  jump units         the prompt: in the calves
+  wing nozzles       the prompt: integrated: bells in the trailing structure
+  chest projector    the prompt: in a deep cylindrical socket with reinforcement and cooling channels
 
 WYVERN_STAGE: wings (the wings on a bare frame), mass (legs, the solid torso and head, wings), full (default).
-WYVERN_POSE: stowed, mid, spread (default: the elevations' pose) or hero (the hero view's). MECH_QUICK renders by Workbench. Writes under MECH_OUT/wyvern/."""
+WYVERN_POSE: stowed, mid or spread (default; the hero's and the elevations'). WYVERN_SWEEP=1 runs the fold's
+clearance sweep and writes wyvern_clearance.json. MECH_QUICK renders by Workbench. Writes under MECH_OUT/wyvern/."""
 import json, math, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -51,7 +58,6 @@ OUT = Path(os.environ["MECH_OUT"]) / "wyvern"
 assert OUT.is_absolute()
 OUT.mkdir(parents=True, exist_ok=True)
 SIDES = (("L", -1), ("R", 1))
-HERO_LENS = float(os.environ.get("WYVERN_HERO_LENS", 35.0))
 
 
 def put(name, fn, host, to_host, **kw):
@@ -89,7 +95,7 @@ body = {}
 if AT >= 1:
     body = bodyplan.legs(CFG)
     pel, legs = body["pelvis"], body["legs"]
-    FOOT = (1.6, 2.2, ankle.y - CROSS)
+    FOOT = (1.7, 2.4, ankle.y - CROSS)
     for side, sx in SIDES:
         leg = legs[side]
         th, sh, mt = leg["links"]
@@ -118,13 +124,13 @@ if AT >= 1:
     WAIST = M.sockets(body["waist"])["top"].translation.copy()
 else:
     WAIST = Vector((0, 0, J["waist"].y + 0.14))
-FR = T(WAIST)
 print("WAIST", [round(c, 3) for c in WAIST], "legs s", round(time.time() - t0, 1), flush=True)
 
 # --- the wings: the character, built before the torso -----------------------------------------------------------------------
-AXIS = (0.0, -math.cos(math.radians(25)), -math.sin(math.radians(25)))
-BEARING = (1.55, -1.0, 3.1)      # in the torso's frame
-wing = {side: W.wing(f"Wing{side}", None, FR @ Vector((sx * BEARING[0], BEARING[1], BEARING[2])), AXIS, sx) for side, sx in SIDES}
+FR = T(WAIST) @ Matrix.Rotation(-math.radians(B.LEAN), 4, "X")      # the torso's frame, raked forward
+FIT_FILE = Path(__file__).resolve().parent / "wyvern_fit.json"
+FIT = json.loads(FIT_FILE.read_text(encoding="utf-8")) if FIT_FILE.exists() and not os.environ.get("WYVERN_NO_FIT") else {}
+wing = {side: W.wing(f"Wing{side}", None, FR @ Vector((sx * B.BEARING[0], B.BEARING[1], B.BEARING[2])), W.axis(sx), sx, number="03" if side == "L" else None, fitted=FIT.get("wing")) for side, sx in SIDES}
 print("wings s", round(time.time() - t0, 1), flush=True)
 
 # --- the torso and head: mass first ------------------------------------------------------------------------------------------
@@ -134,21 +140,23 @@ if AT >= 1:
     mass, helm = B.torso_mass(FR, solid_mat), B.helmet_mass(FR, solid_mat)
 if AT >= 2:
     cuts = [B.projector_cut(FR), B.cockpit_cut(FR)]
-    B.torso_plates(mass, cuts[:1])
-    B.helmet_plates(helm, cuts[1:])
-    B.core_of(mass, 0.1, cuts[:1])
-    B.core_of(helm, 0.08, cuts[1:])
+    B.torso_plates(FR, mass)
+    B.helmet_plates(FR, helm)
+    lapel = B.lapels(FR, FIT.get("lapels"))
+    B.core_of(mass, 0.04, cuts[:1])
+    B.core_of(helm, 0.03, cuts[1:])
     B.canopy(FR)
-    B.dorsal_yoke(FR, *BEARING)
+    B.dorsal_yoke(FR)
+    B.projector_shroud(FR)
     b = M.Build("Projector", None, FR @ T(B.PROJECTOR))
-    weapons_energy.wyvern_particle_projector(b, size="M", r=B.PROJECTOR_R)
+    weapons_energy.wyvern_particle_projector(b, size="M", r=B.PROJECTOR_R, depth=1.1)
     b.done()
     import jointlib as JL
     import hands
     for side, sx in SIDES:
-        at = (sx * 1.72, 0.3, 2.2)
-        B.shoulder(FR, sx, at)
-        limb = bodyplan.folding_limb(f"Arm{side}", None, FR @ Vector(at), (0, -1, 0), sx, {"rest": {"droop": 80.0, "sweep": -6.0, "fold": -24.0 if side == "L" else -38.0}, "raised": {"droop": 20.0, "sweep": -60.0, "fold": -100.0},
+        at = (sx * B.SHOULDER[0], B.SHOULDER[1], B.SHOULDER[2])
+        B.shoulder(FR, sx)
+        limb = bodyplan.folding_limb(f"Arm{side}", None, FR @ Vector(at), (0, -1, 0), sx, {"rest": {"droop": 80.0, "sweep": -10.0, "fold": -24.0 if side == "L" else -38.0}, "raised": {"droop": 20.0, "sweep": -60.0, "fold": -100.0},
                                                                                          "back": {"droop": 88.0, "sweep": 25.0, "fold": 0.0}},
                                      rest="rest", limb="arm", r=0.3, depth=0.2, pin_r=0.1, hinge_r=0.06, reach=0.3, drop=0.12, knuckle_w=0.5, spars=((1.85, 0.3, 0.24), (1.5, 0.26, 0.2)),
                                      mechanisms=("shoulder_roll", "shoulder_pitch", "elbow"), margins={"bearing": (5.0, 5.0), "spread": (5.0, 5.0)})
@@ -168,7 +176,7 @@ if AT >= 2:
     M.reskin({"frame": "gunmetal", "machine": "gunmetal", "structure": "gunmetal"})
     for name in list(M.FOLDED):          # every finished shell frozen (docs/kitbash.md, Freezing)
         obj = bpy.data.objects.get(name)
-        if obj is not None and obj.modifiers and not obj.get("kit_frozen"):
+        if obj is not None and obj.modifiers and not obj.get("kit_frozen") and not os.environ.get("WYVERN_FIT"):
             try:
                 bpy.ops.brokkr_kitbash.freeze(object_name=name)
             except RuntimeError as error:
@@ -176,6 +184,63 @@ if AT >= 2:
 M.update()
 for limb in wing.values():
     limb["chain"].pose(POSE)
+def clearance(steps=8):
+    """The fold checked by sweeping it: both wings run through wings.SEQUENCE (stowed, swung out, unfolded), and at
+    each step every triangle of a wing's moving parts is tested against the body, the other wing and, outer panel
+    against inner, itself (mathutils BVHTree.overlap on the evaluated meshes in the world). The bearing, its
+    housing and the knuckle are left out of a wing (they turn in the yoke), the spars out of the self test (they
+    share the fold pin). Returns rows of {t, stage, pairs: {a|b: count}}."""
+    from mathutils.bvhtree import BVHTree
+    dg = bpy.context.evaluated_depsgraph_get()
+
+    def tree(obj):
+        ev = obj.evaluated_get(dg)
+        me = ev.to_mesh()
+        mw = ev.matrix_world
+        vs = [mw @ v.co for v in me.vertices]
+        ps = [tuple(p.vertices) for p in me.polygons]
+        ev.to_mesh_clear()
+        return BVHTree.FromPolygons(vs, ps) if ps else None
+    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.get("stage") and not o.hide_render]
+    fixed = (".Bearing", ".Housing", ".Knuckle")
+    body = [(o.name, tree(o)) for o in meshes if not o.name.startswith("Wing")]
+    parts = {side: [o for o in meshes if o.name.startswith(f"Wing{side}.") and not any(k in o.name for k in fixed)] for side, _ in SIDES}
+    rows = []
+    n = len(W.SEQUENCE) - 1
+    for i in range(n * steps + 1):
+        t = i / steps
+        for limb in wing.values():
+            limb["chain"].stage(W.SEQUENCE, t)
+        dg = bpy.context.evaluated_depsgraph_get()
+        trees = {side: [(o.name, tree(o)) for o in parts[side]] for side in parts}
+        pairs = {}
+
+        def hit(a, b, key=None):
+            for na, ta in a:
+                for nb, tb in b:
+                    if ta is None or tb is None:
+                        continue
+                    c = len(ta.overlap(tb))
+                    if c:
+                        pairs[f"{na}|{nb}"] = c
+        for side in trees:
+            hit(trees[side], body)
+            inner = [(nm, tr) for nm, tr in trees[side] if ".Inner" in nm]
+            outer = [(nm, tr) for nm, tr in trees[side] if ".Outer" in nm or ".Number" in nm]
+            hit(outer, inner)
+        hit(trees["L"], trees["R"])
+        lo_, hi_ = M.bounds()
+        rows.append({"t": round(t, 3), "aft": round(lo_.y, 2), "pairs": pairs})
+        print(f"SWEEP t {t:.2f}: {sum(pairs.values())} triangle pairs in {len(pairs)} object pairs; aft {lo_.y:.2f}" + ("" if not pairs else " :: " + ", ".join(f"{k} {v}" for k, v in sorted(pairs.items(), key=lambda kv: -kv[1])[:6])), flush=True)
+    return rows
+
+
+if os.environ.get("WYVERN_SWEEP") and AT >= 2:
+    rows = clearance(int(os.environ.get("WYVERN_SWEEP_STEPS", 8)))
+    (OUT / "wyvern_clearance.json").write_text(json.dumps({"sequence": [[p, k] for p, k in W.SEQUENCE], "poses": W.POSES, "rows": rows}, indent=1), encoding="utf-8")
+    print("CLEARANCE", sum(1 for r in rows if r["pairs"]), "of", len(rows), "steps touch; stowed aft", rows[0]["aft"], flush=True)
+    for limb in wing.values():
+        limb["chain"].pose(POSE)
 lo, hi = M.bounds()
 print("HEIGHT", round(hi.z - lo.z, 2), "LOW", round(lo.z, 2), "WIDTH", round(hi.x - lo.x, 2), "DEPTH", round(lo.y, 2), round(hi.y, 2), "stage", STAGE, "pose", POSE, "build s", round(time.time() - t0, 1), flush=True)
 for name, c in W.CAGES.items():
@@ -200,9 +265,14 @@ print("JOINTS", len(rows), "kit joints;", json.dumps(mechs), "; without limits:"
 world = {}
 for side, limb in wing.items():
     s = side.lower()
-    world[f"wing_root_{s}"] = list(limb["bearing"].matrix_world.translation)
-    tip = limb["spars"][1]
-    world[f"wing_tip_{s}"] = list(tip.matrix_world @ (limb["frames"][1] @ Vector((float(json.loads(tip["kit_params"])["length"]), 0.3, W.lead(7.0)))))
+    on = lambda k, p: list(limb["spars"][k].matrix_world @ (limb["frames"][k] @ Vector(p)))      # noqa: E731
+    world[f"wing_root_{s}"] = list(limb["bearing"].matrix_world @ Vector((0, 0, 0.3 - W.COWL)))        # the cowl's open mouth, which is what the sheet's mark is on
+    world[f"lead_in_{s}"] = on(0, (0.04, 0.3, W.LEAD_Z + 0.06))
+    world[f"lead_tip_{s}"] = on(1, (W.OUTER + 0.02, 0.3, W.TIP_Z + 0.06))
+    if POSE != "spread" or True:
+        world[f"wing_tip_{s}"] = world[f"lead_tip_{s}"]
+    world[f"trail_tip_{s}"] = on(1, (W.OUTER + 0.62, 0.27, W.trail(W.TIP)))
+    world[f"muzzle_{s}"] = on(0, (W.GUN, 0.1, W.LEAD_Z + 0.34))
 if body:
     world["waist"] = list(body["waist"].matrix_world.translation)
     for side, leg in body["legs"].items():
@@ -223,90 +293,87 @@ if AT == 1:      # the arms are not built yet: their joints stand where the skel
             world[f"{key}_{s}"] = [sx * J[key].x, 0.0, J[key].y]
 spec = json.loads((Path(__file__).resolve().parent / "concepts.json").read_text(encoding="utf-8"))["wyvern"]
 views = spec["skeleton"]["views"]
-CAMS_FILE = Path(__file__).resolve().parent / "wyvern_cameras.json"
-cams = {}
-if AT >= 1 and (os.environ.get("WYVERN_SOLVE") or not CAMS_FILE.exists()):
-    import numpy as np
+CAMS_FILE = Path(__file__).resolve().parent / "wyvern_cameras.json"      # front and rear: the first pass's; hero: wyvern_hero.py's solve
+cams = json.loads(CAMS_FILE.read_text(encoding="utf-8"))
+if body and AT >= 2:
+    world["head_top"] = list(FR @ Vector((0, 0.3, 4.78)))
+    world["projector"] = list(FR @ Vector(B.PROJECTOR))
+HERO_MARKS = spec["hero_solve"]["marks"]
+# --- trace-fit: the lapels and the wings' leading edges fitted to their traced edges through the hero camera ---------------------
+if os.environ.get("WYVERN_FIT") and AT >= 2:
+    import addon_utils
+    if addon_utils.enable("brokkr_reference", default_set=True) is None:
+        raise SystemExit("brokkr_reference could not be enabled")
+    par = RC.blender(cams["hero"], 830)
+    cobj = bpy.data.objects.new("Hero", bpy.data.cameras.new("Hero"))
+    bpy.context.scene.collection.objects.link(cobj)
+    cobj.matrix_world = Matrix(par["matrix_world"])
+    cobj.data.lens, cobj.data.shift_x, cobj.data.shift_y, cobj.data.sensor_width, cobj.data.sensor_fit = par["lens"], par["shift_x"], par["shift_y"], par["sensor_width"], par["sensor_fit"]
+    bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y, bpy.context.scene.render.resolution_percentage = par["resolution"][0], par["resolution"][1], 100
+    M.update()
+    TR = spec["hero_solve"]["traces"]
+    BOX = views["hero"]["box"]
 
-    def framed(view, azimuth, lens, eye, height):
-        """A level camera at `azimuth` round the figure and `eye` metres up, of a held lens, set by the view's own framing: its distance
-        and pitch are the ones that draw the ground under the figure at the view's ground line and the figure's top at its top line;
-        the principal point's u puts the waist where it is marked."""
-        box = view["box"]
-        f, a = lens * (box[2] - box[0]) / 36.0, math.radians(azimuth)
-        c = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
+    def fit(obj_name, traces, tol=5.2):
+        """brokkr_reference.fit_shell on one shell: (the fitted sheet or None, the report or the refusal's words)."""
+        doc = [{"camera": "Hero", "box": BOX, "run": {"verts": run}, "side": side, "line": line} for run, side, line in traces]
+        try:
+            bpy.ops.brokkr_reference.fit_shell(object_name=obj_name, traces=json.dumps(doc, separators=(",", ":")), tol=tol)
+        except RuntimeError as error:
+            return None, str(error).strip().splitlines()[-1][:400]
+        rep = json.loads(getattr(bpy.context.window_manager, "brokkr_mesh_polish_result"))
+        return rep["sheet"], {"traces": rep["traces"], "points": rep["points"], "seconds": rep["seconds"]}
+    out_fit, rep_fit = {"wing": {}}, {}
+    runs = B.LAPEL_RUNS
+    lap = []        # each edge is traced as two runs, either side of the vertex the plate's cross crease holds
+    for key, side, tag in (("inner", 1, "lapel_inner_r"), ("outer", 1, "lapel_outer_r"), ("inner", -1, "lapel_inner_l"), ("outer", -1, "lapel_outer_l")):
+        lap += [(runs[key][:2], side, TR[tag][:2]), (runs[key][1:], side, TR[tag][1:])]
+    for tol in (5.2, 8.0, 12.0):
+        sheet, rep = fit("Lapels.plate", lap, tol)
+        rep_fit[f"lapels tol {tol}"] = rep
+        print("FIT Lapels.plate tol", tol, "->", "accepted" if sheet else "refused", json.dumps(rep)[:900], flush=True)
+        if sheet or "px" not in str(rep):
+            out_fit["lapels"] = sheet
+            break
+    WT = {"L": {"Inner": TR["wing_lead_l"], "Outer": TR["wing_lead_out_l"]}, "R": {"Inner": [[330, 96], [250, 138], [175, 180]], "Outer": [[175, 180], [100, 236], [22, 303]]}}
+    for part in ("Inner", "Outer"):
+        got = []
+        for side in ("L", "R"):
+            name = f"Wing{side}.{part}.lead"
+            for tol in (5.2, 8.0, 12.0):
+                sheet, rep = fit(name, [([0, 1], 1, WT[side][part])], tol)
+                rep_fit[f"{name} tol {tol}"] = rep
+                print("FIT", name, "tol", tol, "->", "accepted" if sheet else "refused", json.dumps(rep)[:700], flush=True)
+                if not sheet and "px" not in str(rep):
+                    break
+                if sheet:
+                    st = M.STRETCH[name]
+                    got.append([[p[k] / st[k][k] for k in range(3)] for p in sheet["verts"]])       # back from the object's frame to wing coordinates
+                    break
+        if got:
+            asked = W.SHEETS[f"WingL.{part}.lead"][0]
+            mean = [[sum(g[i][k] for g in got) / len(got) for k in range(3)] for i in range(len(got[0]))]
+            out_fit["wing"][f"{part}.lead"] = {**asked, "verts": mean}
+            rep_fit[f"{part}.lead moved"] = [[round(m[k] - a[k], 3) for k in range(3)] for m, a in zip(mean, asked["verts"])][:2]
+            print("FIT-WING", part, "rim moved (m, wing coordinates)", rep_fit[f"{part}.lead moved"], "from", len(got), "side(s)", flush=True)
+    out_fit["report"] = rep_fit
+    FIT_FILE.write_text(json.dumps(out_fit, indent=1), encoding="utf-8")
+    print("FIT written", FIT_FILE, flush=True)
+    raise SystemExit(0)
 
-        def cam_at(d, pitch):
-            return {"C": [-d * math.sin(a), d * math.cos(a), eye], "R": camsolve._rotation(a + math.pi, pitch, 0.0).tolist(), "f": f, "c": list(c), "box": list(box)}
-
-        def pitch_for(d):
-            lo_p, hi_p = -1.2, 1.2
-            for _ in range(60):
-                mid = (lo_p + hi_p) / 2
-                if camsolve.project(cam_at(d, mid), [[0, 0, 0]])[0][1] < view["ground"]:
-                    lo_p = mid          # pitching up moves the ground down the frame
-                else:
-                    hi_p = mid
-            return (lo_p + hi_p) / 2
-        lo_d, hi_d = 3.0, 600.0
-        for _ in range(60):
-            d = math.sqrt(lo_d * hi_d)
-            if camsolve.project(cam_at(d, pitch_for(d)), [[0, 0, height]])[0][1] < view["top"]:
-                lo_d = d                # too near: the figure is taller than the view draws it
-            else:
-                hi_d = d
-        cam = cam_at(d, pitch_for(d))
-        cam["c"][0] += view["joints"]["waist"][0] - camsolve.project(cam, [world["waist"]])[0][0]
-        cam.update(azimuth=azimuth, distance=d, lens=lens, unit=1024, elevation=math.degrees(math.atan2(eye - 0.5 * height, d)))
-        return cam
-
-    def rms_of(cam, marks):
-        names = [key for key in marks if key in world]
-        res = camsolve.project(cam, [world[key] for key in names]) - np.array([marks[key] for key in names])
-        return float((res ** 2).sum(1).mean() ** 0.5)
-    lo_b, hi_b = M.bounds()
-    for tag, view in views.items():
-        marks = {key: v for key, v in view["joints"].items() if not key.startswith("wing_")}
-        if tag == "hero":
-            # The hero camera is framed, not solved. The marked joints of a standing figure lie near one plane: brokkr_reference's solve
-            # left the lens open (457 mm from 203 m unheld) and, with the lens held, landed on azimuth +26 at 40 mm and -22 at 85 mm, at
-            # 28 and 30 px either way. So: the eye at the height the marked horizon gives (the soldiers' heads lie on it: head height),
-            # distance and pitch from the figure's own top and ground lines, and azimuth and lens from a scan scored on the marked joints.
-            eye = float(os.environ.get("WYVERN_EYE", 1.6))
-            scan = sorted((rms_of(framed(view, az, lens, eye, hi_b.z), marks), az, lens) for az in range(-40, 41, 5) for lens in (28.0, 35.0, 50.0, 70.0, 100.0))
-            print("HERO-SCAN best five (rms px, azimuth, lens):", [(round(r, 1), az, lens) for r, az, lens in scan[:5]], "; best with the camera to the mech's left:", next((round(r, 1), az, lens) for r, az, lens in scan if az > 0),
-                  "; to its right:", next((round(r, 1), az, lens) for r, az, lens in scan if az < 0), flush=True)
-            # The scan is flat (30 px from -10 to +10 degrees, any lens): the marks do not choose. The sheet does: the mech's left wing is
-            # drawn the larger and its keel runs to the image's left, so the camera stands to the mech's left; the wide, low look is a short lens.
-            az, lens = float(os.environ.get("WYVERN_HERO_AZ", 15.0)), HERO_LENS
-            cams[tag] = framed(view, az, lens, eye, hi_b.z)
-            cams[tag]["rms"] = rms_of(cams[tag], marks)
-            c = cams[tag]
-            print(f"CAMERA-FRAMED hero: {len(marks)} marks, rms {c['rms']:.1f} px ({100 * c['rms'] / (view['ground'] - view['top']):.1f}% of the figure); lens {c['lens']:.0f} mm, {c['distance']:.1f} m off, azimuth {c['azimuth']:.1f}; "
-                  f"eye {c['C'][2]:.2f} m up; horizon at v {camsolve.horizon_v(c):.0f} (marked {view['horizon']})", flush=True)
-            continue
-        if tag == "rear":       # framed as the hero is: solved square-on, its camera stood 6 m under the ground looking up (11 joints near one plane)
-            cams[tag] = framed(view, 180.0, 200.0, 5.5, hi_b.z)
-            cams[tag]["rms"] = rms_of(cams[tag], marks)
-            print(f"CAMERA-FRAMED rear: {len(marks)} marks, rms {cams[tag]['rms']:.1f} px; lens 200 mm, {cams[tag]['distance']:.1f} m off, eye 5.5 m up", flush=True)
-            continue
-        cams[tag] = RC.solve(world, marks, view["box"], model="square", lens=200.0)        # brokkr_reference's solve (the promoted camsolve), the lens held long: an elevation
-        cams[tag]["unit"] = 1024
-        c = cams[tag]
-        print(f"CAMERA-SOLVE {tag}: {len(marks)} marks, rms {c['rms']:.1f} px ({100 * c['rms'] / (view['ground'] - view['top']):.1f}% of the figure), worst {c['worst'][0]} {c['worst'][1]:.0f}; lens {c['lens']:.0f} mm, {c['distance']:.1f} m off, "
-              f"azimuth {c['azimuth']:.1f}, elevation {c['elevation']:.1f}", flush=True)
-    if STAGE == "full" and POSE == "spread":
-        CAMS_FILE.write_text(json.dumps(cams, indent=1), encoding="utf-8")
-elif CAMS_FILE.exists():
-    cams = json.loads(CAMS_FILE.read_text(encoding="utf-8"))
 skel = {"world": {key: [float(c) for c in v] for key, v in world.items()}, "views": {}}
 for tag, cam in cams.items():
-    names = [key for key in views[tag]["joints"] if key in world]
-    res = camsolve.project(cam, [world[key] for key in names]) - [views[tag]["joints"][key] for key in names]
-    bodyn = [i for i, key in enumerate(names) if not key.startswith("wing_")]
-    rms = float((res[bodyn] ** 2).sum(1).mean() ** 0.5)
-    skel["views"][tag] = {"rms": rms, "projected": {key: [float(c) for c in camsolve.project(cam, [world[key]])[0]] for key in names}, "residuals": {key: [float(a), float(b_)] for key, (a, b_) in zip(names, res)}}
-    print(f"CAMERA {tag}: {len(bodyn)} body joints rms {rms:.1f} px; wing marks " + ", ".join(f"{key} {math.hypot(*r):.0f}" for key, r in zip(names, res) if key.startswith("wing_")), flush=True)
+    marks = dict(views[tag]["joints"])
+    if tag == "hero":
+        marks.update(HERO_MARKS)
+    names = [key for key in marks if key in world]
+    res = camsolve.project(cam, [world[key] for key in names]) - [marks[key] for key in names]
+    wingn = [i for i, key in enumerate(names) if key.startswith(("wing_", "lead_", "trail_", "muzzle_"))]
+    bodyn = [i for i in range(len(names)) if i not in wingn]
+    rms = float((res[bodyn] ** 2).sum(1).mean() ** 0.5) if bodyn else float("nan")
+    wrms = float((res[wingn] ** 2).sum(1).mean() ** 0.5) if wingn else float("nan")
+    skel["views"][tag] = {"rms": rms, "wing_rms": wrms, "marks": marks, "projected": {key: [float(c) for c in camsolve.project(cam, [world[key]])[0]] for key in names}, "residuals": {key: [float(a), float(b_)] for key, (a, b_) in zip(names, res)}}
+    print(f"CAMERA {tag}: {len(bodyn)} body marks rms {rms:.1f} px; {len(wingn)} wing marks rms {wrms:.1f} px: " + ", ".join(f"{key} {math.hypot(*r):.0f}" for key, r in zip(names, res) if key.startswith(("wing_", "lead_", "trail_", "muzzle_"))), flush=True)
 (OUT / f"wyvern_skeleton_{STAGE}.json").write_text(json.dumps(skel, indent=1), encoding="utf-8")
 
 # --- paint, stage, views -------------------------------------------------------------------------------------------------------
@@ -325,9 +392,9 @@ for tag in [v for v in VIEWS if v in cams]:
     else:
         M.silhouette(rig, cam, radius, 0, 0, OUT / f"{tagp}_sil_{tag}.png", (WID[tag], 0), solved=cams[tag])
         M.shot(rig, cam, radius, 0, 0, OUT / f"{tagp}_{tag}.png", (w, w), solved=cams[tag])
-if STAGE == "full" and POSE == "hero" and "hero" in cams and not os.environ.get("WYVERN_NO_EDGES"):
+if STAGE == "full" and POSE == "spread" and "hero" in VIEWS and os.environ.get("WYVERN_EDGES"):
     armour = lambda name: not name.endswith((".machine", ".steel", ".rubber", ".seat", ".eye", ".ram", ".soft")) and not name.startswith(("Hand", "Foot"))  # noqa: E731
-    (OUT / "full_hero_edges_hero.json").write_text(json.dumps(M.built_edges(cams["hero"], keep=armour)), encoding="utf-8")
+    (OUT / "full_edges_hero.json").write_text(json.dumps(M.built_edges(cams["hero"], keep=armour)), encoding="utf-8")
     print("edges s", round(time.time() - t0, 1), flush=True)
 if "hero" in cams and "crops" in VIEWS:
     for name, box, w in (("wing_l", [540, 20, 830, 360], 1100), ("wing_r", [0, 60, 360, 420], 1100), ("chest", [340, 20, 540, 300], 900), ("legs", [280, 250, 620, 600], 1000)):
@@ -368,17 +435,17 @@ if "turn" in VIEWS:
     for az in [int(v) for v in os.environ.get("WYVERN_TURNS", "90,35,180,215,0").split(",")]:
         M.shot(rig, cam, radius, az, 8.0, OUT / f"{tagp}_turn_{az:03d}.png", (1000, 1000), margin=0.8, lens=85.0)
 if "close" in VIEWS and STAGE == "full":
-    wl, s0, f0 = wing["L"], wing["L"]["spars"][0], wing["L"]["frames"][0]
+    wl, s0, f0 = wing["R"], wing["R"]["spars"][0], wing["R"]["frames"][0]
     on = lambda p: s0.matrix_world @ (f0 @ Vector(p))      # noqa: E731  a point of the left wing's inner panel
     legl = body["legs"]["L"]
     shin_mid = legl["links"][1].matrix_world @ Vector((0, 0, 0.5 * CFG["links"][1][0]))
     ank = legl["foot"].core.matrix_world.translation
-    fore = arms["R"]["spars"][1]
-    for name, target, az, el, dist in (("cockpit", FR @ Vector((0, 0.4, 3.75)), 28, 12, 6.0), ("projector", FR @ Vector(B.PROJECTOR), 24, 6, 5.0),
-                                       ("forearm_laser", fore.matrix_world @ Vector((0, 0, 1.0)), -62, 4, 7.0), ("wing_bearing", wl["bearing"].matrix_world @ Vector((0, 0, -0.5)), 30, 12, 7.0),
-                                       ("wing_battery", on((0.82, 0.5, W.trail(0.8) - 0.56)), 72, -6, 6.5), ("wing_nozzle", on((2.9, -0.2, -1.2)), 140, -22, 6.5),
+    fore = arms["L"]["spars"][1]
+    for name, target, az, el, dist in (("cockpit", FR @ Vector((0, 0.4, 4.1)), 28, 12, 6.0), ("projector", FR @ Vector(B.PROJECTOR), 24, 6, 5.0),
+                                       ("forearm_laser", fore.matrix_world @ Vector((0, 0, 1.0)), -6, -4, 4.5), ("wing_bearing", wl["bearing"].matrix_world @ Vector((0, 0, -0.5)), 30, 12, 7.0),
+                                       ("wing_battery", on((2.4, 0.64, W.trail(2.4) + 0.1)), 8, -6, 5.0), ("wing_nozzle", on((3.3, 0.0, W.trail(3.3))), 24, -26, 4.5),
                                        ("leg_propulsion", shin_mid, 150, -4, 6.5), ("ankle", ank + Vector((0, 0, 0.2)), 42, 6, 6.5), ("foot", ank + Vector((0, 0.3, -0.3)), 30, 16, 7.0),
-                                       ("wing_structure", on((1.9, -0.4, 0.0)), 170, 4, 8.5)):
+                                       ("wing_structure", on((1.6, -0.3, -1.5)), -150, 0, 6.5), ("wing_back", on((3.4, -0.3, -0.5)), -150, 6, 16.0)):
         look(OUT / f"close_{name}.png", target, az, el, dist)
 if STAGE == "full" and POSE == "spread" and not QUICK:
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "wyvern.blend"))

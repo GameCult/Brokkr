@@ -14,8 +14,7 @@ M.setup()
 M.cache_kits()
 OUT = Path(os.environ["MECH_OUT"]) / "wyvern"
 OUT.mkdir(parents=True, exist_ok=True)
-AXIS = (0.0, -math.cos(math.radians(25)), -math.sin(math.radians(25)))
-limbs = {side: W.wing(f"Wing{'R' if side > 0 else 'L'}", None, (side * 1.55, -0.9, 9.6), AXIS, side) for side in (1, -1)}
+limbs = {side: W.wing(f"Wing{'R' if side > 0 else 'L'}", None, (side * 1.83, 0.12, 9.79), W.axis(side), side, number="03" if side < 0 else None) for side in (1, -1)}
 print("built s", round(time.time() - t0, 1), flush=True)
 for name, c in W.CAGES.items():
     print("CAGE-SUMMARY", name, json.dumps(c), flush=True)

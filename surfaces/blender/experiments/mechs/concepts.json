@@ -3442,16 +3442,9 @@
       "wing_root_l": [
        522,
        62
-      ],
-      "wing_tip_r": [
-       40,
-       262
-      ],
-      "wing_tip_l": [
-       803,
-       152
       ]
-     }
+     },
+     "wing_note": "The first pass's wing_tip marks here were on the gun's muzzle; the second pass's wing marks are in hero_solve.marks."
     }
    }
   },
@@ -3462,130 +3455,190 @@
     "wing_lead_l",
     "wing_lead_r"
    ],
-   "note": "Traced by hand on the hero view. The character line is the wing's leading edge, both sides: one straight run from the bearing to the tip.",
+   "note": "Traced by hand on the hero view; retraced on the second pass against the 7x grid. The character line is the wing's leading edge, both sides: level along the inner panel, raked down along the outer one, the gun running on straight above it.",
    "lines": {
     "wing_lead_l": [
      [
-      565,
-      62
+      566,
+      68
      ],
      [
-      650,
-      92
+      640,
+      98
      ],
      [
-      730,
-      122
+      700,
+      124
      ],
      [
-      803,
-      152
+      760,
+      178
+     ],
+     [
+      815,
+      226
      ]
     ],
     "wing_tip_l": [
      [
-      803,
-      152
+      816,
+      228
      ],
      [
-      815,
-      240
+      813,
+      290
      ],
      [
-      817,
-      330
+      808,
+      345
      ]
     ],
     "wing_trail_l": [
      [
-      817,
-      330
+      808,
+      345
      ],
      [
       740,
       300
      ],
      [
-      650,
-      275
-     ],
-     [
-      600,
+      690,
       285
      ]
     ],
     "wing_lead_r": [
      [
-      335,
-      98
+      330,
+      96
      ],
      [
       230,
-      140
+      150
      ],
      [
-      120,
-      188
+      150,
+      196
      ],
      [
-      40,
-      262
+      80,
+      250
+     ],
+     [
+      22,
+      303
      ]
     ],
     "wing_tip_r": [
      [
-      40,
-      262
+      22,
+      303
      ],
      [
       20,
-      335
+      350
      ],
      [
       22,
-      385
+      402
      ]
     ],
     "wing_trail_r": [
      [
       22,
-      385
+      402
      ],
      [
-      120,
-      330
+      100,
+      350
      ],
      [
-      220,
-      300
+      170,
+      318
+     ]
+    ],
+    "gun_l": [
+     [
+      580,
+      48
      ],
      [
-      290,
-      300
+      690,
+      104
+     ],
+     [
+      790,
+      160
+     ]
+    ],
+    "gun_r": [
+     [
+      320,
+      82
+     ],
+     [
+      190,
+      150
+     ],
+     [
+      62,
+      222
      ]
     ],
     "fold_l": [
      [
-      640,
+      700,
+      124
+     ],
+     [
+      690,
+      200
+     ],
+     [
+      683,
+      285
+     ]
+    ],
+    "lapel_r": [
+     [
+      388,
+      97
+     ],
+     [
+      385,
+      120
+     ],
+     [
+      384,
+      141
+     ]
+    ],
+    "lapel_l": [
+     [
+      480,
       90
      ],
      [
-      645,
-      270
+      474,
+      114
+     ],
+     [
+      467,
+      138
      ]
     ],
     "keel": [
      [
-      432,
-      95
+      424,
+      112
      ],
      [
-      425,
-      175
+      424,
+      150
      ],
      [
-      430,
-      250
+      420,
+      196
      ]
     ]
    }
@@ -3657,6 +3710,167 @@
     925,
     1005
    ]
+  },
+  "hero_solve": {
+   "note": "Second pass. Marks on the hero view that decide its camera with the wings' pose: besides the rigid body points (shoulders, hips, waist, the head's top, the projector's lens), each wing's bearing housing (wing_root), the inner and outer ends of its leading edge (lead_in, lead_tip), the trailing corner of its tip (trail_tip) and its gun's muzzle. Mirrored pairs of one rigid wing give the depth the standing body's joints do not. Marked by hand to about 6 px. _l is the mech's left, the image's right.",
+   "horizon": 510,
+   "marks": {
+    "shoulder_r": [
+     362,
+     120
+    ],
+    "shoulder_l": [
+     498,
+     113
+    ],
+    "hip_r": [
+     395,
+     283
+    ],
+    "hip_l": [
+     476,
+     265
+    ],
+    "waist": [
+     432,
+     250
+    ],
+    "head_top": [
+     436,
+     33
+    ],
+    "projector": [
+     418,
+     166
+    ],
+    "wing_root_r": [
+     368,
+     72
+    ],
+    "wing_root_l": [
+     525,
+     62
+    ],
+    "lead_tip_r": [
+     22,
+     303
+    ],
+    "lead_tip_l": [
+     816,
+     228
+    ],
+    "trail_tip_r": [
+     22,
+     402
+    ],
+    "trail_tip_l": [
+     808,
+     345
+    ],
+    "muzzle_r": [
+     62,
+     222
+    ],
+    "muzzle_l": [
+     790,
+     160
+    ],
+    "lead_in_r": [
+     330,
+     96
+    ],
+    "lead_in_l": [
+     562,
+     72
+    ]
+   },
+   "traces": {
+    "note": "Edges traced on the hero view for the trace-fit (wyvern.py, WYVERN_FIT=1), each drawn from the run's first vertex to its last.",
+    "lapel_inner_r": [
+     [
+      402,
+      93
+     ],
+     [
+      406,
+      120
+     ],
+     [
+      408,
+      147
+     ]
+    ],
+    "lapel_outer_r": [
+     [
+      388,
+      97
+     ],
+     [
+      385,
+      120
+     ],
+     [
+      384,
+      141
+     ]
+    ],
+    "lapel_inner_l": [
+     [
+      458,
+      90
+     ],
+     [
+      451,
+      112
+     ],
+     [
+      446,
+      134
+     ]
+    ],
+    "lapel_outer_l": [
+     [
+      480,
+      90
+     ],
+     [
+      474,
+      114
+     ],
+     [
+      467,
+      138
+     ]
+    ],
+    "wing_lead_l": [
+     [
+      566,
+      68
+     ],
+     [
+      640,
+      98
+     ],
+     [
+      700,
+      124
+     ]
+    ],
+    "wing_lead_out_l": [
+     [
+      703,
+      125
+     ],
+     [
+      760,
+      178
+     ],
+     [
+      815,
+      226
+     ]
+    ]
+   }
   }
  }
 }

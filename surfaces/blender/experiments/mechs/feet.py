@@ -731,24 +731,26 @@ def chimera_hooves(name, shin=None, socket="clevis", width=1.6, length=1.9, drop
     return f
 
 
-@concept("WYVERN", 35, (318, 845, 475, 1005), view=(34.0, 13.0), variant={"splay": 46.0, "spur": 0.3}, dims=(1.7, 2.3, 0.75, 0.1))
-def wyvern_landing(name, shin=None, socket="clevis", width=1.7, length=2.3, drop=0.75, pin_r=0.1, splay=34.0, spur=0.22, rams=True):
+@concept("WYVERN", 35, (318, 845, 475, 1005), view=(34.0, 13.0), variant={"splay": 46.0, "spur": 0.3}, dims=(1.7, 2.4, 0.75, 0.1))
+def wyvern_landing(name, shin=None, socket="clevis", width=1.7, length=2.4, drop=0.75, pin_r=0.1, splay=36.0, spur=0.2, rams=True):
     """WYVERN, FOOT DESIGN and ANKLE MECHANISM insets; design prompt: 'reinforced ankle bearings and broad landing
-    feet'. One broad centre toe of two segments, a slab wedge off the instep and a deep blunt cap with a stepped
-    plate; a shorter clawed toe on a splay pin at each side, fanned wide; a spur toe behind; the ankle between two
-    big bearing drums, as wide as the centre toe."""
+    feet'. Second pass, from the inset: the centre toe is the foot's mass, a tall wedge of two segments, half the
+    foot's width, standing nearly to the ankle at its root and stepping down to a blunt cap with a wear tab, a
+    stepped plate on each back; a shorter two-segment toe on a splay pin at each side, fanned wide; two spur toes behind, splayed; the ankle between two bearing drums. Seven pitch joints
+    and two splay joints, every one a kit joint with limits (ruling mech-toes-articulated). No toe ram: ram.search finds no
+    seat pair across a side toe's knuckle at these proportions (stroke), and the first pass's boot ram on the
+    centre toe read as a loose rod at figure scale; `rams` is kept for callers and draws none."""
     w, l, d = width, length, drop
-    f = Foot(name, (w, l, d, pin_r), [T((0, 0.1 * l), 0.0, [(0.25 * l, 0.44 * w, 0.5 * d), (0.23 * l, 0.44 * w, 0.46 * d)])]
-             + [T((s * 0.36 * w, 0.0), s * splay, [(0.17 * l, 0.2 * w, 0.4 * d), (0.16 * l, 0.2 * w, 0.36 * d)], splay=14.0) for s in (-1, 1)]
-             + [T((0, -0.2 * l), 180.0, [(spur * l, 0.34 * w, 0.4 * d)], role="rear", lim=[(-12.0, 24.0)])], shin, socket, toe_h=0.5, plate="khaki", plate2="olive_light")
-    f.armour(0, [(0.74 * d, 0.5 * d), (0.44 * d, 0.32 * d)], widen=1.22, cap="block", plate=0.04 * d, nose=0.4)
+    f = Foot(name, (w, l, d, pin_r), [T((0, 0.1 * l), 0.0, [(0.27 * l, 0.5 * w, 0.5 * d), (0.22 * l, 0.5 * w, 0.46 * d)])]
+             + [T((s * 0.4 * w, 0.0), s * splay, [(0.19 * l, 0.24 * w, 0.42 * d), (0.17 * l, 0.24 * w, 0.38 * d)], splay=14.0) for s in (-1, 1)]
+             + [T((s * 0.2 * w, -0.2 * l), 180.0 - s * 26.0, [(spur * l, 0.26 * w, 0.4 * d)], role="rear", lim=[(-12.0, 24.0)]) for s in (-1, 1)], shin, socket, toe_h=0.5, plate="khaki", plate2="olive_light")
+    f.armour(0, [(1.02 * d, 0.74 * d), (0.62 * d, 0.4 * d)], widen=1.2, cap="block", tab=True, plate=0.05 * d, nose=0.42)
     f.housing(0)
     for i in (1, 2):
-        f.armour(i, [(0.42 * d, 0.32 * d), (0.3 * d, 0.22 * d)], widen=1.2, cap="claw", plate=0.03 * d, tip=(0.7, 0.4))
+        f.armour(i, [(0.56 * d, 0.42 * d), (0.4 * d, 0.26 * d)], widen=1.2, cap="claw", plate=0.035 * d, tip=(0.7, 0.45))
         f.housing(i, horn=0.1 * d)
-    f.armour(3, [(0.42 * d, 0.28 * d)], widen=1.1, cap="block", plate=0.03 * d, nose=0.3)
-    f.housing(3)
-    if rams:
-        f.ram(0, 1, 0.03 * w, boot=True)
-    _heavy(f, drum=0.56, drum_x=0.34, drum_w=0.2, top=0.95, half=0.3, front=0.1, nose=0.7)
+    for i in (3, 4):
+        f.armour(i, [(0.44 * d, 0.28 * d)], widen=1.1, cap="block", plate=0.03 * d, nose=0.3)
+        f.housing(i)
+    _heavy(f, drum=0.46, drum_x=0.34, drum_w=0.18, top=1.0, half=0.3, front=0.1, nose=0.74)
     return f
