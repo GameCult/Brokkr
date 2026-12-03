@@ -7,8 +7,10 @@ solved camera, cyan), manticore_vs_concept.png (39's hero, 40's side and front, 
 solved camera, the build's silhouette outlined on the concept; the side view framed to hold the whole build),
 manticore_character.png (the character line: 39's forward hull and deck rising into the tail's pivot beside the
 built one, close; the tail), manticore_tail.png (the tail's range: stowed, raised, aimed, and which side each
-joint's drive stands), manticore_components.png (four turns), manticore_vs_pass1.png (pass 1 and pass 2 at the
-same kept cameras, beside the concept; MECH_PASS1 holds pass 1's renders)."""
+joint's drive stands), manticore_components.png (four turns), manticore_vs_pass2.png (pass 2 and pass 3 beside
+the concept: the hero with pass 2 at its kept camera and again at pass 3's solved one (blend_view.py, saved as
+pass2_at_pass3_hero39.png), the side and front at the kept cameras, and the close-ups from the same eyes;
+MECH_PASS2 holds pass 2's renders)."""
 import json
 import os
 import sys
@@ -111,7 +113,7 @@ for view, mk in MF.MARKS.items():
             d.line([p, q], fill=(255, 255, 0), width=2)
             d.rectangle([q[0] - 5, q[1] - 5, q[0] + 5, q[1] + 5], outline=(0, 255, 255), width=3)
             d.text((q[0] + 8, q[1] - 8), name, fill=(0, 255, 255), font=SMALL)
-    label(im, f"{view}: rms {cam['rms']:.1f} px ({cam['model']}, {cam['lens']:.0f} mm)")
+    label(im, f"{view}: rms {cam['rms']:.1f} px on {len(cam['names'])} marks, {cam.get('rms_all', cam['rms']):.1f} on all ({cam['model']}, {cam['lens']:.0f} mm, el {cam['elevation']:.0f})")
     panels.append(im)
 column([row(panels[:1], 900), row(panels[1:], 600)]).save(C / "manticore_camera.png")
 
@@ -136,7 +138,7 @@ if pairs:
 # the character: the forward hull's three pods and the deck rising into the tail's pivot (39), close; then the tail
 con39 = sheet("39.webp")
 fronts = [label(con39.crop((220, 360, 640, 640)), "39: three pods, the deck rising to the pivot")]
-fronts += [label(Image.open(p).convert("RGB"), p.stem.replace(f"{STAGE}_close_", "built: ")) for p in (M / f"{STAGE}_close_front_hero.png", M / f"{STAGE}_close_front_high.png") if p.exists()]
+fronts += [label(Image.open(p).convert("RGB"), p.stem.replace(f"{STAGE}_close_", "built: ")) for p in (M / f"{STAGE}_close_front_hero.png", M / f"{STAGE}_close_front_high.png", M / f"{STAGE}_close_front_square.png") if p.exists()]
 tails = [label(con39.crop((440, 0, 870, 470)), "39 tail"), label(sheet("40.webp").crop((370, 600, 515, 700)), "40 side tail"),
          label(sheet("40.webp").crop((615, 806, 812, 968)), "40 TAIL SEGMENT DETAIL")]
 tails += [label(Image.open(p).convert("RGB"), "built: " + p.stem.split("_")[-1]) for p in (M / f"{STAGE}_close_tail_side.png",) if p.exists()]
@@ -158,23 +160,33 @@ if all(p.exists() for p in poses):
 turns = sorted(M.glob(f"{STAGE}_turn_*.png"))
 if turns:
     row([label(Image.open(p).convert("RGB"), p.stem) for p in turns], 700).save(C / "manticore_components.png")
-# pass 1 against pass 2, at the same kept cameras, beside the concept
-P1 = Path(os.environ.get("MECH_PASS1", OUT / "pass1"))
+# pass 2 against pass 3, beside the concept
+P2 = Path(os.environ.get("MECH_PASS2", "F:/aeth-wt/fable-manticore-2/out/manticore"))
+
+
+def flat(path):
+    ri = Image.open(path).convert("RGBA")
+    bg = Image.new("RGBA", ri.size, (70, 72, 76, 255))
+    bg.alpha_composite(ri)
+    return bg.convert("RGB")
+
+
 rows_ = []
 for view, mk in MF.MARKS.items():
-    a, b = P1 / f"full_{view}.png", M / f"{STAGE}_{view}.png"
+    a, b = P2 / f"full_{view}.png", M / f"{STAGE}_{view}.png"
     if not (a.exists() and b.exists()):
         continue
     con = sheet(mk["sheet"])
-    ims = [label(crop(con, BOXES.get(view, mk["box"])), f"sheet {mk['sheet'][:2]}")]
-    for path, tag in ((a, "pass 1"), (b, "pass 2")):
-        ri = Image.open(path).convert("RGBA")
-        bg = Image.new("RGBA", ri.size, (70, 72, 76, 255))
-        bg.alpha_composite(ri)
-        ims.append(label(bg.convert("RGB"), tag))
-    rows_.append(row(ims, 620 if view == "hero39" else 380))
-if (P1 / "tail_stowed.png").exists() and (M / "tail_stowed.png").exists():
-    rows_.append(row([label(Image.open(P1 / "tail_stowed.png").convert("RGB"), "pass 1 stowed"), label(Image.open(M / "tail_stowed.png").convert("RGB"), "pass 2 stowed")], 420))
+    ims = [label(crop(con, BOXES.get(view, mk["box"])), f"sheet {mk['sheet'][:2]}"), label(flat(a), "pass 2" + (", its kept camera" if view == "hero39" else ""))]
+    again = M / "pass2_at_pass3_hero39.png"
+    if view == "hero39" and again.exists():
+        ims.append(label(flat(again), "pass 2, pass 3's camera"))
+    ims.append(label(flat(b), "pass 3"))
+    rows_.append(row(ims, 560 if view == "hero39" else 380))
+for tag in ("front_hero", "front_high", "tail_side"):
+    a, b = P2 / f"full_close_{tag}.png", M / f"{STAGE}_close_{tag}.png"
+    if a.exists() and b.exists():
+        rows_.append(row([label(flat(a), f"pass 2 close {tag}"), label(flat(b), f"pass 3 close {tag}")], 520))
 if rows_:
-    column(rows_).save(C / "manticore_vs_pass1.png")
+    column(rows_).save(C / "manticore_vs_pass2.png")
 print("sheets written to", C)

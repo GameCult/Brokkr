@@ -339,7 +339,9 @@ def _cap(centre, n, r, t, k=12):
 def draw_linkage(entry, mat="machine"):
     """A linkage ram at its child's roll, as objects parented to the parent: the ram (barrel, rod, eyes) from a to
     d, the rocker's plates from its pivot to p (and d), the coupler's from p to c, a pin at each. entry.mirror draws
-    a second, identical drive mirrored across the parent's x = 0 (a pair either side of a link)."""
+    a second, identical drive mirrored across the parent's x = 0 (a pair either side of a link). entry.cover (a
+    material name) armours the drive: an eight-flat sleeve over each barrel and the rocker's and coupler's plates
+    in that material (MANTICORE 39: the tail's rams sleeved, their links plated)."""
     ram = ramcore()
     for o in entry.objects:
         bpy.data.objects.remove(o, do_unlink=True)
@@ -347,7 +349,8 @@ def draw_linkage(entry, mat="machine"):
     p = ram.pose(m, float(entry.child["kit_roll"]) - getattr(entry, "rest", 0.0))
     b, br, rod, t = r.bore, r.barrel_r, r.rod, r.link_r
     barrel = max(ram.barrel_length(m, r), 2.0 * b)
-    g, s, k, lk = M.Geo(), M.Geo(), M.Geo(), M.Geo()
+    g, s, k, lk, sv = M.Geo(), M.Geo(), M.Geo(), M.Geo(), M.Geo()
+    cover = getattr(entry, "cover", None)
     for sx in ((1.0, -1.0) if getattr(entry, "mirror", False) else (1.0,)):
         mx = lambda v: Vector((sx * v[0], v[1], v[2]))  # noqa: E731
         base, eye, u = mx(p.base[0]), mx(p.eye[0]), mx(p.u[0])
@@ -355,6 +358,8 @@ def draw_linkage(entry, mat="machine"):
         L = float(p.L[0])
         for off in m.offsets:
             _one(g, s, k, base + n * off, eye + n * off, u, n, L, r, r.back, r.back + barrel, b, br, rod)
+            if cover:
+                _lathe(sv, base + n * off, u, [(0, r.back + 0.6 * b), (br * 1.5, r.back + 0.6 * b), (br * 1.5, r.back + barrel - 1.1 * b), (br * 1.25, r.back + barrel - 0.8 * b), (0, r.back + barrel - 0.8 * b)], 8)
         bars = [(Rk, P), (P, C)] + ([(Rk, eye)] if m.kind == "bell_crank" else [])
         for x0, x1 in bars:
             for side in (-1, 1):
@@ -363,8 +368,11 @@ def draw_linkage(entry, mat="machine"):
         for at in (Rk, P, C) + ((eye,) if m.kind == "bell_crank" else ()):
             k.cylinder(M.frame_at(at, n), 0.9 * b, 2 * (1.6 * b + 2 * t) + 0.04, 16)
     made = []
-    for geo, mt, tag in ((g, mat, "barrel"), (s, "steel", "rod"), (k, "gunmetal", "pins"), (lk, mat, "links")):
-        made.append(geo.to_object(f"{entry.name}.ram.{tag}", mt, entry.parent, 38.0))
+    for geo, mt, tag in ((g, mat, "barrel"), (s, "steel", "rod"), (k, "gunmetal", "pins"), (lk, cover or mat, "links"), (sv, cover, "sleeve")):
+        if mt and len(geo.bm.verts):
+            made.append(geo.to_object(f"{entry.name}.ram.{tag}", mt, entry.parent, 20.0 if tag == "sleeve" else 38.0))
+        else:
+            geo.bm.free()
     entry.objects = made
     return made
 

@@ -7,27 +7,28 @@ knee pitch, the foot's ankle), a tail of three links on the dorsal pivot's tall 
 launcher on its own elevation pin, two arms on the belly pivots. Every joint is a kit joint with limits
 (brokkr_kitbash.joint).
 
-Pass 2 (follow-ups manticore-forward-hull-reads-as-face and manticore-tail-rams-convex-side): the hull mass first
-along 39's character line (a low broad deck rising into the tail's pivot), then three pods forward of it, each its
-own free-cage shell (the cockpit pod tallest and furthest forward, a laser pod each side whose front is its own
-armour with the aperture cut low under a hood), then the deck's lapped plates; the pods' traced runs are fitted to
-39 through the kept hero camera (brokkr_reference.fit_shell) and a fit is taken only where it moves no cage point
-past manticore_form.FIT_MAX_MOVE. The tail is 40's scaled to 39's longer one, broad, its plates real shells; it
-stows lying along the deck (J0 swings 150 degrees), so J0, J1 and J2 are driven inside the curl by four-bars
-(manticore_fourbars.json, fourbar_design.py) checked by ram core's gates and clearance against the build. The
-front shields carry MANTICORE and 07. Renders use the kept cameras (manticore_cameras_pass1.json) so the passes
-compare; the side view is framed to hold the whole build.
+Pass 3 (Self's review of pass 2 at figure scale): every plate is hard (manticore_hard.py; manticore_form.KINDS
+says which are hard and why none is soft): a hard core along 39's character line, the deck, flanks and rear face
+laid on it as dense, chamfered, layered slabs each with a bolted inner panel; the laser pods as hard bodies with an
+armoured octagonal frame round a deep aperture, a hood and a vent box; the cockpit as a canopy and a stepped nose
+with a framed, recessed windscreen; a collar of hard blocks round the tail's pivot. The leg shields are hard,
+shaped and angled as 39 draws them (a hexagonal slab with a folded upper plate, a tab and flanges, turned 14
+degrees out). The lasers glow. The tail's plates are hard; its four-bars, kept inside the curl, are sleeved and
+plated (bodyplan.draw_linkage's cover) and its inner faces plated behind them. 39's hero camera is solved on the
+forward hull's corners as well as the joints (manticore_form.HERO_SOLVE) and the hero render stands at it; the
+side and front renders stand at the kept cameras, each framed to hold the whole build. Pass 2's trace-fit of the
+free-cage pods is gone with the cages.
 
 Build order: the tail, then the hull, then the tail's drives (they clear the deck), then the legs, arms and feet.
 Each finished part is frozen.
 
-MANTICORE_STAGE: skeleton, tail, hull, full (default). MECH_QUICK renders by Workbench. MANTICORE_NO_FIT skips
-trace-fit, MANTICORE_SOLVED renders at the freshly solved cameras. Writes under MECH_OUT/manticore/:
+MANTICORE_STAGE: skeleton, tail, hull, full (default). MECH_QUICK renders by Workbench. MANTICORE_SOLVED renders
+every view at the freshly solved camera (the hero always does). Writes under MECH_OUT/manticore/:
 <stage>_<view>.png and <stage>_sil_<view>.png at the kept views (hero39, side40, front40), <stage>_close_*.png (the
 forward hull and the tail close), tail_<pose>.png (stowed, raised, aimed), <stage>_turn_*.png,
 manticore_joints.json, manticore_cameras.json (each view's solved camera and misses, and the kept ones),
-manticore_cages.json (every free cage's counts), manticore_rams.json, manticore_fits.json (trace-fit and each
-drive's side), manticore_boxes.json (the framed side view)."""
+manticore_plates.json (every hard plate: corners, facets, panels; plates skipped), manticore_rams.json,
+manticore_fits.json (each drive's side), manticore_boxes.json (the framed views)."""
 import json, math, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -35,6 +36,7 @@ import mechlib as M
 import bodyplan as BP
 import manticore_form as MF
 import manticore_body as MB
+import manticore_hard as MH
 import camsolve
 import feet
 import hardpoint as H
@@ -122,18 +124,24 @@ def fit_rams(hull_objs=()):
     L1, L2, L3 = L(s1), L(s2), L(s3)
     (_, w1, d1), (_, w2, d2), (_, w3, d3) = MF.TAIL["links"]
     tw = lambda w: (-(0.62 * w + 0.17), 0.62 * w + 0.17)  # noqa: E731
-    near_hull = [o for o in hull_objs if o.type == "MESH" and any(k in o.name for k in ("Deck.Aft", "Deck.Mid", "Spine", "Pivot", "Hull.mass"))]
+    piv = Vector((0.0, MF.FRAME["ty"]))
+    near_hull = [o for o in hull_objs if o.type == "MESH" and any(k in o.name for k in ("Deck.", "Pivot", "Hull.core")) and not o.name.endswith((".bolts", ".panels"))
+                 and (o.name == "Hull.core" or ((o.matrix_world @ (sum((Vector(c) for c in o.bound_box), Vector()) / 8)).xy - piv).length < 2.6)]
+    print("CLEARANCE against", len(near_hull), "hull objects", flush=True)
     # J0: a designed four-bar (ram core: the excavator bucket's linkage), drawn on both sides of S1
     designs = json.loads((Path(__file__).resolve().parent / "manticore_fourbars.json").read_text(encoding="utf-8"))
 
     def four_bar(name, child, bore, avoid, min_arm):
         J = M.sockets(child.parent)["clevis"].translation.copy()
-        for k, d in enumerate(designs[name]["designs"]):
+        n = len(designs[name]["designs"])
+        first = MF.LINK_DESIGN.get(name, 0)
+        for k in [first] + [i for i in range(n) if i != first]:      # the design that cleared last time first: the search is the build's slowest step
+            d = designs[name]["designs"][k]
             pins = {key: J + Vector((MF.LINK_X[name], y, z)) for key, (y, z) in d.items()}
             e = BP.linkage_ram(name, child, bore, "four_bar", pins, avoid, min_arm=min_arm, scales=(1.0,))
             if e:
                 print(f"FOURBAR {name}: design {k} of {len(designs[name]['designs'])} clears the build", flush=True)
-                e.design = k
+                e.design, e.cover = k, "olive"
                 return e
         return None
     avoid = {"parent": ("parent", dress_of(cx) + near_hull), "child": ("child", dress_of(s1))}
@@ -189,49 +197,7 @@ def fit_rams(hull_objs=()):
 RAM_SIDES = {}
 
 
-def trace_fit():
-    """The pods' hard runs fitted to their traces on sheet 39 through the kept hero camera (brokkr_reference.fit_shell):
-    a shell whose fit every trace explains is rebuilt from the fitted sheet; a refused fit leaves the shell as built
-    and its readings are reported. Returns {shell: report}."""
-    import addon_utils
-    import brokkr_kitbash
-    import brokkr_mesh_polish
-    if addon_utils.enable("brokkr_reference", default_set=True) is None:
-        raise SystemExit("brokkr_reference could not be enabled")
-    scene = bpy.context.scene
-    camo = bpy.data.objects.new("FitCam", bpy.data.cameras.new("FitCam"))
-    rig = bpy.data.objects.new("FitRig", None)
-    scene.collection.objects.link(camo)
-    scene.collection.objects.link(rig)
-    M.solved_view(rig, camo, KEPT["hero39"], 1024)
-    out = {}
-    for name, lines in MF.TRACES39.items():
-        obj = bpy.data.objects[name]
-        traces = [{"camera": camo.name, "box": [0, 0, 1024, 1024], "run": {"verts": POD_RUNS[name][run]}, "side": 1, "line": line} for run, line in lines.items()]
-        res = bpy.ops.brokkr_reference.fit_shell(object_name=name, traces=json.dumps(traces), share=MF.FIT_SHARE, tol=MF.TRACE_TOL)
-        got = json.loads(getattr(bpy.context.window_manager, brokkr_mesh_polish.RESULT) or "{}")
-        moved = max((pt["moved_m"] for pt in got.get("points", [])), default=0.0)
-        if "FINISHED" in res and "sheet" in got and moved > MF.FIT_MAX_MOVE:
-            out[name] = {"fitted": False, "why": f"the fit moves a cage point {moved:.2f} m, over {MF.FIT_MAX_MOVE} m: the traces and the kept camera disagree; the shell stays as authored",
-                         "traces": dict(zip(lines, got["traces"]))}
-        elif "FINISHED" in res and "sheet" in got:
-            sheet = got["sheet"]
-            mat = next((k for k, m in M.MATS.items() if obj.data.materials and m == obj.data.materials[0]), "khaki")
-            thick = obj.modifiers["Kit Solidify"].thickness if "Kit Solidify" in obj.modifiers else 0.09
-            bpy.data.objects.remove(obj, do_unlink=True)
-            M.shell_action(name, sheet, M.Build(name, hullf, hullf.matrix_world.inverted()), mat, thickness=thick, levels=2)
-            out[name] = {"fitted": True, "traces": dict(zip(lines, got["traces"])), "moved_max_m": moved,
-                         "prior_share_max": max((pt["prior_share"] for pt in got["points"]), default=0.0)}
-        else:
-            out[name] = {"fitted": False, "refusal": str(got.get("error") or got.get("message") or got)[:600]}
-        print("TRACEFIT", name, json.dumps(out[name]), flush=True)
-    bpy.data.objects.remove(camo, do_unlink=True)
-    bpy.data.objects.remove(rig, do_unlink=True)
-    return out
-
-
 KEPT = json.loads((Path(__file__).resolve().parent / "manticore_cameras_pass1.json").read_text(encoding="utf-8"))["views"]
-FITS = {}
 
 
 # --- 1. the tail ------------------------------------------------------------------------------------------------------
@@ -250,21 +216,24 @@ if AT >= 1:
     print("TAIL s", round(time.time() - t0, 1), flush=True)
 
 # --- 2. the hull ------------------------------------------------------------------------------------------------------
-HULL_OBJS, POD_RUNS = [], {}
+HULL_OBJS = []
 if AT >= 2:
     before = set(bpy.data.objects.keys())
-    mass, shells, POD_RUNS = BP.part("hull", MB.hull, hullf, freeze=False)
-    tree = MB.hull_surface(mass)
-    BP.part("rear pivot", MB.pivot_housing, hullf, tree)
+    core = BP.part("hull core", MH.core, hullf, freeze=False)
+    BP.part("deck", MH.deck, core, hullf)
+    for side in (-1, 1):
+        BP.part(f"laser pod {side:+d}", MH.laser_pod, side, hullf)
+    BP.part("cockpit", MH.cockpit, hullf)
+    BP.part("rear pivot", MB.pivot_housing, hullf)
     for k, socket in enumerate(("hip_fl", "hip_fr", "hip_bl", "hip_br")):
         BP.part(f"corner {socket}", MB.corner_housing, hullf, socket, MF.FRAME["rf" if k < 2 else "rb"], k < 2)
     for x, y, z in MF.LASERS:
         lz = M.Build(f"Laser{'L' if x < 0 else 'R'}", hullf, hullf.matrix_world.inverted() @ T((x, y - 1.0, z)))
         weapons_energy.manticore_laser(lz, "M", length=1.05, r=0.12)
         BP.part(f"laser {x:+.1f}", lz.done)
-    if not os.environ.get("MANTICORE_NO_FIT"):
-        FITS = trace_fit()
-    print("FROZEN hull", BP.frozen(before), flush=True)
+        MH.laser_glow(hullf, (x, y + 0.05, z), r=0.12)
+    BP.frozen(before)
+    print("PLATES", json.dumps(MH.report()["count"]), flush=True)
     HULL_OBJS = [bpy.data.objects[n] for n in set(bpy.data.objects.keys()) - before]
 if AT >= 1:
     fit_rams(HULL_OBJS)
@@ -301,9 +270,8 @@ bpy.ops.brokkr_kitbash.joints(object_name=hullf.name)
 JOINTS = json.loads(getattr(bpy.context.window_manager, brokkr_mesh_polish.RESULT))
 (OUT / "manticore_joints.json").write_text(json.dumps(JOINTS, indent=1), encoding="utf-8")
 print("JOINTS", len(JOINTS["joints"]), "rows; limited", sum(1 for r in JOINTS["joints"] if r.get("limits")), flush=True)
-(OUT / "manticore_cages.json").write_text(json.dumps(BP.STATS, indent=1), encoding="utf-8")
-for k, v in BP.STATS.items():
-    print("CAGESTAT", k, json.dumps(v), flush=True)
+(OUT / "manticore_plates.json").write_text(json.dumps(MH.report(), indent=1), encoding="utf-8")
+print("CAGES (soft)", len(BP.STATS), flush=True)
 
 
 def ram_report():
@@ -333,6 +301,17 @@ def joints_world():
             J["launcher"] = tail[4].matrix_world @ MUZZLE.translation
     J.update({f"laser_{'l' if x < 0 else 'r'}": Vector((x, y + 0.12, z)) for x, y, z in MF.LASERS})
     J["cockpit"] = Vector(MF.COCKPIT)
+    # the forward hull's hard corners (manticore_hard's pods and cockpit, from the same numbers)
+    yf, hwf, topf, botf = MF.POD_RINGS[-1]
+    for s, tag in ((1, "R"), (-1, "L")):
+        J[f"pod{tag}_top"] = Vector((s * MF.POD_X, yf + MF.POD_RAKE, topf))
+        J[f"pod{tag}_bot"] = Vector((s * MF.POD_X, yf, botf))
+        J[f"pod{tag}_out"] = Vector((s * (MF.POD_X + hwf), yf + 0.5 * MF.POD_RAKE, 0.5 * (topf + botf)))
+    J["wind_top"] = Vector((0.0, MF.COCKPIT_ROWS[1][0], MF.COCKPIT_ROWS[1][1]))
+    r0, r1 = MF.POD_RINGS[0], MF.POD_RINGS[1]
+    for s, tag in ((1, "R"), (-1, "L")):        # the vent box's top middle (manticore_hard.laser_pod)
+        J[f"vent{tag}"] = Vector((s * MF.POD_X, 0.5 * (r0[0] + 0.12 + r1[0] - 0.05), r0[2] + 0.22))
+    J["nose_bot"] = Vector((0.0, MF.COCKPIT_ROWS[-1][0] + 0.16, MF.COCKPIT_ROWS[-1][3]))
     for key, (cx, fem, tib) in LEGS.items():
         J[f"knee_{key}"] = M.sockets(fem)["clevis"].translation
         a = M.sockets(tib)["clevis"].translation
@@ -377,28 +356,32 @@ for view, mk in MF.MARKS.items():
     names = [k for k in mk["joints"] if k in J]
     if len(names) < 6:
         continue
-    model = "auto" if view == "hero39" else "upright"
-    solve_names = [k for k in names if not (view == "hero39" and (k in TAIL_MARKS or k.startswith("foot")))]   # 39 draws a bigger tail and a wider stance than 40's geometry: its camera is solved on the body
+    solve_names = [k for k in names if k in MF.HERO_SOLVE] if view == "hero39" else names
     try:
-        cam = camsolve.solve({k: J[k] for k in solve_names}, {k: mk["joints"][k] for k in solve_names}, mk["box"], model=model)
+        if view == "hero39":           # the lens held at 39's perspective (manticore_form.HERO_SOLVE's note)
+            cam = solve_fixed({k: J[k] for k in solve_names}, {k: mk["joints"][k] for k in solve_names}, mk["box"], "upright", lenses=(MF.HERO_LENS,))
+        else:
+            cam = camsolve.solve({k: J[k] for k in solve_names}, {k: mk["joints"][k] for k in solve_names}, mk["box"], model="upright")
     except (OverflowError, ValueError) as e:
         cam = solve_fixed({k: J[k] for k in solve_names}, {k: mk["joints"][k] for k in solve_names}, mk["box"], "upright")
     pr = camsolve.project(cam, [J[k] for k in names])
     cam["all_residuals"] = {k: [float(pr[i][0] - mk["joints"][k][0]), float(pr[i][1] - mk["joints"][k][1])] for i, k in enumerate(names)}
     CAMS[view] = cam
-    print(f"CAMERA {view}: {len(names)} marks, model {cam['model']}, rms {cam['rms']:.1f} px, lens {cam['lens']:.0f} mm, az {cam['azimuth']:.0f}, el {cam['elevation']:.0f}, dist {cam['distance']:.1f}; worst {cam['worst'][0]} {cam['worst'][1]:.0f}", flush=True)
+    allr = [math.hypot(*r) for r in cam["all_residuals"].values()]
+    cam["rms_all"] = float(math.sqrt(sum(r * r for r in allr) / len(allr)))
+    print(f"CAMERA {view}: {len(solve_names)} of {len(names)} marks solved on, rms {cam['rms']:.1f} px (all marks {cam['rms_all']:.1f}), model {cam['model']}, lens {cam['lens']:.0f} mm, az {cam['azimuth']:.0f}, el {cam['elevation']:.0f}, dist {cam['distance']:.1f}; worst {cam['worst'][0]} {cam['worst'][1]:.0f}", flush=True)
 (OUT / "manticore_cameras.json").write_text(json.dumps({"world": J, "views": CAMS, "kept": KEPT}, indent=1), encoding="utf-8")
-(OUT / "manticore_fits.json").write_text(json.dumps({"tracefit": FITS, "rams": RAM_SIDES}, indent=1), encoding="utf-8")
+(OUT / "manticore_fits.json").write_text(json.dumps({"rams": RAM_SIDES}, indent=1), encoding="utf-8")
 if os.environ.get("MANTICORE_NO_RENDER"):
     raise SystemExit(0)
 
 # --- views ------------------------------------------------------------------------------------------------------------
 import paint
-paint.apply("paladin", mud_top=0.9, wet_top=1.6)
+paint.apply("paladin", lens="lens_amber", mud_top=0.9, wet_top=1.6)
 rig, cam, centre, radius = M.stage_field(8 if QUICK else int(os.environ.get("MECH_SAMPLES", 40)))
 scene = bpy.context.scene
 WIDTH = {"hero39": 1024, "side40": 900, "front40": 645}
-RENDER = {v: KEPT.get(v, c) for v, c in CAMS.items()} if not os.environ.get("MANTICORE_SOLVED") else CAMS     # the kept cameras: pass 1's, so the passes compare
+RENDER = {v: (c if v == "hero39" or os.environ.get("MANTICORE_SOLVED") else KEPT.get(v, c)) for v, c in CAMS.items()}     # the hero at its new solve; side and front at the kept cameras, so the passes compare
 
 
 def framed(view, solved, pad=10):
@@ -412,9 +395,9 @@ def framed(view, solved, pad=10):
     return [float(min(b[0], px[:, 0].min() - pad)), float(min(b[1], px[:, 1].min() - pad)), float(max(b[2], px[:, 0].max() + pad)), float(max(b[3], px[:, 1].max() + pad))]
 
 
-BOX = {"side40": framed("side40", RENDER["side40"])} if "side40" in RENDER else {}
+BOX = {v: framed(v, RENDER[v]) for v in ("side40", "front40") if v in RENDER}
 (OUT / "manticore_boxes.json").write_text(json.dumps(BOX), encoding="utf-8")
-print("SIDE BOX", BOX, flush=True)
+print("BOXES", BOX, flush=True)
 for view, solved in RENDER.items():
     W = WIDTH[view] if not QUICK else int(0.8 * WIDTH[view])
     M.silhouette(rig, cam, radius, 0, 0, OUT / f"{STAGE}_sil_{view}.png", (W, 0), solved=solved, box=BOX.get(view))
