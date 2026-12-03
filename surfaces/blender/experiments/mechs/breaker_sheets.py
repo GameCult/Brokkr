@@ -1,17 +1,17 @@
-"""BREAKER's comparison sheets, second pass, from what breaker.py wrote. Plain Python (Pillow, numpy); no Blender.
-usage: python breaker_sheets.py [first pass's compare dir]      MECH_OUT, MECH_CONCEPTS as compare.py takes them
-Writes under MECH_OUT/compare/:
+"""BREAKER's comparison sheets, third pass, from what breaker_views.py wrote. Plain Python (Pillow, numpy); no Blender.
+usage: python breaker_sheets.py [second pass's out/breaker dir [walk4's catalog_load_strut.png]]
+MECH_OUT, MECH_CONCEPTS as compare.py takes them. Writes under MECH_OUT/compare/:
   breaker_camera.png      the hero and rear views with the marks (yellow) and the build's marked points through the
                           solved camera (cyan; the hero camera is solved on the ringed ones, the torso's), and each
                           camera's report
   breaker_flowlines.png   the concept's traced lines (red) on the concept | the same lines on our hero render with the
                           build's own edges through the solved camera (cyan) | the scores (fitshell.along)
-  breaker_vs_concept.png  concept hero | ours | concept rear | ours (the rear of the build standing at rest)
-  breaker_character.png   the top of the hero view (breaker_parts.CHARACTER_BOX): concept | ours; then the mass-first
-                          stages in the same pixels (volume, wells, plates) and the character's parts alone
+  breaker_vs_concept.png  concept hero | ours in the hero's stance | concept rear | ours in the walk's stance
+  breaker_character.png   the top of the hero view (CHARACTER_BOX): concept | ours, then the traced strokes on both
   breaker_components.png  each inset of the sheet beside the same part of the build, seen from the inset's side
-  breaker_vs_first.png    concept | first pass | second pass, hero and character, when the first pass's sheets are given
-and breaker_scores.json: the flow scores and the cameras' errors."""
+  breaker_shin.png        the shin over its strut: walk4's (cut in two) beside this pass's, side and front
+  breaker_vs_pass2.png    concept | second pass | third pass: hero, rear and character, when the second pass's dir is given
+and breaker_scores.json: the flow scores, the cameras' errors and the plate counts."""
 import json, os, sys
 from pathlib import Path
 import numpy as np
@@ -113,7 +113,7 @@ def save(img, name):
 
 
 cams = json.loads((src / "breaker_cameras.json").read_text(encoding="utf-8"))
-sk = {"hero": json.loads((src / "breaker_skeleton.json").read_text(encoding="utf-8")), "rear": json.loads((src / "breaker_skeleton_rest.json").read_text(encoding="utf-8"))}
+sk = {tag: json.loads((src / f"breaker_skeleton_{tag}.json").read_text(encoding="utf-8")) for tag in ("hero", "rear")}
 views = spec["skeleton"]["views"]
 flow = {k: v["points"] for k, v in spec["flow"]["lines"].items()}
 hero_box, rear_box = views["hero"]["box"], views["rear"]["box"]
@@ -125,7 +125,7 @@ scores = {"camera": {}}
 # camera
 panels = []
 for tag, box, ours, frame in (("hero", hero_box, hero, hero_frame), ("rear", rear_box, rear, rear_box)):
-    c, rep = cams[tag], sk[tag]["views"][tag]
+    c, rep = cams[tag], sk[tag]["view"]
     marks = dict(views[tag]["marks"], **views[tag].get("pose_marks", {}))
     built = {k: v for k, v in rep["pixels"].items() if k in marks}
     solved_on = {k: marks[k] for k in c["names"] if k in marks}
@@ -158,7 +158,7 @@ save(row([label(fit(on(sheet.crop(hero_box), hero_box, lines=flow), H), "the con
           text_panel(body, (560, H))], H), "flowlines")
 
 # hero and rear, whole
-save(row([label(fit(concept(hero_frame), H), "concept, hero"), label(fit(hero, H), "ours, at the solved hero camera"), label(fit(sheet.crop(rear_box), H), "concept, rear"), label(fit(rear, H), "ours standing at rest, at the rear camera")], H), "vs_concept")
+save(row([label(fit(concept(hero_frame), H), "concept, hero"), label(fit(hero, H), "ours, at the solved hero camera"), label(fit(sheet.crop(rear_box), H), "concept, rear"), label(fit(rear, H), "ours in the walk's stance, at the solved rear camera")], H), "vs_concept")
 
 # the character: concept beside ours, then the stages
 cedges = [e["seg"] for e in json.loads((src / "full_edges_character.json").read_text(encoding="utf-8"))]
@@ -166,12 +166,6 @@ ours = Image.open(src / "full_character.png")
 line_set = {k: flow[k] for k in CHARACTER}
 Hc = 560
 rows = [row([label(fit(sheet.crop(CHARACTER_BOX), Hc), "concept: the head-block sunk between the shoulder blocks"), label(fit(ours, Hc), "ours, the same pixels of the hero camera")], Hc)]
-stages = [(tag, src / f"{tag}_character.png", text) for tag, text in (("volume", "1. mass: one closed volume"), ("wells", "2. wells cut into it: eye ports, visor"), ("plates", "3. its surface split into plates"))]
-got = [label(fit(Image.open(path), Hc // 2 + 60), text) for tag, path, text in stages if path.exists()]
-if (src / "full_character_alone.png").exists():
-    got.append(label(fit(Image.open(src / "full_character_alone.png"), Hc // 2 + 60), "4. the character's parts alone, finished"))
-if got:
-    rows.append(row(got, Hc // 2 + 60))
 rows.append(row([label(fit(on(sheet.crop(CHARACTER_BOX), CHARACTER_BOX, lines=line_set), Hc), "the character line's strokes, traced"),
                  label(fit(on(ours, CHARACTER_BOX, lines=line_set, segments=cedges), Hc), "the strokes (red) on our built edges (cyan)")], Hc))
 w = max(r.width for r in rows)
@@ -189,20 +183,25 @@ if cells:
     cells = [c if c.width == w else row([c, Image.new("RGB", (w - c.width - 8, 520), BG)], 520) for c in cells]
     save(stack([row(cells[i:i + 2], 520) for i in range(0, len(cells), 2)]), "components")
 
-# against the first pass
+# the shin over its strut
+shin = [(parts / f"{tag}.png", text) for tag, text in (("shin_side", "third pass, hero's stance: one greave; the strut through the cheek's framed window"), ("shin_front", "third pass: the greave unbroken in front, the fork's guard inside it"),
+                                                       ("shin_walk", "third pass, walk's stance"), ("lowerleg", "third pass, rear: the channel between the calf blocks"))]
+cells = [label(fit(Image.open(path), 560), text) for path, text in shin if path.exists()]
+if len(sys.argv) > 2 and Path(sys.argv[2]).exists():
+    w4 = Image.open(sys.argv[2])
+    cells.insert(0, label(fit(w4.crop((0, 0, w4.width // 4, w4.height // 2)), 560), "walk4 (490da61): the shin box in two masses across the piston"))
+if cells:
+    save(stack([row(cells[i:i + 3], 560) for i in range(0, len(cells), 3)]), "shin")
+
+# against the second pass
 if len(sys.argv) > 1:
-    first = Path(sys.argv[1])
-    fp = Image.open(first / "breaker_vs_concept.png")          # concept hero | ours | concept rear | ours, 1100 high
-    fc = Image.open(first / "breaker_character.png")           # top row: concept | ours, 620 high
-    cw = round(1100 * (hero_box[2] - hero_box[0]) / (hero_box[3] - hero_box[1]))
-    first_frame = [-70, -100, 738, 620]
-    fw = round(1100 * (first_frame[2] - first_frame[0]) / (first_frame[3] - first_frame[1]))
-    first_hero = fp.crop((cw + 8, 0, cw + 8 + fw, 1100))
-    rw = round(1100 * (rear_box[2] - rear_box[0]) / (rear_box[3] - rear_box[1]))
-    first_rear = fp.crop((cw + 8 + fw + 8 + rw + 8, 0, fp.width, 1100))
-    ccw = round(620 * (CHARACTER_BOX[2] - 20 - CHARACTER_BOX[0]) / CHARACTER_BOX[3])          # the first pass's character box was [150, 0, 650, 170]
-    first_char = fc.crop((ccw + 8, 0, 2 * ccw + 8, 620))
-    save(stack([row([label(fit(concept(hero_frame), 900), "concept, hero"), label(fit(first_hero, 900), "first pass (051a5e6), a hand-set camera"), label(fit(hero, 900), "second pass, the solved camera")], 900),
-                row([label(fit(sheet.crop(rear_box), 900), "concept, rear"), label(fit(first_rear, 900), "first pass"), label(fit(rear, 900), "second pass, at rest")], 900),
-                row([label(fit(sheet.crop(CHARACTER_BOX), 420), "concept, the character"), label(fit(first_char, 420), "first pass"), label(fit(ours, 420), "second pass")], 420)]), "vs_first")
+    before = Path(sys.argv[1])
+    b_hero, b_rear, b_char = (Image.open(before / f"full_{k}.png") for k in ("hero", "rear", "character"))
+    save(stack([row([label(fit(concept(hero_frame), 900), "concept, hero"), label(fit(b_hero, 900), "second pass (77ef0b2), its solved camera"), label(fit(hero, 900), "third pass, its solved camera")], 900),
+                row([label(fit(sheet.crop(rear_box), 900), "concept, rear"), label(fit(b_rear, 900), "second pass, at rest"), label(fit(rear, 900), "third pass, the walk's stance")], 900),
+                row([label(fit(sheet.crop(CHARACTER_BOX), 420), "concept, the character"), label(fit(b_char, 420), "second pass"), label(fit(ours, 420), "third pass")], 420)]), "vs_pass2")
+plates = src / "breaker_plates.json"
+if plates.exists():
+    rep_ = json.loads(plates.read_text(encoding="utf-8"))
+    scores["plates"] = {"hard solids": len(rep_.get("plates", {})), **{k: (v if not isinstance(v, list) else len(v)) for k, v in rep_.get("count", {}).items()}}
 (dst / "breaker_scores.json").write_text(json.dumps(scores, indent=1), encoding="utf-8")

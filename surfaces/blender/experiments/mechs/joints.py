@@ -246,49 +246,24 @@ def _pinion(rig, name, parent, centre, axis, ring_r, pinion_r, angle, carried, m
 
 
 @mech("slew ring with pinion drives", "breaker_hip", -30.0, 45.0, rom=(-64, 6), concept=(4.0, -48.0, 8.0), spacing=2.4, sheet="BREAKER")
-def slew_hip(rig, angle, r=0.5, cap=0.44, teeth=40, pinion=0.1, pelvis=(0.6, 1.3, 1.2), thigh=0.9):
+def slew_hip(rig, angle, r=0.5, cap=0.44, teeth=40, pinion=0.1):
     """BREAKER, HIP JOINT (large diameter bearing): the thigh hangs from a slew ring as wide as the pelvis is
     deep. The outer race is the pelvis's; the inner race, the stepped cap and the ring gear turn with the thigh;
-    two pinion drives stand on the pelvis above the ring and turn the gear. `pelvis` is the carrier block's size
-    (BREAKER round 10 seats it on a yaw ring, so it is a hip carrier there) and `thigh` the thigh stub's length."""
-    box, stub = pelvis, thigh
+    two pinion drives stand on the pelvis above the ring and turn the gear."""
     pelvis, thigh = rig.root, rig.link("thigh", angle=angle)
-    pelvis.box("khaki", (-0.22 - box[0] / 2, 0, 0.25 * box[2]), box, 0.1)
+    pelvis.box("khaki", (-0.52, 0, 0.3), (0.6, 1.3, 1.2), 0.1)
     pelvis.lathe("gunmetal", (-0.22, 0, 0), X, [(r + 0.02, 0), (r + 0.14, 0), (r + 0.14, 0.2), (r + 0.02, 0.2)], 56)
     pelvis.arc("khaki", r + 0.2, r + 0.26, 95, 265, -0.24, 0.16, 12)
     tooth = 2 * math.pi * (r + 0.05) / teeth * 0.5
     thigh.cyl("gunmetal", (0.02, 0, 0), r, 0.3, X, 56)
     thigh.teeth("steel", (0.05, 0, 0), X, r + 0.035, teeth, (tooth * 1.2, tooth, 0.08))
     thigh.cap("machine", (0.17, 0, 0), cap, X, steps=((1.0, 0.14), (0.86, 0.2), (0.6, 0.26), (0.34, 0.3)), bolts=14)
-    thigh.box("gunmetal", (0.02, 0, -0.35 - (stub - 0.1) / 2), (0.34, 0.5, stub - 0.1))
-    thigh.box("khaki", (0.08, 0.0, -0.55 - stub / 2), (0.6, 0.86, stub), 0.1)
+    thigh.box("gunmetal", (0.02, 0, -0.75), (0.34, 0.5, 0.8))
+    thigh.box("khaki", (0.08, 0.0, -1.0), (0.6, 0.86, 0.9), 0.1)
     for a in (150.0, 210.0):
         c = pol(r + 0.035 + pinion + tooth * 0.55, a, 0.05)
         _pinion(rig, f"pinion{a:.0f}", pelvis, c, -X, r + 0.035, pinion, angle, False, motor=0.22, tooth=tooth)
     rig.note(f"ring gear {teeth} teeth on the thigh, two pinions on the pelvis; pinion turns {r / pinion:.1f}x the hip")
-
-
-@mech("slew ring with pinion drives", "breaker_hip", -70.0, 5.0, rom=(-64, 6), concept=(-10.0, -48.0, 8.0), spacing=2.4, sheet="BREAKER")
-def bearing_knee(rig, angle, r=0.3, width=0.84, teeth=30, pinion=0.07):
-    """BREAKER, the knees of the hero view, with the HIP JOINT inset's detail (large diameter bearing). In the full
-    views the large bearing with its stepped, bolted cap stands at the knee, on both faces of the leg; the hip is
-    covered by its tassets (the inset gives the bearing's detail, not where it stands). The thigh ends in a fork of
-    two cheeks; the shin's drum turns between them and carries a stepped cap outside each cheek and a ring gear at
-    its middle; one pinion drive on the thigh, behind the knee, turns the gear. `width` is the fork's outside."""
-    thigh, shin = rig.root, rig.link("shin", angle=angle)
-    half, t = width / 2, 0.1
-    thigh.box("gunmetal", (0, 0, 0.42), (width - 0.1, 0.5, 0.36), tag="trim")
-    outline = [(r * 1.12 * math.sin(math.radians(a)), -r * 1.12 * math.cos(math.radians(a))) for a in range(-90, 91, 20)] + [(r * 1.0, 0.5), (-r * 1.0, 0.5)]
-    for s in (-1, 1):
-        thigh.xplate("gunmetal", outline, s * (half - t), s * half, tag="trim")
-        shin.cap("gunmetal", (s * half, 0, 0), r, X * s, steps=((1.0, 0.18), (0.88, 0.3), (0.62, 0.36), (0.5, 0.3), (0.3, 0.42)), bolts=14, bolt_mat="machine", tag="trim")   # dark, deep steps, a recessed ring: the inset's cap
-    shin.cyl("gunmetal", (0, 0, 0), r * 0.92, width - 2 * t - 0.02, X, 48)
-    tooth = 2 * math.pi * r / teeth * 0.5
-    shin.teeth("steel", (0, 0, 0), X, r * 0.92 + tooth * 0.4, teeth, (tooth * 1.2, tooth, 0.09))
-    shin.box("gunmetal", (0, 0, -0.3), (width - 2 * t - 0.06, 0.44, 0.5), tag="trim")
-    c = pol(r * 0.92 + pinion + tooth * 0.9, 205.0)
-    _pinion(rig, "pinion", thigh, c, X, r * 0.92, pinion, angle, False, motor=0.2, tooth=tooth)
-    rig.note(f"ring gear {teeth} teeth on the shin's drum, one pinion on the thigh; the pinion turns {r * 0.92 / pinion:.1f}x the knee")
 
 
 @mech("slew ring with pinion drives", "paladin_hip", -50.0, 50.0, rom=(20, 24), concept=(12.0, 8.0, 10.0), spacing=2.9, sheet="PALADIN")
@@ -380,7 +355,7 @@ def twin_rams_lowerleg(rig, angle, twin=0.4, bore=0.06, housing=(1.0, 0.8, 1.45)
     foot.hull("khaki", [(0.5, 0.2, -0.2), (0.5, 0.2, -0.46), (0.42, 0.95, -0.46), (0.4, 0.85, -0.26), (0.08, 0.2, -0.16), (0.08, 0.2, -0.46), (0.08, 0.95, -0.46), (0.08, 0.85, -0.22)], mirror=True)
     foot.box("khaki", (0, -0.42, -0.36), (w * 0.84, 0.3, 0.2), 0.05)
     foot.box("gunmetal", (0, -0.42, -0.14), (twin + 0.22, 0.2, 0.3), tag="trim")
-    seats_a = ramfit.grid((0, -0.36, 0.3 + 0.345 * h), (0, -0.24, 0.3 + 0.793 * h), (1, 3, 6))      # the base pins in the upper half of the housing, whatever its height
+    seats_a = ramfit.grid((0, -0.36, 0.8), (0, -0.24, 1.45), (1, 3, 6))
     seats_b = ramfit.grid((0, -0.5, -0.06), (0, -0.4, 0.08), (1, 2, 3))
     rig.drive("ankle", foot, seats_a, seats_b, bore, [("box", (-0.25, -0.2, -0.05), (0.25, 0.2, 0.45))], [hub(drum, w * 0.5)],
               twin=twin, boot_=True, toward_a=Y, toward_b=-Z, pocket_a=-Y, reach_b=0.12)
@@ -427,11 +402,10 @@ def knee_rams_trunnion(rig, angle, twin=0.64, bore=0.05, tail=0.34, r=0.2):
 
 
 @mech("twin and single rams in recesses", "breaker_shoulder", -30.0, 35.0, rom=(90, 4), concept=(8.0, 128.0, 8.0), spacing=2.6, sheet="BREAKER")
-def shoulder_ram(rig, angle, bore=0.06, r=0.22, block=(0.9, 1.1, 0.75), arm=(0.62, 0.62, 0.8)):
+def shoulder_ram(rig, angle, bore=0.06, r=0.22, block=(0.9, 1.1, 0.75)):
     """BREAKER, the shoulder block of the hero view. The concept hides this joint's drive under the block; this
     is the class that had no seats in earlier rounds, so the seat is made here: one ram hangs inside a recess
     cut in the block's underside, base pin in the block, rod eye on a clevis on the back of the upper arm."""
-    arm_size = arm
     block_, arm = rig.root, rig.link("arm", angle=angle)
     w, d, h = block
     block_.box("khaki", (0, -0.05, 0.12 + h / 2), (w, d, h), 0.12)
@@ -440,39 +414,36 @@ def shoulder_ram(rig, angle, bore=0.06, r=0.22, block=(0.9, 1.1, 0.75), arm=(0.6
         block_.xplate("gunmetal", [(-0.2, 0.3), (0.2, 0.3), (0.16, -0.05), (0.0, -0.2), (-0.16, -0.05)], s * 0.2, s * 0.29, tag="trim")
         block_.cap("machine", (s * 0.29, 0, 0), 0.16, X * s, bolts=6, tag="trim")
     arm.cyl("machine", (0, 0, 0), r, 0.38)
-    aw, ad, ah = arm_size
-    arm.box("gunmetal", (0, 0, -0.05 - (ah + 0.2) / 2), (0.34, 0.4, ah + 0.2))
-    arm.box("khaki", (0, 0.03, -0.35 - ah / 2), arm_size, 0.09)
-    seats_a = ramfit.grid((0, -0.52, 0.12 + 0.24 * h), (0, -0.3, 0.12 + 0.84 * h), (1, 4, 5))
-    seats_b = ramfit.grid((0, -ad / 2 - 0.15, -0.35 - 0.69 * ah), (0, -ad / 2 - 0.07, -0.3), (1, 2, 7))
-    rig.drive("shoulder", arm, seats_a, seats_b, bore, [hub(r, 0.38)], [("box", (-aw / 2, -ad / 2 + 0.03, -0.35 - ah), (aw / 2, ad / 2 + 0.03, -0.35))],
+    arm.box("gunmetal", (0, 0, -0.55), (0.34, 0.4, 1.0))
+    arm.box("khaki", (0, 0.03, -0.75), (0.62, 0.62, 0.8), 0.09)
+    seats_a = ramfit.grid((0, -0.52, 0.3), (0, -0.3, 0.75), (1, 4, 5))
+    seats_b = ramfit.grid((0, -0.46, -0.9), (0, -0.38, -0.3), (1, 2, 7))
+    rig.drive("shoulder", arm, seats_a, seats_b, bore, [hub(r, 0.38)], [("box", (-0.31, -0.28, -1.15), (0.31, 0.34, -0.35))],
               toward_a=Y, toward_b=Y, pocket_a=-Z, reach_a=0.3, reach_b=0.2)
 
 
 # --- armoured hinge covers ---------------------------------------------------------------------------------------
 
 @mech("armoured hinge covers", "breaker_elbow", 0.0, 58.0, rom=(90, 4), concept=(6.0, 14.0, 2.0), spacing=2.5, sheet="BREAKER")
-def elbow_shroud(rig, angle, bore=0.06, r=0.22, shroud=(1.0, 0.86, 0.85), fore=(0.8, 0.8, 0.9)):
+def elbow_shroud(rig, angle, bore=0.06, r=0.22, shroud=(1.0, 0.86, 0.85)):
     """BREAKER, ELBOW ASSEMBLY (protected actuation): the upper arm's shroud comes down over the elbow like a
     visor, stepped along its lower edge; the ram that works the elbow hangs inside it, booted, and only its
     lower end shows below the step before it reaches the forearm's block. Behind the pin a curved plate on the
-    forearm slides up inside the shroud as the elbow bends, so the gap at the back never opens. `fore` is the
-    forearm block's size (BREAKER's second pass seats a cannon housing round it, so it is that housing's core)."""
-    fw, fd, fh = fore
+    forearm slides up inside the shroud as the elbow bends, so the gap at the back never opens."""
     arm, fore = rig.root, rig.link("forearm", angle=angle)
     w, d, h = shroud
-    arm.box("gunmetal", (0, -0.05, 0.15 + (h + 0.05) / 2), (0.4, 0.4, h + 0.05), tag="trim")
+    arm.box("gunmetal", (0, -0.05, 0.6), (0.4, 0.4, 0.9), tag="trim")
     arm.box("khaki", (0, 0.02, 0.2 + h / 2), (w, d, h), 0.12)
     for s in (-1, 1):
         arm.box("khaki", (s * (w / 2 - 0.13), 0.06, 0.04), (0.26, d * 0.8, 0.36), 0.06)
         arm.xplate("gunmetal", [(-0.2, 0.3), (0.2, 0.3), (0.14, -0.08), (0.0, -0.2), (-0.14, -0.08)], s * 0.2, s * 0.28, tag="trim")
     fore.cyl("machine", (0, 0, 0), r, 0.38)
-    fore.box("gunmetal", (0, 0, -0.05 - fh / 2), (0.36, 0.4, fh))
-    fore.box("khaki", (0, 0.02, -0.5 - fh / 2), (fw, fd, fh), 0.1)
+    fore.box("gunmetal", (0, 0, -0.5), (0.36, 0.4, 0.9))
+    fore.box("khaki", (0, 0.02, -0.95), (0.8, 0.8, 0.9), 0.1)
     fore.arc("khaki", 0.34, 0.39, -175, -70, -0.19, 0.19, 9)
-    seats_a = ramfit.grid((0, 0.24, 0.2 + 0.353 * h), (0, 0.34, 0.2 + 0.88 * h), (1, 3, 5))
-    seats_b = ramfit.grid((0, fd / 2 - 0.14, -0.75), (0, fd / 2 - 0.04, -0.42), (1, 3, 4))
-    rig.drive("elbow", fore, seats_a, seats_b, bore, [hub(r, 0.38)], [("box", (-0.18, -0.2, -0.05 - fh), (0.18, 0.2, -0.05))],
+    seats_a = ramfit.grid((0, 0.24, 0.5), (0, 0.34, 0.95), (1, 3, 5))
+    seats_b = ramfit.grid((0, 0.26, -0.75), (0, 0.36, -0.42), (1, 3, 4))
+    rig.drive("elbow", fore, seats_a, seats_b, bore, [hub(r, 0.38)], [("box", (-0.18, -0.2, -0.95), (0.18, 0.2, -0.05))],
               boot_=True, toward_a=-Y, toward_b=-Y, pocket_a=-Z, pocket_b=Y, reach_a=0.3)
 
 

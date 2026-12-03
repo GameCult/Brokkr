@@ -722,7 +722,7 @@
      755
     ],
     "label": "COCKPIT DETAIL",
-    "parts": "torso: hood, visor, brow"
+    "parts": "breaker_form.torso: Hood, Brow, Sill, visor"
    },
    "chest": {
     "box": [
@@ -732,7 +732,7 @@
      755
     ],
     "label": "CHEST WEAPONS",
-    "parts": "weapons_energy.breaker_chest_cannon in the prow"
+    "parts": "breaker_form.torso Prow, eye_ports"
    },
    "cannon": {
     "box": [
@@ -742,7 +742,7 @@
      755
     ],
     "label": "FOREARM CANNON",
-    "parts": "weapons_ballistic.breaker_cannon, breaker_housing"
+    "parts": "breaker_form.forearm, muzzle on the kit barrel"
    },
    "elbow": {
     "box": [
@@ -752,7 +752,7 @@
      755
     ],
     "label": "ELBOW ASSEMBLY",
-    "parts": "joints.elbow_shroud, upper_arm plates"
+    "parts": "breaker_form.elbow_guard, upper_arm, mechlib.sleeve_hinge"
    },
    "hip": {
     "box": [
@@ -762,7 +762,7 @@
      985
     ],
     "label": "HIP JOINT (large diameter bearing)",
-    "parts": "joints.bearing_knee: the full views put it at the knee"
+    "parts": "mechlib.clevis_knee under breaker_form.thigh and shin"
    },
    "lowerleg": {
     "box": [
@@ -772,7 +772,7 @@
      985
     ],
     "label": "LOWER LEG (REAR)",
-    "parts": "joints.twin_rams_lowerleg, shin plates"
+    "parts": "breaker_form.shin calf blocks, mechlib.recessed_rams, the oleo"
    },
    "foot": {
     "box": [
@@ -782,7 +782,7 @@
      985
     ],
     "label": "FOOT DETAIL",
-    "parts": "foot: toes, heels, instep"
+    "parts": "feet.breaker_sections (walk4's)"
    },
    "back": {
     "box": [
@@ -792,7 +792,7 @@
      985
     ],
     "label": "BACK DETAIL",
-    "parts": "back, radiator (surface.radiator_bank)"
+    "parts": "breaker_form.block RadFrame, torso spine"
    }
   }
  },
