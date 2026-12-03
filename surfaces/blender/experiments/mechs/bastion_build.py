@@ -412,7 +412,7 @@ def leg_rear(tag, bones, pose):
 def foot(tag, bones, pose):
     import feet
     an = bones[f"Ankle.{tag}"]
-    drop = pose[f"ankle_{tag}"][2]
+    drop = pose[f"drop_{tag}"][0] if f"drop_{tag}" in pose else pose[f"ankle_{tag}"][2]          # the foot's height: the ankle's, unless the pose states it apart (the lineup lowers an ankle to seat its sole)
     f = feet.bastion_pads(f"Foot.{tag}", None, width=2.3, length=2.7, drop=drop, pin_r=FOOT_PIN, heel=0.24 if tag[0] == "f" else 0.2)
     M.attach(f.core, "tongue_roll", an, "roll", 0.0)
     f.level(0.0)

@@ -32,11 +32,22 @@ KEPT = BF.cameras()
 CAMS, STAND = KEPT["cameras"], KEPT["stand"]
 
 import bastion_build
+if os.environ.get("MECH_LINEUP"):          # the lineup's standing pose: at the sheet's marks the soles stand off the ground (rear 6.3 cm, front 0.2 cm; the rear gap closes at 6.6 cm of ankle), so each ankle is lowered by its gap; the feet keep their height
+    SOLE_GAP = {"fl": 0.0018, "fr": 0.0018, "rl": 0.066, "rr": 0.066}
+    STAND = {k: list(v) for k, v in STAND.items()}
+    for _t, _gap in SOLE_GAP.items():
+        STAND[f"drop_{_t}"] = [STAND[f"ankle_{_t}"][2]]
+        STAND[f"ankle_{_t}"][2] -= _gap
 bastion_build.run(AT, STAND)
 M.update()
 lo, hi = M.bounds()
 print("HEIGHT", round(hi.z - lo.z, 2), "LOW", round(lo.z, 2), "WIDTH", round(hi.x - lo.x, 2), "LENGTH", round(hi.y - lo.y, 2), "stage", STAGE, "build s", round(time.time() - t0, 1), flush=True)
 
+if os.environ.get("MECH_LINEUP"):          # the lineup card (lineup.py): the sheet's standing pose
+    import lineup
+    import quadruped
+    lineup.run("Bastion", "assault", {t: lineup.named(f"Foot.{t}") for t in quadruped.LEGS}, lineup.named("Foot.fl"), roots=[], preset=os.environ.get("BASTION_PAINT", "paladin"), fit_card=True)
+    sys.exit(0)
 rig, cam, centre, radius = M.stage_field(8 if QUICK else int(os.environ.get("MECH_SAMPLES", 48)))
 if not QUICK:
     import paint
