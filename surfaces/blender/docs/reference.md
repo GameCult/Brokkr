@@ -294,9 +294,13 @@ Where a corner's depth comes from, in this order:
 
 - **the views**, where two or more see it and one pixel moves the point their sight lines meet at less than
   `share` x the plate's extent, the prior's own scale. Past that the views alone hold the corner looser than the
-  plane would and are not used as its start. The line is metres a pixel, so it moves with lens and range: a
-  1.2 m plate 17.6 m off at 663 px reads 0.74 of the scale at 19 degrees and 2.77 at 5, where its corners landed
-  0.25 to 1.5 m off; through a lens three times as long it reads 0.66 at 7 degrees and blocks.
+  plane would and are not used as its start. That factor of 1 is the prior's own unit, not a derived value; the
+  tests pin it between a plate that blocks and one that is refused. The line is metres a pixel, so it moves
+  with lens and range: a 1.2 m plate 17.6 m off at 663 px has three corners started at 0.72 of the scale with
+  its views 19 degrees apart, 0.83 at 16.5, 1.24 at 11 and 2.73 at 5. With no plane given it blocks down to
+  16.5 degrees (73 mm from the truth) and is refused at 11, where it would have stood 104 mm off: the line
+  switches blocking and refusal, it is no cliff in accuracy. At 5 degrees its corners landed 0.25 to 1.5 m off;
+  through a lens three times as long it starts at 0.65 at 7 degrees and blocks.
 - **the mirror plane**, for a seam corner whose sight line crosses x = 0 at 24 degrees or more.
 - **a plane**, for the rest: `plane` (`x,y,z; nx,ny,nz`, a point and the normal, in the frame), or with none given
   the plane through the corners the views and the seam decide, three or more. A corner one view sees is lifted
@@ -342,36 +346,62 @@ from the others (name it in `seam`, or trace it where the views agree), a side n
 sheet the cage's parser does not take, and a result that could pass the 16000 characters a receipt carries.
 
 Measured against a known truth (`tests/test_reference.py` BlockTests, Python 3.13 on Starfire;
-`tests/fixtures/spectre_truth.json`). SPECTRE's pass-3 roof, a hard mirrored cage of 11 vertices, was built by
-`brokkr_kitbash.shell`, rendered in Blender 5.3 through SPECTRE's two solved cameras at the sheet's pixel size,
-and its edges traced off the renders: the ridge in the side view, the lip, outer edge and rear edge in the
-hero's mirrored half and the side view, 62 degrees apart. The side view's pixel is 27.6 mm across at the plate.
+`tests/fixtures/spectre_truth.json`), on one plate through one pair of views. SPECTRE's pass-3 roof, a hard
+mirrored cage of 11 vertices, was built by `brokkr_kitbash.shell` and rendered in Blender 5.3 through SPECTRE's
+two solved cameras at the sheet's pixel size. Its edges were traced off the renders: the ridge in the side
+view, the lip, outer edge and rear edge in the hero's mirrored half and the side view, 62 degrees apart. The
+side view's pixel is 27.6 mm across at the plate.
 
-| traces | worst corner from the truth |
-| --- | --- |
-| as taken off the renders (up to 2.5 px from the truth's projection) | 39 mm |
-| every point 1 px off, 12 draws | 69 mm median, 96 mm at most |
-| every point 2 px off, 12 draws | 125 mm median, 190 mm at most |
+How the traces were taken. No hand drew them. A search follows a seed polyline, takes the strongest brightness
+step within a window across each edge, lays a straight stroke through the steps found on each segment, and ends
+each stroke where it crosses its neighbours. The seed is the truth's projection moved off the answer, twelve
+draws a family: the whole seed by 0.5, 1 or 1.5 px in a drawn direction (a 2.5 px window), or each of its
+vertices by a normal draw of 1 or 2 px (3.5 px) or 3 px (6 px). The takes' points end up 2.1 to 30.7 px from the
+truth's projection, 6.8 at the median: two strokes that run nearly along each other cross far from the corner.
+Every corner is named.
 
-With every corner named, the worst corner of a blocked plate stood within 3.5 x the noise x the coarser view's
-pixel, on a floor of 1.4 of that pixel from the render itself. That is one plate through one pair of views, not
-a law. It is not a multiple of `m_per_px`: the same readings are 4.6 to 7.5 x noise x a view-decided corner's
-`m_per_px`, and a seam corner 98 mm off reports 0.0008 m a pixel, because `m_per_px` is depth along the sight
-line and most of this error lies across it. With only four corners named, the roof's ridge and outer edge are
-one side each and are built as smooth runs through their hard knees: explained within `tol`, 196 mm from the
-true edges (5.2 px is 144 mm there). Name a hard corner as a corner.
+| seed | window | blocked of 12 | worst traced point, px: median, most | worst corner, mm: median, most | worst corner over worst point x 27.6 mm, at most |
+| --- | --- | --- | --- | --- | --- |
+| moved 0.5 px as one | 2.5 px | 12 | 6.5, 30.7 | 173, 929 | 1.12 |
+| moved 1 px as one | 2.5 px | 12 | 7.1, 30.4 | 225, 916 | 1.16 |
+| moved 1.5 px as one | 2.5 px | 11 | 6.6, 16.5 | 148, 450 | 1.18 |
+| each vertex 1 px | 3.5 px | 10 | 4.8, 15.9 | 79, 458 | 1.04 |
+| each vertex 2 px | 3.5 px | 10 | 5.3, 17.6 | 131, 342 | 1.06 |
+| each vertex 3 px | 6 px | 7 | 10.2, 20.1 | 215, 436 | 1.11 |
+
+What holds: the worst corner of a blocked plate stood within about 1.2 x the furthest any traced point stood
+from the truth's projection x the coarser view's pixel (1.18 over the 62 that blocked, which the test holds to
+1.42). No family stands out of it, and the three draws that grew a side read 0.51, 0.75 and 1.08. It is a
+reading on one plate and one pair of views, not a law, and it says a plate is as good as its worst traced
+point: one stroke end 30 px off puts a corner 0.9 m off, and nothing in the report says so, because that trace
+is explained. The ten not blocked were refused, nine at a side not explained at six points and one at the
+cage's parser. No bound is given in the traces' rms: against it the same readings run 0.57 to 5.3. The same
+search seeded on the truth's projection itself, with a 2.5 px window, reads 39 mm; that is the window ending
+every stroke within 2.5 px of the answer, and it is not an accuracy.
+
+The error is not a multiple of `m_per_px` either: a seam corner 98 mm off reports 0.0008 m a pixel, because
+`m_per_px` is depth along the sight line and most of this error lies across it. With only four corners named,
+the roof's ridge and outer edge are one side each and are built as smooth runs through their hard knees:
+explained within `tol`, 196 mm from the true edges (5.2 px is 144 mm there). Name a hard corner as a corner.
 
 Fairness, 0.2 x a side's chord, is set by known truth at traced noise. Over ten cells at 1 and 2 px (the rendered
-roof with four corners named, with and without closing strokes moved 3 px, and a bowed pentagon at 60 and 30
-degrees and in one view), the mean of the cells' 90th percentiles and the worst draw, in mm:
+roof with four corners named, its strokes those of the search seeded on the truth with the noise added, with
+and without closing strokes moved 3 px, and a bowed pentagon at 60 and 30 degrees and in one view), 168 draws:
+the mean of the cells' 90th percentiles and the worst draw, in mm, over the draws that blocked, and the draws
+refused, which no percentile counts:
 
 | FAIR | 0.1 | 0.15 | 0.2 | 0.25 | 0.3 | 0.4 | 0.5 | 1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | mean 90th percentile | 194 | 184 | 178 | 178 | 179 | 186 | 193 | 196 |
 | worst draw | 301 | 275 | 273 | 272 | 312 | 382 | 494 | 577 |
+| refused of 168 | 19 | 20 | 23 | 24 | 24 | 25 | 26 | 27 |
 
-From exact traces weaker fairness is nearer the truth (a pentagon bowed 35% of its sides: 42 mm at 0.2, 16 at
-0.5, 12 with none).
+A higher FAIR, which is weaker fairness, refuses more draws, so each column's percentiles are
+over a different set. On other seeds (Soul's probe, verdict cut-trace-block.s2, FAIR 0.1, 0.2, 0.3, 0.5) the
+mean 90th percentile read 216, 188, 216, 250, the worst draw 542, 855, 679, 807 and the refused 18, 21, 26,
+27: 0.2 is lowest by the 90th percentile on both sets of seeds and not by the worst draw on the second. From
+exact traces weaker fairness is nearer the truth (a pentagon bowed 35% of its sides: 42 mm at 0.2, 16 at 0.5,
+12 with none).
 
 Agreement with other fits, which is not accuracy. SPECTRE's second-pass roof from its hand traces: the ridge
 7.3 mm at most and the brow a median of 8.4 mm from the cage `fit_shell` had fitted to the same pixels; with
