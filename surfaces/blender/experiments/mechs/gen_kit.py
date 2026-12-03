@@ -2,7 +2,8 @@
 import json, sys
 from pathlib import Path
 
-SURFACE = Path(__file__).resolve().parents[2]
+import os
+SURFACE = Path(os.environ["BROKKR_SURFACE"]) if os.environ.get("BROKKR_SURFACE") else Path(__file__).resolve().parents[2]  # the add-on tree the kit is written into
 sys.path.insert(0, str(SURFACE))
 
 
@@ -51,7 +52,7 @@ parts = []
 
 parts.append({
     "name": "link", "doc": "Limb girder along +z: a tongue on a pin axis (x) at z=0, a clevis at z=length, side plates, web, ribs and bolt rows. Pin sockets lie on the centre plane, so links of any width hinge centred.",
-    "params": [P("length", 0.3, 5.0, 1.2), P("width", 0.08, 1.0, 0.3, "x extent"), P("depth", 0.08, 1.0, 0.3, "y extent"), P("pin_r", 0.015, 0.2, 0.05)],
+    "params": [P("length", 0.08, 5.0, 1.2), P("width", 0.04, 1.2, 0.3, "x extent"), P("depth", 0.03, 1.0, 0.3, "y extent"), P("pin_r", 0.008, 0.2, 0.05)],
     "bevel": "0.02*min(width,depth)",
     "shapes": [
         xtube("1.6*pin_r", "0.6*width", "-0.3*width", 0, 0, 32),
@@ -385,6 +386,101 @@ parts.append({
     ],
     "sockets": [S("mount", "mount", "0.8*r", [0, 0, 0], "-z", "+y"), S("cap", "mount", "0.6*r", [0, 0, "t"], "+z", "+y")]})
 
+# --- articulated feet (feet.py): a core on the ankle pin, a knuckle per toe on a vertical splay pin, toe segments on pitch pins
+TOES = "abcdef"
+parts.append({
+    "name": "foot_core", "doc": "The carriage of an articulated foot on an ankle pin (x) at z=0, the ground at z=drop, +y the front: hub, column and a deck with six vertical toe pins under it at (tNx, tNy), each a splay hinge (toe_N, a pivot: the roll is the toe's yaw) and a fixed seat (seat_N, a mount) on one frame. A pin left at 0, 0 stands inside the column. Takes the sockets of the kit's other feet (tongue, tongue_roll, instep, heel), so it seats where they do.",
+    "params": [P("width", 0.1, 3.0, 0.6), P("length", 0.2, 4.0, 1.0), P("drop", 0.1, 1.5, 0.36), P("pin_r", 0.015, 0.25, 0.05), P("toe_pin_r", 0.008, 0.2, 0.03, "every toe pin's radius"),
+               P("toe_h", 0.15, 0.95, 0.6, "the toe pins' seat plane, as a fraction of drop below the ankle pin")]
+              + [P(f"t{k}{c}", -3.0, 3.0, 0.0, f"toe pin {k}: {c} in the core's frame") for k in TOES for c in "xy"],
+    "bevel": "0.02*width",
+    "shapes": [
+        xtube("1.6*pin_r", "0.6*width", "-0.3*width", 0, 0, 32),
+        box(["0.6*width", "3.4*pin_r", "toe_h*drop"], [0, 0, "0.5*toe_h*drop"]),
+        box(["0.7*width", "0.4*length", "0.3*toe_h*drop"], [0, "0.04*length", "0.85*toe_h*drop"]),
+    ] + [ztube("1.9*toe_pin_r", "0.2*toe_h*drop", f"t{k}x", f"t{k}y", "0.8*toe_h*drop", 16) for k in TOES],
+    "sockets": [S("tongue", "pivot", "2*pin_r", [0, 0, 0], "+x", "+z"),
+                S("instep", "mount", "0.3*width", [0, "0.22*length", "0.7*drop"], "-z", "+y"), S("heel", "mount", "0.3*width", [0, "-0.36*length", "0.72*drop"], "-z", "+y")]
+               + [S(f"{name}{sfx}", "mount", "0.4*width", [f"{sign}0.27*width", y, z], "-z", "+y") for name, y, z in (("instep", "0.22*length", "0.7*drop"), ("heel", "-0.3*length", "0.72*drop"))
+                  for sfx, sign in (("_l", "-"), ("_r", ""))]
+               + [S("tongue_roll", "pivot", "2*pin_r", [0, 0, 0], "+y", "+z")]
+               + [S(f"toe_{k}", "pivot", "2*toe_pin_r", [f"t{k}x", f"t{k}y", "toe_h*drop"], "+z", "+y") for k in TOES]
+               + [S(f"seat_{k}", "mount", "2*toe_pin_r", [f"t{k}x", f"t{k}y", "toe_h*drop"], "+z", "+y") for k in TOES]})
+
+parts.append({
+    "name": "toe_knuckle", "doc": "A toe's root, z down and +y along the toe: a bush on a vertical pin at the origin (splay, a pivot whose roll is the toe's yaw; seat, the same frame as a fixed mount) and, `reach` ahead and 1.6 pin_r below, a clevis on a pin along x for the toe's first segment (its roll is the toe's pitch, positive lifting the toe).",
+    "params": [P("pin_r", 0.008, 0.2, 0.03), P("reach", 0.02, 1.5, 0.1), P("width", 0.04, 1.2, 0.2, "the toe's width")],
+    "bevel": "0.1*pin_r",
+    "shapes": [
+        ztube("1.9*pin_r", "0.4*pin_r", 0, 0, 0, 16),
+        box(["width", "3.8*pin_r", "2.4*pin_r"], [0, 0, "1.6*pin_r"]),
+        rep(2, ["0.86*width", 0, 0], box(["0.14*width", "reach", "2.4*pin_r"], ["-0.43*width", "0.5*reach", "1.6*pin_r"])),
+        rep(2, ["0.86*width", 0, 0], xtube("1.9*pin_r", "0.14*width", "-0.5*width", "reach", "1.6*pin_r", 24)),
+        xtube("pin_r", "1.2*width", "-0.6*width", "reach", "1.6*pin_r"),
+        rep(2, ["1.24*width", 0, 0], xtube("1.5*pin_r", "0.08*width", "-0.66*width", "reach", "1.6*pin_r", 6, False)),
+    ],
+    "sockets": [S("splay", "pivot", "2*pin_r", [0, 0, 0], "-z", "+y"), S("seat", "mount", "2*pin_r", [0, 0, 0], "-z", "+y"),
+                S("clevis", "pivot", "2*pin_r", [0, "reach", "1.6*pin_r"], "-x", "+y")]})
+
+parts.append({
+    "name": "toe", "doc": "A toe's last segment along +z: a tongue on a pin axis (x) at z=0 and a beam to z=length, +y its back (the armour's side), -y its sole. No clevis: nothing hinges beyond it.",
+    "params": [P("length", 0.08, 3.0, 0.4), P("width", 0.04, 1.2, 0.2), P("depth", 0.03, 1.0, 0.16), P("pin_r", 0.008, 0.2, 0.03)],
+    "bevel": "0.02*min(width,depth)",
+    "shapes": [
+        xtube("1.6*pin_r", "0.6*width", "-0.3*width", 0, 0, 32),
+        box(["0.6*width", "min(depth,3.2*pin_r)", "0.5*length"], [0, 0, "0.25*length"]),
+        box(["0.5*width", "0.5*depth", "0.5*length"], [0, 0, "0.45*length"]),
+    ],
+    "sockets": [S("tongue", "pivot", "2*pin_r", [0, 0, 0], "+x", "+z"), S("top", "mount", "0.5*width", [0, "0.4*depth", "0.6*length"], "+y", "+z"),
+                S("sole", "mount", "0.5*width", [0, "-0.4*depth", "0.6*length"], "-y", "+z")]})
+
+# --- back-mounted folding limbs (wings): bodyplan.py seats them, wings.py dresses them --------------------------------
+parts.append({
+    "name": "rotary_bearing", "doc": "A rotary bearing on a wall seat: a bolted back plate at z=0, a stepped outer race, and at z=depth the inner race's face, a pivot whose z is the bearing's axis: what sits on `race` turns about it (its roll is the bearing's angle).",
+    "params": [P("r", 0.1, 1.5, 0.5, "outer race radius"), P("depth", 0.05, 1.2, 0.3), P("pin_r", 0.02, 0.5, 0.15, "the inner race's journal radius")],
+    "bevel": "0.02*r",
+    "shapes": [
+        {"shape": "lathe", "segments": 48, "smooth": True, "profile": [["1.12*r", 0], ["1.12*r", "0.18*depth"], ["r", "0.18*depth"], ["r", "0.82*depth"], ["0.88*r", "0.82*depth"], ["0.88*r", "0.94*depth"], ["2.2*pin_r", "0.94*depth"]]},
+        ztube("1.6*pin_r", "0.99*depth", 0, 0, 0, 32),
+        around(12, ztube("0.035*r", "0.2*depth", "1.06*r", 0, "0.04*depth", 6, False)),
+    ],
+    "sockets": [S("mount", "mount", "2*r", [0, 0, 0], "-z", "+y"), S("race", "pivot", "2*pin_r", [0, 0, "depth"], "+z", "+y")]})
+
+parts.append({
+    "name": "wing_knuckle", "doc": "What a rotary bearing's race carries: a hub on the bearing's axis (hub, a pivot; z into the bearing) and, `reach` out along +y and `drop` along +z, a clevis whose pin runs along x, square to the bearing's axis: the hinge a folding limb spreads on. At roll 0 the limb in the clevis runs on along +y.",
+    "params": [P("pin_r", 0.02, 0.5, 0.15, "the hub's journal radius"), P("hinge_r", 0.02, 0.3, 0.09, "the spread hinge's pin radius"), P("reach", 0.1, 2.5, 0.7), P("drop", 0.0, 1.5, 0.3), P("width", 0.1, 2.5, 0.8, "between the clevis's ears, along x")],
+    "bevel": "0.1*hinge_r",
+    "shapes": [
+        ztube("2.1*pin_r", "0.5*pin_r", 0, 0, 0, 32),
+        ztube("1.5*pin_r", "drop+1.2*hinge_r", 0, 0, 0, 24),
+        box(["0.5*width", "reach", "2.6*hinge_r"], [0, "0.5*reach", "drop"]),
+        rep(2, ["0.86*width", 0, 0], box(["0.14*width", "0.6*reach", "3.2*hinge_r"], ["-0.43*width", "0.7*reach", "drop"])),
+        rep(2, ["0.86*width", 0, 0], xtube("1.9*hinge_r", "0.14*width", "-0.5*width", "reach", "drop", 24)),
+        box(["width", "0.2*reach", "3.2*hinge_r"], [0, "0.42*reach", "drop"]),
+        xtube("hinge_r", "1.2*width", "-0.6*width", "reach", "drop"),
+        rep(2, ["1.24*width", 0, 0], xtube("1.5*hinge_r", "0.08*width", "-0.66*width", "reach", "drop", 6, False)),
+    ],
+    "sockets": [S("hub", "pivot", "2*pin_r", [0, 0, 0], "-z", "+y"), S("clevis", "pivot", "2*hinge_r", [0, "reach", "drop"], "-x", "+y")]})
+
+parts.append({
+    "name": "wing_spar", "doc": "A folding limb's spar along +z, a box girder with ribs: a tongue on a pin along x at (0, root_off, 0) and a clevis on a pin along x at (0, tip_off, length). With the two pins set off the girder's back (+y) by half its depth and more, the next spar folds flat onto this one's back. -y is the face a panel is hung on (hard_a, hard_b).",
+    "params": [P("length", 0.3, 8.0, 3.0), P("width", 0.1, 4.0, 1.2, "x extent, along the pins"), P("depth", 0.04, 1.0, 0.3, "y extent"), P("pin_r", 0.01, 0.3, 0.07),
+               P("root_off", -1.0, 1.0, 0.0, "the tongue's pin, along y"), P("tip_off", -1.0, 1.0, 0.0, "the clevis's pin, along y")],
+    "bevel": "0.02*depth",
+    "shapes": [
+        xtube("1.7*pin_r", "0.7*width", "-0.35*width", "root_off", 0, 24),
+        box(["0.7*width", "max(root_off,-root_off)+2*pin_r", "3*pin_r"], [0, "0.5*root_off", "1.5*pin_r"]),
+        rep(2, ["0.8*width", 0, 0], box(["0.08*width", "depth", "length-4*pin_r"], ["-0.4*width", 0, "0.5*length"])),
+        box(["0.8*width", "0.3*depth", "length-4*pin_r"], [0, "-0.3*depth", "0.5*length"]),
+        rep(5, [0, 0, "0.2*(length-6*pin_r)"], box(["0.86*width", "0.9*depth", "0.02*length"], [0, 0, "3*pin_r+0.1*(length-6*pin_r)"])),
+        rep(2, ["0.86*width", 0, 0], box(["0.12*width", "max(tip_off,-tip_off)+2*pin_r", "3.4*pin_r"], ["-0.43*width", "0.5*tip_off", "length-1.7*pin_r"])),
+        rep(2, ["0.86*width", 0, 0], xtube("1.9*pin_r", "0.12*width", "-0.49*width", "tip_off", "length", 24)),
+        xtube("pin_r", "1.1*width", "-0.55*width", "tip_off", "length"),
+    ],
+    "sockets": [S("tongue", "pivot", "2*pin_r", [0, "root_off", 0], "+x", "+z"), S("clevis", "pivot", "2*pin_r", [0, "tip_off", "length"], "-x", "+z"),
+                S("hard_a", "mount", "0.5*width", [0, "-0.5*depth", "0.3*length"], "-y", "+z"), S("hard_b", "mount", "0.5*width", [0, "-0.5*depth", "0.7*length"], "-y", "+z"),
+                S("back_a", "mount", "0.5*width", [0, "0.5*depth", "0.3*length"], "+y", "+z"), S("back_b", "mount", "0.5*width", [0, "0.5*depth", "0.7*length"], "+y", "+z")]})
+
 talon = next(p for p in parts if p["name"] == "talon")
 trident = json.loads(json.dumps(talon))
 trident["name"], trident["doc"] = "trident", "A three-toed foot on an ankle pin (x) at z=0: the talon with a middle toe and a short heel."
@@ -392,7 +488,7 @@ trident["shapes"] += [box(["0.26*width", "0.62*length", "0.46*drop"], [0, "0.5*l
 parts.append(trident)
 
 kit = {"schema": "brokkr.kit.v0", "kit": "mech", "doc": "Mech-scale structure for the armor-shell experiment: girders, yokes, slew rings, rams, lugs, feet, hull frames, guns.",
-       "socketTypes": {"flange": {"match": "equal", "doc": "bolted pipe or duct face; size is the bore diameter"}, "mount": {"match": "fits", "doc": "flat seat; size is the free diameter around the socket"}, "pivot": {"match": "equal", "doc": "pin joint on the pin's centre plane; size is the pin diameter"}},
+       "socketTypes": {"flange": {"match": "equal", "doc": "bolted pipe or duct face; size is the bore diameter"}, "mount": {"match": "fits", "doc": "flat seat; size is the free diameter around the socket"}, "pivot": {"match": "equal", "dof": "revolute", "doc": "pin joint on the pin's centre plane; size is the pin diameter; the child turns about the socket's z"}},
        "parts": parts}
 out = SURFACE / "brokkr_kitbash" / "kits" / "mech.v0.json"
 out.write_text(json.dumps(kit, indent=1), encoding="utf-8")

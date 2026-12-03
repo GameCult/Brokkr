@@ -1,0 +1,182 @@
+"""WYVERN's comparison sheets, from what wyvern.py and wyvern_wingbench.py wrote under MECH_OUT/wyvern. Plain Python
+with Pillow and numpy; no Blender. Writes MECH_OUT/compare/:
+
+  wyvern_camera.png       the sheet's hero, front and rear views with the marked joints (red) and the build's joints
+                          through each view's camera (cyan), the error of each
+  wyvern_flowlines.png    the traced lines on the concept | the same lines (red) over the build's hero render with the
+                          built edges the camera sees (cyan) | brokkr_reference's along() of each line
+  wyvern_vs_concept.png   hero, front and rear: the concept beside the build at the same camera, the whole mech in frame
+  wyvern_character.png    the character, the wing: concept crops beside the build's, and the wings alone
+  wyvern_components.png   each inset beside the build's part
+  wyvern_deployment.png   stowed, mid-deploy and spread beside the concept's DEPLOYMENT SEQUENCE diagram
+"""
+import importlib.util
+import json
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+HERE = Path(__file__).resolve().parent
+OUT = Path(os.environ["MECH_OUT"])
+SRC, DST = OUT / "wyvern", OUT / "compare"
+DST.mkdir(parents=True, exist_ok=True)
+SPEC = json.loads((HERE / "concepts.json").read_text(encoding="utf-8"))["wyvern"]
+SHEET = Image.open(Path(os.environ["MECH_CONCEPTS"]) / SPEC["sheet"]).convert("RGB")
+VIEWS = SPEC["skeleton"]["views"]
+BG = (24, 24, 24)
+SKY = (128, 132, 138)
+spec = importlib.util.spec_from_file_location("reference_core", Path(os.environ["BROKKR_SURFACE"]) / "brokkr_reference" / "core.py")
+RC = importlib.util.module_from_spec(spec)
+sys.modules["reference_core"] = RC
+spec.loader.exec_module(RC)
+
+
+def font(size=20):
+    try:
+        return ImageFont.truetype("arial.ttf", size)
+    except OSError:
+        return ImageFont.load_default()
+
+
+def crop(box):
+    return SHEET.crop(tuple(box))
+
+
+def load(name):
+    path = SRC / name
+    if not path.exists():
+        img = Image.new("RGB", (400, 300), (60, 20, 20))
+        ImageDraw.Draw(img).text((10, 10), f"missing {name}", fill=(255, 255, 255))
+        return img
+    img = Image.open(path)
+    if img.mode == "RGBA":
+        bg = Image.new("RGBA", img.size, SKY + (255,))
+        bg.alpha_composite(img)
+        img = bg
+    return img.convert("RGB")
+
+
+def fit(img, h):
+    return img.resize((max(1, round(img.width * h / img.height)), h), Image.LANCZOS)
+
+
+def label(img, text, size=20):
+    out = Image.new("RGB", (img.width, img.height + size + 12), BG)
+    out.paste(img, (0, size + 12))
+    ImageDraw.Draw(out).text((6, 4), text, fill=(235, 235, 235), font=font(size))
+    return out
+
+
+def row(images, gap=8):
+    h = max(i.height for i in images)
+    out = Image.new("RGB", (sum(i.width for i in images) + gap * (len(images) - 1), h), BG)
+    x = 0
+    for i in images:
+        out.paste(i, (x, 0))
+        x += i.width + gap
+    return out
+
+
+def stack(rows, gap=10):
+    out = Image.new("RGB", (max(r.width for r in rows), sum(r.height for r in rows) + gap * (len(rows) - 1)), BG)
+    y = 0
+    for r in rows:
+        out.paste(r, (0, y))
+        y += r.height + gap
+    return out
+
+
+def text_panel(lines, w, h, size=18):
+    img = Image.new("RGB", (w, h), BG)
+    d = ImageDraw.Draw(img)
+    for i, line in enumerate(lines):
+        d.text((10, 8 + i * (size + 6)), line, fill=(230, 230, 230), font=font(size))
+    return img
+
+
+skel = json.loads((SRC / "wyvern_skeleton_full.json").read_text(encoding="utf-8"))
+cams = json.loads((HERE / "wyvern_cameras.json").read_text(encoding="utf-8"))
+
+# --- camera -----------------------------------------------------------------------------------------------------------------
+panels = []
+for tag in ("hero", "front", "rear"):
+    view, box = VIEWS[tag], VIEWS[tag]["box"]
+    k = 620 / (box[3] - box[1])
+    img = fit(crop(box), 620)
+    d = ImageDraw.Draw(img)
+    proj = skel["views"][tag]["projected"]
+    for name, (u, v) in view["joints"].items():
+        x, y = (u - box[0]) * k, (v - box[1]) * k
+        d.ellipse((x - 5, y - 5, x + 5, y + 5), outline=(255, 40, 40), width=3)
+        if name in proj:
+            px, py = (proj[name][0] - box[0]) * k, (proj[name][1] - box[1]) * k
+            d.line((x, y, px, py), fill=(255, 220, 0), width=2)
+            d.rectangle((px - 4, py - 4, px + 4, py + 4), outline=(0, 230, 255), width=3)
+    c = cams[tag]
+    how = "framed from the figure's top and ground lines" if tag != "front" else "solved (brokkr_reference, square-on)"
+    panels.append(label(img, f"{tag}: {how}; body joints rms {skel['views'][tag]['rms']:.1f} px of {view['ground'] - view['top']}; lens {c['lens']:.0f} mm, {c['distance']:.0f} m, azimuth {c['azimuth']:.0f}", 16))
+row(panels).save(DST / "wyvern_camera.png")
+
+# --- vs concept -------------------------------------------------------------------------------------------------------------
+H = 760
+rows = [row([label(fit(crop(VIEWS["hero"]["box"]), H), "concept, hero view"), label(fit(load("full_hero_hero.png"), H), "this build at the hero camera (wings in the hero pose: bearing 28, swept 10)")])]
+rows.append(row([label(fit(crop(VIEWS[tag]["box"]), 520), f"concept, {tag} view") for tag in ("front", "rear")][:1] + [label(fit(load("full_front.png"), 520), "this build, front camera (spread: bearing 40, swept 22)")]
+                + [label(fit(crop(VIEWS["rear"]["box"]), 520), "concept, rear view (labelled SIDE VIEW)"), label(fit(load("full_rear.png"), 520), "this build, rear camera")]))
+stack(rows).save(DST / "wyvern_vs_concept.png")
+
+# --- flow lines -------------------------------------------------------------------------------------------------------------
+flow, box = SPEC["flow"], VIEWS["hero"]["box"]
+edges_path = SRC / "full_hero_edges_hero.json"
+if edges_path.exists():
+    segs = [e["seg"] for e in json.loads(edges_path.read_text(encoding="utf-8"))]
+    height = VIEWS["hero"]["ground"] - VIEWS["hero"]["top"]
+    k = H / (box[3] - box[1])
+    a, b = fit(crop(box), H), fit(load("full_hero_hero.png"), H)
+    da, db = ImageDraw.Draw(a), ImageDraw.Draw(b)
+    for u0, v0, u1, v1 in segs:
+        db.line(((u0 - box[0]) * k, (v0 - box[1]) * k, (u1 - box[0]) * k, (v1 - box[1]) * k), fill=(0, 230, 255), width=1)
+    scores, lines = {}, []
+    for tag, pts in flow["lines"].items():
+        col = (255, 40, 40) if tag in flow["character"] else (255, 150, 0)
+        for d in (da, db):
+            d.line([((u - box[0]) * k, (v - box[1]) * k) for u, v in pts], fill=col, width=4)
+        sc = RC.along(pts, segs, height)
+        scores[tag] = sc
+        on, off, run = (sc[key] for key in ("on", "off", "run")) if isinstance(sc, dict) else sc
+        lines.append(f"{tag:14s} on {100 * on:3.0f}%  off {off:4.2f}%  run {100 * run:3.0f}%" + ("   CHARACTER" if tag in flow["character"] else ""))
+    (DST / "wyvern_scores.json").write_text(json.dumps({"flow": scores}, indent=1, default=float), encoding="utf-8")
+    note = ["brokkr_reference along(): on = share of the traced line with a built", "edge within 1% of the figure's height and 20 degrees; off = mean", "distance in % of height (capped at 5); run = longest unbroken share.", "",
+            *lines, "", "The wing's leading edge is the character line (red). The build", "stands in its hero pose (bearing 28, swept 10); the sheet's hero wings", "are larger than its elevations' wings, which the build is sized to."]
+    row([label(a, "concept: traced flow lines (red: the character line)"), label(b, "this build at the hero camera: the traced lines and the built edges (cyan)"), text_panel(note, 640, H + 32)]).save(DST / "wyvern_flowlines.png")
+    print("FLOW", json.dumps(scores, default=float))
+
+# --- the character ----------------------------------------------------------------------------------------------------------
+top = row([label(fit(crop((540, 20, 830, 360)), 560), "concept, hero: the left wing"), label(fit(load("full_hero_wing_l.png"), 560), "this build, the same crop of the hero camera"),
+           label(fit(crop((0, 60, 360, 420)), 560), "concept, hero: the right wing"), label(fit(load("full_hero_wing_r.png"), 560), "this build")])
+bench = row([label(fit(load(f"wings_spread_{t}.png"), 420), f"the wings alone, spread: {n}") for t, n in (("front", "front"), ("q", "three-quarter"), ("rear", "rear: spars, ribs, pipes, nozzles"), ("top", "from above"))])
+stack([top, bench]).save(DST / "wyvern_character.png")
+
+# --- components -------------------------------------------------------------------------------------------------------------
+NAMES = {"cockpit": "COCKPIT & SENSOR CANOPY", "projector": "PARTICLE PROJECTOR (prompt: deep socket)", "forearm_laser": "FOREARM LASER EMITTER", "wing_bearing": "WING ROTARY BEARING",
+         "wing_battery": "WING ROOT MISSILE BATTERY (prompt: beneath the root)", "wing_nozzle": "WING PROPULSION NOZZLE (prompt: integrated)", "leg_propulsion": "LEG PROPULSION UNIT (prompt: in the calf)",
+         "ankle": "ANKLE MECHANISM", "foot": "FOOT DESIGN", "wing_structure": "WING INTERNAL STRUCTURE"}
+cells = [label(row([fit(crop(SPEC["insets"][key]), 300), fit(load(f"close_{key}.png"), 300)], 4), name, 16) for key, name in NAMES.items()]
+w = max(c.width for c in cells)
+cells = [c if c.width == w else row([c, Image.new("RGB", (w - c.width - 8, c.height), BG)]) if w - c.width > 8 else c for c in cells]
+stack([row(cells[i:i + 3]) for i in range(0, len(cells), 3)]).save(DST / "wyvern_components.png")
+
+# --- deployment -------------------------------------------------------------------------------------------------------------
+diagram = label(fit(crop(SPEC["insets"]["deployment"]), 420), "concept: DEPLOYMENT SEQUENCE")
+poses = (("full_stowed", "stowed: bearing 4, swept 86, folded 172"), ("full_mid", "mid-deploy: bearing 40, swept 22, folded 172"), ("full", "spread: bearing 40, swept 22, fold 0"))
+fronts = row([label(fit(load(f"{p}_front.png"), 420), n, 16) for p, n in poses])
+quarter = row([label(fit(load(f"{p}_turn_215.png"), 470), "from behind, three-quarter", 16) for p, _ in poses] + [label(fit(load(f"{p}_turn_090.png"), 470), f"side, {p.split('_')[-1] if '_' in p else 'spread'}", 16) for p, _ in poses[:2]])
+joints = json.loads((SRC / "wyvern_joints_full.json").read_text(encoding="utf-8"))
+lines = ["kit joints of one wing (brokkr_kitbash.joints), degrees:"]
+for key, j in joints["WingR"]["poses"].items():
+    lines.append(f"  {j['mechanism']:13s} stowed {j['stowed']:7.1f}   mid {j['mid']:7.1f}   spread {j['spread']:7.1f}   limits {j['limits'][0]:.0f} .. {j['limits'][1]:.0f}")
+lines += ["", "sequence: bearing and spread hinge first, then the fold (wings.SEQUENCE)"]
+stack([row([diagram, text_panel(lines, 900, 452, 18)]), fronts, quarter]).save(DST / "wyvern_deployment.png")
+print("sheets written to", DST)

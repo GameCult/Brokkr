@@ -3209,5 +3209,454 @@
    ]
   }
  },
- "_doc_skeleton": "skeleton: joints marked by hand on the sheet (pixels of the sheet scaled to skeleton.unit wide), the mech's own left and right; ground is the soles' line, top the figure's highest point in that view. skeleton.py reads it."
+ "_doc_skeleton": "skeleton: joints marked by hand on the sheet (pixels of the sheet scaled to skeleton.unit wide), the mech's own left and right; ground is the soles' line, top the figure's highest point in that view. skeleton.py reads it.",
+ "wyvern": {
+  "sheet": "35.webp",
+  "unit": 1024,
+  "note": "WYVERN, images/35.webp. Marked by hand to about 8 px. The sheet's three elevations are a front view, a side view and a rear view (labelled SIDE VIEW twice). wing_root is the centre of the octagonal bearing housing, wing_tip the outer end of the leading edge; neither is used to solve a camera (the build's wing pose is its own).",
+  "skeleton": {
+   "unit": 1024,
+   "height_m": 11.0,
+   "views": {
+    "front": {
+     "box": [
+      0,
+      605,
+      300,
+      845
+     ],
+     "faces": "front",
+     "ground": 817,
+     "top": 614,
+     "joints": {
+      "shoulder_r": [
+       122,
+       657
+      ],
+      "shoulder_l": [
+       186,
+       657
+      ],
+      "elbow_r": [
+       112,
+       694
+      ],
+      "elbow_l": [
+       193,
+       694
+      ],
+      "wrist_r": [
+       108,
+       713
+      ],
+      "wrist_l": [
+       197,
+       713
+      ],
+      "hip_r": [
+       133,
+       708
+      ],
+      "hip_l": [
+       172,
+       708
+      ],
+      "knee_r": [
+       126,
+       748
+      ],
+      "knee_l": [
+       180,
+       748
+      ],
+      "ankle_r": [
+       115,
+       800
+      ],
+      "ankle_l": [
+       190,
+       800
+      ],
+      "waist": [
+       153,
+       700
+      ],
+      "wing_root_r": [
+       122,
+       637
+      ],
+      "wing_root_l": [
+       184,
+       637
+      ],
+      "wing_tip_r": [
+       22,
+       740
+      ],
+      "wing_tip_l": [
+       284,
+       740
+      ]
+     }
+    },
+    "rear": {
+     "box": [
+      520,
+      605,
+      830,
+      845
+     ],
+     "ground": 817,
+     "top": 614,
+     "joints": {
+      "shoulder_l": [
+       632,
+       655
+      ],
+      "shoulder_r": [
+       692,
+       655
+      ],
+      "elbow_l": [
+       622,
+       690
+      ],
+      "elbow_r": [
+       702,
+       690
+      ],
+      "hip_l": [
+       643,
+       708
+      ],
+      "hip_r": [
+       680,
+       708
+      ],
+      "knee_l": [
+       638,
+       748
+      ],
+      "knee_r": [
+       686,
+       748
+      ],
+      "ankle_l": [
+       628,
+       800
+      ],
+      "ankle_r": [
+       697,
+       800
+      ],
+      "waist": [
+       662,
+       700
+      ],
+      "wing_root_l": [
+       632,
+       637
+      ],
+      "wing_root_r": [
+       692,
+       637
+      ],
+      "wing_tip_l": [
+       528,
+       742
+      ],
+      "wing_tip_r": [
+       802,
+       742
+      ]
+     }
+    },
+    "hero": {
+     "box": [
+      0,
+      0,
+      830,
+      605
+     ],
+     "ground": 562,
+     "top": 33,
+     "horizon": 510,
+     "horizon_note": "The standing soldiers' heads all lie near v 505 to 515 whatever their distance: the camera is at head height and that is its horizon.",
+     "joints": {
+      "shoulder_r": [
+       362,
+       120
+      ],
+      "shoulder_l": [
+       498,
+       113
+      ],
+      "elbow_r": [
+       347,
+       190
+      ],
+      "elbow_l": [
+       528,
+       185
+      ],
+      "wrist_r": [
+       318,
+       245
+      ],
+      "wrist_l": [
+       540,
+       240
+      ],
+      "hip_r": [
+       395,
+       283
+      ],
+      "hip_l": [
+       476,
+       265
+      ],
+      "knee_r": [
+       378,
+       368
+      ],
+      "knee_l": [
+       527,
+       372
+      ],
+      "ankle_r": [
+       345,
+       512
+      ],
+      "ankle_l": [
+       556,
+       522
+      ],
+      "waist": [
+       432,
+       250
+      ],
+      "wing_root_r": [
+       367,
+       72
+      ],
+      "wing_root_l": [
+       522,
+       62
+      ],
+      "wing_tip_r": [
+       40,
+       262
+      ],
+      "wing_tip_l": [
+       803,
+       152
+      ]
+     }
+    }
+   }
+  },
+  "flow": {
+   "unit": 1024,
+   "view": "hero",
+   "character": [
+    "wing_lead_l",
+    "wing_lead_r"
+   ],
+   "note": "Traced by hand on the hero view. The character line is the wing's leading edge, both sides: one straight run from the bearing to the tip.",
+   "lines": {
+    "wing_lead_l": [
+     [
+      565,
+      62
+     ],
+     [
+      650,
+      92
+     ],
+     [
+      730,
+      122
+     ],
+     [
+      803,
+      152
+     ]
+    ],
+    "wing_tip_l": [
+     [
+      803,
+      152
+     ],
+     [
+      815,
+      240
+     ],
+     [
+      817,
+      330
+     ]
+    ],
+    "wing_trail_l": [
+     [
+      817,
+      330
+     ],
+     [
+      740,
+      300
+     ],
+     [
+      650,
+      275
+     ],
+     [
+      600,
+      285
+     ]
+    ],
+    "wing_lead_r": [
+     [
+      335,
+      98
+     ],
+     [
+      230,
+      140
+     ],
+     [
+      120,
+      188
+     ],
+     [
+      40,
+      262
+     ]
+    ],
+    "wing_tip_r": [
+     [
+      40,
+      262
+     ],
+     [
+      20,
+      335
+     ],
+     [
+      22,
+      385
+     ]
+    ],
+    "wing_trail_r": [
+     [
+      22,
+      385
+     ],
+     [
+      120,
+      330
+     ],
+     [
+      220,
+      300
+     ],
+     [
+      290,
+      300
+     ]
+    ],
+    "fold_l": [
+     [
+      640,
+      90
+     ],
+     [
+      645,
+      270
+     ]
+    ],
+    "keel": [
+     [
+      432,
+      95
+     ],
+     [
+      425,
+      175
+     ],
+     [
+      430,
+      250
+     ]
+    ]
+   }
+  },
+  "insets": {
+   "cockpit": [
+    830,
+    0,
+    1024,
+    128
+   ],
+   "projector": [
+    830,
+    130,
+    1024,
+    268
+   ],
+   "forearm_laser": [
+    830,
+    270,
+    1024,
+    408
+   ],
+   "wing_bearing": [
+    830,
+    410,
+    1024,
+    545
+   ],
+   "wing_battery": [
+    830,
+    547,
+    1024,
+    685
+   ],
+   "wing_nozzle": [
+    830,
+    687,
+    1024,
+    842
+   ],
+   "leg_propulsion": [
+    0,
+    845,
+    158,
+    1005
+   ],
+   "ankle": [
+    160,
+    845,
+    316,
+    1005
+   ],
+   "foot": [
+    318,
+    845,
+    475,
+    1005
+   ],
+   "wing_structure": [
+    477,
+    845,
+    645,
+    1005
+   ],
+   "deployment": [
+    647,
+    845,
+    925,
+    1005
+   ]
+  }
+ }
 }

@@ -167,3 +167,63 @@ def paladin_energy_emitter(b, size="M", coils=4, fins=14):
     H.ring(d, mouth, [(r - 0.08, 0), (r + 0.12, 0), (r + 0.12, 0.12), (r + 0.06, 0.18), (r - 0.04, 0.18), (r - 0.08, 0.1)], 40)
     H.lens(b, mouth @ T((0, 0, -0.16)), 0.17, glass=amber(), steps=2, depth=0.08)
     return H.mount(b, size, REAR, 0.3, muzzle=mouth @ T((0, 0, 0.18)))
+
+
+@weapon("Energy", "WYVERN, PARTICLE PROJECTOR (chest, in a deep cylindrical socket)", "35.webp", (830, 130, 1024, 268), view=(-22, 4, 0.86),
+        sweeps=[("fins=12", {"fins": 12}), ("depth=1.4", {"depth": 1.4}), ("channels=2", {"channels": 2})])
+def wyvern_particle_projector(b, size="M", fins=8, channels=4, depth=1.0, r=0.5):
+    """WYVERN, PARTICLE PROJECTOR inset, placed as the design prompt says: 'in a deep armoured cylindrical socket
+    with visible structural reinforcement and cooling channels'. The origin is the socket's mouth, the beam leaves
+    along +y. A thick bolted mouth ring of armour, eight-sided outside as the inset's shroud is; a liner tube
+    `depth` deep; down the liner `fins` radial webs (the reinforcement) and between them `channels` grooved cooling
+    rings; on the axis the projector itself, a stepped barrel of three sleeves ending in a hooded lens set well
+    inside the mouth. Mount: the socket's floor (-y)."""
+    H.begin(b, size)
+    k, d, m = b["khaki"], b["gunmetal"], b["machine"]
+    mouth = Y(0.0)
+    octa = [(1.36 * r * math.cos(math.radians(22.5 + 45 * j)), 1.36 * r * math.sin(math.radians(22.5 + 45 * j))) for j in range(8)]
+    solid, cut = M.Geo(), M.Geo()
+    solid.prism(Y(-0.22), octa, 0.34, 0.05)
+    cut.cylinder(Y(-0.1), r, 1.0, 48)
+    H.drilled(k, solid, cut)
+    H.ring(d, Y(-depth), [(r, 0.0), (r + 0.06, 0.0), (r + 0.06, depth - 0.02), (r, depth - 0.02)], 48)       # the liner
+    d.lathe(Y(-depth - 0.08), [(r + 0.06, 0.0), (r + 0.06, 0.08), (0, 0.08)], 48)                             # its floor
+    m.bolts(mouth @ T((0, 0, 0.12)), 1.16 * r, 8, 0.07 * r, start=math.pi / 8)
+    H.radial_fins(d, Y(-depth), 0.62 * r, r, depth - 0.12, fins, 0.035)
+    for j in range(channels):
+        z = -depth + (depth - 0.2) * (j + 0.5) / channels
+        H.ring(m, Y(z), [(0.86 * r, 0.0), (0.99 * r, 0.0), (0.99 * r, 0.07), (0.93 * r, 0.07), (0.93 * r, 0.04), (0.86 * r, 0.04)], 48)
+    at = Y(-depth)
+    H.barrel(d, at, [(0.0, 0.6 * r), (0.3 * depth, 0.6 * r), (0.3 * depth, 0.52 * r), (0.55 * depth, 0.52 * r), (0.55 * depth, 0.46 * r), (0.8 * depth, 0.46 * r)], 0.36 * r, depth=0.2 * depth, lip=0.02)
+    for z in (0.14, 0.42, 0.68):
+        m.lathe(at @ T((0, 0, z * depth)), [(0.64 * r, 0.0), (0.64 * r, 0.05), (0.52 * r, 0.05)], 40)
+    H.lens(b, at @ T((0, 0, 0.64 * depth)), 0.34 * r, steps=3, depth=0.1)
+    return H.mount(b, size, F((0, -depth - 0.08, 0), (0, -1, 0), (0, 0, 1)), 0.2, muzzle=mouth)
+
+
+@weapon("Energy", "WYVERN, FOREARM LASER EMITTER (small defensive laser, built into each forearm)", "35.webp", (830, 270, 1024, 408), view=(-34, 8, 0.9),
+        sweeps=[("rods=5", {"rods": 5}), ("lames=5", {"lames": 5})])
+def wyvern_forearm_laser(b, size="M", rods=3, lames=3, length=1.2):
+    """WYVERN, FOREARM LASER EMITTER inset. The forearm's own housing, `lames` lapped armour lames over its back
+    stepping down toward the wrist, a ribbed collar, and out of the wrist end a tight cluster: one stepped emitter
+    tube with a lens, and round it `rods` thin tuning rods of unequal length. The beam leaves along +y; the origin
+    is the housing's elbow end. Mount: the elbow end (-y)."""
+    H.begin(b, size)
+    k, d, m = b["khaki"], b["gunmetal"], b["machine"]
+    H.slab_box(d, Y(0.5 * length), (0.4, 0.4, length), 0.08, 0.02)
+    for j in range(lames):
+        y0 = length * (0.06 + 0.86 * j / lames)
+        w = 0.56 - 0.07 * j
+        k.prism(F((0, y0 + 0.43 * length / lames, 0.2 + 0.035 * (lames - 1 - j)), (0, 0, 1), (0, 1, 0)), M.rect(w, 0.92 * length / lames, (0.03, 0.03, 0.09, 0.09)), 0.09, 0.035)
+        for s in (-1, 1):
+            k.prism(side(s * 0.2, y0 + 0.43 * length / lames, 0.0, s), M.rect(0.8 * length / lames, 0.34, 0.05), 0.07 + 0.02 * (lames - 1 - j), 0.03)
+    d.lathe(Y(length), [(0.22, 0.0), (0.22, 0.05), (0.19, 0.07), (0.19, 0.11), (0.22, 0.13), (0.22, 0.17), (0.12, 0.2), (0, 0.2)], 32)
+    at = Y(length + 0.17)
+    H.barrel(d, at, [(0.0, 0.075), (0.16, 0.075), (0.16, 0.06), (0.34, 0.06), (0.34, 0.045), (0.55, 0.045)], 0.028, depth=0.12, lip=0.008, segments=24)
+    b["glass"].lathe(at @ T((0, 0, 0.44)), [(0.028, 0), (0.014, 0.008), (0, 0.01)], 12)
+    for j in range(rods):
+        a = 2 * math.pi * (j + 0.5) / rods
+        p = Vector((0.13 * math.cos(a), length + 0.17, 0.13 * math.sin(a)))
+        m.rod(p, p + Vector((0, 0.2 + 0.11 * ((j * 2) % 3), 0)), 0.022, 10)
+        m.rod(p, p + Vector((0, 0.06, 0)), 0.036, 10)
+    return H.mount(b, size, REAR, 0.2, muzzle=at @ T((0, 0, 0.55)))
