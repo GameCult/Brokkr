@@ -218,7 +218,14 @@ follower outside its own limits, or a loop that cannot close, refuses the pose w
 
 A loop has exactly two unknowns, the closing part's joint and its parent's, and it is planar: each revolute pin is
 parallel to the pin it closes on and each slide runs across it. Exactly one of its two ends (the parent's parent,
-and the part closed on) moves with the driver: it is the driver, follows it, or hangs from one that does. Nothing
+and the part closed on) moves with the driver: it is the driver, follows it, or hangs from one that does. And the
+driver is the only input the two ends depend on: every revolute or prismatic joint between an end and the part the
+two ends share (or the root, when they share none) is the driver, follows it, or is held by limits of one value. A
+joint there that follows another driver, or that follows nothing and has travel, would open the loop when it is
+posed, so `follow` refuses the loop and names the driver and each other input; it does not solve a loop for two
+drivers. A torque link is the case: the kit has no rigid lug, and a strut's two pins face one way, so the lower arm
+closes on a strut pinned to the rod's end, and that pin is held by limits of one value (`[90, 90]`) before the
+arms follow the rod's slide. Nothing
 stores a pin position or a linkage record: `core.close_loop` solves the pair from the kits' socket frames at the
 parts' stored params each time, by Newton's method on the closing pin's error in the loop's plane with the analytic
 Jacobian. That is the position analysis of the kinematics texts (Nikravesh, *Computer-Aided Analysis of Mechanical
@@ -229,14 +236,22 @@ seeded by the one before, and only the last step is written: the linkage stays o
 Loops are solved in an order where a loop's base and the part it closes on are already placed (a ram closing on a
 four-bar's rocker waits for the four-bar); loops that wait on each other are refused. At a dead centre, where the
 pair's two joints move the closing pin along one line, the pose is refused naming the driver's value and the
-closing part: the bound is 0.093 on the smaller singular value of the Jacobian with unit columns, which is the two
-joints within about 7.6 degrees of in line (the four-bar of `tests/test_kitbash.py` reads 0.184 at its last
-accepted step and 0.047 at the first refused one).
+closing part: the bound is 0.093 on the smaller singular value of the Jacobian with each column scaled by its lever.
+For two revolute joints the columns are unit vectors and the reading is the two joints within about 7.6 degrees of
+in line (the four-bar of `tests/test_kitbash.py` reads 0.184 at its last accepted step and 0.047 at the first
+refused one). A ram's dead centre is its rod's end on its barrel's pin, where the barrel's roll is undefined, and
+its two columns are across each other everywhere else, so the barrel's column is scaled by its lever with the slide
+at 0 and the reading is the ram's lever over its closed lever: a ram drawn in to 0.184 of its closed lever is
+accepted and one at 0.047 refused. The sign of the Jacobian's determinant about the pin is the assembly branch (an
+elbow bent one way or the other, a rod's end on one side of its barrel's pin or the other), and a Newton step that
+lands on the other sign from its seed is refused as past the dead centre, so no pose answers the other branch.
+A ram with limits never comes near either: its slide leaves its limits first.
 
 What followers give up: a loop of three or more unknowns, or one out of a plane, is not solved (follow-up
 `kit-follows-wider-loops`); a follower does not drive another; `set_params` never derives a follower again, so a
-loop it opens reads `holds: false` until its driver is posed; and a part above a loop that is posed by hand opens
-it the same way. A connection's row in a report carries `follows: {driver, kind, k, offset, holds, reason}`:
+loop it opens reads `holds: false` until its driver is posed; and the one-driver rule is checked when a loop is
+stated, so a part attached, detached, cleared of its statement or given wider limits afterwards between a loop's
+ends can still open it, and reads the same way. A connection's row in a report carries `follows: {driver, kind, k, offset, holds, reason}`:
 `holds` is false, with a reason, when the value stands off the ratio, the loop's closure does not hold, or the
 driver is gone or states no revolute or prismatic connection. Detaching a driver leaves its followers'
 statements; detaching a loop follower clears its partner's. No Blender driver or constraint is made: a follower's
@@ -274,10 +289,12 @@ the object the part hangs from: rigid connections fold into it and are counted i
 frame. `min` and `max` are the limits less the value, the travel either way from the pose the report was taken at,
 which is the shape of Aetheria's `ShipJoint` (`Min` and `Max` about rest). `driven` is null, or what the row follows
 (`by` the driver's id, `kind`, `k`, `offset`): a driven row's value is derived, so a rig makes a driven bone for it
-and not a degree of freedom. `unlimited` lists the ids of the rows in the whole tree that are not driven and state
-no limits, so an exporter that needs limits on every degree of freedom refuses by reading one field. A tree whose
-rows a receipt cannot carry (about 60 rows) is read in pages: `jointsOmitted` counts the rows left off, `next` is
-then the id of the last row carried, and a call with `after` set to it carries the rows that follow.
+and not a degree of freedom. `unlimited` lists the ids of the rows this report carries that are not driven and
+state no limits, so an exporter that needs limits on every degree of freedom refuses by reading one field of each
+report. A tree whose rows a receipt cannot carry (about 60 rows, 33 with names of 62 characters) is read in pages:
+`jointsOmitted` counts the rows left off, `next` is then the id of the last row carried, and a call with `after`
+set to it carries the rows that follow, with their own `unlimited`. A row and its id in `unlimited` are kept or left
+off together, so a report is never over a receipt and always carries a row.
 
 `ShipJoint` is ruled to gain a kind per degree of freedom and an optional spring
 (aetheria-release:ruling:shipjoint-gains-kind-and-spring), and the rows map to it one to one: `revolute` is its
@@ -1324,7 +1341,7 @@ under such load (five runs), and reading a 336-face part takes 27 to 37 ms.
 | `brokkr_kitbash.joint` | `object_name`, `record` (a JSON object of any of `limits`: `[lo, hi]` or null; `mechanism`: a label or null; `compliance`: `{hertz, damping_ratio}` or null) | States the joint record of an attached part's connection; a key left out keeps what is stated and null clears it. A follower keeps its derived value, and a driver's followers are derived again. Refuses a rigid connection naming its socket type, limits that do not hold the value the joint has, revolute limits over a turn or past 360, prismatic limits past 10 m, and compliance on a revolute joint or without limits. Reports the part and `closures` as `roll` does |
 | `brokkr_kitbash.slide` | `object_name`, `slide` (metres, -10 to 10) | Slides an attached part along its parent socket's normal on a prismatic connection, where it hangs, and every follower of it with it. Refuses a revolute or rigid connection naming its socket type, a slide outside the joint's limits, and a follower. Reports the part and `closures` as `roll` does |
 | `brokkr_kitbash.joints` | `object_name` (the root, a kit part), `after` (default empty: an id, the `next` of the report before) | Reports the joints of the tree attached under the root as `brokkr.joints` version 2: a row per revolute or prismatic connection, parents first and the root's own first when it states one, with `id`, `parent`, `part`, `socket`, `kind`, `axis`, `origin`, `value`, `limits`, `min`, `max`, `mechanism`, `compliance` and `driven`, in the root's frame, and `unlimited` and `next` beside them ("Joint records"). With `after`, the rows after that id. Changes nothing and evaluates no modifier. |
-| `brokkr_kitbash.follow` | `object_name` (the follower; for a loop, the part that states the closure), `record` (JSON: `{driver, kind: "ratio", k, offset}`, `{driver, kind: "loop"}` or null) | States that the part's joint follows the driver's, by a ratio or by keeping its closure closed with its parent's joint, and moves it there at once; null clears the statement, and a loop partner's with it ("Followers"). Refuses a rigid connection, a driver that is the follower, below it or itself a follower, a follower that already follows or drives another, a ratio whose driver states no limits, and a loop without a closure that holds, with both ends or neither moving with the driver, that is not planar or that stands at a dead centre. Reports the part, `followers` and `closures`. |
+| `brokkr_kitbash.follow` | `object_name` (the follower; for a loop, the part that states the closure), `record` (JSON: `{driver, kind: "ratio", k, offset}`, `{driver, kind: "loop"}` or null) | States that the part's joint follows the driver's, by a ratio or by keeping its closure closed with its parent's joint, and moves it there at once; null clears the statement, and a loop partner's with it ("Followers"). Refuses a rigid connection, a driver that is the follower, below it or itself a follower, a follower that already follows or drives another, a ratio whose driver states no limits, and a loop without a closure that holds, with both ends or neither moving with the driver, whose ends depend on another driver or on a joint posed by hand, that is not planar or that stands at a dead centre. Reports the part, `followers` and `closures`. |
 | `brokkr_kitbash.close` | `object_name` (the closing part), `socket`, `other_name`, `other_socket` | States that the closing part's socket meets the other part's, closing a loop. Accepted only when they already meet; moves nothing. Reports the closing part. |
 | `brokkr_kitbash.boolean` | `object_name` (any mesh), `cutter`, `operation` (`DIFFERENCE`, `UNION` or `INTERSECT`; default `DIFFERENCE`) | Adds the cutter to the collection of the target's one live Exact Boolean for the operation, above the Bevel. Refuses a cutter that is the target, is not a mesh, or already cuts it, and a scaled target. Reports the part (or `object` for a mesh that is not one), `booleans: [{cutter, operation}]` (difference, union, intersect; each in the order added; `booleansOmitted` counts rows a receipt had no room for) and `evaluated`. |
 | `brokkr_kitbash.cut` | `object_name` (any mesh), `cutter_name`, `part` (`box`, `cyl`, `slot`, `slab`), `params`, `origin_x/y/z`, `direction_x/y/z`, `up_x/y/z` (default 0, 0, 1), `roll` (degrees, default 0), `axis_x/y/z` (default 0, 0, 0: the surface normal) | Places a `cutters` part where the ray meets the target, parented to it, and adds it to the target's difference Boolean. Refuses a ray that misses or has no direction, a name an object has, an `up` along the cutter's axis, an `axis` into the surface and a scaled target. Reports `object`, the `cutter` with its floor sockets, and `booleans` (with `booleansOmitted`, as `boolean`). |
@@ -1464,4 +1481,4 @@ re-parameterised, a beam seated on a bracket), `tests/live/kitbash_assembly.py` 
 `set_params` on assemblies, a braced leg closed by `close`, boolean, and freeze and thaw with what a frozen part costs), `tests/live/kitbash_shell.py`
 (`cut` and `cut_many` on a cage that is not a kit part, a part on a cutter's floor, the three Boolean modifiers, an object in no
 collection), `tests/live/kitbash_pose.py` (roll, aim, reach and joint records) and `tests/live/kitbash_follows.py`
-(followers: a four-bar, a ram closing on its rocker, ratios, a torque link, and a joints report in pages).
+(followers: a four-bar, a ram closing on its rocker, ratios, a torque link, the one-driver refusals, and a joints report in pages).
