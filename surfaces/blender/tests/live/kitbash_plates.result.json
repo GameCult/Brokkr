@@ -333,7 +333,7 @@
   "carried": 1e-07,
   "moved": 2.1e-07,
   "ported": 3.9e-08,
-  "written": 8.5e-08
+  "written": 8.4e-08
  },
  "reports": {
   "thigh": {
@@ -344,7 +344,7 @@
      "corners": 16,
      "facets": 10,
      "panels": 1,
-     "bolts": 8,
+     "bolts": 4,
      "fits": 0,
      "anchors": [
       "Thigh.Guard.port.feed",
@@ -406,7 +406,7 @@
      "corners": 16,
      "facets": 10,
      "panels": 1,
-     "bolts": 8,
+     "bolts": 4,
      "fits": 26,
      "anchors": [
       "Fit.Kit.R.port.feed",
@@ -419,7 +419,7 @@
      "corners": 16,
      "facets": 10,
      "panels": 1,
-     "bolts": 8,
+     "bolts": 4,
      "fits": 26,
      "anchors": [
       "Fit.Kit.L.port.feed",

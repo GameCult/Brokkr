@@ -1174,8 +1174,9 @@ EVENT = {("bastion", 1, "Hull.Cheek.R"): (32, 1), ("bastion", 1, "Hull.Cheek.L")
          ("raptor", 1, "Torso.Lip2.R"): (0, 0), ("raptor", 1, "Torso.Lip2.L"): (0, 0), ("raptor", 1, "Torso.Hood1D.R"): (0, 0),
          ("raptor", 1, "Torso.Hood1D.L"): (0, 0), ("raptor", 1, "Torso.Hood1F.R"): (7, 0)}
 # The three fixtures' builds as one sha256, of coordinates rounded to QUANTUM metres and of every face. Starfire (Windows 11, numpy
-# 2.5.4) and Yggdrasil (Debian 13, numpy 2.2.4 on the system LAPACK) give this hash; their coordinates differ in 3,221 of 34,359 by up
-# to 2.7e-15 m and in no face. The hash also holds FITTED, a row of every fit kind, with one seed and with a pair, at both sides.
+# 2.5.4) and Yggdrasil (Debian 13, numpy 2.2.4 on the system LAPACK) give this hash; their numbers (every coordinate and anchor
+# matrix entry) differ in 3,318 of 61,965 by up to 2.7e-15 m and in no face. The hash also holds FITTED, a row of every fit kind,
+# with one seed and with a pair, at both sides.
 # QUANTUM is TIE: 3.7e5 times that, and 1e3 under the least difference KNOWN holds (1.06e-6 m).
 QUANTUM = 1e-9
 HELD = (816, 585, 1022)         # of 3,000 drawn convex rings: sharp corners held at MITER, rings that lost an edge, rings left empty
