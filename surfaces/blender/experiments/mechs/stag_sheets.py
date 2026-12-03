@@ -9,6 +9,8 @@ numpy; brokkr_reference.core for the flow score.
     stag_character.png     the character: the concept's arrays beside ours at the hero camera, whole and alone
     stag_sensor_arrays.png the SENSOR ARRAY DETAIL inset beside our left array at the inset's solved camera
     stag_components.png    the turns, the free cages over their shells, the feet and arms cropped from the turns
+    stag_vs_pass1.png      pass 1 (PASS1, default F:/aeth-wt/fable-stag/out/stag) beside pass 2 and the concept:
+                           hero, rear three-quarter, the arrays alone, the rear elevation
 """
 import importlib.util
 import json
@@ -102,6 +104,7 @@ def text_panel(lines, w, h):
 
 def camera_sheet():
     built = json.loads((R / "stag_skeleton.json").read_text(encoding="utf-8"))["built"]
+    built.update(json.loads((R / "stag_points.json").read_text(encoding="utf-8")))
     rows, lines = [], []
     for tag in ("hero", "rear3q", "rear", "side"):
         cam = CAMS[tag]
@@ -109,7 +112,10 @@ def camera_sheet():
         z = 700 / (box[3] - box[1])
         im = fit(concept(box), 700).copy()
         d = ImageDraw.Draw(im)
-        marks = C["skeleton"]["views"][tag]["joints"]
+        marks = dict(C["skeleton"]["views"][tag]["joints"])
+        marks.update(C["marks"].get(tag, {}))
+        if tag == "hero":
+            marks.update(C["housings"]["hero"])
         names = [k for k in marks if k in built]
         proj = core.project(cam, [built[k] for k in names])
         res = []
@@ -124,7 +130,10 @@ def camera_sheet():
         rms = float(np.sqrt(np.mean(np.square(res)))) if res else 0.0
         lines.append(f"{tag}: model {cam['model']}, lens {cam['lens']:.0f} mm, solve rms {cam['rms']:.1f} px, built joints rms {rms:.1f} px ({len(res)})")
         rows.append(label(im, f"{tag}: rms {rms:.1f} px"))
-    sheet = stack([row(rows, 700), text_panel(lines, 1400, 110)])
+    hb = CAMS.get("hero_body")
+    if hb:
+        lines.append(f"hero on the body's marks alone (joints, brow, soles): lens {hb['lens']:.0f} mm, rms {hb['rms']:.1f} px")
+    sheet = stack([row(rows, 700), text_panel(lines, 1400, 130)])
     sheet.save(CMP / "stag_camera.png")
     return lines
 
@@ -221,8 +230,32 @@ def components_sheet():
     return lines
 
 
+def pass1_sheet():
+    p1 = Path(os.environ.get("PASS1", "F:/aeth-wt/fable-stag/out/stag"))
+
+    def old(stem):
+        q = p1 / f"{stem}.png"
+        if not q.exists():
+            return None
+        im = Image.open(q)
+        if im.mode == "RGBA":
+            bg = Image.new("RGBA", im.size, (200, 200, 205, 255))
+            bg.alpha_composite(im)
+            im = bg
+        return im.convert("RGB")
+    rows = []
+    for stem, box, title, h in (("hero", CAMS["hero"]["box"], "hero", 900), ("rear3q", CAMS["rear3q"]["box"], "rear three-quarter", 900),
+                                ("arrays_hero", [0, 0, 470, 180], "the arrays alone, hero camera", 380), ("rear", CAMS["rear"]["box"], "rear elevation", 700)):
+        a, b = old(f"full_{stem}"), render(f"{STAGE}_{stem}")
+        ims = [label(concept(box), f"concept, {title}")]
+        ims += [label(a, "pass 1")] if a is not None else []
+        ims += [label(b, "pass 2")] if b is not None else []
+        rows.append(row(ims, h))
+    stack(rows).save(CMP / "stag_vs_pass1.png")
+
+
 if __name__ == "__main__":
-    for fn in (camera_sheet, flow_sheet, vs_sheet, character_sheet, sensor_sheet, components_sheet):
+    for fn in (camera_sheet, flow_sheet, vs_sheet, character_sheet, sensor_sheet, components_sheet, pass1_sheet):
         try:
             got = fn()
             for line in got or []:

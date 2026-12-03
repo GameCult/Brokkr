@@ -22,6 +22,7 @@ import stag_form as SF
 
 F, T = M.frame_at, Matrix.Translation
 CORE = "gunmetal"
+BATTERY_FACES = {}          # batteries(): each battery's cell face centre in the torso's frame, for the cameras
 PLATE = "khaki"
 
 
@@ -50,12 +51,13 @@ def _loft(rings, bottom, top, n=8):
     return pts, faces
 
 
-CHEST = [(0.3, 0.38, 0.42, -0.38), (0.62, 0.8, 0.72, -0.45), (0.95, 1.26, 0.86, -0.5), (1.35, 1.4, 0.86, -0.5), (1.6, 1.1, 0.62, -0.45)]
+CHEST = [(0.3, 0.38, 0.42, -0.38), (0.62, 0.62, 0.66, -0.45), (0.95, 1.02, 0.84, -0.5), (1.35, 1.2, 0.86, -0.5), (1.62, 1.0, 0.62, -0.45)]
 
 
 def torso_mass(frame, mat=CORE):
     """Hero and rear views: the hull as one closed mass, the narrow waist's top widening to the broad upper chest
-    (CHEST: z, half-width, front, rear in the torso's frame)."""
+    (CHEST: z, half-width, front, rear in the torso's frame). Pass 2: 2.5 m across at its widest, under breast
+    shells 2.85 m across, the front and rear elevations' and the hero's width (pass 1 built 3.3 m)."""
     pts, faces = _loft(CHEST, (0.0, 0.0, 0.22), (0.0, 0.08, 1.7))
     return MS.solid("Torso.mass", pts, faces, frame.matrix_world, mat, levels=1)
 
@@ -64,83 +66,106 @@ def _mirror_rows(rows, s):
     return [[(s * x, y, z) for x, y, z in r] for r in rows]
 
 
+def hard(sheet, w=1.0):
+    """A hard plate (stag_form.KINDS): every cage edge is a facet edge the concept draws, creased fully, so the
+    subdivided shell keeps flat facets and crisp turns; the rim creased too."""
+    seen = set()
+    sheet["creases"] = []
+    for f in sheet["faces"]:
+        for a, b in zip(f, f[1:] + f[:1]):
+            key = (min(a, b), max(a, b))
+            if key not in seen:
+                seen.add(key)
+                sheet["creases"].append([a, b, w])
+    sheet["rim"] = 1.0
+    return sheet
+
+
+def _plate(name, frame, sheet, thickness, inside, levels=2, bevel=0.012):
+    kind = SF.KINDS[name.split(".")[0].rstrip("LR")] if name.split(".")[0].rstrip("LR") in SF.KINDS else "soft"
+    if kind == "hard":
+        hard(sheet)
+    b = M.Build(name, frame, Matrix.Identity(4))
+    return CK.shell(f"{name}.shell", sheet, b, PLATE, thickness=thickness, levels=levels, bevel=bevel, inside=inside)
+
+
 def breast_shell(frame, side):
-    """Hero view: a "37" shell, the big curved plate over each upper chest corner, wrapping its front, its outer
-    side and the crown, the shoulder's arm coming out from under its lower edge. A free cage of 4 x 4: four stations
-    up the chest, four round it (inboard front, the front's outer corner, the side, the side's rear). The outer
-    corner is creased down its length (the hero view's light edge), the crown's turn on its front half."""
+    """Hero view, hard: a "37" shell, the big faceted plate over each upper chest corner. Five stations up (the
+    underside's edge, the lower bevel, the front face's top, the crown's front chamfer, the crown's back) and five
+    round it (the inner edge, the inner chamfer, the outer front corner, the outer side, the side's rear): the front
+    face, its chamfers, the outer side and the crown are each one facet, every edge creased."""
     tag = "R" if side > 0 else "L"
-    rows = [[(0.5, 0.86, 0.7), (1.12, 0.86, 0.68), (1.42, 0.4, 0.7), (1.38, -0.44, 0.72)],
-            [(0.48, 1.04, 0.95), (1.28, 1.04, 0.93), (1.62, 0.44, 0.95), (1.58, -0.52, 0.97)],
-            [(0.5, 1.04, 1.44), (1.3, 1.04, 1.44), (1.64, 0.44, 1.44), (1.6, -0.54, 1.44)],
-            [(0.58, 0.66, 1.7), (1.14, 0.66, 1.7), (1.38, 0.34, 1.7), (1.34, -0.46, 1.68)]]
-    sheet = CK.grid(_mirror_rows(rows, side), crease_cols=[(1, 1.0)])
-    sheet["creases"] += [[8, 9, 1.0], [9, 10, 1.0], [4, 5, 0.7]]        # the crown's turn over the front and the corner; the lower bevel of the front
-    sheet["rim"] = 1.0
-    b = M.Build(f"Breast{tag}", frame, Matrix.Identity(4))
-    obj = CK.shell(f"Breast{tag}.shell", sheet, b, PLATE, thickness=0.08, levels=2, bevel=0.015, inside=(side * 0.8, 0.0, 1.2))
-    return [obj]
-
-
-def keel(frame):
-    """Hero view: the centre plate under the cockpit, a V narrowing down the chest to a point over the waist, its
-    middle a soft ridge. Free cage, mirrored: three stations, three columns a side."""
-    rows = [[(0.0, 1.26, 1.3), (0.28, 1.16, 1.3), (0.48, 0.98, 1.28)],
-            [(0.0, 1.2, 1.0), (0.22, 1.1, 1.0), (0.38, 0.94, 0.98)],
-            [(0.0, 0.98, 0.44), (0.11, 0.92, 0.46), (0.2, 0.8, 0.5)]]
-    sheet = CK.mirrored(CK.grid(rows, crease_cols=[(0, 0.85)]))
-    sheet["rim"] = 1.0
-    b = M.Build("Keel", frame, Matrix.Identity(4))
-    return [CK.shell("Keel.shell", sheet, b, PLATE, thickness=0.07, levels=2, bevel=0.012, inside=(0.0, 0.3, 1.0))]
+    rows = [[(0.5, 0.86, 0.64), (0.64, 0.94, 0.6), (1.18, 0.92, 0.6), (1.34, 0.5, 0.62), (1.34, -0.5, 0.66)],
+            [(0.46, 1.02, 0.82), (0.6, 1.1, 0.8), (1.26, 1.08, 0.8), (1.42, 0.54, 0.8), (1.42, -0.56, 0.84)],
+            [(0.48, 1.02, 1.5), (0.62, 1.1, 1.5), (1.28, 1.08, 1.5), (1.44, 0.52, 1.5), (1.44, -0.56, 1.5)],
+            [(0.52, 0.9, 1.66), (0.64, 0.96, 1.68), (1.24, 0.94, 1.66), (1.38, 0.46, 1.66), (1.38, -0.54, 1.64)],
+            [(0.54, -0.36, 1.74), (0.66, -0.4, 1.76), (1.2, -0.44, 1.74), (1.3, -0.48, 1.72), (1.3, -0.62, 1.56)]]
+    sheet = CK.grid(_mirror_rows(rows, side))
+    return [_plate(f"Breast{tag}", frame, sheet, 0.08, (side * 0.9, 0.0, 1.2))]
 
 
 def brow(frame):
-    """COCKPIT inset and the hero view: the sculpted armoured brow over the recessed cockpit, a broad wedge whose
-    front edge turns down into a lip; its sides sweep back. Free cage, mirrored: four stations front to back,
-    three columns a side; the lip's turn creased, the crown's ridge softly."""
-    rows = [[(0.0, 1.62, 1.56), (0.5, 1.48, 1.58), (0.96, 1.12, 1.62)],
-            [(0.0, 1.52, 1.74), (0.52, 1.4, 1.76), (0.98, 1.06, 1.78)],
-            [(0.0, 0.8, 1.88), (0.54, 0.78, 1.88), (0.96, 0.6, 1.84)],
-            [(0.0, 0.0, 1.86), (0.5, 0.0, 1.86), (0.86, 0.02, 1.82)]]
-    g = CK.grid(rows, crease_rows=[(1, 1.0)], crease_cols=[(0, 0.5)])
-    g["creases"] = [c for c in g["creases"] if not (c[0] in (0, 3) and c[1] in (0, 3))]     # the ridge from the crown back only
-    sheet = CK.mirrored(g)
-    sheet["rim"] = 1.0
-    b = M.Build("Brow", frame, Matrix.Identity(4))
-    out = [CK.shell("Brow.shell", sheet, b, PLATE, thickness=0.06, levels=2, bevel=0.012, inside=(0.0, 0.6, 1.48))]
-    # the cheeks that carry it down to the breast shells, either side of the cockpit
-    for s in (-1, 1):
-        b[PLATE].hull([(s * x, y, z) for x, y, z in ((0.62, 1.2, 1.58), (0.82, 1.0, 1.63), (0.6, 1.08, 1.32), (0.8, 0.9, 1.34), (0.62, 0.7, 1.66), (0.8, 0.6, 1.38))])
-    out += b.done(bevel=0.02)
+    """COCKPIT inset and the hero view, hard: the sculpted armoured brow, a faceted wedge whose front turns down into
+    a lip over the recessed cockpit, its sides a skirt; over it a second, smaller crown plate, layered. Free cages,
+    mirrored, every edge a facet."""
+    bx, by, bz = SF.TORSO["brow_lip"]
+    rows = [[(0.0, by + 0.04, bz - 0.04), (0.3, by + 0.02, bz - 0.04), (bx, by - 0.1, bz - 0.02), (bx + 0.02, by - 0.3, bz - 0.14)],
+            [(0.0, by + 0.08, bz + 0.08), (0.3, by + 0.06, bz + 0.08), (bx + 0.02, by - 0.06, bz + 0.08), (bx + 0.05, by - 0.28, bz - 0.06)],
+            [(0.0, 1.0, 2.06), (0.3, 0.98, 2.04), (0.52, 0.9, 1.96), (0.58, 0.8, 1.78)],
+            [(0.0, 0.2, 2.04), (0.3, 0.2, 2.02), (0.5, 0.2, 1.94), (0.56, 0.2, 1.8)]]
+    out = [_plate("Brow", frame, CK.mirrored(CK.grid(rows)), 0.06, (0.0, 0.7, 1.6))]
+    cap = [[(0.0, 1.22, 2.1), (0.22, 1.18, 2.09), (0.34, 1.08, 2.04)],
+           [(0.0, 0.45, 2.12), (0.24, 0.45, 2.1), (0.36, 0.45, 2.04)]]
+    out.append(_plate("BrowCap", frame, CK.mirrored(hard(CK.grid(cap))), 0.05, (0.0, 0.8, 1.9)))
     return out
 
 
 def cockpit(frame):
-    """COCKPIT inset ("RECESSED COCKPIT"): deep under the brow, a dark well, a long amber canopy slit in a framed
-    visor, a chin block under it."""
+    """COCKPIT inset ("RECESSED COCKPIT"): deep under the brow, a dark well between the breast shells, the amber
+    canopy a long slit set back 0.3 m behind the brow's lip in a framed visor; under it the chin plate (hard)."""
     if "amber_canopy" not in M.MATS:
-        M.material("amber_canopy", (0.05, 0.025, -0.12), 0.2, 0.12, emission=((1.0, 0.42, -0.07), 1.6), coat=1.0)
+        M.material("amber_canopy", (0.05, 0.025, 0.0), 0.2, 0.12, emission=((1.0, 0.42, 0.0), 1.2), coat=1.0)
+    bx, by, bz = SF.TORSO["brow_lip"]
     b = M.Build("Cockpit", frame, Matrix.Identity(4))
     d = b[CORE]
-    d.hull([(s * x, y, z) for s in (-1, 1) for x, y, z in ((0.58, 0.7, 1.28), (0.58, 0.7, 1.62), (0.52, 1.2, 1.32), (0.52, 1.16, 1.56))])
-    b["amber_canopy"].hull([(s * x, y, z) for s in (-1, 1) for x, y, z in ((0.44, 1.2, 1.41), (0.44, 1.22, 1.48), (0.4, 1.24, 1.44))])
-    b[PLATE].prism(F((0, 1.18, 1.36), (0, 1, -0.3), (0, 0, 0.88)), M.rect(1.0, 0.09, -0.1), 0.06, 0.02)          # the visor's sill
-    b["machine"].box(T((0, 1.22, 1.445)), (0.03, 0.04, -0.02))
-    return b.done(bevel=0.01)
+    d.hull([(s * x, y, z) for s in (-1, 1) for x, y, z in ((0.5, 0.4, 1.3), (0.5, 0.4, 1.86), (0.46, by - 0.24, 1.36), (0.46, by - 0.2, 1.8))])
+    y = by - 0.3
+    b["amber_canopy"].hull([(s * x, yy, z) for s in (-1, 1) for x, yy, z in ((0.4, y, 1.6), (0.4, y + 0.02, 1.7), (0.36, y + 0.06, 1.65))])
+    for s in (-1, 1):
+        b[PLATE].box(T((s * 0.22, y + 0.06, 1.65)), (0.03, 0.05, 0.12))                       # the canopy's frame posts
+    b[PLATE].prism(F((0, y + 0.05, 1.575), (0, 1, -0.2), (0, 0, 1)), M.rect(0.86, 0.05, 0.0), 0.05, 0.01)   # its sill
+    out = b.done(bevel=0.01)
+    chin = [[(0.0, by - 0.16, 1.56), (0.24, by - 0.18, 1.56), (0.44, by - 0.26, 1.55)],
+            [(0.0, by - 0.04, 1.42), (0.22, by - 0.06, 1.42), (0.4, by - 0.18, 1.42)],
+            [(0.0, by - 0.18, 1.28), (0.2, by - 0.2, 1.29), (0.36, by - 0.3, 1.3)]]
+    out.append(_plate("Chin", frame, CK.mirrored(CK.grid(chin)), 0.06, (0.0, 0.9, 1.42)))
+    return out
+
+
+def keel(frame):
+    """Hero view, hard: the sternum under the chin, a stepped V narrowing down the chest to a point over the waist,
+    two layers: the wide plate and, proud of it, a narrower one. Free cages, mirrored."""
+    under = [[(0.0, 1.16, 1.26), (0.25, 1.12, 1.26), (0.46, 1.0, 1.24)],
+             [(0.0, 1.2, 0.95), (0.2, 1.14, 0.95), (0.38, 0.98, 0.94)],
+             [(0.0, 0.98, 0.42), (0.1, 0.94, 0.44), (0.18, 0.82, 0.48)]]
+    over = [[(0.0, 1.25, 1.16), (0.15, 1.21, 1.16)],
+            [(0.0, 1.28, 0.95), (0.12, 1.23, 0.95)],
+            [(0.0, 1.08, 0.62), (0.06, 1.05, 0.64)]]
+    return [_plate("Keel", frame, CK.mirrored(CK.grid(under)), 0.07, (0.0, 0.3, 0.9)),
+            _plate("Keel.over", frame, CK.mirrored(CK.grid(over)), 0.05, (0.0, 0.3, 0.9))]
 
 
 def lower_chest(frame):
-    """Hero view: under each breast shell a V plate sloping in to the waist. Free cage 3 x 3 a side."""
+    """Hero view, soft: the flank under each breast shell, a curved plate wrapping the ribs in to the waist."""
     out = []
     for s in (-1, 1):
-        rows = [[(0.3, 0.84, 0.76), (0.7, 0.82, 0.72), (0.98, 0.46, 0.7)],
-                [(0.26, 0.72, 0.5), (0.55, 0.68, 0.48), (0.76, 0.38, 0.48)],
-                [(0.2, 0.52, 0.27), (0.38, 0.48, 0.27), (0.5, 0.27, 0.3)]]
-        sheet = CK.grid(_mirror_rows(rows, s), crease_rows=[(1, 0.7)])
+        rows = [[(0.4, 0.8, 0.66), (0.72, 0.78, 0.64), (0.96, 0.46, 0.64), (0.98, -0.4, 0.66)],
+                [(0.34, 0.7, 0.48), (0.6, 0.66, 0.46), (0.82, 0.38, 0.46), (0.86, -0.36, 0.48)],
+                [(0.3, 0.52, 0.3), (0.46, 0.5, 0.28), (0.6, 0.28, 0.3), (0.64, -0.3, 0.32)]]
+        sheet = CK.grid(_mirror_rows(rows, s), crease_cols=[(2, 0.5)])
         sheet["rim"] = 1.0
         tag = "R" if s > 0 else "L"
-        b = M.Build(f"LowerChest{tag}", frame, Matrix.Identity(4))
-        out.append(CK.shell(f"LowerChest{tag}.shell", sheet, b, PLATE, thickness=0.06, levels=2, bevel=0.012, inside=(s * 0.3, 0.2, 0.6)))
+        out.append(_plate(f"Flank{tag}", frame, sheet, 0.06, (s * 0.3, 0.0, 0.6)))
     return out
 
 
@@ -185,9 +210,7 @@ def dorsal(frame):
             [(-0.46, y1 - 0.06, z0 + 0.6), (0.0, y1 - 0.12, z0 + 0.62), (0.46, y1 - 0.06, z0 + 0.6)]]
     sheet = CK.grid(rows)
     sheet["rim"] = 1.0
-    cb = M.Build("Dorsal.cover", frame, Matrix.Identity(4))
-    out.append(CK.shell("Dorsal.cover", sheet, cb, PLATE, thickness=0.06, levels=2, bevel=0.012, inside=(0.0, (y0 + y1) / 2, (z0 + z1) / 2)))
-    out.append(M.stencil_text("Dorsal.mark", frame, F((0, y1 - 0.2, (z0 + z1) / 2 + 0.35), (0, -1, 0), (0, 0, 1)), "37", 0.26))
+    out.append(_plate("Dorsal.cover", frame, sheet, 0.06, (0.0, (y0 + y1) / 2, (z0 + z1) / 2)))
     return out
 
 
@@ -198,6 +221,7 @@ def batteries(frame):
     import weapons_missile
     spec = SF.TORSO["battery"]
     out = []
+    dz = SF.TORSO["dorsal"]["z"][1]
     for s in (-1, 1):
         x, y, z = spec["at"]
         up, yaw = math.radians(spec["up"]), math.radians(spec["out"])
@@ -207,10 +231,11 @@ def batteries(frame):
         rot = Matrix((fire.cross(top.normalized()), fire, top.normalized())).transposed().to_4x4()
         rot.translation = Vector((s * x, y, z))
         build = M.Build(f"Battery{'R' if s > 0 else 'L'}", frame, rot)
+        BATTERY_FACES["r" if s > 0 else "l"] = rot @ Vector((0, 0.45, 0))
         weapons_missile.stag_battery(build, size="M")
         out += build.done()
         cb = M.Build(f"Battery{'R' if s > 0 else 'L'}.cradle", frame, Matrix.Identity(4))
-        cb[CORE].hull([(s * (x + dx), y + dy, z0) for dx in (-0.2, 0.2) for dy in (-0.25, 0.25) for z0 in (z - 0.55, SF.TORSO["dorsal"]["z"][1] - 0.5)])
+        cb[CORE].hull([(s * (x + dx), y + dy, z0) for dx in (-0.2, 0.2) for dy in (-0.25, 0.25) for z0 in (z - 0.55, dz - 0.5)])
         out += cb.done()
     return out
 
@@ -245,11 +270,10 @@ def thigh_shield(link, length, side, tag):
 
 
 def shin_plate(link, length, side, tag, front=0.34, width=0.3):
-    """Hero view: a front plate down a lower leg link, ridged. Free cage 3 x 3."""
+    """Hero view, hard: a front plate down a lower leg link, ridged. Free cage 3 x 3, every edge a facet."""
     cols = [(-width, front - 0.12), (0.0, front), (width, front - 0.12)]
     rows = CK.rect_rows([(0.42 * length, 0.9, 0.0), (0.0, 1.0, 0.03), (-0.42 * length, 0.8, -0.02)], cols)
-    sheet = CK.grid(rows, crease_cols=[(1, 0.6)])
-    sheet["rim"] = 1.0
+    sheet = hard(CK.grid(rows))                     # stag_form.KINDS["Plate"]: a ridge and two flat faces
     b = M.Build(f"{tag}.Plate", link, limb_frame(link, 0.5 * length, side))
     return [CK.shell(f"{tag}.Plate", sheet, b, PLATE, thickness=0.05, levels=2, bevel=0.012, inside=(0.0, 0.0, 0.0))]
 

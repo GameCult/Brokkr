@@ -1,0 +1,126 @@
+{
+ "_doc": "Housing centres in the array's frame (origin the pylon's root, x outboard, y forward, z up), lifted from the hero view's marks: each the point on its hero ray nearest its rear-elevation ray, left and right averaged. miss: metres between the two rays (the views' disagreement); lr: metres between the left's and the right's lifted points (the hero draws the two arrays unlike). The ir housing has no rear mark: its depth is the lidar's, our plane, not a fit.",
+ "hero": {
+  "rms": 22.279605546189625,
+  "lens": 80.93022939754738,
+  "marks": [
+   "shoulder_r",
+   "elbow_r",
+   "wrist_r",
+   "shoulder_l",
+   "elbow_l",
+   "wrist_l",
+   "waist",
+   "hip_r",
+   "hip_l",
+   "knee_r",
+   "knee_l",
+   "hock_r",
+   "hock_l",
+   "ankle_r",
+   "ankle_l",
+   "brow.r",
+   "brow.l",
+   "sole.r",
+   "sole.l"
+  ]
+ },
+ "housings": {
+  "optical": [
+   1.243,
+   1.556,
+   1.178
+  ],
+  "comms": [
+   1.054,
+   1.462,
+   0.623
+  ],
+  "radar": [
+   0.385,
+   1.621,
+   1.422
+  ],
+  "lidar": [
+   0.122,
+   1.562,
+   1.147
+  ],
+  "ir": [
+   -0.188,
+   1.562,
+   0.976
+  ]
+ },
+ "miss": {
+  "r.optical": 0.525,
+  "r.comms": 0.613,
+  "r.radar": 0.353,
+  "r.lidar": 0.386,
+  "r.ir": null,
+  "l.optical": 0.079,
+  "l.comms": 0.027,
+  "l.radar": 0.448,
+  "l.lidar": 0.15,
+  "l.ir": null
+ },
+ "lr": {
+  "optical": 0.916,
+  "comms": 0.963,
+  "radar": 0.895,
+  "lidar": 0.814,
+  "ir": 0.906
+ },
+ "world": {
+  "r.optical": [
+   2.59,
+   1.749,
+   8.075
+  ],
+  "r.comms": [
+   2.458,
+   1.615,
+   7.522
+  ],
+  "r.radar": [
+   1.829,
+   1.549,
+   8.383
+  ],
+  "r.lidar": [
+   1.507,
+   1.61,
+   8.127
+  ],
+  "r.ir": [
+   1.134,
+   1.61,
+   7.702
+  ],
+  "l.optical": [
+   -1.897,
+   1.202,
+   8.318
+  ],
+  "l.comms": [
+   -1.649,
+   1.149,
+   7.76
+  ],
+  "l.radar": [
+   -0.941,
+   1.533,
+   8.495
+  ],
+  "l.lidar": [
+   -0.737,
+   1.354,
+   8.202
+  ],
+  "l.ir": [
+   -0.49,
+   1.354,
+   8.286
+  ]
+ }
+}

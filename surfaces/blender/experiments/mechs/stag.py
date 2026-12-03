@@ -114,14 +114,13 @@ arrays = {}
 SB.pylon_seats(TORSO)
 for tag, s in (("R", 1), ("L", -1)):
     root = TORSO.matrix_world @ Vector((s * SF.ROOT[0], SF.ROOT[1], SF.ROOT[2]))
-    arrays[tag] = SA.array(f"Array{tag}", TORSO, s, root, SF.TRUNK, SF.HOUSINGS, pylon_h=SF.PYLON)
-    REPORT["arrays"].append({"array": f"Array{tag}", "records": arrays[tag].records})
+    arrays[tag] = SA.array(f"Array{tag}", TORSO, s, root, SF.NODE, SF.BRANCHES, SF.HOUSINGS, pylon_h=SF.PYLON, trunk_r=SF.TRUNK_R, head=SF.HEAD)
+    REPORT["arrays"].append({"array": f"Array{tag}", "records": arrays[tag].records, "spars": arrays[tag].spars})
 freeze_all()
 points = {}
 for tag, a in arrays.items():
     for key, p in a.points().items():
         points[(key.split(".", 1)[1] if False else key).replace(f"Array{tag}.", f"{tag.lower()}.")] = [round(float(c), 4) for c in p]
-(OUT / "stag_points.json").write_text(json.dumps(points, indent=1), encoding="utf-8")
 
 # --- the hull: mass, plates -----------------------------------------------------------------------------------------
 if AT >= 1:
@@ -135,8 +134,18 @@ if AT >= 2:
     SB.brow(TORSO)
     SB.cockpit(TORSO)
     SB.lower_chest(TORSO)
+    # markings through surface (decals that read on mirrored plates): the 37 on each breast shell's front face, the
+    # unit number on the dorsal module's cover
+    import surface as S
+    S.materials()
     for s, tag in ((-1, "L"), (1, "R")):
-        M.stencil_text(f"Breast{tag}.37", TORSO, F((s * 0.82, 1.06, 1.2), (0, 1, 0.02), (0, 0, 1)), "37", 0.34)
+        skin = S.Skin(f"Breast{tag}.shell")
+        S.numeral(skin, skin.at((s * 0.92, 2.0, 1.16), (0, -1, 0)), "37", 0.34)
+        skin.commit()
+    y1 = SF.TORSO["dorsal"]["y"][1]
+    skin = S.Skin("Dorsal.cover.shell")
+    S.numeral(skin, skin.at((0.0, y1 - 1.0, 1.75), (0, 1, 0)), "37", 0.26)
+    skin.commit()
     freeze_all()
 
 # --- the rest: batteries, arms ----------------------------------------------------------------------------------------
@@ -169,6 +178,16 @@ if AT >= 3:
     freeze_all()
 
 M.update()
+# the points the cameras read past the joints (stag_cameras.py): the brow's lip corners, the soles, the batteries' faces
+tw = TORSO.matrix_world
+bx, by, bz = SF.TORSO["brow_lip"]
+for tag, s in (("r", 1), ("l", -1)):
+    points[f"brow.{tag}"] = [round(float(c), 4) for c in tw @ Vector((s * bx, by + 0.08, bz + 0.02))]
+    points[f"sole.{tag}"] = list(SF.design_points()[f"sole.{tag}"])          # the footprint's middle: the ankle 0.25 m forward, on the ground
+    if tag in SB.BATTERY_FACES:
+        points[f"battery.{tag}"] = [round(float(c), 4) for c in tw @ SB.BATTERY_FACES[tag]]
+(OUT / "stag_points.json").write_text(json.dumps(points, indent=1), encoding="utf-8")
+REPORT["kinds"] = SF.KINDS
 lo, hi = M.bounds()
 print("HEIGHT", round(hi.z - lo.z, 2), "LOW", round(lo.z, 2), "WIDTH", round(hi.x - lo.x, 2), "DEPTH", round(hi.y - lo.y, 2), "stage", STAGE, "build s", round(time.time() - t0, 1), flush=True)
 REPORT["cages"] = CK.CAGES

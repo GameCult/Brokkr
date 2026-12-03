@@ -3772,6 +3772,79 @@
      ]
     ]
    }
+  },
+  "marks": {
+   "_doc": "Pass 2: marks past the joints, for the hero and rear three-quarter cameras and the arrays' two-view lift. brow.r/l: the brow's lip, its outer front corners; sole.r/l: the middle of each foot's footprint on the ground; battery.r/l: the middle of each battery's cell face; housings in the rear elevation: the centre of each housing's blob (the rear shows no ir housing: it hides behind the lidar's). The rear three-quarter's soles are left unmarked: its feet stand in shadow and ground clutter.",
+   "hero": {
+    "brow.r": [
+     214,
+     144
+    ],
+    "brow.l": [
+     321,
+     157
+    ],
+    "sole.r": [
+     140,
+     760
+    ],
+    "sole.l": [
+     322,
+     745
+    ]
+   },
+   "rear3q": {
+    "battery.l": [
+     612,
+     183
+    ],
+    "battery.r": [
+     675,
+     192
+    ]
+   },
+   "rear_housings": {
+    "l.optical": [
+     203.5,
+     801.0
+    ],
+    "l.radar": [
+     217.5,
+     797.4
+    ],
+    "l.lidar": [
+     229.4,
+     803.6
+    ],
+    "l.comms": [
+     210.6,
+     814.0
+    ],
+    "r.optical": [
+     300.6,
+     801.8
+    ],
+    "r.radar": [
+     286.0,
+     796.8
+    ],
+    "r.lidar": [
+     277.5,
+     803.0
+    ],
+    "r.comms": [
+     295.6,
+     814.0
+    ],
+    "r.root": [
+     276.0,
+     829.0
+    ],
+    "l.root": [
+     226.0,
+     829.0
+    ]
+   }
   }
  }
 }
