@@ -224,6 +224,18 @@ skel = {k: [round(float(c), 4) for c in v] for k, v in built.items()}
 (OUT / f"stag_skeleton{SUFFIX}.json").write_text(json.dumps({"built": skel, "design": {k: list(v) for k, v in J.items()}}, indent=1), encoding="utf-8")
 print("SKELETON miss", {k: round((Vector(v) - Vector(J[k])).length, 3) for k, v in skel.items() if k in J}, flush=True)
 
+if os.environ.get("MECH_LINEUP"):          # the lineup card (lineup.py): the elevations' stance (STAG_POSE stance), the best solved of the cameras (1 px)
+    import lineup
+
+    def _visor():          # the lineup's glass is one for every mech: the visor takes the smoked pane, unlit
+        import paint
+        pane = paint.glass("paint_glass_visor", "smoked")
+        for o in bpy.context.scene.objects:
+            for slot in getattr(o, "material_slots", []):
+                if slot.material and slot.material.name == "visor":
+                    slot.material = pane
+    lineup.run("Stag", "light", {t: lineup.named(f"Foot{t}") for t in ("L", "R")}, lineup.named("FootL"), roots=[pel], preset=os.environ.get("STAG_PAINT", "mcr3"), after_paint=_visor)
+    sys.exit(0)
 # --- views ---------------------------------------------------------------------------------------------------------
 import paint
 cams = SF.cameras()
