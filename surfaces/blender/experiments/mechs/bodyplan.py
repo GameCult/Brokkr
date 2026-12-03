@@ -23,7 +23,10 @@ Tools (used by manticore.py; each takes and returns kit parts):
                        seated by ram core's search over two seat grids (parent's rest frame), its clearance gate
                        reading the closed shells of `avoid` (part -> (body, objects)) over the joint's whole range.
                        Returns a Ram entry (record kept on the child as JSON `ram_<name>`) or None.
-  draw_rams(entries)            each ram drawn from its record at the child's roll as it stands; old drawings removed
+  linkage_ram(name, child, bore, kind, seats_w, avoid)   the same through ram core's four_bar or bell_crank, for a
+                       joint whose range is past a direct ram's; seats in the world at the standing pose
+  draw_rams(entries)            each ram (and linkage) drawn from its record at the child's roll as it stands; old
+                       drawings removed
   free_cage(name, verts, faces, creases, corners, host, mat, thickness)   brokkr_kitbash.shell on a free cage, its
                        poles found from the faces; returns (object, stats: verts, faces, crease share, poles)
   frozen(before) / part(name, fn)   freeze what a step made (brokkr_kitbash.freeze), as chimera.py does
@@ -233,6 +236,139 @@ def hinge_ram(name, child, bore, seats_a, seats_b, avoid, zone=3.0, scales=(1.0,
     return RamEntry(name, parent, child, found.best, body)
 
 
+def linkage_ram(name, child, bore, kind, seats_w, avoid, zone=3.0, scales=(1.0, 0.85), min_arm=None, offsets=(0.0,), steps=13, limit=20000):
+    """A ram driving `child`'s pin through a linkage (ram core's "four_bar" or "bell_crank": a rocker pinned on the
+    parent, a coupler from the rocker to the child), for a joint whose range is past what a direct ram turns.
+    seats_w are in the world at the pose the joint stands at: {"a": base pins, "rocker": rocker pivots, "c": child
+    pins, "link": (lo, hi, n) rocker lengths, "d": (lo, hi, n) crank arm radii (bell_crank)}, searched by ram core;
+    or one designed linkage, {"a", "rocker", "p", "c"} (and "d" for a bell crank) points, checked by ram core's
+    gates as it stands (a grid rarely finds a four-bar for a range of 150 degrees; a design does). The clearance gate
+    reads the closed shells of `avoid` (part -> ("parent"|"child", objects)) over the whole recorded range, every
+    member near its own pins only within `zone` bores. Returns a RamEntry (record on the child, ram_<name>) or None."""
+    ram = ramcore()
+    parent = child.parent
+    pivot, axis, rest0 = hinge(child)
+    lo, hi = limits(child)
+    M.update()
+    to_parent = parent.matrix_world.inverted()
+    child_rest = rest0 @ child.matrix_world.inverted()
+    shells, parts = {}, {}
+    for part, (body, objs) in avoid.items():
+        shells[part] = closed_shells(objs, to_parent if body == "parent" or "p" in seats_w else child_rest)
+        parts[part] = body
+    rest = 0.0
+    if "p" in seats_w:      # one designed linkage: its pins, not a grid, all at the standing pose, which is its rest
+        rest = float(child["kit_roll"])
+        lo, hi = lo - rest, hi - rest
+        pins = {k: np.array(list(to_parent @ Vector(seats_w[k]))) for k in ("a", "rocker", "p", "c")}
+        pins["d"] = pins["p"] if kind == "four_bar" else np.array(list(to_parent @ Vector(seats_w["d"])))
+    else:
+        seats = {"a": [list(to_parent @ Vector(p)) for p in seats_w["a"]], "rocker": [list(to_parent @ Vector(p)) for p in seats_w["rocker"]],
+                 "c": [list(child_rest @ Vector(p)) for p in seats_w["c"]], "link": seats_w["link"]}
+        if kind == "bell_crank":
+            seats["d"] = seats_w["d"]
+    near = {b: [p for p, bb in parts.items() if bb == b] for b in ("parent", "child")}
+    found = body = None
+    for k in scales:
+        body = ram.Ram(bore * k, min_arm=min_arm)
+        oracle = ram.Signed(shells, cap=body.reach())
+
+        def world(m, body=body, oracle=oracle):
+            if kind != "direct" and "rocker" not in parts:
+                # the rocker's and the coupler's own parts: the retaining caps on their pins' outer ends (at the
+                # rocker's pivot and at p), outside the bars along the axis; built here because they ride bodies
+                # that exist only in the linkage
+                n_ = np.asarray(m.axis, float)
+                out_ = 3.0 * body.link_r + 0.03
+                for part_, at in (("rocker", m.rocker), ("coupler", m.p)):
+                    shells[part_] = [_cap(np.asarray(at, float) + n_ * out_, n_, 0.6 * body.bore, 0.04)]
+                    parts[part_] = part_
+                oracle_ = ram.Signed(shells, cap=body.reach())
+            else:
+                oracle_ = oracle
+            def span(u, v):
+                return float(np.linalg.norm(np.asarray(u) - np.asarray(v)))
+            members = {"barrel": ("a", span(m.a, m.d)), "rod": ("a", span(m.a, m.d)), "rocker": ("rocker", span(m.rocker, m.p)),
+                       "coupler": ("c", span(m.p, m.c))}
+            if kind == "bell_crank":
+                members["rocker arm"] = ("rocker", span(m.rocker, m.d))
+            touch = {}
+            for member, (pin, length) in members.items():
+                r = min(zone * body.bore, 0.45 * length)
+                own = "child" if pin == "c" else "parent"
+                touch[member] = [(p, pin, r, 0.0) for p in near[own]]
+            return parts, touch, oracle_
+        hinge_ = {"pivot": list(pivot), "axis": list(axis), "lo": lo, "hi": hi, "offsets": tuple(offsets)}
+        if "p" in seats_w:
+            from dataclasses import replace
+            try:
+                m = ram.Mechanism(kind, np.array(list(pivot)), np.array(list(axis)), lo, hi, offsets=tuple(offsets), **pins)
+                parts_, touch, oracle_ = world(m)
+                f = ram._fit(replace(m, parts=parts_, touch=touch), body, steps, oracle_, None)
+            except ram.RamError as refusal:
+                print(f"RAM {name} ({kind}, designed) bore {body.bore:.3f} over {lo:.1f}..{hi:.1f}: refused: {refusal}", flush=True)
+                continue
+            print(f"RAM {name} ({kind}, designed) bore {body.bore:.3f} over {lo:.1f}..{hi:.1f}: {f.report()}", flush=True)
+            found = (f, f.ok)
+        else:
+            s_ = ram.search(kind, hinge_, body, seats, world=world, steps=steps, limit=limit)
+            print(f"RAM {name} ({kind}) bore {body.bore:.3f} over {lo:.1f}..{hi:.1f}: {s_.report()}", flush=True)
+            found = (s_.best, s_.found)
+        if found[1]:
+            break
+    if not found or not found[1]:
+        return None
+    child[f"ram_{name}"] = json.dumps(ram.record(found[0].m, body))
+    e = RamEntry(name, parent, child, found[0], body)
+    e.kind, e.rest = kind, rest
+    return e
+
+
+def _cap(centre, n, r, t, k=12):
+    """A closed disc (verts, faces): a pin's retaining cap, `t` thick along n."""
+    n = n / np.linalg.norm(n)
+    u = np.cross(n, [0.31, 0.53, 0.79])
+    u /= np.linalg.norm(u)
+    w = np.cross(n, u)
+    ring = [centre + r * (math.cos(2 * math.pi * i / k) * u + math.sin(2 * math.pi * i / k) * w) for i in range(k)]
+    verts = np.array([q - n * t / 2 for q in ring] + [q + n * t / 2 for q in ring])
+    faces = [list(range(k))[::-1], list(range(k, 2 * k))] + [[i, (i + 1) % k, k + (i + 1) % k, k + i] for i in range(k)]
+    return verts, faces
+
+
+def draw_linkage(entry, mat="machine"):
+    """A linkage ram at its child's roll, as objects parented to the parent: the ram (barrel, rod, eyes) from a to
+    d, the rocker's plates from its pivot to p (and d), the coupler's from p to c, a pin at each. entry.mirror draws
+    a second, identical drive mirrored across the parent's x = 0 (a pair either side of a link)."""
+    ram = ramcore()
+    for o in entry.objects:
+        bpy.data.objects.remove(o, do_unlink=True)
+    m, r = entry.fit.m, entry.ram
+    p = ram.pose(m, float(entry.child["kit_roll"]) - getattr(entry, "rest", 0.0))
+    b, br, rod, t = r.bore, r.barrel_r, r.rod, r.link_r
+    barrel = max(ram.barrel_length(m, r), 2.0 * b)
+    g, s, k, lk = M.Geo(), M.Geo(), M.Geo(), M.Geo()
+    for sx in ((1.0, -1.0) if getattr(entry, "mirror", False) else (1.0,)):
+        mx = lambda v: Vector((sx * v[0], v[1], v[2]))  # noqa: E731
+        base, eye, u = mx(p.base[0]), mx(p.eye[0]), mx(p.u[0])
+        P, C, Rk, n = mx(p.P[0]), mx(p.C[0]), mx(m.rocker), mx(m.axis)
+        L = float(p.L[0])
+        for off in m.offsets:
+            _one(g, s, k, base + n * off, eye + n * off, u, n, L, r, r.back, r.back + barrel, b, br, rod)
+        bars = [(Rk, P), (P, C)] + ([(Rk, eye)] if m.kind == "bell_crank" else [])
+        for x0, x1 in bars:
+            for side in (-1, 1):
+                off = n * side * (1.6 * b + t)
+                lk.beam(x0 + off, x1 + off, "box", 1.6 * t, 3.4 * t, t, up=n)
+        for at in (Rk, P, C) + ((eye,) if m.kind == "bell_crank" else ()):
+            k.cylinder(M.frame_at(at, n), 0.9 * b, 2 * (1.6 * b + 2 * t) + 0.04, 16)
+    made = []
+    for geo, mt, tag in ((g, mat, "barrel"), (s, "steel", "rod"), (k, "gunmetal", "pins"), (lk, mat, "links")):
+        made.append(geo.to_object(f"{entry.name}.ram.{tag}", mt, entry.parent, 38.0))
+    entry.objects = made
+    return made
+
+
 def _lathe(geo, base, u, profile, segments):
     geo.lathe(M.frame_at(base, u, (0.31, 0.53, 0.79) if abs(u.dot(Vector((0.31, 0.53, 0.79)).normalized())) < 0.95 else (1, 0, 0)), profile, segments)
 
@@ -286,7 +422,7 @@ def _one(g, s, k, base, eye, u, n, L, r, back, end, b, br, rod):
 def draw_rams(entries, mat="machine"):
     for e in entries:
         if e:
-            draw_ram(e, mat)
+            (draw_linkage if getattr(e, "kind", "direct") != "direct" else draw_ram)(e, mat)
     M.update()
 
 
