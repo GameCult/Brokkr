@@ -584,11 +584,19 @@ The free form states the cage directly:
  "creases": [[0, 1, 1.0], [0, 3, 1.0]], "poles": [1, 2], "rim": 0}
 ```
 
-**Mirror.** Every vertex stands on one side of x = 0 (either side, all the same). One within 0.005 m of the
-plane is on the seam: it is snapped to x = 0 and shared by both halves. The others are reflected (the k-th of
-them is vertex `len(verts) + k`), each face gets a reversed twin, and creases, corners and poles land on both
-halves. A vertex 0.006 m off the plane is not on the seam: the cage is open there. A face lying on the plane,
-and an edge on the plane that two authored faces share (a fin), are refused.
+**Boundary.** A free cage's open boundary is smoothed through every vertex (Kit Subsurf at Boundary Smooth All),
+as the hand-modelled cages are set: an uncreased outline is a soft curve and a plate's tip is round. A boundary
+vertex is a corner only where `corners` pins it at weight 1 or its two edges are creased apart by the form. A loft
+keeps its corners (Keep Corners), as it always has. With the outline uncreased the two settings differ by 7.7% of
+extent on a 3 m plate, so the setting is the form's and not a taste.
+
+**Mirror.** Every vertex off the seam stands on one side of x = 0 (either side, all the same). One within 0.005
+of the cage's largest authored extent of the plane (5 mm on a 1 m hull) is on the seam, on whichever side it
+strays: it is snapped to x = 0 and shared by both halves, so a cage reads the same at any scale. The others are
+reflected (the k-th of them is vertex `len(verts) + k`), each face gets a reversed twin, and creases, corners and
+poles land on both halves. A vertex further off the plane is not on the seam: the cage is open there, and a face
+that then meets its reflection at one vertex alone is refused as pinched. A face lying on the plane, and an edge
+on the plane that two authored faces share (a fin), are refused.
 
 **The pole gate.** A vertex's valence is the number of cage edges at it, on the cage as built (after the
 mirror). A pole is a vertex whose valence is not 4 off the boundary, or not 2 or 3 on it. `poles` must list
@@ -613,7 +621,8 @@ the petal does. Add a vertex only where the limit surface cannot otherwise reach
 **Refused**, before anything is written and naming the field and index: fewer than 4 or more than 256 vertices;
 a vertex in no face; a face of other than 3 or 4 indices, with a repeated or out-of-range index, with another
 face's vertices, or under 1e-8 m2; an edge in three faces; two faces crossing an edge the same way (wound
-against each other); a crease on no cage edge; two weights for one edge or point; a mirrored cage with vertices
+against each other); a pinched vertex, whose faces meet only at it and are not one fan, naming the fans; a crease
+on no cage edge; two weights for one edge or point; a mirrored cage with vertices
 on both sides; the pole gate. `closed` and the loft's crease runs belong to the loft and are refused here, as
 `poles`, `corners` and `verts` are on a loft.
 
@@ -626,10 +635,27 @@ silhouette, and a wrong index is caught only where it breaks a rule above, not w
 There are no pentagons. A loft remains the shorter description of anything that is a grid.
 
 **Reading and scoring a cage.** `tools/cage_export.py` writes an object of a `.blend` copy as a free cage document
-(seam snapped, creases from `crease_edge`, poles computed); it writes only that document and never saves the
-`.blend`. `tools/cage_score.py` builds two documents through `shell` and reports, raw and with no pass bar, each
-one's counts, the distance between their level-3 limit surfaces (median, 95th centile and worst, as a share of
-the reference's largest extent), silhouette overlap from +x, +y and +z, and how far apart their creased curves run.
+(vertices as authored, creases from `crease_edge`, poles computed); it writes only that document and never saves
+the `.blend`. `shell` builds that document as the object's own Subdivision draws it: an open plate with an
+uncreased outline to 2e-5% of its extent, a mirrored hull to 0.28% (its seam snap). A Subdivision at Keep Corners
+is refused, saying how to state the corners.
+
+`tools/cage_score.py` builds two documents through `shell` and reports, with no pass bar and every figure a share
+of the reference's largest extent: each one's counts; the distance between their level-3 surfaces, whose vertices
+lie on the limit surface, each way and together (area-weighted mean, Hausdorff, median, 95th centile); silhouette
+overlap along x, y and z; and `crease`, where each surface is sharp (level-3 edges turning 30 degrees or more,
+read off the surface, not off the crease weights): `missPct`, how far the reference's sharp features lie from the
+agent's, and `spurPct`, the reverse; 100 when one side has them and the other none. The headline is `cost`, after
+the energy of Hoppe et al., *Piecewise Smooth Surface Reconstruction* (1994), fit plus complexity:
+`fit = meanPct + hausdorffPct + (missPct + spurPct) / 2`, `complexity = 0.01 * cageVerts + 0.002 * creases` of the
+agent's cage, a sharp edge a fifth of a vertex as in the paper. Lower is better; a cage against itself costs its
+complexity. On the 46-vertex hull: itself 0.50, every vertex 0.5% off 1.26, one vertex moved 5% 1.56, nine more
+edges creased 5.49, every edge creased 16.2, no crease 16.6. The median and the silhouettes cannot make that
+order: a moved vertex leaves the median at 0 and every silhouette at 1, and the creaseless cage has the lower
+median of the two. What the cost gives up: the three fit terms are summed at weight 1 and the vertex price is a
+chosen 0.01, knobs and not measurements; the Hausdorff term is one point, so one stray vertex costs as much as
+a broad error of the same size; and sharpness is a 30 degree threshold, so a crease softer than that is not a
+feature to it.
 
 ## Cutting a shell
 

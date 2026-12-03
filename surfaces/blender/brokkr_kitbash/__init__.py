@@ -1648,7 +1648,7 @@ class BROKKR_KITBASH_OT_shell(PolishOperator):
             context.scene.collection.objects.link(obj)
         smooth = obj.modifiers.get(SUBSURF) or obj.modifiers.new(SUBSURF, "SUBSURF")
         smooth.levels = smooth.render_levels = self.levels
-        smooth.subdivision_type, smooth.boundary_smooth, smooth.use_creases = "CATMULL_CLARK", "PRESERVE_CORNERS", True
+        smooth.subdivision_type, smooth.boundary_smooth, smooth.use_creases = "CATMULL_CLARK", built.boundary, True
         wall = obj.modifiers.get(SOLIDIFY) or obj.modifiers.new(SOLIDIFY, "SOLIDIFY")
         wall.thickness, wall.offset, wall.use_even_offset, wall.use_rim = self.thickness, self.offset, True, True
         sync_bevel(obj, self.bevel)

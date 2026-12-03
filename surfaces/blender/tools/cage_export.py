@@ -8,11 +8,15 @@ one mesh, writes <out.json> (an absolute path) and nothing else, and never saves
 unless BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS are private (tools/private_dirs.py).
 
 The document: {"object", "modifiers" (type and name, as stacked), "matrixWorld", "sheet"}. sheet is the cage in
-the object's own frame, before any modifier: verts, faces, creases from the crease_edge attribute, corners from
-crease_vert, mirror true when the object carries a Mirror across x (any other Mirror is refused), the seam
-snapped as core.sheet snaps it (a vertex within SEAM_EPS of x = 0 goes to 0), rim 0 (a boundary edge carries the
-crease it was given and no more), and poles as the faces make them (core.poles). The sheet is what core.sheet
-accepts: a cage it would refuse (a face of five sides, a fin on the mirror plane) is refused here with its reason.
+the object's own frame, before any modifier: verts as authored (core.sheet snaps the seam when it builds), faces,
+creases from the crease_edge attribute, corners from crease_vert, mirror true when the object carries a Mirror
+across x (any other Mirror is refused), rim 0 (a boundary edge carries the crease it was given and no more), and
+poles as the faces make them (core.poles). The sheet is what core.sheet accepts: a cage it would refuse (a face of
+five sides, a fin on the mirror plane) is refused here with its reason.
+
+A free cage's boundary is smoothed as Blender's Boundary Smooth: All smooths it (core.Sheet.boundary), the setting
+of the hand-modelled cages this was made to read. A Subdivision set to Keep Corners draws another surface from the
+same cage, so an object carrying one is refused, saying how to state its corners.
 """
 import importlib.util
 import json
@@ -40,12 +44,12 @@ def export(obj, core) -> dict:
     mirrors = [m for m in obj.modifiers if m.type == "MIRROR"]
     if len(mirrors) > 1 or mirrors and (tuple(mirrors[0].use_axis) != (True, False, False) or mirrors[0].mirror_object is not None):
         raise core.KitError(f"{obj.name!r} is mirrored otherwise than once across its own x: a free cage mirrors across x = 0 only")
+    kept = [m.name for m in obj.modifiers if m.type == "SUBSURF" and m.boundary_smooth != "ALL"]
+    if kept:
+        raise core.KitError(f"{obj.name!r} has its Subdivision {kept[0]!r} at Boundary Smooth Keep Corners, and a free cage smooths its boundary through every vertex: "
+                            "set it to All and give each corner a vertex crease of 1, which draws the same surface")
     mesh = obj.data
     verts = [[round(float(c), 6) for c in v.co] for v in mesh.vertices]
-    if mirrors:
-        for point in verts:
-            if abs(point[0]) <= core.SEAM_EPS:
-                point[0] = 0.0
     creases, corners = mesh.attributes.get("crease_edge"), mesh.attributes.get("crease_vert")
     sheet = {"verts": verts, "faces": [list(p.vertices) for p in mesh.polygons],
              "creases": sorted([*sorted(e.vertices), round(float(creases.data[e.index].value), 4)] for e in mesh.edges if creases.data[e.index].value > 0) if creases else [],

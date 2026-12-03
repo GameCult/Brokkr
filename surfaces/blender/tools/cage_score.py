@@ -1,4 +1,5 @@
-"""Read how close one free cage comes to another: an agent's cage against a reference, both in one frame.
+"""Read how close one free cage comes to another, and what it spends to get there: an agent's cage against a
+reference, both in one frame.
 
   blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tools/cage_score.py -- <agent.json> <reference.json> <out.json>
 
@@ -8,68 +9,78 @@ Subsurf alone: the tool measures what the tool builds. <out.json> is an absolute
 no .blend is saved. It refuses to start unless BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and
 BLENDER_USER_SCRIPTS are private (tools/private_dirs.py).
 
-The result is a reading with no pass bar:
+The result is a reading with no pass bar. Every percentage is of the reference surface's largest extent.
 
   agent, reference   each cage's counts as shell reports them: cageVerts, cageFaces, triangles, creases, corners, poles, closed
-  extent             the reference surface's largest extent, metres: the unit of every percentage
-  distance           between the two level-3 surfaces, each one's vertices to the nearest point of the other, pooled:
-                     medianPct, p95Pct, maxPct
+  extent             the reference surface's largest extent, metres
+  distance           between the two level-3 surfaces, whose vertices lie on the limit surface. Each one's vertices
+                     to the nearest point of the other: agentToReference and referenceToAgent {meanPct, maxPct},
+                     the mean weighted by each vertex's share of its surface's area. meanPct is the mean of the two
+                     means, hausdorffPct the larger of the two maxima (one moved vertex shows here), medianPct and
+                     p95Pct the pooled centiles.
   silhouetteIoU      orthographic silhouettes seen along x, y and z, 512 px across the two surfaces' common box:
                      intersection over union
-  creaseChamferPct   the creased cage edges (rim included, where its weight is over 0) as they lie on each level-3
-                     surface, sampled every 1% of extent: the mean distance from each curve's samples to the
-                     other's, averaged both ways; null when either cage has no crease
+  crease             where each surface is sharp, read off the surface and not off the cage's crease weights: the
+                     level-3 edges between two faces that turn SHARP degrees or more, sampled every 1% of extent.
+                     missPct is the mean distance from the reference's sharp samples to the agent's (a feature the
+                     agent lacks), spurPct the reverse (a feature the reference lacks). A side with sharp samples
+                     against one with none reads 100; two with none read 0. agentSharp and referenceSharp count the
+                     sharp edges.
+  cost               the headline, lower is better, after the energy of Hoppe et al., "Piecewise Smooth Surface
+                     Reconstruction" (SIGGRAPH 1994), E = E_dist + c_rep * vertices + c_sharp * sharp edges: fit is
+                     distance.meanPct + distance.hausdorffPct + the mean of crease.missPct and crease.spurPct;
+                     complexity is C_REP per cage vertex and C_SHARP per creased cage edge of the agent, a sharp
+                     edge a fifth of a vertex as in that paper; total is their sum. C_REP is the fit, in per cent
+                     of extent, that one more cage vertex must buy.
 """
 import importlib.util
 import json
+import math
 import os
 import sys
 import types
 from pathlib import Path
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 SURFACE = Path(__file__).resolve().parents[1]
 LEVELS, PIXELS, SPACING = 3, 512, 0.01
+SHARP = 30.0  # degrees between two level-3 faces at which their edge is a sharp feature
+C_REP, C_SHARP = 0.01, 0.002  # per cent of extent: the price of a cage vertex, and of a creased cage edge
 COUNTS = ("cageVerts", "cageFaces", "triangles", "creases", "corners", "poles", "closed")
 
 
 def surface(obj):
-    """(V, triangles, creased polylines) of a shell read with its Kit Subsurf alone. A creased cage edge is found on
-    the subdivided mesh as Blender lays it out: the cage's vertices keep their indices, then each cage edge's 2^L - 1
-    inner vertices follow in edge order; the chain is checked edge by edge against the mesh, not assumed."""
+    """(V, triangles, area, sharp) of a shell read with its Kit Subsurf alone: area (len(V),) is each vertex's share
+    of the surface, sharp the (S, 2, 3) end points of the edges between two faces that turn SHARP degrees or more."""
     hidden = [m for m in obj.modifiers if m.name != "Kit Subsurf" and m.show_viewport]
     for m in hidden:
         m.show_viewport = False
     try:
         bpy.context.view_layer.update()
         owner = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        mesh = owner.to_mesh()
-        V = np.array([v.co[:] for v in mesh.vertices], dtype=np.float64)
-        triangles = np.array([[p.vertices[0], p.vertices[k], p.vertices[k + 1]] for p in mesh.polygons for k in range(1, len(p.vertices) - 1)], dtype=np.int64)
-        edges = {tuple(sorted(e.vertices)) for e in mesh.edges}
+        bm = bmesh.new()
+        bm.from_mesh(owner.to_mesh())
         owner.to_mesh_clear()
     finally:
         for m in hidden:
             m.show_viewport = True
         bpy.context.view_layer.update()
-    cage, inner = obj.data, 2 ** obj.modifiers["Kit Subsurf"].levels - 1
-    weights = cage.attributes["crease_edge"].data
-    curves = []
-    for e in cage.edges:
-        if weights[e.index].value <= 0:
-            continue
-        between = [len(cage.vertices) + e.index * inner + k for k in range(inner)]
-        for chain in ([e.vertices[0], *between, e.vertices[1]], [e.vertices[0], *between[::-1], e.vertices[1]]):
-            if all(tuple(sorted(pair)) in edges for pair in zip(chain, chain[1:])):
-                curves.append(V[chain])
-                break
-        else:
-            raise SystemExit(f"cage_score: cage edge {tuple(e.vertices)} of {obj.name!r} is not where the subdivided mesh was expected to carry it; this Blender lays a Subdivision out otherwise")
-    return V, triangles, curves
+    bm.normal_update()
+    V = np.array([v.co[:] for v in bm.verts], dtype=np.float64)
+    triangles = np.array([[f.verts[0].index, f.verts[k].index, f.verts[k + 1].index] for f in bm.faces for k in range(1, len(f.verts) - 1)], dtype=np.int64)
+    area = np.zeros(len(V))
+    for f in bm.faces:
+        for v in f.verts:
+            area[v.index] += f.calc_area() / len(f.verts)
+    sharp = np.array([[e.verts[0].co[:], e.verts[1].co[:]] for e in bm.edges if len(e.link_faces) == 2 and math.degrees(e.calc_face_angle()) >= SHARP], dtype=np.float64).reshape(-1, 2, 3)
+    bm.free()
+    return V, triangles, area, sharp
 
 
 def nearest(points, V, triangles):
@@ -95,14 +106,21 @@ def silhouette(V, triangles, axis, low, scale):
     return mask
 
 
-def sampled(curves, step):
-    points = []
-    for curve in curves:
-        lengths = np.linalg.norm(np.diff(curve, axis=0), axis=1)
-        along = np.concatenate([[0.0], np.cumsum(lengths)])
-        at = np.linspace(0.0, along[-1], max(2, int(np.ceil(along[-1] / step)) + 1))
-        points.append(np.stack([np.interp(at, along, curve[:, k]) for k in range(3)], axis=1))
+def sampled(segments, step):
+    """Points along each segment, its ends included, no further apart than step."""
+    points = [a + (b - a) * np.linspace(0.0, 1.0, max(2, int(np.ceil(np.linalg.norm(b - a) / step)) + 1))[:, None] for a, b in segments]
     return np.concatenate(points) if points else np.zeros((0, 3))
+
+
+def apart(P, Q, extent):
+    """The mean distance from P's points to the nearest of Q's, per cent of extent: 0 for no P, 100 for a P against no Q."""
+    if not len(P) or not len(Q):
+        return 100.0 if len(P) else 0.0
+    tree = KDTree(len(Q))
+    for k, q in enumerate(Q):
+        tree.insert(q, k)
+    tree.balance()
+    return float(np.mean([tree.find(p)[2] for p in P])) / extent * 100.0
 
 
 def score(agent: dict, reference: dict, send) -> dict:
@@ -124,9 +142,12 @@ def score(agent: dict, reference: dict, send) -> dict:
                 mesh = obj.data
                 bpy.data.objects.remove(obj)
                 bpy.data.meshes.remove(mesh)
-    (VA, TA, CA), (VB, TB, CB) = built["agent"], built["reference"]
+    (VA, TA, WA, SA), (VB, TB, WB, SB) = built["agent"], built["reference"]
     extent = float(np.ptp(VB, axis=0).max())
-    d = np.concatenate([nearest(VA, VB, TB), nearest(VB, VA, TA)]) / extent * 100.0
+    to_reference, to_agent = nearest(VA, VB, TB) / extent * 100.0, nearest(VB, VA, TA) / extent * 100.0
+    pooled = np.concatenate([to_reference, to_agent])
+    means = float(np.average(to_reference, weights=WA)), float(np.average(to_agent, weights=WB))
+    mean, hausdorff = 0.5 * (means[0] + means[1]), float(pooled.max())
     both = np.concatenate([VA, VB])
     low = both.min(axis=0)
     scale = (PIXELS - 1) / float(np.ptp(both, axis=0).max())
@@ -134,14 +155,17 @@ def score(agent: dict, reference: dict, send) -> dict:
     for axis, label in enumerate("xyz"):
         a, b = silhouette(VA, TA, axis, low, scale), silhouette(VB, TB, axis, low, scale)
         overlap[label] = round(float((a & b).sum() / max(1, (a | b).sum())), 4)
-    chamfer = None
-    if CA and CB:
-        SA, SB = sampled(CA, SPACING * extent), sampled(CB, SPACING * extent)
-        away = lambda P, Q: float(np.mean([np.linalg.norm(Q - p, axis=1).min() for p in P]))  # noqa: E731
-        chamfer = round(0.5 * (away(SA, SB) + away(SB, SA)) / extent * 100.0, 4)
+    PA, PB = sampled(SA, SPACING * extent), sampled(SB, SPACING * extent)
+    miss, spur = apart(PB, PA, extent), apart(PA, PB, extent)
+    fit = mean + hausdorff + 0.5 * (miss + spur)
+    complexity = C_REP * reports["agent"]["cageVerts"] + C_SHARP * reports["agent"]["creases"]
     return {"levels": LEVELS, "agent": reports["agent"], "reference": reports["reference"], "extent": round(extent, 6),
-            "distance": {"medianPct": round(float(np.median(d)), 4), "p95Pct": round(float(np.percentile(d, 95)), 4), "maxPct": round(float(d.max()), 4)},
-            "silhouetteIoU": overlap, "creaseChamferPct": chamfer}
+            "distance": {"meanPct": round(mean, 4), "hausdorffPct": round(hausdorff, 4), "medianPct": round(float(np.median(pooled)), 4), "p95Pct": round(float(np.percentile(pooled, 95)), 4),
+                         "agentToReference": {"meanPct": round(means[0], 4), "maxPct": round(float(to_reference.max()), 4)},
+                         "referenceToAgent": {"meanPct": round(means[1], 4), "maxPct": round(float(to_agent.max()), 4)}},
+            "silhouetteIoU": overlap,
+            "crease": {"sharpDegrees": SHARP, "missPct": round(miss, 4), "spurPct": round(spur, 4), "agentSharp": len(SA), "referenceSharp": len(SB)},
+            "cost": {"fit": round(fit, 4), "complexity": round(complexity, 4), "total": round(fit + complexity, 4), "cRep": C_REP, "cSharp": C_SHARP}}
 
 
 def main() -> int:

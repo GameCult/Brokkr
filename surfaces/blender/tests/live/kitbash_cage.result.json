@@ -47,7 +47,7 @@
    "detail": null
   },
   {
-   "name": "cut_many cuts a free-cage shell: the Boolean stands after the wall, the plate has more faces than the wall and no non-manifold edge",
+   "name": "cut_many cuts a free-cage shell: the Boolean stands after the wall, the plate has more faces than the wall it was cut from (a Boolean that cut nothing leaves as many) and no non-manifold edge",
    "ok": true,
    "detail": null
   },
@@ -92,29 +92,62 @@
    "detail": null
   },
   {
-   "name": "cage_export reads a mirrored, creased mesh as the free cage it is: the seam snapped, the creases by vertex pair, mirror set, rim 0, the poles computed, and core.sheet takes it",
+   "name": "cage_export reads a mirrored, creased mesh as the free cage it is: the vertices as authored and the seam snapped when built, the creases by vertex pair, mirror set, rim 0, the poles computed, and core.sheet takes it",
    "ok": true,
    "detail": null
   },
   {
-   "name": "cage_score of a cage against itself: equal counts, distance 0, every silhouette IoU 1, crease chamfer 0, and its two shells removed again",
+   "name": "an open cage round-trips: shell builds cage_export's document of a plate with an uncreased outline as its Subdivision (Boundary Smooth All) draws it, under 0.011% of extent, and over it at Keep Corners",
    "ok": true,
    "detail": null
   },
   {
-   "name": "cage_score of the cage with one vertex moved 5% of the extent: distance above the bound, a silhouette under 1, a crease chamfer above 0, the counts still equal",
+   "name": "cage_export refuses a Subdivision at Keep Corners, saying how to state the corners",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cage_score of a cage against itself: equal counts, distance 0, every silhouette IoU 1, no sharp feature missed or spurious, the cost its complexity alone, and its two shells removed again",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cage_score of the tent with its apex lifted 5% of the extent: Hausdorff distance above the bound, a silhouette under 1, the counts and the extent still the reference's",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the cost ranks: the reference itself is cheapest, and a near copy (every vertex 0.5% off) beats a creaseless cage, each by 1.2 or more",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "one vertex moved 5% of the extent registers: its Hausdorff distance is over the bound and its cost 1.2 over the reference's own, though the median and the silhouettes barely see it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "an over-creased cage costs more than the reference, by its spurious sharp features and its sharp edges' price",
    "ok": true,
    "detail": null
   }
  ],
  "hostErrors": [],
  "readings": {
+  "costBare": 58.0,
+  "costBareMissPct": 100.0,
+  "costMoved": 3.4,
+  "costMovedHausdorffPct": 2.7,
+  "costNear": 1.2,
+  "costOver": 27.0,
+  "costOverSpurPct": 22.0,
+  "costSelf": 0.28,
   "crispDegrees": 71.0,
   "crispDegreesK1": 16.0,
-  "scoreMovedChamferPct": 0.46,
-  "scoreMovedIoUy": 0.95,
-  "scoreMovedMedianPct": 0.68,
-  "scoreSameMedianPct": 0.0
+  "openRoundTripPct": 1.7e-05,
+  "openRoundTripPctB1": 7.7,
+  "scoreLiftedHausdorffPct": 3.3,
+  "scoreSameHausdorffPct": 0.0
  },
  "ok": true
 }

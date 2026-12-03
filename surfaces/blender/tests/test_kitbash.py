@@ -2031,6 +2031,7 @@ class CageTests(unittest.TestCase):
             for field in ("V", "faces", "counts", "smooth", "creases", "weights", "corners", "corner_weights", "poles"):
                 self.assertEqual(getattr(free, field).tolist(), getattr(loft, field).tolist(), (field, extra))
             self.assertEqual((free.rings, free.points, free.triangles, loft.triangles, len(loft.poles)), (None, None, 0, 0, 0))
+            self.assertEqual((free.boundary, loft.boundary), ("ALL", "PRESERVE_CORNERS"))  # the one field the form decides: a free cage's boundary is smoothed as a hand-modelled cage's
             self.assertEqual(core.cage_report(free), core.cage_report(loft))
         plain = core.sheet({"rings": SheetTests.rings(3, 4)})  # rim defaults to 1 on the boundary edges of either form
         free = core.sheet({"verts": plain.V.tolist(), "faces": plain.faces.reshape(-1, 4).tolist()})
@@ -2039,12 +2040,19 @@ class CageTests(unittest.TestCase):
 
     def test_a_mirrored_cage_shares_its_seam(self):
         """free-cage-mirror. C2 (the seam duplicated: an open cage; the reflected faces not reversed): seam vertices
-        within SEAM_EPS are snapped and shared, the rest reflected, and creases, corners and poles land on both halves."""
+        within SEAM_REL of the extent are snapped and shared, the rest reflected, and creases, corners and poles land
+        on both halves. S1 (the seam distance in metres, not of the extent): the same cage at 1% and at 100 times builds alike."""
         verts = [[0.0, 0.0, 0.0], [0.004, 0.0, 1.0], [0.5, 0.0, 0.0], [0.5, 0.0, 1.0], [1.0, 0.2, 0.0], [1.0, 0.2, 1.0]]
         faces = [[0, 1, 3, 2], [2, 3, 5, 4]]  # outside is +y
         built = core.sheet({"verts": verts, "faces": faces, "mirror": True, "creases": [[2, 3, 0.75]], "corners": [[4, 0.5], [0, 1.0]], "rim": 0.0})
         self.assertEqual((len(built.V), built.counts.tolist()), (10, [4, 4, 4, 4]))
-        self.assertEqual(built.V[:2, 0].tolist(), [0.0, 0.0])  # 0.004 is inside SEAM_EPS: snapped
+        self.assertEqual(built.V[:2, 0].tolist(), [0.0, 0.0])  # 0.004 of an extent of 1 is inside SEAM_REL: snapped
+        for scale in (0.01, 100.0):  # S1: at 1 cm an absolute 5 mm takes face 0 for the plane's; at 100 m it leaves vertex 1 off the seam
+            scaled = core.sheet({"verts": [[c * scale for c in v] for v in verts], "faces": faces, "mirror": True, "rim": 0.0})
+            self.assertEqual((len(scaled.V), scaled.V[:2, 0].tolist(), scaled.faces.tolist()), (10, [0.0, 0.0], built.faces.tolist()), scale)
+        turned = core.sheet({"verts": verts, "faces": faces, "mirror": True, "flip": True, "rim": 0.0})  # F1 (flip ignored on a free cage): every face reversed, the reflected ones too
+        self.assertEqual(turned.faces.reshape(-1, 4).tolist(), [[2, 3, 1, 0], [4, 5, 3, 2], [0, 1, 7, 6], [6, 7, 9, 8]])
+        self.assertEqual((turned.V.tolist(), SheetTests.weights(turned)), (built.V.tolist(), {}))
         self.assertEqual(built.V[6:].tolist(), [[-0.5, 0.0, 0.0], [-0.5, 0.0, 1.0], [-1.0, 0.2, 0.0], [-1.0, 0.2, 1.0]])
         self.assertEqual(built.faces.reshape(-1, 4).tolist(), [[0, 1, 3, 2], [2, 3, 5, 4], [6, 7, 1, 0], [8, 9, 7, 6]])
         V = built.V[built.faces.reshape(-1, 4)]
@@ -2053,10 +2061,12 @@ class CageTests(unittest.TestCase):
         self.assertEqual((built.corners.tolist(), built.corner_weights.tolist()), ([0, 4, 8], [1.0, 0.5, 0.5]))
         edges, boundary, _, _ = core._cage_facts(len(built.V), built.faces, built.counts)
         self.assertEqual((edges[(0, 1)], (0, 1) in boundary, len(boundary)), (2, False, 10))  # the seam edge is interior
-        verts[1][0] = 0.006  # outside SEAM_EPS: reflected, not shared, and vertex 0 now joins four boundary edges
-        self.refused(r"sheet\.poles lacks vertex 0 \(valence 4, on the boundary\)", verts=verts, faces=faces, mirror=True)
-        apart = core.sheet({"verts": verts, "faces": faces, "mirror": True, "poles": [0]})
-        self.assertEqual((len(apart.V), apart.V[6].tolist(), apart.poles.tolist()), (11, [-0.006, 0.0, 1.0], [0]))
+        verts[1][0] = 0.006  # outside the seam: reflected, not shared, so face 0 and its reflection meet at vertex 0 alone
+        self.refused(r"sheet\.verts\[0\] is pinched: its faces meet only at it, in 2 fans \(faces 0 \| 0 mirrored\)", verts=verts, faces=faces, mirror=True, poles=[0])
+        verts[0][0] = 0.006  # both off the plane: two halves 12 mm apart, no vertex shared
+        apart = core.sheet({"verts": verts, "faces": faces, "mirror": True})
+        self.assertEqual((len(apart.V), apart.V[6:8].tolist(), apart.poles.tolist()), (12, [[-0.006, 0.0, 0.0], [-0.006, 0.0, 1.0]], []))
+        verts[0][0] = 0.0
         fan_verts, fan_faces = self.fan(3)
         aside = core.sheet({"verts": [[x + 2.0, y, z] for x, y, z in fan_verts], "faces": fan_faces, "mirror": True, "poles": [0]})
         self.assertEqual((aside.poles.tolist(), core.cage_report(aside)["poles"]), ([0, 7], {"3": 2}))  # a pole off the seam stands on both halves
@@ -2111,6 +2121,11 @@ class CageTests(unittest.TestCase):
         self.refused(r"sheet\.faces\[0\] lies on the mirror plane", verts=[[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 1.0], [1.0, 0.0, 0.0]], faces=[[0, 1, 2], [0, 3, 1]], mirror=True)
         self.refused(r"sheet\.faces\[1\] has area 0 m2, under 1e-08: a collapsed face",
                      verts=[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]], faces=[[0, 1, 2], [1, 3, 4]])
+        self.refused(r"sheet\.faces\[0\] has area 0 m2, under 1e-08: a collapsed face", verts=[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]], faces=[[0, 1, 2, 3]])
+        dart = core.sheet({"verts": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 0.0, 0.0]], "faces": [[0, 1, 2, 3]]})  # Q1 (a quad's area read from its first corner alone): vertex 0 stands on the line from 3 to 1, and the quad has area 1
+        self.assertEqual((dart.counts.tolist(), dart.poles.tolist()), ([4], []))
+        self.refused(r"sheet\.verts\[2\] is pinched: its faces meet only at it, in 2 fans \(faces 0 \| 1\)\. A vertex's faces are one fan",  # P1 (the fan check dropped): its valence 4 declared, it was taken
+                     verts=[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [2.0, 1.0, 0.0], [2.0, 2.0, 0.0], [1.0, 2.0, 0.0]], faces=[[0, 1, 2, 3], [2, 4, 5, 6]], poles=[2])
         self.refused(r"sheet states both rings and verts", rings=SheetTests.rings(), **ok)
         self.refused(r"sheet lacks 'rings' and 'verts'", creases=[])
         self.refused(r"sheet\.verts must be 4 to 256 vertices, not 257", verts=[[0.0, 0.0, float(k)] for k in range(257)], faces=faces)

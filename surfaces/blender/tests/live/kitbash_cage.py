@@ -1,8 +1,9 @@
 """Live proof, in a background Blender, of brokkr_kitbash.shell's free cage through run_intent: a cage of triangles
 and quads with declared poles becomes a shell whose subdivided face count is the reported one at each level, takes a
 wall, counts folds and is cut; a mirrored cage closes over its seam; a loft shell is rebuilt in place as a free cage
-under its cutters; the pole gate refuses without writing; and tools/cage_export.py and tools/cage_score.py read a
-cage back and score it. Not part of the unittest run: it needs Blender.
+under its cutters; the pole gate refuses without writing; tools/cage_export.py reads a cage back, an open one
+included, as its maker's Subdivision draws it; and tools/cage_score.py ranks a near copy, a moved vertex, an
+over-creased and a creaseless cage in that order. Not part of the unittest run: it needs Blender.
 
   blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/kitbash_cage.py -- <out>
 
@@ -10,7 +11,8 @@ Run it with private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USE
 without them). <out> is an absolute path; writes <out>.result.json and exits 1 when a check failed.
 
 Bounds follow lodur:ruling:deterministic-bound-margin: each sits at the geometric mean of the shipped reading and
-the least claimed mutant's, both written beside it; the result file carries the readings. The checks run inside
+its mutant's, both written beside it, and is compared as it stands; an order between two readings asks 1.2
+between them; the result file carries the readings. The checks run inside
 one try: an uncaught error is a failed check that names its section, and the result file is always written.
 """
 import importlib.util
@@ -61,11 +63,16 @@ COUNT, SECTION = [0], ["setup"]
 # creased ridge. Shipped 71; least claimed mutant 16 (K1, the free form's creases not written to crease_edge: the
 # ridge subdivides smooth), read here by clearing the attribute; the geometric mean, separation 2.1 each side.
 CRISP = 34.0
-# Per cent of the reference's extent: cage_score's median surface distance between the tent and the tent with its apex
-# moved 5% of the extent. Shipped (a cage against itself) 0, read as 5e-6 (1e-7 m, what a float32 mesh is good to, of
-# a 2 m extent); least claimed mutant 0.68 (the moved apex); the geometric mean, separation 370 each side. The moved
-# apex's silhouette reads IoU 0.95 along y, under 1: checked as a strict inequality, not bounded.
-SAME = 1.8e-3
+# Per cent of the reference's extent: cage_score's Hausdorff distance. Shipped (the tent against itself) 0, read as
+# 5e-5 (the reading is rounded to 1e-4); the mutant is one stated move, the apex lifted 5% of the extent, 3.3; the
+# geometric mean, separation 260 each side. A smaller move is not claimed.
+SAME = 1.3e-2
+# Per cent of extent: the worst distance, both ways, between an open plate as Blender's Subdivision at Boundary Smooth
+# All draws it and as shell builds cage_export's document of it. Shipped 1.7e-5; mutant B1 (the shell's Kit Subsurf at
+# Keep Corners, read here by setting it) 7.7; the geometric mean, separation 670 each side. A closed cage does not tell
+# the two apart, and a hand-modelled hull's own round trip is 0.28 (its seam snap): the open plate stands inside that.
+OPEN = 1.1e-2
+
 
 # A tent: four triangles round an apex of valence 4 with two ridges creased, and a quad hung under one edge: 7
 # vertices, vertices 1 and 2 boundary poles of valence 4.
@@ -145,7 +152,7 @@ try:
         check(f"a cage of 4 triangles and a quad at {levels} levels: subdividedFaces is 4^L + 4 * 3 * 4^(L-1) and the evaluated surface has that many faces, all quads",
               receipt["status"] == "accepted" and report["subdividedFaces"] == expected == faces and sides == {4}, [receipt["message"], expected, faces, sides])
         check(f"at {levels} levels the wall is closed, twice the surface and a rim, and count_folds counts none folded",
-              closed and walled > 2 * expected and report["folded"] == 0, [closed, walled, report and report["folded"]])
+              closed and walled == 2 * expected + 6 * 2 ** levels and report["folded"] == 0, [closed, walled, report and report["folded"]])  # the tent's boundary is 6 cage edges
     built = core.sheet(TENT)
     check("the report carries the cage's facts: 7 vertices, 5 faces of which 4 triangles, 2 creases, two poles of valence 4, open; rings and points null",
           report and {k: report[k] for k in ("rings", "points", "cageVerts", "cageFaces", "triangles", "creases", "corners", "poles", "closed")}
@@ -165,16 +172,15 @@ try:
     attribute.data.foreach_set("value", kept)
     tent.data.update()
     R["readings"].update({"crispDegrees": crisp, "crispDegreesK1": soft})
-    check(f"the creased ridge stays an edge under subdivision: over {CRISP} degrees, and under it with crease_edge cleared", crisp > CRISP * 1.2 and soft < CRISP / 1.2, [crisp, soft])
+    check(f"the creased ridge stays an edge under subdivision: over {CRISP} degrees, and under it with crease_edge cleared", crisp > CRISP and soft < CRISP, [crisp, soft])
 
     # --- cut -------------------------------------------------------------------------------------------------------------
     section("live-free-cage-shell")
     receipt, cut = send("brokkr_kitbash.cut_many", object_name="Tent", cuts=json.dumps(CUTS))
     plate = evaluated(tent)
-    uncut = 2 * (4 ** 3 + 12 * 4 ** 2)
-    check("cut_many cuts a free-cage shell: the Boolean stands after the wall, the plate has more faces than the wall and no non-manifold edge",
-          receipt["status"] == "accepted" and [m.name for m in tent.modifiers] == ["Kit Subsurf", "Kit Solidify", "Kit Difference"] and len(plate.faces) > uncut + 20
-          and sum(1 for e in plate.edges if not e.is_manifold) == 0, [receipt["message"], len(plate.faces), sum(1 for e in plate.edges if not e.is_manifold)])
+    check("cut_many cuts a free-cage shell: the Boolean stands after the wall, the plate has more faces than the wall it was cut from (a Boolean that cut nothing leaves as many) and no non-manifold edge",
+          receipt["status"] == "accepted" and [m.name for m in tent.modifiers] == ["Kit Subsurf", "Kit Solidify", "Kit Difference"] and len(plate.faces) > walled
+          and sum(1 for e in plate.edges if not e.is_manifold) == 0, [receipt["message"], len(plate.faces), walled, sum(1 for e in plate.edges if not e.is_manifold)])
     plate.free()
 
     # --- mirror ----------------------------------------------------------------------------------------------------------
@@ -233,24 +239,95 @@ try:
     probe.modifiers.new("Subdivision", "SUBSURF")
     document = cage_export.export(probe, core)
     exported = document["sheet"]
-    check("cage_export reads a mirrored, creased mesh as the free cage it is: the seam snapped, the creases by vertex pair, mirror set, rim 0, the poles computed, and core.sheet takes it",
-          exported["verts"][1] == [0.0, 0.0, 0.3] and exported["faces"] == HULL["faces"] and exported["creases"] == [[0, 4, 1.0], [2, 4, 1.0]] and exported["mirror"] is True
+    check("cage_export reads a mirrored, creased mesh as the free cage it is: the vertices as authored and the seam snapped when built, the creases by vertex pair, mirror set, rim 0, the poles computed, and core.sheet takes it",
+          exported["verts"][1] == [0.004, 0.0, 0.3] and core.sheet(exported).V[1].tolist() == [0.0, 0.0, 0.3] and exported["faces"] == HULL["faces"] and exported["creases"] == [[0, 4, 1.0], [2, 4, 1.0]] and exported["mirror"] is True
           and exported["rim"] == 0.0 and exported["poles"] == [] and document["modifiers"] == [["MIRROR", "Mirror"], ["SUBSURF", "Subdivision"]]
           and np.array_equal(core.sheet(exported).faces, core.sheet(HULL).faces), document)
     bpy.data.objects.remove(probe)
+    # an open plate as a person leaves one: a bulge, one creased ridge, an uncreased outline, Subdivision at Boundary Smooth All
+    grid = [[i - 1.5, j - 1.5, 0.4 * math.cos(i - 1.5) * math.cos(j - 1.5)] for i in range(4) for j in range(4)]
+    open_plate = bpy.data.objects.new("Open Plate", bpy.data.meshes.new("Open Plate"))
+    bpy.context.scene.collection.objects.link(open_plate)
+    open_plate.data.from_pydata(grid, [], [[4 * i + j, 4 * i + 4 + j, 4 * i + 5 + j, 4 * i + 1 + j] for i in range(3) for j in range(3)])
+    open_plate.data.update(calc_edges=True)
+    weights = open_plate.data.attributes.new("crease_edge", "FLOAT", "EDGE")
+    for e in open_plate.data.edges:
+        weights.data[e.index].value = 1.0 if all(v // 4 == 1 for v in e.vertices) else 0.0
+    by_hand = open_plate.modifiers.new("Subdivision", "SUBSURF")
+    by_hand.levels, by_hand.boundary_smooth = 3, "ALL"
+    bm = evaluated(open_plate)
+    VH = np.array([v.co[:] for v in bm.verts])
+    TH = np.array([[f.verts[0].index, f.verts[k].index, f.verts[k + 1].index] for f in bm.faces for k in (1, 2)])
+    bm.free()
+    document = cage_export.export(open_plate, core)
+    receipt, report = send("brokkr_kitbash.shell", object_name="Open Shell", sheet=json.dumps(document["sheet"]), levels=3, thickness=0.001)
+    shell_obj = bpy.data.objects["Open Shell"]
+    worst = {}
+    for mode in ("ALL", "PRESERVE_CORNERS"):  # the second is B1
+        kept, shell_obj.modifiers["Kit Subsurf"].boundary_smooth = shell_obj.modifiers["Kit Subsurf"].boundary_smooth, mode
+        VS, TS, _, _ = cage_score.surface(shell_obj)
+        worst[mode] = float(max(cage_score.nearest(VS, VH, TH).max(), cage_score.nearest(VH, VS, TS).max()) / np.ptp(VH, axis=0).max() * 100.0)
+        shell_obj.modifiers["Kit Subsurf"].boundary_smooth = kept
+    R["readings"].update({"openRoundTripPct": worst["ALL"], "openRoundTripPctB1": worst["PRESERVE_CORNERS"]})
+    check(f"an open cage round-trips: shell builds cage_export's document of a plate with an uncreased outline as its Subdivision (Boundary Smooth All) draws it, under {OPEN}% of extent, and over it at Keep Corners",
+          receipt["status"] == "accepted" and kept == "ALL" and report["closed"] is False and document["sheet"]["corners"] == [] and worst["ALL"] < OPEN < worst["PRESERVE_CORNERS"], [receipt["message"], worst])
+    by_hand.boundary_smooth = "PRESERVE_CORNERS"
+    try:
+        cage_export.export(open_plate, core)
+        said = None
+    except core.KitError as error:
+        said = str(error)
+    check("cage_export refuses a Subdivision at Keep Corners, saying how to state the corners", said is not None and "Boundary Smooth Keep Corners" in said and "vertex crease of 1" in said, said)
+    bpy.data.objects.remove(shell_obj)
+    bpy.data.objects.remove(open_plate)
+
+    # --- score-ranks ---------------------------------------------------------------------------------------------------
+    section("score-ranks")
     tent_document = {**TENT, "rim": 1.0}
     held = state()
     same = cage_score.score(tent_document, tent_document, send)
-    check("cage_score of a cage against itself: equal counts, distance 0, every silhouette IoU 1, crease chamfer 0, and its two shells removed again",
-          same["agent"] == same["reference"] and same["agent"]["cageVerts"] == 7 and same["distance"]["maxPct"] < SAME / 1.2 and set(same["silhouetteIoU"].values()) == {1.0}
-          and same["creaseChamferPct"] == 0.0 and state() == held, same)
-    moved = {**tent_document, "verts": [[0.0, 0.0, 0.5 + 0.05 * 2.0]] + TENT["verts"][1:]}  # the apex lifted 5% of the 2 m extent
-    apart = cage_score.score(moved, tent_document, send)
-    R["readings"].update({"scoreSameMedianPct": same["distance"]["medianPct"], "scoreMovedMedianPct": apart["distance"]["medianPct"], "scoreMovedIoUy": apart["silhouetteIoU"]["y"],
-                          "scoreMovedChamferPct": apart["creaseChamferPct"]})
-    check("cage_score of the cage with one vertex moved 5% of the extent: distance above the bound, a silhouette under 1, a crease chamfer above 0, the counts still equal",
-          apart["distance"]["medianPct"] > SAME * 1.2 and apart["distance"]["maxPct"] > 1.0 and min(apart["silhouetteIoU"].values()) < 1.0 and apart["creaseChamferPct"] > 0.0
-          and apart["agent"] == apart["reference"] and abs(apart["extent"] - same["extent"]) < 1e-9, apart)
+    check("cage_score of a cage against itself: equal counts, distance 0, every silhouette IoU 1, no sharp feature missed or spurious, the cost its complexity alone, and its two shells removed again",
+          same["agent"] == same["reference"] and same["agent"]["cageVerts"] == 7 and same["distance"]["hausdorffPct"] < SAME and set(same["silhouetteIoU"].values()) == {1.0}
+          and (same["crease"]["missPct"], same["crease"]["spurPct"]) == (0.0, 0.0) and same["crease"]["agentSharp"] == same["crease"]["referenceSharp"] > 0
+          and same["cost"]["complexity"] == round(7 * cage_score.C_REP + 8 * cage_score.C_SHARP, 4) and abs(same["cost"]["total"] - same["cost"]["complexity"]) < SAME and state() == held, same)
+    lifted = cage_score.score({**tent_document, "verts": [[0.0, 0.0, 0.5 + 0.05 * 2.0]] + TENT["verts"][1:]}, tent_document, send)  # the apex lifted 5% of the 2 m extent
+    R["readings"].update({"scoreSameHausdorffPct": same["distance"]["hausdorffPct"], "scoreLiftedHausdorffPct": lifted["distance"]["hausdorffPct"]})
+    check("cage_score of the tent with its apex lifted 5% of the extent: Hausdorff distance above the bound, a silhouette under 1, the counts and the extent still the reference's",
+          lifted["distance"]["hausdorffPct"] > SAME and min(lifted["silhouetteIoU"].values()) < 1.0 and lifted["agent"] == lifted["reference"] and abs(lifted["extent"] - same["extent"]) < 1e-9, lifted)
+
+    # A box of 26 vertices and 24 quads, its lid's outline creased: the reference. Four agents against it.
+    points = [(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1) if (x, y, z) != (0, 0, 0)]
+    at = {point: k for k, point in enumerate(points)}
+    quads = []
+    for axis in range(3):
+        for side in (-1, 1):
+            for a in (-1, 0):
+                for b in (-1, 0):
+                    quad = []
+                    for da, db in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                        point = [0, 0, 0]
+                        point[axis], point[(axis + 1) % 3], point[(axis + 2) % 3] = side, a + da, b + db
+                        quad.append(at[tuple(point)])
+                    quads.append(quad if side > 0 else quad[::-1])
+    cage_edges = sorted({tuple(sorted((q[k], q[k - 1]))) for q in quads for k in range(4)})
+    BOX = {"verts": [[0.6 * x, 1.0 * y, 0.4 * z] for x, y, z in points], "faces": quads,
+           "creases": [[a, b, 1.0] for a, b in cage_edges if points[a][2] == points[b][2] == 1 and (0, 0, 1) not in (points[a], points[b])]}
+    BOX["poles"] = core.poles(BOX)
+    shaken = (np.array(BOX["verts"]) + np.random.default_rng(7).normal(size=(26, 3)) * 0.005 * 2.0 / math.sqrt(3)).round(6).tolist()
+    agents = {"Self": BOX, "Near": {**BOX, "verts": shaken},  # every vertex off by 0.5% of the 2 m extent
+              "Moved": {**BOX, "verts": [[v[0], v[1] + 0.05 * 2.0, v[2]] if k == at[(1, 1, 1)] else v for k, v in enumerate(BOX["verts"])]},  # one vertex, 5% of the extent
+              "Over": {**BOX, "creases": [[a, b, 1.0] for a, b in cage_edges]},  # every edge creased: the box as a polyhedron
+              "Bare": {**BOX, "creases": []}}  # no crease: a smooth blob
+    read = {label: cage_score.score(agent, BOX, send) for label, agent in agents.items()}
+    cost = {label: reading["cost"]["total"] for label, reading in read.items()}
+    R["readings"].update({f"cost{label}": value for label, value in cost.items()})
+    R["readings"].update({"costMovedHausdorffPct": read["Moved"]["distance"]["hausdorffPct"], "costBareMissPct": read["Bare"]["crease"]["missPct"], "costOverSpurPct": read["Over"]["crease"]["spurPct"]})
+    check("the cost ranks: the reference itself is cheapest, and a near copy (every vertex 0.5% off) beats a creaseless cage, each by 1.2 or more",
+          len(BOX["creases"]) == 8 and cost["Self"] * 1.2 < cost["Near"] and cost["Near"] * 1.2 < cost["Bare"] and read["Bare"]["crease"]["missPct"] > read["Near"]["crease"]["missPct"], [cost, read["Bare"]["crease"]])
+    check("one vertex moved 5% of the extent registers: its Hausdorff distance is over the bound and its cost 1.2 over the reference's own, though the median and the silhouettes barely see it",
+          read["Moved"]["distance"]["hausdorffPct"] > SAME and cost["Self"] * 1.2 < cost["Moved"], read["Moved"])
+    check("an over-creased cage costs more than the reference, by its spurious sharp features and its sharp edges' price",
+          cost["Self"] * 1.2 < cost["Over"] and read["Over"]["crease"]["spurPct"] > 0.0 and read["Over"]["cost"]["complexity"] > read["Self"]["cost"]["complexity"], read["Over"])
 except Exception:  # noqa: BLE001  whatever it was, it is a failed check with a name, not a missing result file
     check(f"no uncaught error in section: {SECTION[0]}", False, traceback.format_exc().splitlines()[-6:])
 finally:

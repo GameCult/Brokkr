@@ -1029,7 +1029,7 @@ def spans(flags, lengths, closed: bool, bridge: float, clearance: float) -> list
 SHEET_LIMIT = 64  # rings in a sheet, and authored points in a ring
 SHEET_AREA = 1e-8  # square metres: a cage quad under this is a collapsed corner
 MIRROR_EPS = 1e-6  # metres a mirrored ring's point 0 may stand off x = 0, and any of its points behind it
-SEAM_EPS = 5e-3  # metres from x = 0 within which a mirrored free cage's vertex is on the seam: snapped to 0 and shared
+SEAM_REL = 5e-3  # of a mirrored free cage's largest authored extent: a vertex that near x = 0 is on the seam, snapped to 0 and shared
 CAGE_VERTS = 256  # authored vertices in a free cage
 SHEET_KEYS = ("closed", "mirror", "creases", "rim", "flip")
 CAGE_KEYS = ("creases", "corners", "poles", "mirror", "rim", "flip")
@@ -1041,7 +1041,10 @@ class Sheet(NamedTuple):
     pairs with weights (E,) in (0, 1]; corners (K,) are vertex indices with corner_weights (K,) in (0, 1]. On a loft
     vertex i * points + j is ring i's point j, of rings rings of points points (2C - 1 when mirrored); on a free
     cage rings and points are None, the authored vertices keep their indices and a mirror's reflections follow them.
-    poles (P,) are the cage's vertices of irregular valence, as built; triangles is how many faces have 3 sides."""
+    poles (P,) are the cage's vertices of irregular valence, as built; triangles is how many faces have 3 sides.
+    boundary is the Subdivision's Boundary Smooth, by Blender's name: PRESERVE_CORNERS on a loft (a boundary vertex
+    of two edges stays a corner), ALL on a free cage (the boundary is smoothed through it unless a corner pins it),
+    which is how a cage modelled by hand is set."""
     V: np.ndarray
     faces: np.ndarray
     counts: np.ndarray
@@ -1055,6 +1058,7 @@ class Sheet(NamedTuple):
     points: int | None
     poles: np.ndarray
     triangles: int
+    boundary: str
 
 
 def _index(value: Any, where: str, least: int, most: int) -> int:
@@ -1192,7 +1196,7 @@ def sheet(document: Any) -> Sheet:
     return Sheet(V=V.copy(), faces=quads.ravel().astype(np.int32), counts=np.full(len(quads), 4, dtype=np.int32), smooth=np.ones(len(quads), dtype=bool),
                  sharp=NO_SHARP, creases=np.array([key for key, _ in kept], dtype=np.int64).reshape(-1, 2), weights=np.array([w for _, w in kept], dtype=np.float64),
                  corners=np.array([key for key, _ in pinned], dtype=np.int64), corner_weights=np.array([w for _, w in pinned], dtype=np.float64), rings=R, points=N,
-                 poles=np.zeros(0, dtype=np.int64), triangles=0)
+                 poles=np.zeros(0, dtype=np.int64), triangles=0, boundary="PRESERVE_CORNERS")
 
 
 def _cage_facts(vertices: int, faces, counts):
@@ -1246,12 +1250,15 @@ def _cage(document: Any, gate: bool = True) -> Sheet:
 
     verts: 4 to 256 [x, y, z]. faces: 3 or 4 vertex indices each, wound so the normal (counter-clockwise seen from
     outside) faces out; flip reverses every face. creases: [a, b, weight], an edge by its two vertices; corners:
-    [vertex, weight]. rim is the weight of every boundary edge no crease names. mirror: every vertex is authored on
-    one side of x = 0; one within SEAM_EPS of it is on the seam, snapped to x = 0 and shared; the others are
+    [vertex, weight]. rim is the weight of every boundary edge no crease names. The boundary is smoothed through
+    every vertex (Sheet.boundary ALL): a boundary vertex of two edges is a corner only where corners pins it or its
+    edges are creased apart. mirror: every vertex is authored on one side of x = 0; one within SEAM_REL of the
+    authored vertices' largest extent of it is on the seam, snapped to x = 0 and shared; the others are
     reflected (vertex len(verts) + k is the k-th of them), each face gets a reversed twin, and creases, corners and
     poles land on both halves. poles: the vertices of irregular valence on the cage as built (not 4 off the
     boundary, not 2 or 3 on it), by authored index. The list is a gate, not a setting: it must equal what the
-    faces make, so a pole is never an accident."""
+    faces make, so a pole is never an accident. A vertex's faces are one fan, each joined to the next by an edge at
+    the vertex: one whose faces meet only at it (a pinched vertex) is refused."""
     _keys(document, "sheet", ("verts", "faces"), CAGE_KEYS)
     flags = {}
     for key in ("mirror", "flip"):
@@ -1282,12 +1289,13 @@ def _cage(document: Any, gate: bool = True) -> Sheet:
     V = np.array(verts, dtype=np.float64)
     seam = np.zeros(A, dtype=bool)
     if mirror:
-        if (V[:, 0] < -MIRROR_EPS).any() and (V[:, 0] > MIRROR_EPS).any():
-            side = 1.0 if (V[:, 0] > MIRROR_EPS).sum() >= (V[:, 0] < -MIRROR_EPS).sum() else -1.0
+        near = SEAM_REL * float(np.ptp(V, axis=0).max())
+        seam = np.abs(V[:, 0]) <= near
+        V[seam, 0] = 0.0  # the seam first: a seam vertex may stand a hair on either side
+        if (V[:, 0] < 0).any() and (V[:, 0] > 0).any():
+            side = 1.0 if (V[:, 0] > 0).sum() >= (V[:, 0] < 0).sum() else -1.0
             worst = int((V[:, 0] * side).argmin())
             raise KitError(f"sheet.verts[{worst}] has x = {V[worst, 0]:.6g}: a mirrored cage is authored on one side of x = 0, and the others stand on the {'+' if side > 0 else '-'}x side")
-        seam = np.abs(V[:, 0]) <= SEAM_EPS
-        V[seam, 0] = 0.0
     seen, directed = {}, {}
     for f, face in enumerate(faces):
         key = tuple(sorted(face))
@@ -1295,7 +1303,7 @@ def _cage(document: Any, gate: bool = True) -> Sheet:
             raise KitError(f"sheet.faces[{f}] has the vertices of sheet.faces[{seen[key]}]: a duplicate face")
         seen[key] = f
         if mirror and all(seam[v] for v in face):
-            raise KitError(f"sheet.faces[{f}] lies on the mirror plane (every vertex within {SEAM_EPS:g} m of x = 0): its reflection is itself")
+            raise KitError(f"sheet.faces[{f}] lies on the mirror plane (every vertex within {near:.3g} m of x = 0, {SEAM_REL:g} of the cage's extent): its reflection is itself")
         corners = V[face]
         area = 0.5 * np.linalg.norm(np.cross(corners[1] - corners[0], corners[-1] - corners[0]))
         if len(face) == 4:
@@ -1325,6 +1333,22 @@ def _cage(document: Any, gate: bool = True) -> Sheet:
     counts = np.array([len(face) for face in built], dtype=np.int32)
     flat = np.array([v for face in built for v in face], dtype=np.int32)
     cage_edges, boundary, valences, poles = _cage_facts(len(V), flat, counts)
+    fans: dict[int, list[tuple[set[int], list[int]]]] = {}  # each vertex's faces, grouped while they share an edge at it
+    for f, face in enumerate(built):
+        for k, v in enumerate(face):
+            spokes, members, apart = {face[k - 1], face[(k + 1) % len(face)]}, [f], []
+            for others, theirs in fans.get(v, []):
+                if others & spokes:
+                    spokes, members = spokes | others, members + theirs
+                else:
+                    apart.append((others, theirs))
+            fans[v] = apart + [(spokes, members)]
+    pinched = min((v for v, parts in fans.items() if len(parts) > 1), default=None)
+    if pinched is not None:
+        named = lambda f: str(f) if f < len(faces) else f"{f - len(faces)} mirrored"  # noqa: E731
+        raise KitError(f"sheet.verts[{pinched}] is pinched: its faces meet only at it, in {len(fans[pinched])} fans (faces "
+                       f"{' | '.join(', '.join(named(f) for f in sorted(theirs)) for _, theirs in sorted(fans[pinched], key=lambda part: min(part[1])))}). "
+                       "A vertex's faces are one fan: join them by a face, or give each fan its own vertex")
 
     declared = document.get("poles", []) if gate else [int(v) for v in poles if v < A]
     if not isinstance(declared, list):
@@ -1374,7 +1398,7 @@ def _cage(document: Any, gate: bool = True) -> Sheet:
     return Sheet(V=V, faces=flat, counts=counts, smooth=np.ones(len(counts), dtype=bool), sharp=NO_SHARP,
                  creases=np.array([key for key, _ in kept], dtype=np.int64).reshape(-1, 2), weights=np.array([w for _, w in kept], dtype=np.float64),
                  corners=np.array([key for key, _ in held], dtype=np.int64), corner_weights=np.array([w for _, w in held], dtype=np.float64),
-                 rings=None, points=None, poles=poles, triangles=int((counts == 3).sum()))
+                 rings=None, points=None, poles=poles, triangles=int((counts == 3).sum()), boundary="ALL")
 
 
 # --- reports -------------------------------------------------------------------------------------------------
