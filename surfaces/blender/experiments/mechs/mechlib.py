@@ -57,6 +57,11 @@ Round 9:
   fitshell.py                          traced lines lifted to 3D through the solved camera (a mirrored pair
       triangulated against its own mirror image), a cage column whose built crease passes through the lifted run,
       a silhouette descent. Needs: the torso's turn solved, not taken from the build (see its doc).
+
+Round 10 (R-3):
+
+  stick                                a bone as an Empty between two world points: the host of a Build on a skeleton
+      that is points (skel3d.three_view), not kit parts. Needs: a skeleton action that takes joints and gives frames.
 """
 import json
 import math
@@ -327,6 +332,28 @@ def seat_loose(child, socket, host, frame, roll=0.0):
 
 def seat_on(child, socket, parent, parent_socket, roll=0.0):
     return seat_loose(child, socket, parent, local_sockets(parent)[parent_socket], roll)
+
+
+def stick(name, origin, toward, front=(0, 1, 0), hang=True, parent=None):
+    """A bone: an Empty at world point `origin` whose z runs from `toward` back to the origin (`hang`: a part drawn
+    upright hangs from its origin down to `toward`, at z = -length) or on toward it (not `hang`: a trunk standing
+    on its origin). y is `front` squared to z, x = y cross z: the mech's right for a limb that hangs. Its "length"
+    is the distance between the two points."""
+    a, b = Vector(origin), Vector(toward)
+    z = ((a - b) if hang else (b - a)).normalized()
+    y = (Vector(front) - z * Vector(front).dot(z)).normalized()
+    m = Matrix((y.cross(z), y, z)).transposed().to_4x4()
+    m.translation = a
+    obj = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.empty_display_size = 0.1
+    obj.matrix_world = m
+    obj["length"] = (b - a).length
+    if parent is not None:
+        obj.parent = parent
+        obj.matrix_parent_inverse = parent.matrix_world.inverted()
+    update()
+    return obj
 
 
 def frame_at(origin, normal, up=(0, 0, 1)):
@@ -772,6 +799,8 @@ def cuts_action(name, cuts):
     component's frame (carried into the shell's by the stretch shell_action wrote into it; cutter sizes are metres
     as stated). The cutters stay as the shell's children, hidden from the render."""
     stretch = STRETCH[name]
+    if not cuts:
+        return
     cuts = [{**cut, **{key: list(stretch @ Vector(cut[key])) for key in ("origin", "direction", "up") if key in cut}} for cut in cuts]
     result = bpy.ops.brokkr_kitbash.cut_many(object_name=name, cuts=json.dumps(cuts))
     if "FINISHED" not in result:

@@ -91,12 +91,13 @@ def kestrel_weapon_arm(b, size="M", muzzles=2, plates=3):
 
 
 @weapon("Energy", "R-3, hero view, right forearm with the integrated laser", "26.webp", (110, 220, 220, 440), view=(-40, 8, 0.9),
-        sweeps=[("pods=1", {"pods": 1}), ("pods=3", {"pods": 3})])
-def r3_forearm(b, size="M", pods=2):
+        sweeps=[("pods=1", {"pods": 1}), ("pods=3", {"pods": 3}), ("laser=0.72", {"laser": 0.72}), ("laser=0", {"laser": 0})])
+def r3_forearm(b, size="M", pods=2, laser=0.44):
     """R-3, the hero view's right forearm (RIGHT ARM WEAPON, integrated laser). A thin forearm beam of two side
     rails and rungs; strapped along its outer side `pods` long weapon boxes on clamp bands, the first the laser
-    (weapons_energy.r3_laser's box and stepped muzzle), the rest plain barrels of unequal length; a guard plate
-    over the elbow end."""
+    (weapons_energy.r3_laser itself at the scale `laser`, drawn in by hardpoint.embed; 0 for a plain box and a
+    stepped muzzle), the rest plain barrels of unequal length slung under it; two guard plates along the beam's top.
+    The hero view draws the laser at about 0.72: as long as the forearm, its muzzle well past the wrist."""
     H.begin(b, size)
     k, d = b["khaki"], b["gunmetal"]
     L = 2.6
@@ -105,10 +106,15 @@ def r3_forearm(b, size="M", pods=2):
     for i in range(6):
         d.box(T((0, 0.5 + 0.44 * i, 0.0)), (0.28, 0.07, 0.12))
     k.prism(T((0, 0.85, 0.1)), M.rect(0.4, 1.0, 0.08), 0.07, 0.025)
+    k.prism(T((0, 2.0, 0.1)), M.rect(0.36, 1.1, 0.06), 0.06, 0.02)                 # and a second over the wrist end: the hero view shows no bare rungs from in front
+    half = 0.28 * laser if laser else 0.12
+    x0 = 0.18 + half
     for i in range(pods):
-        x = 0.3 + 0.27 * i
-        z = -0.02 - 0.05 * i
-        if i == 0:
+        x, z = (x0, -0.02) if i == 0 else (x0 - 0.3 * half + 0.2 * (i - 1), -(1.25 * half + 0.1) - 0.05 * i)
+        if i == 0 and laser:
+            import weapons_energy
+            H.embed(b, weapons_energy.r3_laser, T((x, 0.82, z)), laser)
+        elif i == 0:
             H.slab_box(k, Y(1.4, x, z), (0.24, 0.32, 1.9), 0.04, 0.02)
             at = Y(2.35, x, z)
             H.barrel(d, at, [(0, 0.11), (0.3, 0.11), (0.3, 0.09), (0.5, 0.09), (0.5, 0.1), (0.72, 0.1)], 0.07, depth=0.2)
@@ -118,5 +124,5 @@ def r3_forearm(b, size="M", pods=2):
             ln = 2.0 - 0.3 * i
             H.barrel(d, Y(0.9, x, z), [(0, 0.08), (0.9, 0.08), (0.9, 0.055), (ln, 0.055), (ln, 0.07), (ln + 0.12, 0.07)], 0.035, depth=0.3)
         for y in (0.8, 1.9):
-            d.box(T((x - 0.13, y, z)), (0.2, 0.1, 0.36))
-    return H.mount(b, size, REAR, 0.3, muzzle=Y(3.1, 0.3))
+            d.box(T((0.5 * (x + 0.165), y, 0.5 * z)), (x - 0.165 + 0.1, 0.1, 0.36 + abs(z)))
+    return H.mount(b, size, REAR, 0.3, muzzle=Y(3.1, x0))

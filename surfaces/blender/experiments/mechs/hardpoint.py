@@ -13,6 +13,8 @@ Tools here, each used by more than one weapon:
   weapon / REGISTRY          the registry decorator: hardpoint type, concept crop, bench view, sweeps
   begin / mount / socket     size class to scale; the weapon's plug and frames; the mech's socket ring (the bench
                              draws it, a mech would own it)
+  embed                      a weapon drawn inside another's Build at a frame and a scale (a forearm that carries
+                             a laser draws the laser, not a likeness of it)
   ring                       a closed section turned about an axis: a ring with a hole, uncapped
   drilled                    a Geo minus a Geo, by an exact Boolean, added to a third: real ports, bores and mouths
   barrel                     a turned barrel from (station, radius) pairs with a true bore
@@ -91,6 +93,32 @@ def mount(b, size, frame, stand=0.3, muzzle=None, mat="gunmetal"):
         b.frames["muzzle"] = to_host @ muzzle
     b.size = size
     return b
+
+
+def embed(b, fn, at, scale=1.0, plug=False, **params):
+    """Draw the weapon `fn` (size M, its own frame) into Build `b` at frame `at`, scaled. Its geometry joins b's, a
+    material at a time. Without `plug` its own mount (neck, flange, spigot) is left out: the host carries it.
+    Returns the weapon's frames (mount, muzzle) in b's frame."""
+    global mount
+    sub = M.Build(b.name + "." + fn.__name__)
+    keep = mount
+    if not plug:
+        def mount(build, size, frame, stand=0.3, muzzle=None, mat="gunmetal"):  # noqa: F811  frames only
+            build.frames = {"mount": Matrix(build.to_host) @ frame, **({"muzzle": Matrix(build.to_host) @ muzzle} if muzzle is not None else {})}
+            return build
+    try:
+        fn(sub, size="M", **params)
+    finally:
+        mount = keep
+    to = Matrix(at) @ Matrix.Scale(scale, 4)
+    for mat, geo in sub.geos.items():
+        mesh = bpy.data.meshes.new("embed")
+        geo.bm.to_mesh(mesh)
+        geo.bm.free()
+        mesh.transform(to)
+        b[mat].bm.from_mesh(mesh)
+        bpy.data.meshes.remove(mesh)
+    return {k: to @ v for k, v in getattr(sub, "frames", {}).items()}
 
 
 def socket(b, frame, size, mat="socket", base=True):

@@ -19,6 +19,10 @@ A mechanism is authored once, in its rest pose, in the rig's frame (x the hinge 
   boot(link, ...)                  a pleated bellows between two frames; the pleat count is fixed, so pleats close
                                    on the inside of a bend and open on the outside
   hose(link, ...)                  a slack hose between two points, bowing as they close
+  Rig.linkage(...)                 a ram that drives the hinge through a rocker and a coupler (the ram core's
+                                   four_bar and bell_crank, brokkr_kitbash/ram.py on nibu/kit-ram-core): the loop
+                                   is posed by ram.pose, checked by ram.fit, and drawn: twin rocker bars on an
+                                   axle, twin coupler bars, the ram from its seat to the rocker's pin
   Rig.done()                       objects, cuts applied; Rig.clashes counts real mesh overlaps between each ram
                                    (barrel and rod) and every body, the check that does not trust the solver
 """
@@ -35,6 +39,23 @@ import ramfit
 
 X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
 ARMOR = ("olive", "khaki", "olive_light", "plate_sand", "hazard")
+
+
+def ramcore():
+    """The ram and linkage core, brokkr_kitbash/ram.py of nibu/kit-ram-core (numpy only; it loads alone). It is not on
+    Brokkr main yet: BROKKR_RAMCORE names the directory of a worktree of that branch that holds it."""
+    import importlib.util
+    import os
+    import sys
+    if "brokkr_ramcore" not in sys.modules:
+        path = os.path.join(os.environ.get("BROKKR_RAMCORE") or str(M.SURFACE / "brokkr_kitbash"), "ram.py")
+        if not os.path.exists(path):
+            raise SystemExit(f"jointlib.ramcore: {path} is missing; set BROKKR_RAMCORE to brokkr_kitbash of a nibu/kit-ram-core worktree")
+        spec = importlib.util.spec_from_file_location("brokkr_ramcore", path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["brokkr_ramcore"] = module
+        spec.loader.exec_module(module)
+    return sys.modules["brokkr_ramcore"]
 
 
 def hinge(pivot, axis, degrees):
@@ -281,6 +302,54 @@ class Rig:
             if open_ is not None:
                 pts = [Vector(p) + ax * (dx - offsets[0]) for p in fit.envelope(frame, grow) for dx in offsets]
                 link.pocket(pts, open_)
+        return fit
+
+    def linkage(self, name, child, kind, pins, bore, x_rocker, x_coupler, lo=None, hi=None, mat="machine", toward_a=None, reach_a=None):
+        """A ram across child's hinge that works through a linkage, for a knee that folds deeper than a ram seated
+        on both limbs can follow. `kind` is the ram core's "four_bar" or "bell_crank"; `pins` are its pins as (y, z)
+        in rest coordinates: a and rocker on child's parent, c on child, p and d on the rocker. The rocker's twin
+        bars stand at +-x_rocker along the axis, the coupler's at +-x_coupler, the ram on the centre plane. The
+        loop is the core's (ram.pose at child's angle); ram.fit's gates are run without a clearance oracle and
+        their refusal, if any, is reported and the linkage drawn all the same. Returns the core's Fit or None."""
+        R = ramcore()
+        parent = child.parent
+        lo, hi = self.lo if lo is None else lo, self.hi if hi is None else hi
+        at = {"a": 0.0, "p": 0.0, "d": 0.0, "rocker": x_rocker, "c": x_coupler}
+        m = R.Mechanism(kind, tuple(child.pivot), tuple(child.axis), lo, hi, **{k: (at[k], v[0], v[1]) for k, v in pins.items()})
+        ram = R.Ram(bore)
+        try:
+            fit, ok, text = R.fit(m, ram), True, "fits"
+        except R.RamError as refusal:
+            fit, ok, text = refusal.fit, False, str(refusal)
+        p = R.pose(m, child.angle)
+        P, C, eye, Rk = Vector(p.P[0]), Vector(p.C[0]), Vector(p.eye[0]), Vector(m.rocker)
+        ax, r = Vector(child.axis), ram.link_r
+        for s in (-1, 1):
+            off_r, off_c = ax * (s * x_rocker - Rk.dot(ax)), ax * (s * x_coupler - C.dot(ax))
+            ends = [(Rk + off_r, P - ax * P.dot(ax) + ax * s * x_rocker, 1.5 * r), (P - ax * P.dot(ax) + ax * s * x_coupler, C + off_c, 1.3 * r)]
+            if kind == "bell_crank":
+                ends.append((Rk + off_r, eye - ax * eye.dot(ax) + ax * s * x_rocker, 1.5 * r))
+            for a_, b_, w in ends:
+                u = (b_ - a_).normalized()
+                frame = Matrix((u, ax.cross(u), ax)).transposed().to_4x4()
+                frame.translation = a_ - ax * 0.5 * r
+                n = max((b_ - a_).length, 1e-6)
+                outline = [(-w * math.sin(math.radians(k)), w * math.cos(math.radians(k))) for k in range(0, 181, 30)] + [(n + w * math.sin(math.radians(k)), -w * math.cos(math.radians(k))) for k in range(0, 181, 30)]
+                parent.g("gunmetal", "link").prism(frame, outline, r)
+        span = 2 * max(x_rocker, x_coupler) + 3 * r
+        parent.cyl("steel", Rk - ax * Rk.dot(ax), 0.8 * r, span, ax, 14, "link")           # the rocker's axle through the limb
+        parent.cyl("steel", P - ax * P.dot(ax), 0.7 * r, span, ax, 14, "link")             # the pin the coupler, the rocker and (four_bar) the ram's eye share
+        parent.cyl("steel", C - ax * C.dot(ax), 0.7 * r, 2 * x_coupler + 3 * r, ax, 14, "link")
+        length = float(p.L[0])
+        closed = fit.closed if fit is not None else ram.back + 0.6 * length + ram.e_b
+        barrel = fit.barrel if fit is not None else 0.6 * length
+        drawn = type("Drawn", (), {"ram": ram, "axis": tuple(child.axis), "barrel": barrel,
+                                   "at": lambda self_, degrees: {"base": Vector(m.a), "eye": eye, "dir": Vector(p.u[0]), "length": length, "extension": length - closed}})()
+        _draw_ram(parent, drawn, child.angle, Vector((0, 0, 0)), False, mat)
+        if toward_a is not None:
+            parent.seat(Vector(m.a), toward_a, bore, ax, reach=reach_a)
+        self.fits[name] = {"fit": fit, "ok": ok, "text": f"{kind}: {text}", "twin": 0.0, "lo": lo, "hi": hi, "linkage": kind}
+        print(f"RAM {self.name}.{name}: {kind}: {text}; pin to pin {length:.3f} at {child.angle:g} deg", flush=True)
         return fit
 
     def done(self):
