@@ -1,4 +1,4 @@
-# Reference views: the camera a picture was drawn through, and traced lines scored against the build
+# Reference views: the camera a picture was drawn through, traced lines scored against the build, and a shell fitted to them
 
 `surfaces/blender/brokkr_reference` is a Blender add-on that fits a scene to a reference image. A concept sheet,
 a render or a photograph draws its subject through a camera nobody wrote down; given points whose place in the
@@ -8,11 +8,11 @@ it lays over the image pixel for pixel and a line traced on the image can be sco
 It is a host add-on in Brokkr's sense (`install.md`, "Host add-on actions"), a sibling of `brokkr_mesh_polish`: it
 imports that package's operator base and `Refused`, and nothing from `brokkr_bridge`. Enable `brokkr_mesh_polish`
 first; `brokkr_reference` refuses to register without it. `brokkr_actions.json` beside its `__init__.py` lists the
-two operators agents may run (`solve_camera`, `flow_score`); the arithmetic is `core.py` (numpy only, tested without Blender), which a script may
+three operators agents may run (`solve_camera`, `flow_score`, `fit_shell`); the arithmetic is `core.py` (numpy only, tested without Blender), which a script may
 import directly. The action writes its JSON report to `brokkr_mesh_polish_result`, returned in the receipt's
 `hostResult`.
 
-The package takes points and traced lines and gives cameras and scores. The images, the marks on them, traces and masks belong to whoever
+The package takes points and traced lines and gives cameras, scores and a fitted sheet. The images, the marks on them, traces and masks belong to whoever
 made them; nothing here opens an image.
 
 ## Conventions
@@ -172,6 +172,108 @@ surface has the hull's margin, and a surface nearer it than a thousandth of the 
 about 20000 diagonals off, where the ray's own rounding reaches the margin. The action writes nothing to the scene (its row says `changesScene`
 because the operator base pushes an undo step).
 
+## fit_shell: a shell's sheet fitted to traces of its hard runs
+
+A kitbash shell (`kitbash.md`, "Making a shell") is blocked in by eye; `fit_shell` moves the cage points of its
+traced runs until the runs, as Blender builds them and the cameras draw them, lie on the traces. A run is a hard
+crease or rim run of a loft or of a free cage, named as the sheet's creases name runs. The unknowns are the authored points on the
+traced runs; a mirrored sheet is one set of points seen twice, so a trace of each half through one camera is two
+views of the run (Francois et al. 2003), and that is where depth comes from in a single picture. Each built point
+of a run is pulled onto its trace along the trace's normal, and the run's two ends onto the trace's ends; no
+point of a trace is matched to a point of the run or of another trace (after Debevec's Facade and Drummond and
+Cipolla's edge tracker). A prior holds every point to the sheet as it stands: a move of `share` of the sheet's
+diagonal costs what one pixel of miss does.
+
+```json
+{"action": "brokkr_reference.fit_shell", "object_name": "Pauldron",
+ "traces": "[{\"camera\": \"Concept\", \"box\": [0, 0, 1024, 1024], \"run\": {\"column\": 3, \"from\": 0, \"to\": 5}, \"side\": 1, \"line\": [[412.5, 96.0], [431.0, 180.2], [440.8, 266.0]]}, {\"camera\": \"Concept\", \"box\": [0, 0, 1024, 1024], \"run\": {\"column\": 3, \"from\": 0, \"to\": 5}, \"side\": -1, \"line\": [[612.0, 90.5], [590.2, 176.0], [583.1, 262.4]]}]"}
+```
+
+| field | |
+| --- | --- |
+| `object_name` | a shell made by `brokkr_kitbash.shell`, unscaled; its place in the world is the sheet's frame |
+| `traces` | a JSON array, up to 12000 characters, of `{camera, box, run, side, line}` |
+| `share` | the prior (default 0.1) |
+| `tol` | pixels (default 5.2): nine tenths of every trace must lie this near its built run |
+
+In a trace, `camera` names a camera object (`solve_camera` stands one) and `box` is its frame on the image, absent
+for the render's own; `run` is `{"ring": i, "from": a, "to": b}` or `{"column": j, "from": a, "to": b}` on a loft and
+`{"verts": [v, ...]}`, the run's vertices in order, on a free cage, all in authored indices; `side` is 1, or -1
+for the mirrored half of a mirrored sheet (the reflections `brokkr_kitbash`'s parser makes: `Sheet.mirror_of`);
+`line` is `[[u, v], ...]` in the box's pixels, drawn from the run's first point to its last.
+
+**It returns a fit only where the built runs explain every trace.** After the fit, each trace is walked a pixel
+at a time and each point's distance from its run, as built and drawn, is taken. The trace's reading,
+`unexplained_px`, is the 90th percentile of those distances; over `tol` the action is refused, naming the trace,
+its reading, how much of it lies past `tol` and where, and nothing is returned as a fit. `worst_px` is the
+furthest any point of the trace stands. The fit's own residual is no such test: on strokes doubled back over
+part of themselves 3% of the view off, every fit converged and without this check all of them came back, up to
+0.10 m wrong on a 2 m crease.
+
+The reading is not the worst point because a hand trace's tip is where two traces cannot agree: the Orchid's
+hand-traced pair reads 0.80 px, with one tip 9.2 px off its run, and that pair's least 1% overdraw has a worst
+point of 9.1 px. The percentile and the default were read from 296 fits and set by the margin rule
+(`tests/test_reference.py`, `FitTests`): what should pass reads 3.76 px at most (hand traces wandering 1 and 2
+px), what should not reads 7.27 and up (the Orchid's traces overdrawn 2% of their extent; synthetic strokes 3%
+off read 7.70), and 5.2 sits 1.39 from each.
+
+**A very unsteady hand and a slight overdraw are not told apart.** Hand traces wandering 4 px read up to 5.84
+(31 of 36 pass the default); strokes overdrawn 1% read from 2.57 (11 of 45 pass) and 2% from 5.10 (2 of 45
+pass). The reading orders 99.6% of hand trace against 2 to 3% overdraw pairs rightly, but no threshold stands 1.2
+from both the 4 px hand traces and the 2% overdraws. So the reading is in the report of every accepted fit and
+in every refusal: near 5, look at the trace. An accepted trace reading 3 to 5 px may be a 1 or 2% overdraw; a
+refused one reading 5 to 6 may be a clean stroke from an unsteady hand, and asking again with `tol` over its
+reading is the caller's judgement. A doubled stretch shorter than a tenth of the trace does not move the
+reading: `worst_px` shows it.
+
+**It writes nothing.** The report carries `sheet`, the shell's own request with the traced points moved, ready
+for `brokkr_kitbash.shell`, which is the cage's one writer; `flow_score` on the rebuilt shell is the score. The
+rest of the report: `traces` (`[{unexplained_px, worst_px}]`), `points` (`[{ring, point, moved_m, m_per_px,
+prior_share}]` on a loft, `[{vertex, ...}]` on a free cage, one per moved point) and `seconds`.
+
+`m_per_px` is a point's depth sensitivity: how many metres one pixel of error in the traces moves that point
+along its line of sight, taken on the part of the line of sight that stands across the run there (the worst of
+the traces that draw it), from the inverse of the fit's normal matrix, prior included (Triggs et al. 2000, sections 9 and 10). A point's slide along its own
+run is left out: the traces do not decide it and it does not move the built run. `prior_share` is `m_per_px` over
+`share` x the diagonal: near 1 the traces say nothing about the point's depth and it stands where the blocking
+put it. Read it per point against 0.2:
+
+- **Under 0.2 the traces decide the point.** A mirrored pair traced in one view: over 18 fits every point reads
+  0.080 or under and the built run is right to 0.7 mm. The Orchid's concept c09 pair reads 0.018 at most.
+- **Over 0.2 the blocking holds it.** One half traced in one view: over the same 18 fits every inner point reads
+  0.50 to 1.0 (the sine of the angle its run stands off the line of sight) and the built run is 18 to 355 mm
+  wrong. Either Orchid trace alone reads 0.27 and up on every point. 0.2 is the geometric mean of 0.080 and
+  0.50, 2.5 from each.
+- A run's end seen along the run reads low even on a single trace (down to 0.005): there the line of sight is
+  the run's own direction, and the depth across the run is decided.
+- A run on the mirror plane (a spine, a keel) has no partner and needs none: its points stay on the plane, which
+  decides their depth. A spine traced once read 0.019 at most and came back within 0.15 mm.
+
+`m_per_px` is a sensitivity, and `tol` x `m_per_px` is no bound on the fit's error. Clean strokes came back
+within 0.16 of `tol` x the worst `m_per_px` they report. Hand traces whose wander holds over 30 px did not: of 24
+fitted (wander 2 and 4 px), 13 ended further off than that, up to 2.45 times (20 to 87 mm on a 2 m crease),
+while every point read a `prior_share` under 0.05. A low reading says the traces decide the point; how well they decide it
+is as good as the traces are.
+
+What it refuses before fitting, naming the trace: a run with an edge under weight 1 (a semi-sharp edge rounds
+off by an amount the fit does not model), a run whose end does not hold (a dart; a ring run from point 0 of a
+mirrored sheet, which runs on across the middle), a run with a point held partway (a corner point or a crossing
+crease: trace it as two), a closed loop, an unknown camera, a line of fewer than two points, a run named in the
+other form's words (`verts` on a loft, a ring or column on a free cage), a scaled shell, and a result that would
+pass the 16000 characters a receipt carries.
+
+Measured (Blender 5.3 and Python 3.13 on Starfire): a mirrored column of 10 points traced in one view at a time,
+from blockings 0.10 m and 0.30 m off a 2 m crease, came back within 0.7 mm in 0.1 to 0.6 s. The Orchid's c09
+petal edges, traced by hand through a camera solved from hand marks (13 px rms), are accepted at the default,
+reading 0.80 and 0.68 px, in 0.2 s; from blockings 5%, 10% and 20% of the ship's length off the built run lands
+in one place, 2.0% of the length from a stand-in mesh in the mean and 3.4% at worst. A mirrored free cage's
+crease of six vertices, blocked 0.056 m off, came back within 0.43 mm through the action in 0.02 s.
+
+What it gives up: it fits hard runs only. Silhouettes of the smooth surface and semi-sharp creases are not
+fitted; a run's depth with no mirror partner, no second view and no mirror plane under it is the blocking's.
+The acceptance reads nine tenths of a trace: it passes a short doubled stretch and a tip that stands off, and
+reports both as `worst_px`. `m_per_px` is a sensitivity to one pixel, not an error bound.
+
 ## What it cannot do
 
 It solves one pinhole camera for one view: no lens distortion, no two views solved together, one turned group and
@@ -188,6 +290,7 @@ u_v = core.project(cam, points)                             # where it draws wor
 origin, direction = core.ray(cam, (u, v))                   # a pixel's line of sight
 point = core.lift(cam, (u, v), plane_point, plane_normal)   # a traced pixel on a plane
 run = core.crease_run(column)                               # the hard crease Blender builds from a cage column
+fit = core.fit_sheet(sheet, cage, frame, traces, cams)      # the fitted sheet and its report; cage is brokkr_kitbash.core.sheet(sheet)
 score = core.along(line, segments, height)                  # on, off, run against [u0, v0, u1, v1] segments
 params = core.blender(cam, 1000)                            # matrix_world, lens, shifts, resolution
 cam2 = core.camera_of(params, box)                          # and back
@@ -196,4 +299,6 @@ cam2 = core.camera_of(params, box)                          # and back
 The tests are `tests/test_reference.py` (no Blender), `tests/live/reference.py` (a known scene rendered, solved
 through the action and rendered again; `reference.result.json` is its last run) and `tests/live/reference_flow.py`
 (`crease_run` against Blender's own subdivision, a box and a folded sheet scored by `flow_score`;
-`reference_flow.result.json` is its last run).
+`reference_flow.result.json` is its last run) and `tests/live/reference_fit.py` (a mirrored loft and a mirrored
+free cage, each blocked off its design, fitted through the action and rebuilt by `brokkr_kitbash.shell`;
+`reference_fit.result.json` is its last run).

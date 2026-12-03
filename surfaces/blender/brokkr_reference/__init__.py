@@ -1,5 +1,6 @@
 """Fit a scene to a reference image: the camera a reference view was drawn through, solved from marked points,
-and traced lines scored against the edges the camera sees on the build.
+traced lines scored against the edges the camera sees on the build, and a kitbash shell's sheet fitted to traces of
+its hard runs.
 
 A host add-on for Brokkr beside brokkr_mesh_polish (it imports that package's operator base, and nothing from
 Brokkr): brokkr_actions.json beside this file lists the operators agents may run (docs/reference.md). The
@@ -9,12 +10,17 @@ JSON report to WindowManager.brokkr_mesh_polish_result, as the polish operators 
 The camera record core.solve returns is the truth; a Blender camera stood at it is derived by core.blender, and
 core.camera_of reads one back (flow_score takes the camera that way, by its object's name). The images, traces
 and masks a view is marked on stay with whoever marked them: this package takes points and lines and gives
-cameras and scores. The edges flow_score reads are computed on each call and kept nowhere.
+cameras, scores and a fitted sheet. The edges flow_score reads are computed on each call and kept nowhere.
+
+fit_shell reads a shell's request through brokkr_kitbash (the sheet's one parser) and returns a sheet; it writes
+nothing. brokkr_kitbash.shell is the cage's one writer: the caller applies the fitted sheet with it.
 """
 bl_info = {"name": "Brokkr Reference", "author": "GameCult", "version": (0, 1, 0), "blender": (4, 2, 0),
            "category": "Camera", "description": "Solve a reference view's camera from marked points; agent-callable through Brokkr."}
 
+import json
 import math
+import time
 
 import bpy
 import numpy as np
@@ -204,7 +210,60 @@ class BROKKR_REFERENCE_OT_flow_score(PolishOperator):
                 "objects": [o.name for o in meshes], "height": height}
 
 
-classes = (BROKKR_REFERENCE_OT_solve_camera, BROKKR_REFERENCE_OT_flow_score)
+class BROKKR_REFERENCE_OT_fit_shell(PolishOperator):
+    """Fit a kitbash shell's sheet to traces of its hard runs through solved cameras, and return the fitted sheet
+    only where the built runs explain every trace; nothing is written"""
+    bl_idname = "brokkr_reference.fit_shell"
+    bl_label = "Fit Shell To Traces"
+    object_name: bpy.props.StringProperty(name="Object", maxlen=63, description="A shell made by brokkr_kitbash.shell, unscaled; its place in the world is the sheet's frame")
+    traces: bpy.props.StringProperty(name="Traces", maxlen=12000, description="A JSON array of {camera, box, run: {ring|column, from, to} on a loft or {verts: [v, ...]} on a free cage, side, line: [[u, v], ...]}")
+    share: bpy.props.FloatProperty(name="Share", default=0.1, min=0.0009, max=10.0, description="A move of this share of the sheet's diagonal from the sheet as it stands costs what one pixel of miss does")
+    tol: bpy.props.FloatProperty(name="Tolerance", default=core.TOL, min=0.09, max=100.0, description="Pixels: nine tenths of every trace must lie this near its built run, or the fit is refused")
+
+    # the action table states share from 0.001 and tol from 0.1: a float property rounds those up, so its bounds stand just under
+    def work(self, context):
+        try:
+            import brokkr_kitbash
+        except ImportError as error:
+            raise Refused(f"fit_shell needs the brokkr_kitbash add-on beside this one ({error}).") from None
+        obj = bpy.data.objects.get(self.object_name)
+        if obj is None or obj.type != "MESH" or brokkr_kitbash.SHELL not in obj:
+            raise Refused(f"{self.object_name!r} is not a shell brokkr_kitbash.shell made (a mesh carrying {brokkr_kitbash.SHELL}).")
+        if max(abs(v - 1.0) for v in obj.matrix_world.to_scale()) > 1e-6:
+            raise Refused(f"{obj.name!r} is scaled {tuple(round(v, 6) for v in obj.matrix_world.to_scale())}: a sheet is in metres of the shell's own frame. Apply or clear the scale.")
+        try:
+            document = json.loads(obj[brokkr_kitbash.SHELL])["sheet"]
+            cage = brokkr_kitbash.core.sheet(document)
+        except (ValueError, KeyError, TypeError, brokkr_kitbash.core.KitError) as error:
+            raise Refused(f"{obj.name!r} carries a request its own parser does not take ({error}).") from None
+        try:
+            traces = json.loads(self.traces)
+        except ValueError as error:
+            raise Refused(f"traces is not JSON ({error}).") from None
+        if not isinstance(traces, list) or not all(isinstance(trace, dict) for trace in traces):
+            raise Refused("traces must be a JSON array of objects {camera, box, run, side, line}.")
+        cams = []
+        for k, trace in enumerate(traces):
+            if set(trace) - {"camera", "box", "run", "side", "line"}:
+                raise Refused(f"traces[{k}] has {sorted(set(trace) - {'camera', 'box', 'run', 'side', 'line'})}: a trace is {{camera, box, run, side, line}}.")
+            box = trace.get("box")
+            if box is not None and not (isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in box)):
+                raise Refused(f"traces[{k}].box must be [u0, v0, u1, v1], or absent for the render's own frame.")
+            if not isinstance(trace.get("camera"), str):
+                raise Refused(f"traces[{k}].camera must name a camera object.")
+            try:
+                cams.append(record(context, trace["camera"], "" if box is None else ",".join(repr(float(v)) for v in box)))
+            except (Refused, core.ReferenceFitError) as refusal:
+                raise Refused(f"traces[{k}]: {refusal}") from None
+        started = time.perf_counter()
+        try:
+            out = core.fit_sheet(document, cage, [list(row) for row in obj.matrix_world], traces, cams, share=self.share, tol=self.tol)
+        except core.ReferenceFitError as refusal:
+            raise Refused(f"{refusal}. Nothing changed.") from None
+        return {"object": obj.name, **out, "seconds": round(time.perf_counter() - started, 3)}
+
+
+classes = (BROKKR_REFERENCE_OT_solve_camera, BROKKR_REFERENCE_OT_flow_score, BROKKR_REFERENCE_OT_fit_shell)
 
 
 def register():
