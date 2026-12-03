@@ -375,6 +375,11 @@ for view, mk in MF.MARKS.items():
 if os.environ.get("MANTICORE_NO_RENDER"):
     raise SystemExit(0)
 
+if os.environ.get("MECH_LINEUP"):          # the lineup card (lineup.py): the hero's stance, the tail raised
+    import lineup
+    tail_pose(MF.TAIL_POSES["raised"])
+    lineup.run("Manticore", "heavy", {k.upper(): lineup.named(f"Foot{k.upper()}") for k in LEGS}, lineup.named("FootFL"), paint_args={"mud_top": 0.9, "wet_top": 1.6}, roots=[hullf], preset="paladin", fit_card=True)
+    sys.exit(0)
 # --- views ------------------------------------------------------------------------------------------------------------
 import paint
 paint.apply("paladin", lens="lens_amber", mud_top=0.9, wet_top=1.6)
