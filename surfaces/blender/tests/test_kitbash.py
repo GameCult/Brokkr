@@ -2003,6 +2003,143 @@ ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbas
         "brokkr_kitbash.shell", "brokkr_kitbash.hose"]
 
 
+class CageTests(unittest.TestCase):
+    """core.sheet's free form: a cage of vertices and faces of 3 or 4 sides. Exact arithmetic: each assertion is
+    the built value and names the mutant it kills."""
+
+    @staticmethod
+    def fan(quads: int, lift=0.2):
+        """`quads` quads round vertex 0, counter-clockwise seen from +z (their outside): 0 has valence `quads`."""
+        ring = [[math.cos(k * math.pi / quads), math.sin(k * math.pi / quads), 0.0] for k in range(2 * quads)]
+        return [[0.0, 0.0, lift]] + ring, [[0, 2 * k + 1, 2 * k + 2, (2 * k + 2) % (2 * quads) + 1] for k in range(quads)]
+
+    PYRAMID = ([[0.0, 0.0, 0.5], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [1.0, 0.0, -1.0], [0.0, 1.0, -1.0]],
+               [[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 1], [2, 1, 5, 6]])  # four triangles round an apex of valence 4, a quad hung under one edge
+
+    def refused(self, pattern, **sheet):
+        with self.assertRaisesRegex(core.KitError, pattern):
+            core.sheet(sheet)
+
+    def test_a_free_cage_stating_a_loft_is_the_loft(self):
+        """free-cage-grid-equals-loft. C1 (a second path that orders, winds or creases differently): the same Sheet,
+        array for array, open and closed."""
+        for extra in ({"creases": [{"ring": 1, "from": 0, "to": 3, "weight": 0.5}, {"column": 2, "from": 0, "to": 2, "weight": 0.25}], "rim": 0.75},
+                      {"closed": True, "creases": [{"ring": 1, "from": 0, "to": 4, "weight": 1.0}]}, {"flip": True, "rim": 0.0}):
+            loft = core.sheet({"rings": SheetTests.rings(3, 4), **extra})
+            runs = [[int(a), int(b), w] for (a, b), w in zip(loft.creases.tolist(), loft.weights.tolist())]
+            free = core.sheet({"verts": loft.V.tolist(), "faces": loft.faces.reshape(-1, 4).tolist(), "creases": runs, "rim": 0.0})
+            for field in ("V", "faces", "counts", "smooth", "creases", "weights", "corners", "corner_weights", "poles"):
+                self.assertEqual(getattr(free, field).tolist(), getattr(loft, field).tolist(), (field, extra))
+            self.assertEqual((free.rings, free.points, free.triangles, loft.triangles, len(loft.poles)), (None, None, 0, 0, 0))
+            self.assertEqual((free.boundary, loft.boundary), ("ALL", "PRESERVE_CORNERS"))  # the one field the form decides: a free cage's boundary is smoothed as a hand-modelled cage's
+            self.assertEqual(core.cage_report(free), core.cage_report(loft))
+        plain = core.sheet({"rings": SheetTests.rings(3, 4)})  # rim defaults to 1 on the boundary edges of either form
+        free = core.sheet({"verts": plain.V.tolist(), "faces": plain.faces.reshape(-1, 4).tolist()})
+        self.assertEqual((free.creases.tolist(), free.weights.tolist()), (plain.creases.tolist(), plain.weights.tolist()))
+        self.assertEqual(core.cage_report(free), {"cageVerts": 12, "cageFaces": 6, "triangles": 0, "creases": 10, "corners": 0, "poles": {}, "closed": False})
+
+    def test_a_mirrored_cage_shares_its_seam(self):
+        """free-cage-mirror. C2 (the seam duplicated: an open cage; the reflected faces not reversed): seam vertices
+        within SEAM_REL of the extent are snapped and shared, the rest reflected, and creases, corners and poles land
+        on both halves. S1 (the seam distance in metres, not of the extent): the same cage at 1% and at 100 times builds alike."""
+        verts = [[0.0, 0.0, 0.0], [0.004, 0.0, 1.0], [0.5, 0.0, 0.0], [0.5, 0.0, 1.0], [1.0, 0.2, 0.0], [1.0, 0.2, 1.0]]
+        faces = [[0, 1, 3, 2], [2, 3, 5, 4]]  # outside is +y
+        built = core.sheet({"verts": verts, "faces": faces, "mirror": True, "creases": [[2, 3, 0.75]], "corners": [[4, 0.5], [0, 1.0]], "rim": 0.0})
+        self.assertEqual((len(built.V), built.counts.tolist()), (10, [4, 4, 4, 4]))
+        self.assertEqual(built.V[:2, 0].tolist(), [0.0, 0.0])  # 0.004 of an extent of 1 is inside SEAM_REL: snapped
+        for scale in (0.01, 100.0):  # S1: at 1 cm an absolute 5 mm takes face 0 for the plane's; at 100 m it leaves vertex 1 off the seam
+            scaled = core.sheet({"verts": [[c * scale for c in v] for v in verts], "faces": faces, "mirror": True, "rim": 0.0})
+            self.assertEqual((len(scaled.V), scaled.V[:2, 0].tolist(), scaled.faces.tolist()), (10, [0.0, 0.0], built.faces.tolist()), scale)
+        turned = core.sheet({"verts": verts, "faces": faces, "mirror": True, "flip": True, "rim": 0.0})  # F1 (flip ignored on a free cage): every face reversed, the reflected ones too
+        self.assertEqual(turned.faces.reshape(-1, 4).tolist(), [[2, 3, 1, 0], [4, 5, 3, 2], [0, 1, 7, 6], [6, 7, 9, 8]])
+        self.assertEqual((turned.V.tolist(), SheetTests.weights(turned)), (built.V.tolist(), {}))
+        self.assertEqual(built.V[6:].tolist(), [[-0.5, 0.0, 0.0], [-0.5, 0.0, 1.0], [-1.0, 0.2, 0.0], [-1.0, 0.2, 1.0]])
+        self.assertEqual(built.faces.reshape(-1, 4).tolist(), [[0, 1, 3, 2], [2, 3, 5, 4], [6, 7, 1, 0], [8, 9, 7, 6]])
+        V = built.V[built.faces.reshape(-1, 4)]
+        self.assertTrue((np.cross(V[:, 1] - V[:, 0], V[:, 3] - V[:, 0])[:, 1] > 0).all())  # both halves face +y
+        self.assertEqual(SheetTests.weights(built), {(2, 3): 0.75, (6, 7): 0.75})
+        self.assertEqual((built.corners.tolist(), built.corner_weights.tolist()), ([0, 4, 8], [1.0, 0.5, 0.5]))
+        edges, boundary, _, _ = core._cage_facts(len(built.V), built.faces, built.counts)
+        self.assertEqual((edges[(0, 1)], (0, 1) in boundary, len(boundary)), (2, False, 10))  # the seam edge is interior
+        verts[1][0] = 0.006  # outside the seam: reflected, not shared, so face 0 and its reflection meet at vertex 0 alone
+        self.refused(r"sheet\.verts\[0\] is pinched: its faces meet only at it, in 2 fans \(faces 0 \| 0 mirrored\)", verts=verts, faces=faces, mirror=True, poles=[0])
+        verts[0][0] = 0.006  # both off the plane: two halves 12 mm apart, no vertex shared
+        apart = core.sheet({"verts": verts, "faces": faces, "mirror": True})
+        self.assertEqual((len(apart.V), apart.V[6:8].tolist(), apart.poles.tolist()), (12, [[-0.006, 0.0, 0.0], [-0.006, 0.0, 1.0]], []))
+        verts[0][0] = 0.0
+        fan_verts, fan_faces = self.fan(3)
+        aside = core.sheet({"verts": [[x + 2.0, y, z] for x, y, z in fan_verts], "faces": fan_faces, "mirror": True, "poles": [0]})
+        self.assertEqual((aside.poles.tolist(), core.cage_report(aside)["poles"]), ([0, 7], {"3": 2}))  # a pole off the seam stands on both halves
+        left = core.sheet({"verts": [[-x, y, z] for x, y, z in verts[:1] + [[0.0, 0.0, 1.0]] + verts[2:]], "faces": [face[::-1] for face in faces], "mirror": True})
+        self.assertEqual(left.V[6:, 0].tolist(), [0.5, 0.5, 1.0, 1.0])  # authored on -x, reflected to +x
+        verts[5][0] = -1.0
+        self.refused(r"sheet\.verts\[5\] has x = -1: a mirrored cage is authored on one side", verts=verts, faces=faces, mirror=True)
+
+    def test_triangles_are_counted_as_three_quads(self):
+        """free-cage-triangle-counts. C3 (every face counted as a quad): q quads and t triangles subdivide to
+        q * 4^L + t * 3 * 4^(L-1) faces."""
+        verts, faces = self.PYRAMID
+        built = core.sheet({"verts": verts, "faces": faces, "poles": [1, 2]})
+        self.assertEqual((built.counts.tolist(), built.triangles, len(built.faces)), ([3, 3, 3, 3, 4], 4, 16))
+        self.assertEqual([core.subdivided_faces(built, levels) for levels in (1, 2, 3)], [4 * 3 + 4, 4 * 12 + 16, 4 * 48 + 64])
+        self.assertEqual(core.cage_report(built), {"cageVerts": 7, "cageFaces": 5, "triangles": 4, "creases": 6, "corners": 0, "poles": {"4": 2}, "closed": False})
+        loft = core.sheet({"rings": SheetTests.rings(3, 4)})
+        self.assertEqual([core.subdivided_faces(loft, levels) for levels in (1, 3)], [24, 384])
+
+    def test_poles_are_declared_or_refused(self):
+        """free-cage-pole-gate. C4 (a gate that compares counts, or skips the check): the declared set must be the
+        computed set, vertex for vertex."""
+        for quads in (3, 5):
+            verts, faces = self.fan(quads)
+            self.refused(rf"sheet\.poles lacks vertex 0 \(valence {quads}\)", verts=verts, faces=faces)
+            self.refused(rf"sheet\.poles lacks vertex 0 \(valence {quads}\)", verts=verts, faces=faces, poles=[1])  # one named, one computed: the count agrees, the set does not
+            built = core.sheet({"verts": verts, "faces": faces, "poles": [0]})
+            self.assertEqual((built.poles.tolist(), core.cage_report(built)["poles"]), ([0], {str(quads): 1}))
+        verts, faces = self.fan(4)  # valence 4 at the centre; the rim has valence 2 and 3: no pole anywhere
+        self.assertEqual(core.sheet({"verts": verts, "faces": faces}).poles.tolist(), [])
+        self.refused(r"sheet\.poles\[0\] names vertex 0 \(valence 4\), which is no pole", verts=verts, faces=faces, poles=[0])
+        self.refused(r"sheet\.poles\[0\] names vertex 2 \(valence 2, on the boundary\), which is no pole", verts=verts, faces=faces, poles=[2])
+        self.refused(r"sheet\.poles\[1\] names vertex 0 twice", verts=self.fan(3)[0], faces=self.fan(3)[1], poles=[0, 0])
+        verts, faces = self.PYRAMID
+        self.refused(r"sheet\.poles lacks vertex 1 \(valence 4, on the boundary\), vertex 2 \(valence 4, on the boundary\)", verts=verts, faces=faces)
+
+    def test_a_bad_cage_is_refused_by_field_and_index(self):
+        """free-cage-refusals. C5 (a check dropped): each fault is refused, naming where."""
+        verts, faces = self.fan(4)
+        ok = {"verts": verts, "faces": faces}
+        self.refused(r"sheet\.verts\[9\] is in no face", **{**ok, "verts": verts + [[5.0, 5.0, 5.0]]})
+        self.refused(r"sheet\.faces\[1\] must be 3 or 4 vertex indices, not 2", **{**ok, "faces": [faces[0], [0, 3]] + faces[1:]})
+        self.refused(r"sheet\.faces\[0\] must be 3 or 4 vertex indices, not 5", **{**ok, "faces": [[0, 1, 2, 3, 4]] + faces[1:]})
+        self.refused(r"sheet\.faces\[2\] names vertex 5 twice", **{**ok, "faces": faces[:2] + [[0, 5, 5, 7]] + faces[3:]})
+        self.refused(r"sheet\.faces\[3\]\[2\] must be a whole number from 0 to 8, not 9", **{**ok, "faces": faces[:3] + [[0, 7, 9, 1]]})
+        self.refused(r"sheet\.faces\[4\] has the vertices of sheet\.faces\[0\]: a duplicate face", **{**ok, "faces": faces + [[3, 2, 1, 0]]})
+        wing = [[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [-1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.0, 1.0, 1.0]]
+        self.refused(r"the edge between vertices 0 and 1 is in 3 faces \(0, 1, 2\)", verts=wing, faces=[[0, 1, 2, 3], [1, 0, 4, 5], [0, 1, 7, 6]])
+        self.refused(r"sheet\.faces\[1\] crosses the edge between vertices 0 and 1 the same way as sheet\.faces\[0\]", verts=wing[:6], faces=[[0, 1, 2, 3], [0, 1, 5, 4]])
+        self.refused(r"sheet\.faces\[0\] and sheet\.faces\[1\] share the edge between vertices 0 and 1, which lies on the mirror plane",
+                     verts=wing[:4] + [[1.0, 1.0, 0.0], [1.0, 1.0, 1.0]], faces=[[0, 1, 2, 3], [1, 0, 4, 5]], mirror=True)
+        self.refused(r"sheet\.faces\[0\] lies on the mirror plane", verts=[[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 1.0], [1.0, 0.0, 0.0]], faces=[[0, 1, 2], [0, 3, 1]], mirror=True)
+        self.refused(r"sheet\.faces\[1\] has area 0 m2, under 1e-08: a collapsed face",
+                     verts=[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]], faces=[[0, 1, 2], [1, 3, 4]])
+        self.refused(r"sheet\.faces\[0\] has area 0 m2, under 1e-08: a collapsed face", verts=[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]], faces=[[0, 1, 2, 3]])
+        dart = core.sheet({"verts": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 0.0, 0.0]], "faces": [[0, 1, 2, 3]]})  # Q1 (a quad's area read from its first corner alone): vertex 0 stands on the line from 3 to 1, and the quad has area 1
+        self.assertEqual((dart.counts.tolist(), dart.poles.tolist()), ([4], []))
+        self.refused(r"sheet\.verts\[2\] is pinched: its faces meet only at it, in 2 fans \(faces 0 \| 1\)\. A vertex's faces are one fan",  # P1 (the fan check dropped): its valence 4 declared, it was taken
+                     verts=[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [2.0, 1.0, 0.0], [2.0, 2.0, 0.0], [1.0, 2.0, 0.0]], faces=[[0, 1, 2, 3], [2, 4, 5, 6]], poles=[2])
+        self.refused(r"sheet states both rings and verts", rings=SheetTests.rings(), **ok)
+        self.refused(r"sheet lacks 'rings' and 'verts'", creases=[])
+        self.refused(r"sheet\.verts must be 4 to 256 vertices, not 257", verts=[[0.0, 0.0, float(k)] for k in range(257)], faces=faces)
+        self.refused(r"sheet\.verts must be 4 to 256 vertices, not 3", verts=verts[:3], faces=[[0, 1, 2]])
+        self.refused(r"sheet\.verts\[2\] must be three finite numbers", **{**ok, "verts": verts[:2] + [[0.0, float("nan"), 0.0]] + verts[3:]})
+        self.refused(r"sheet has no key 'closed'", closed=True, **ok)
+        self.refused(r"sheet\.creases\[0\]: vertices 1 and 5 share no face's edge", creases=[[1, 5, 1.0]], **ok)
+        self.refused(r"sheet\.creases\[1\] gives an edge weight 0\.5 that sheet\.creases\[0\] gives 1", creases=[[0, 1, 1.0], [1, 0, 0.5]], **ok)
+        self.refused(r"sheet\.creases\[0\]\[2\] must be a number from 0 to 1, not 2", creases=[[0, 1, 2]], **ok)
+        self.refused(r"sheet\.corners\[0\] must be \[vertex, weight\]", corners=[[0]], **ok)
+        self.refused(r"sheet\.creases\[0\] must be \{ring, from, to, weight\}", rings=SheetTests.rings(), creases=[[0, 1, 1.0]])  # the loft keeps its own crease form
+        self.refused(r"sheet has no key 'poles'", rings=SheetTests.rings(), poles=[])
+
+
 class HostFileTests(unittest.TestCase):
     def setUp(self):
         self.document = json.loads((SURFACE / "brokkr_kitbash" / "brokkr_actions.json").read_text(encoding="utf-8"))
@@ -2195,7 +2332,7 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual((shell.count("evaluable("), shell.count("folded_faces("), shell.count("self.count_folds")), (1, 1, 2))
         self.assertLess(shell.index("if self.count_folds:"), shell.index("with self.wall_alone(obj):"))
         self.assertLess(shell.index("with self.wall_alone(obj):"), shell.index("evaluable("))
-        self.assertIn("self.folded_faces(context, obj, cage_faces * 4 ** self.levels) if self.count_folds else None", shell)
+        self.assertIn("self.folded_faces(context, obj, subdivided) if self.count_folds else None", shell)
         self.assertLess(count.index("wall_alone(shell):"), count.index("evaluable("))
         self.assertEqual((count.count("evaluable("), count.count("to_mesh("), source.count("folded_faces("), source.count("wall_alone(")), (1, 1, 2, 3))
         self.assertLess(alone.index("finally:"), alone.index("modifier.show_viewport = True"))

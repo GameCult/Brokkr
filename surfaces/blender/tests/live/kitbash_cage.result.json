@@ -1,0 +1,153 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "a cage of 4 triangles and a quad at 1 levels: subdividedFaces is 4^L + 4 * 3 * 4^(L-1) and the evaluated surface has that many faces, all quads",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "at 1 levels the wall is closed, twice the surface and a rim, and count_folds counts none folded",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a cage of 4 triangles and a quad at 2 levels: subdividedFaces is 4^L + 4 * 3 * 4^(L-1) and the evaluated surface has that many faces, all quads",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "at 2 levels the wall is closed, twice the surface and a rim, and count_folds counts none folded",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a cage of 4 triangles and a quad at 3 levels: subdividedFaces is 4^L + 4 * 3 * 4^(L-1) and the evaluated surface has that many faces, all quads",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "at 3 levels the wall is closed, twice the surface and a rim, and count_folds counts none folded",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the report carries the cage's facts: 7 vertices, 5 faces of which 4 triangles, 2 creases, two poles of valence 4, open; rings and points null",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the cage mesh is core.sheet's, face for face, and kit_shell is the request",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the creased ridge stays an edge under subdivision: over 34.0 degrees, and under it with crease_edge cleared",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cut_many cuts a free-cage shell: the Boolean stands after the wall, the plate has more faces than the wall it was cut from (a Boolean that cut nothing leaves as many) and no non-manifold edge",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a mirrored cage closes over its seam: 6 vertices from 5, 8 triangles, the vertex 4 mm off the plane snapped onto it, no boundary edge on the cage or its surface, and its poles reported",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a loft shell rebuilt in place as a free cage keeps its object, mesh datablock, cutter, Boolean and material slot; the report says rebuilt, 2 triangles and the cage's poles; the plate is still cut and closed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: an undeclared pole, on a shell",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a declared vertex that is no pole, on a new name",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: rings with verts",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a face of five sides",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: two faces wound against each other",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "no refusal made an object",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cage_export reads a mirrored, creased mesh as the free cage it is: the vertices as authored and the seam snapped when built, the creases by vertex pair, mirror set, rim 0, the poles computed, and core.sheet takes it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "an open cage round-trips: shell builds cage_export's document of a plate with an uncreased outline as its Subdivision (Boundary Smooth All) draws it, under 0.011% of extent, and over it at Keep Corners",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cage_export refuses a Subdivision at Keep Corners, saying how to state the corners",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cage_score of a cage against itself: equal counts, distance 0, every silhouette IoU 1, no sharp feature missed or spurious, the cost its complexity alone, and its two shells removed again",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cage_score of the tent with its apex lifted 5% of the extent: Hausdorff distance above the bound, a silhouette under 1, the counts and the extent still the reference's",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the cost ranks: the reference itself is cheapest, and a near copy (every vertex 0.5% off) beats a creaseless cage, each by 1.2 or more",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "one vertex moved 5% of the extent registers: its Hausdorff distance is over the bound and its cost 1.2 over the reference's own, though the median and the silhouettes barely see it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "an over-creased cage costs more than the reference, by its spurious sharp features and its sharp edges' price",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "readings": {
+  "costBare": 58.0,
+  "costBareMissPct": 100.0,
+  "costMoved": 3.4,
+  "costMovedHausdorffPct": 2.7,
+  "costNear": 1.2,
+  "costOver": 27.0,
+  "costOverSpurPct": 22.0,
+  "costSelf": 0.28,
+  "crispDegrees": 71.0,
+  "crispDegreesK1": 16.0,
+  "openRoundTripPct": 1.7e-05,
+  "openRoundTripPctB1": 7.7,
+  "scoreLiftedHausdorffPct": 3.3,
+  "scoreSameHausdorffPct": 0.0
+ },
+ "ok": true
+}
