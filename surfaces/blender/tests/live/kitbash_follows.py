@@ -18,7 +18,7 @@ barrel, so a lug with no travel is the mechanism and not a way around the kit; a
 two arms from the barrel's pin cannot face the rod's own); a second crank (Crank2 on the root Ground2)
 whose ram closes on the rocker, and a loop hung from its own driver (K3, B3, Rk3, Cp3 on the root G3), for the
 one-driver refusals at the statement, and after it an attach, a clear, widened limits, a pose over limits written by hand and a
-detach that would each give a stated loop a second driver; Idle and Tip for the refusals; a tree of 264 struts with 62-character names for a joints
+detach that would each give a stated loop a second driver; Idle and Tip for the refusals and for the writes a two-driver loop does not refuse; a tree of 264 struts with 62-character names for a joints
 report over several receipts. Bounds follow lodur:ruling:deterministic-bound-margin, both readings beside each; the
 result file carries the readings.
 """
@@ -472,12 +472,58 @@ try:
     refused("a pose of the driver after the lug's limits were widened by hand: the writer reads the rule before it writes", "brokkr_kitbash.slide", {"object_name": "T_Rod", "slide": 0.1},
             "depend on more than one driver: 'T_Rod' and 'T_Lug' (it follows nothing and its joint has travel")
     refused("and a pose of the lug itself", "brokkr_kitbash.roll", {"object_name": "T_Lug", "roll": 95.0}, "depend on more than one driver: 'T_Rod' and 'T_Lug'")
-    shape = lambda: {name: np.array([v.co[:] for v in bpy.data.objects[name].data.vertices]).tobytes() for name in ("Idle", "Tip")}  # noqa: E731
-    was, tip_was = shape(), connection("Tip")
-    refused("set_params of an unrelated part in a scene that holds a second driver (finding set-params-writes-before-the-guard): the rule is read before the mesh is rebuilt",
-            "brokkr_kitbash.set_params", {"object_name": "Idle", "params": "length=0.6"},
+    # the rule judges the write, not the scene: with the torque link holding a second driver, a write is refused when it touches that loop (a part of it,
+    # or one it hangs from) or would give another loop a second driver, and every other write is made (finding parent-hook-gates-on-scene-not-change)
+    shape = lambda *names: {name: np.array([v.co[:] for v in bpy.data.objects[name].data.vertices]).tobytes() for name in names}  # noqa: E731
+    was = shape("T_Lug", "T_Lower")
+    refused("set_params of the part a two-driver loop closes on (finding set-params-writes-before-the-guard): the rule is read before the mesh is rebuilt",
+            "brokkr_kitbash.set_params", {"object_name": "T_Lug", "params": "length=0.31"},
             "the two ends of the loop 'T_Lower' closes, 'T_Barrel' (the base) and 'T_Lug' (closed on), depend on more than one driver: 'T_Rod' and 'T_Lug' (it follows nothing and its joint has travel", "nothing changed")
-    check("and nothing moved: the part's vertices and its child's connection read as before the refusal", shape() == was and connection("Tip") == tip_was and tip_was["holds"] is True, [tip_was, connection("Tip")])
+    check("and nothing moved: the part's vertices read as before the refusal", shape("T_Lug", "T_Lower") == was)
+    refused("setObjectParent of the root a two-driver loop hangs from: the write touches the loop", "setObjectParent", {"targetObjectName": "T_Barrel", "parentObjectName": "Loose"},
+            "the two ends of the loop 'T_Lower' closes, 'T_Barrel' (the base) and 'T_Lug' (closed on), depend on more than one driver: 'T_Rod' and 'T_Lug'", "nothing changed")
+    refused("setObjectParent that gives another loop a second driver, in a scene that already holds one: the four-bar's base under Idle", "setObjectParent",
+            {"targetObjectName": "Base", "parentObjectName": "Idle"},
+            "the two ends of the loop 'A_Rod' closes, 'Pad' (the base) and 'Rocker' (closed on), depend on more than one driver: 'Crank' and 'Idle' (it follows nothing and its joint has travel", "nothing changed")
+    idle, tip_was = bpy.data.objects["Idle"], connection("Tip")
+    length, was = json.loads(idle["kit_params"])["length"], shape("Idle")
+    receipt, _ = send("brokkr_kitbash.set_params", object_name="Idle", params="length=0.6")
+    grown = receipt["status"] == "accepted" and shape("Idle") != was and connection("Tip")["holds"] is True
+    receipt2, _ = send("brokkr_kitbash.set_params", object_name="Idle", params=f"length={length!r}")
+    check("set_params of a part no loop hangs from is written in a scene that holds a second driver, and set back",
+          grown and receipt2["status"] == "accepted" and shape("Idle") == was and connection("Tip") == tip_was and tip_was["holds"] is True, [receipt["message"], receipt2["message"], tip_was, connection("Tip")])
+    rolled = idle["kit_roll"]
+    receipt, _ = send("brokkr_kitbash.roll", object_name="Idle", roll=rolled + 5.0)
+    receipt2, _ = send("brokkr_kitbash.roll", object_name="Idle", roll=rolled)
+    check("a pose of a joint no loop hangs from is written in a scene that holds a second driver", receipt["status"] == "accepted" and receipt2["status"] == "accepted", [receipt["message"], receipt2["message"]])
+    plain, cam = bpy.data.objects.new("PlainEmpty", None), bpy.data.objects.new("Cam", bpy.data.cameras.new("Cam"))  # Soul's probe P2a, P2b: neither is a kit part
+    for made in (plain, cam):
+        bpy.context.scene.collection.objects.link(made)
+    asked = []
+    for name, parent in (("Cam", "PlainEmpty"), ("PlainEmpty", "Ground"), ("PlainEmpty", "T_Lug"), ("Cam", "")):
+        receipt, _ = send("setObjectParent", targetObjectName=name, parentObjectName=parent)
+        asked.append((receipt["status"], bpy.data.objects[name].parent and bpy.data.objects[name].parent.name, str(receipt["message"])[:200]))
+    check("setObjectParent of a camera under an empty, of the empty under a kit part and under a part of the two-driver loop itself, and clearing the camera's, "
+          "are written in a scene that holds a second driver: nothing of a loop hangs from them",
+          [row[:2] for row in asked] == [("accepted", "PlainEmpty"), ("accepted", "Ground"), ("accepted", "T_Lug"), ("accepted", None)], asked)
+    receipt, _ = send("setObjectParent", targetObjectName="T_Barrel", parentObjectName="Cam")
+    check("and the loop's root under that camera is refused: the camera is no kit part, the root is what the loop hangs from",
+          receipt["status"] != "accepted" and "depend on more than one driver: 'T_Rod' and 'T_Lug'" in str(receipt["message"]) and t_barrel.parent is None, [receipt["status"], receipt["message"]])
+    for made in (cam, plain):
+        bpy.data.objects.remove(made)
+    # a loop whose driver neither end hangs from, stated by hand on Loose and closing on Tip, whose two free pins are second drivers: a write of the
+    # driver that poses nothing (its followers are not written) still touches the loop
+    place("H_Upper", "strut", W), place("H_Lower", "strut", W)
+    attach("H_Upper", "end_a", "Loose", "end_a", 30.0), attach("H_Lower", "end_a", "H_Upper", "end_b", 40.0)
+    h_upper, h_lower = bpy.data.objects["H_Upper"], bpy.data.objects["H_Lower"]
+    h_lower["kit_close_socket"], h_lower["kit_close_to"], h_lower["kit_close_to_socket"] = "end_b", bpy.data.objects["Tip"], "end_b"
+    for made in (h_upper, h_lower):
+        made["kit_follows"], made["kit_follows_driver"] = '{"kind": "loop"}', crank
+    refused("set_params of the driver of a two-driver loop that neither end hangs from: the write touches the loop", "brokkr_kitbash.set_params",
+            {"object_name": "Crank", "params": f"length={json.loads(crank['kit_params'])['length']!r}"},
+            "the two ends of the loop 'H_Lower' closes, 'Loose' (the base) and 'Tip' (closed on), depend on more than one driver: 'Crank' and 'Idle' (it follows nothing and its joint has travel", "nothing changed")
+    for made in (h_lower, h_upper):
+        bpy.data.objects.remove(made)
     t_lug["kit_min"], t_lug["kit_max"] = 90.0, 90.0
     receipt, report = send("brokkr_kitbash.slide", object_name="T_Rod", slide=0.11)
     check("with the lug held again the driver is posed", receipt["status"] == "accepted" and report["closures"][0]["holds"] is True, receipt["message"])

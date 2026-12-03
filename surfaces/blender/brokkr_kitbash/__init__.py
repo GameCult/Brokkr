@@ -443,10 +443,13 @@ def followers(driver) -> list:
 
 
 def one_driver(stating: dict) -> None:
-    """The one-driver rule, over every loop in the scene as it would stand after a write: the driver of a loop is
-    the only input its two ends (the parent follower's parent, and the part closed on) depend on. `stating` is
+    """The one-driver rule, over each loop a write touches, as it would stand after the write: the driver of a loop
+    is the only input its two ends (the parent follower's parent, and the part closed on) depend on. `stating` is
     {part: (its parent, its connection's DOF kind, its joint record)} for each connection about to be written, and
-    (None, None, None) for one about to be cleared; every other part is read from the scene. Each revolute or
+    (None, None, None) for one about to be cleared; every other part is read from the scene. A write touches a loop
+    when a part in `stating` is the closing follower, the part closed on or the driver, or one of those hangs from
+    it: nothing else can change what the loop's ends depend on, so no other loop is read, and a loop that already
+    has a second driver refuses the writes that touch it and no others. Each revolute or
     prismatic joint between an end and the nearest part both ends hang from (or the root, when they share none) is
     the driver, follows it, or is held by limits of one value: a pin with no travel, which is what a real torque
     link's lug is, there to stop the rod rolling in its barrel. A joint there that follows another driver, or that
@@ -456,9 +459,9 @@ def one_driver(stating: dict) -> None:
     read again by the attach that gives the driver a connection. write_checks (every write of a connection,
     and set_params before it rebuilds a mesh), detach and parent_refusal (Brokkr's setObjectParent) ask here
     before they write, so no action (attach, detach, clearing a follower, limits widened or cleared, any pose, a
-    new follow, set_params, a new parent) leaves a loop with two drivers, and a scene edited by hand into one is
-    refused its next write."""
-    known, kits = {}, {}  # each part's joint and each kit file are read once
+    new follow, set_params, a new parent) gives a loop a second driver, and a loop edited by hand into one is
+    refused the next write that touches it."""
+    known, kits, hangs = {}, {}, {}  # each part's joint and each kit file are read once; hangs: {part: whether it, or a part it hangs from, is in stating}
 
     def parent(o):
         return stating[o][0] if o in stating else o.parent
@@ -472,7 +475,19 @@ def one_driver(stating: dict) -> None:
             known[o] = (kind, record["limits"], record["follows"]) if kind is not None else (None, None, None)
         return known[o]
 
-    for closing in sorted((o for o in bpy.data.objects if CLOSE in o and o.users_collection and (FOLLOWS in o or o in stating)), key=lambda o: o.name):
+    def touched(o) -> bool:
+        """Whether a part, or one it hangs from, is in `stating`: each part is walked once a call."""
+        walked = []
+        while isinstance(o, bpy.types.Object) and o not in hangs and o not in stating:
+            walked.append(o)
+            o = parent(o)
+        answer = isinstance(o, bpy.types.Object) and (o in stating or hangs[o])
+        hangs.update(dict.fromkeys(walked, answer))
+        return answer
+
+    for closing in sorted((o for o in bpy.data.objects if CLOSE in o and (FOLLOWS in o or o in stating)), key=lambda o: o.name):
+        if not (touched(closing) or touched(closing.get(CLOSE_TO)) or touched(closing.get(FOLLOWS_DRIVER))) or not closing.users_collection:
+            continue  # this write changes nothing the loop's ends depend on (the pointers are read as stored: users_collection searches the scene, so it is asked of a touched loop alone)
         follows, upper, to = joint(closing)[2], parent(closing), closure(closing)[1]
         driver = follows["driver"] if follows is not None and follows["kind"] == "loop" else None
         if driver is None or to is None or upper is None or parent(upper) is None or joint(driver)[0] is None or joint(upper)[2] != follows:
@@ -500,7 +515,8 @@ def one_driver(stating: dict) -> None:
 
 def brokkr_parent_refusal(obj, parent) -> str | None:
     """Why an object may not be given `parent` (None clears it), or None when it may: the one-driver rule over the
-    scene as it would stand, the object's stated connection read on its new parent. Brokkr's setObjectParent asks
+    loops the object is part of or stands above (one_driver), as they would stand, the object's stated connection
+    read on its new parent. An object no loop hangs from is given any parent, whatever else the scene holds. Brokkr's setObjectParent asks
     every enabled add-on that defines this name before it writes a parent, so a new parent that would give a
     stated loop a second driver is refused there and then. Nothing else is asked: a parent that only leaves a
     connection not holding is drift, and reports show it."""
@@ -1015,7 +1031,7 @@ class BROKKR_KITBASH_OT_set_params(PolishOperator):
     """Change params of a placed kit part and rebuild its mesh in place: its modifiers and material slots stay,
     each shape keeps its faces' material, the Bevel width follows, and its connection and those of the parts
     attached to it are seated again on the moved sockets, through write_connections (a value outside its joint's
-    limits or a stray slide, written by hand, and a scene that holds a loop with a second driver, are refused
+    limits or a stray slide, written by hand, and a write that touches a loop with a second driver, are refused
     before anything changes); a closure is never seated and a
     follower never derived again, only reported"""
     bl_idname = "brokkr_kitbash.set_params"

@@ -322,12 +322,47 @@
    "detail": null
   },
   {
-   "name": "refused, scene unchanged: set_params of an unrelated part in a scene that holds a second driver (finding set-params-writes-before-the-guard): the rule is read before the mesh is rebuilt",
+   "name": "refused, scene unchanged: set_params of the part a two-driver loop closes on (finding set-params-writes-before-the-guard): the rule is read before the mesh is rebuilt",
    "ok": true,
    "detail": null
   },
   {
-   "name": "and nothing moved: the part's vertices and its child's connection read as before the refusal",
+   "name": "and nothing moved: the part's vertices read as before the refusal",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: setObjectParent of the root a two-driver loop hangs from: the write touches the loop",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: setObjectParent that gives another loop a second driver, in a scene that already holds one: the four-bar's base under Idle",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params of a part no loop hangs from is written in a scene that holds a second driver, and set back",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a pose of a joint no loop hangs from is written in a scene that holds a second driver",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectParent of a camera under an empty, of the empty under a kit part and under a part of the two-driver loop itself, and clearing the camera's, are written in a scene that holds a second driver: nothing of a loop hangs from them",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and the loop's root under that camera is refused: the camera is no kit part, the root is what the loop hangs from",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params of the driver of a two-driver loop that neither end hangs from: the write touches the loop",
    "ok": true,
    "detail": null
   },

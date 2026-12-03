@@ -2533,7 +2533,7 @@ class OwnershipTests(unittest.TestCase):
         self.assertIsNone(re.search(r"seat\(seated|driver_add\(|constraints\.new\(", source))
         self.assertEqual(source.count("seat("), 5)  # its def, write_connections, and a cutter's, a ribs' and a hose's own frames
         body = source.split("class BROKKR_KITBASH_OT_set_params(")[1].split("class BROKKR_KITBASH_OT_")[0]
-        self.assertLess(body.index("write_checks(entries)"), body.index("clear_geometry()"))  # the writer's own checks, the one-driver rule with them (live: 'set_params of an unrelated part in a scene that holds a second driver')
+        self.assertLess(body.index("write_checks(entries)"), body.index("clear_geometry()"))  # the writer's own checks, the one-driver rule with them (live: 'set_params of the part a two-driver loop closes on')
         self.assertLess(body.index("write_checks(entries)"), body.index("obj[PARAMS] ="))
         self.assertLess(body.index("clear_geometry()"), body.index("write_connections(entries)"))
         self.assertEqual(source.count("core.close_loop("), 1)
