@@ -370,4 +370,6 @@ through the action and rendered again; `reference.result.json` is its last run) 
 (`crease_run` against Blender's own subdivision, a box and a folded sheet scored by `flow_score`;
 `reference_flow.result.json` is its last run) and `tests/live/reference_fit.py` (a mirrored loft and a mirrored
 free cage, each blocked off its design, fitted through the action and rebuilt by `brokkr_kitbash.shell`;
-`reference_fit.result.json` is its last run).
+`reference_fit.result.json` is its last run) and `tests/live/reference_block.py` (a bowed plate and a mirrored plate
+blocked through the action from traces alone, built by `brokkr_kitbash.shell` and handed to `fit_shell`;
+`reference_block.result.json` is its last run).
