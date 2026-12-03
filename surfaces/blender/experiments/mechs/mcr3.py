@@ -243,6 +243,11 @@ for tag, cam in json.loads((HERE / "mcr3_cameras.json").read_text(encoding="utf-
 
 if STAGE == "full" and not QUICK:
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "mcr3.blend"))
+if os.environ.get("MECH_LINEUP"):          # the lineup card (lineup.py): the hero's stance (STANCE), the only one this build stands in
+    import lineup
+    feet = {s: [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.hide_render and o.name.startswith(f"Foot{s}")] for s in ("L", "R")}
+    lineup.run("MCR3", "medium", feet, feet["L"], preset="mcr3", paint_args={"legibility": 1.5})
+    raise SystemExit(0)
 rig, cam, centre, radius = M.stage_field(8 if QUICK else int(os.environ.get("MECH_SAMPLES", 48)))
 scene = bpy.context.scene
 WIDE = 900 if QUICK else 1400

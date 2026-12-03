@@ -329,8 +329,9 @@ def marks(frame, host):
     tri(b["hazard"], F((p["at"][0], p["at"][1] + 0.65 + 0.075, p["at"][2] - 0.08), FRONT, UP), 0.3)
     out = b.done()
     inv = host.matrix_world.inverted() @ frame
-    out.append(M.stencil_text("Mark07", host, inv @ band_frame(-0.2, 0.095), "07", 0.2))
-    out.append(M.stencil_text("Mark01", host, inv @ cheek_frame(1, 0.055), "01", 0.2))
+    import flatmark          # through surface.numeral and the decal path: read left to right whatever frame carries them
+    out.append(flatmark.numeral(host, inv @ band_frame(-0.2, 0.095), "07", 0.2 * 0.72, "stencil", "Mark07"))
+    out.append(flatmark.numeral(host, inv @ cheek_frame(1, 0.055), "01", 0.2 * 0.72, "stencil", "Mark01"))
     return out
 
 
