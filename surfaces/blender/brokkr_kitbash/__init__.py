@@ -1650,7 +1650,9 @@ class BROKKR_KITBASH_OT_shell(PolishOperator):
         smooth.levels = smooth.render_levels = self.levels
         smooth.subdivision_type, smooth.boundary_smooth, smooth.use_creases = "CATMULL_CLARK", built.boundary, True
         wall = obj.modifiers.get(SOLIDIFY) or obj.modifiers.new(SOLIDIFY, "SOLIDIFY")
-        wall.thickness, wall.offset, wall.use_even_offset, wall.use_rim = self.thickness, self.offset, True, True
+        # plain offset: each inner vertex stands the thickness off its outer one along the vertex normal. Even offset divides by the cosine
+        # of the crease's half-angle, and at a pinned corner of a narrow plate that factor throws a needle (docs/kitbash.md, Thickness at a crease)
+        wall.thickness, wall.offset, wall.use_even_offset, wall.use_rim = self.thickness, self.offset, False, True
         sync_bevel(obj, self.bevel)
         obj[SHELL] = json.dumps({"sheet": document, "thickness": self.thickness, "offset": self.offset, "levels": self.levels, "bevel": self.bevel})
         starts = np.cumsum(built.counts) - built.counts

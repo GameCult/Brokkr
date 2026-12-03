@@ -1,12 +1,12 @@
 {
- "about": "Lofts of planar trapezoid facets on which a shell's wall folds well under any figure read from the cage: the seeded lofts of Soul's probe of 2026-12-02 (aetheria-release:verdict:cut-kit-faceted-shell.s3), seed, levels and offset as drawn there. thickness is one at which the evaluated wall folds; holds, where the action's range reaches it, one at which it does not.",
+ "about": "Lofts of planar trapezoid facets: the seeded lofts of Soul's probe of 2026-12-02 (aetheria-release:verdict:cut-kit-faceted-shell.s3), seed, levels and offset as drawn there, on which a wall of even offset folded well under any figure read from the cage (at 0.006342, 0.010394 and 0.00617). thickness is one at which the evaluated wall, Kit Solidify's plain offset, folds; holds, where the action's range reaches it, one at which it does not. Read 2026-12-03: seed 5185 first folds at 0.0425 and seed 5196 at 0.0232, thickness and holds standing 1.2 over and under; seed 5101 folds at the range's floor.",
  "lofts": [
   {
    "seed": 5185,
    "levels": 1,
    "offset": -1.0,
-   "thickness": 0.006342,
-   "holds": 0.001,
+   "thickness": 0.051,
+   "holds": 0.0354,
    "sheet": {
     "rings": [
      [
@@ -357,8 +357,8 @@
    "seed": 5196,
    "levels": 1,
    "offset": 1.0,
-   "thickness": 0.00617,
-   "holds": null,
+   "thickness": 0.0279,
+   "holds": 0.0194,
    "sheet": {
     "rings": [
      [
