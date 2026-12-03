@@ -1,8 +1,8 @@
 """Builds the feet library's feet alone on a shin stub and renders them. Environment:
 FEET: comma-separated names of feet.FEET (default all). FEET_MODE: catalog (each foot planted, from its concept's
 side, and its parameter variant), motion (each foot at heel strike, flat plant and toe-off, side by side), step
-(FEET_STEP frames of one foot rolling through a step, to MECH_OUT/feet/step_<name>/f%04d.png). FEET_FAST: Workbench
-in place of Cycles. FEET_SAMPLES: Cycles samples (default 48). Writes MECH_OUT/feet/<name>.png, <name>_var.png,
+(FEET_STEP frames of one foot rolling through a step, to MECH_OUT/feet/step_<name>/f%04d.png). FEET_FAST: EEVEE
+in place of Cycles. FEET_NOVAR: no variants. FEET_SAMPLES: Cycles samples (default 48). Writes MECH_OUT/feet/<name>.png, <name>_var.png,
 <name>_motion.png and feet_report.json (the kit's joints report and the rams of every foot built)."""
 import json, math, os, sys, time
 from pathlib import Path
@@ -81,7 +81,7 @@ for name in NAMES:
     az, el = entry["view"]
     if MODE == "catalog":
         for suffix, params in (("", {}), ("_var", entry["variant"])):
-            if suffix and not params:
+            if suffix and (not params or os.environ.get("FEET_NOVAR")):
                 continue
             clear()
             foot = stand(name, name, **params)

@@ -352,7 +352,7 @@ for part in parts:
     if part["name"] in ("link", "thigh"):
         for name, y, z, face in (("front_a", "0.5*depth", "0.35*length", "+y"), ("front_b", "0.5*depth", "0.65*length", "+y"), ("back_a", "-0.5*depth", "0.35*length", "-y"), ("back_b", "-0.5*depth", "0.65*length", "-y")):
             part["sockets"] += [S(f"{name}_l", "mount", "0.4*width", ["-0.27*width", y, z], face, "+z"), S(f"{name}_r", "mount", "0.4*width", ["0.27*width", y, z], face, "+z")]
-    if part["name"] in ("talon", "foot", "foot_core"):
+    if part["name"] in ("talon", "foot"):
         for name, y, z in (("instep", "0.22*length", "0.7*drop"), ("heel", "-0.3*length", "0.72*drop")):
             part["sockets"] += [S(f"{name}_l", "mount", "0.4*width", ["-0.27*width", y, z], "-z", "+y"), S(f"{name}_r", "mount", "0.4*width", ["0.27*width", y, z], "-z", "+y")]
         part["sockets"].append(S("tongue_roll", "pivot", "2*pin_r", [0, 0, 0], "+y", "+z"))
@@ -401,6 +401,9 @@ parts.append({
     ] + [ztube("1.9*toe_pin_r", "0.2*toe_h*drop", f"t{k}x", f"t{k}y", "0.8*toe_h*drop", 16) for k in TOES],
     "sockets": [S("tongue", "pivot", "2*pin_r", [0, 0, 0], "+x", "+z"),
                 S("instep", "mount", "0.3*width", [0, "0.22*length", "0.7*drop"], "-z", "+y"), S("heel", "mount", "0.3*width", [0, "-0.36*length", "0.72*drop"], "-z", "+y")]
+               + [S(f"{name}{sfx}", "mount", "0.4*width", [f"{sign}0.27*width", y, z], "-z", "+y") for name, y, z in (("instep", "0.22*length", "0.7*drop"), ("heel", "-0.3*length", "0.72*drop"))
+                  for sfx, sign in (("_l", "-"), ("_r", ""))]
+               + [S("tongue_roll", "pivot", "2*pin_r", [0, 0, 0], "+y", "+z")]
                + [S(f"toe_{k}", "pivot", "2*toe_pin_r", [f"t{k}x", f"t{k}y", "toe_h*drop"], "+z", "+y") for k in TOES]
                + [S(f"seat_{k}", "mount", "2*toe_pin_r", [f"t{k}x", f"t{k}y", "toe_h*drop"], "+z", "+y") for k in TOES]})
 

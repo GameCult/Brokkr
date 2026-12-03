@@ -5,19 +5,21 @@ segments. Ruling aetheria-release:ruling:mech-toes-articulated.
 Who owns what. The joints are the kit's: a foot is a tree of kit parts (kit mech: foot_core, toe_knuckle, link, toe)
 seated on pivot sockets, and every hinge carries a kit joint record (brokkr_kitbash.joint: limits, a mechanism label
 toe_pitch or toe_splay), so brokkr_kitbash.joints reports the foot and a walk drives it with brokkr_kitbash.roll.
-The rams are ram core's (brokkr_kitbash/ram.py): seats come from ram.search over a grid on the two parts' backs, and
-the mechanism record it writes is kept on the driven part as the JSON property feet_ram, in the driving part's frame.
+The rams are ram core's (brokkr_kitbash/ram.py): seats come from ram.search over a grid on the two parts' backs,
+its clearance gate reading the dress through ram.Signed, and the mechanism record it writes is kept on the driven part as the JSON property feet_ram, in the driving part's frame.
 The armour, housings, hinge barrels and soles are this module's: jointlib.Link geometry authored in the frame of the
 kit part that carries it and parented to it, so it follows any pose. Rams are drawn at the pose (Foot.draw_rams).
 
 A foot is a drop-in for the kit's foot, talon and trident: its root is a foot_core, which takes (width, length, drop,
 pin_r), stands on the ankle pin by `tongue` (or `tongue_roll` under a cross ankle) and carries their instep and heel
 sockets. mechlib.leg and humanoid seat a foot with attach(foot, "tongue", shin, "clevis"); every function here takes
-the shin and that socket and does the same.
+the shin and that socket and does the same (shin None: the caller seats Foot.core, as under a cross ankle).
+feet_dropin.py checks both against the kit's talon.
 
     Foot(name, dims, toes, shin, socket)   the kit tree at rest: flat on the ground, toes fanned as the concept plants them
     T(at, yaw, segs, ...)                  one toe: where its splay pin stands on the core, its heading, its segments
-    Foot.armour / housing / ram / mass / pbox / drums    dress, in the part's frame (the core's in plan coordinates)
+    Foot.armour / housing / mass / pbox / drums    dress, in the part's frame (the core's in plan coordinates)
+    Foot.ram(i, j, bore)                   a ram across a pitch joint, seated at done() clear of all the dress
     Foot.level(pitch)                      the ankle: the core nose down by pitch degrees
     Foot.drive(roll, strike, splay, curl)  the walk's four inputs, written to the kit joints inside their limits
     Foot.done()                            objects made, rams drawn; Foot.report() is the kit's joints report and the rams
@@ -31,6 +33,7 @@ import json
 import math
 
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 import jointlib as J
@@ -112,7 +115,7 @@ class Foot:
         self.tp = tp = toe_pin or 0.42 * self.pin
         self.pad = pad if pad is not None else 0.04 * self.d
         self.plate, self.plate2 = plate, plate2
-        self.dress, self.joints, self.drives, self.rams, self.notes = {}, {}, [], [], []
+        self.dress, self.joints, self.drives, self.rams, self.notes, self.asked = {}, {}, [], [], [], []
         self.objects, self.ram_objects, self.clashes = [], [], []
         if len(toes) > len(TOES):
             raise ValueError(f"{name}: a foot_core carries {len(TOES)} toes, got {len(toes)}")
@@ -306,7 +309,6 @@ class Foot:
             z_s0, z_s1 = z0 + 0.06 * length, (front[0] if k == n - 1 else z1) - 0.04 * length
             pad = t["pad"]
             if sole:
-                dr.box(sole, (0, -depth / 2 - pad / 2, (z_s0 + z_s1) / 2 - (z_s1 - z_s0) / 2 + (z_s1 - z_s0) / 2), (wa * 0.9, pad, 0.001), tag="trim")
                 dr.g(sole, "trim").box(Matrix.Translation((0, -depth / 2 - 0.45 * pad, (z_s0 + z_s1) / 2)), (wa * 0.9, 0.9 * pad, z_s1 - z_s0))
                 for m in range(treads):
                     z_t = z_s0 + (z_s1 - z_s0) * (m + 0.5) / treads
@@ -334,11 +336,49 @@ class Foot:
             dr.cyl("machine", (0, 0, z_t - 0.2 * tp), 2.4 * tp, 0.5 * tp, Z, 20, "trim")
             dr.cyl("steel", (0, 0, z_t - 0.55 * tp), 1.1 * tp, 0.3 * tp, Z, 6, "trim")
 
-    def ram(self, i, j, bore, x=0.0, boot=False, mat="machine", high=(1.9, 3.0), along=(0.3, 0.8), back=(0.15, 0.9), min_arm=None):
-        """A ram across toe i's pitch joint j, seated by ram core: its base on the part before the joint (the
-        knuckle's housing and horn for j = 0, the segment's back otherwise), its eye on the segment's back, both
-        from a grid `high` bores above the armour. The record is kept on the driven segment (feet_ram); a ram
-        that finds no seat is reported and not drawn."""
+    def ram(self, i, j, bore, **how):
+        """Ask for a ram across toe i's pitch joint j. It is seated when the foot is done, against all the dress
+        there is by then (_seat takes the rest: x, boot, mat, high, along, back, min_arm)."""
+        self.asked.append(dict(how, i=i, j=j, bore=bore))
+
+    def _shells(self, part, into):
+        """The closed shells of a part's dress as authored so far, their vertices carried through `into`: what ram
+        core's distance oracle (ram.Signed) reads. Clevis seats are left out: a ram's own pins stand in them."""
+        out = []
+        dr = self.dress.get(part.name)
+        for (mat, tag), geo in (dr.geos.items() if dr else ()):
+            if tag == "seat":
+                continue
+            bm = geo.bm
+            bm.faces.ensure_lookup_table()
+            bm.faces.index_update()
+            seen = set()
+            for start in bm.faces:
+                if start.index in seen:
+                    continue
+                island, stack = [], [start]
+                seen.add(start.index)
+                while stack:
+                    face = stack.pop()
+                    island.append(face)
+                    for edge in face.edges:
+                        for other in edge.link_faces:
+                            if other.index not in seen:
+                                seen.add(other.index)
+                                stack.append(other)
+                verts = {}
+                faces = [[verts.setdefault(v, len(verts)) for v in face.verts] for face in island]
+                out.append((np.array([list(into @ v.co) for v in verts]), faces))
+        return out
+
+    def _seat(self, i, j, bore, x=0.0, boot=False, mat="machine", high=(2.2, 3.4, 5.0), along=(0.3, 0.9), back=(0.15, 1.3), min_arm=None, tail=0.0):
+        """A ram across toe i's pitch joint j, seated by ram core's search: its base on the part before the joint
+        (the knuckle's housing and horn for j = 0, the segment's back otherwise), its eye on the segment's back,
+        both from a grid `high` bores above the armour, and clear over the joint's whole range of the dress of
+        the two parts and of the core (ram.Signed over their shells; the core as it stands at the planted splay).
+        `tail` (in bores) mounts the ram on a trunnion that far ahead of its barrel's back end, which leaves a short
+        span more barrel. The record is kept on the driven segment (feet_ram); a ram that finds no seat is reported
+        and not drawn."""
         ram, t = ramcore(), self.toes[i]
         parent, child = (t["knuckle"] if j == 0 else t["segs"][j - 1]), t["segs"][j]
         socket = M.local_sockets(parent)["clevis"]
@@ -347,18 +387,31 @@ class Foot:
         fwd, up = rest0.to_3x3() @ Z, rest0.to_3x3() @ Y
         length = t["dims"][j][0]
         steps = lambda a, b, n: [a + (b - a) * q / (n - 1) for q in range(n)]
-        seats_b = [rest0 @ Vector((0, self.top_at(i, j, z) + h * bore, z)) + axis * x for z in steps(along[0] * length, along[1] * length, 5) for h in high]
+        seats_b = [rest0 @ Vector((0, self.top_at(i, j, z) + h * bore, z)) + axis * x for z in steps(along[0] * length, along[1] * length, 6) for h in high]
         if j == 0:
             base, run = t.get("horn", 0.0) + 1.6 * self.tp, t["reach"] + 2.4 * self.tp
-            seats_a = [pivot - fwd * s + up * (base + h * bore) + axis * x for s in steps(back[0] * run, back[1] * run, 5) for h in high]
+            seats_a = [pivot - fwd * s + up * (base + h * bore) + axis * x for s in steps(back[0] * run, back[1] * run, 6) for h in high]
         else:
             run = t["dims"][j - 1][0]
-            seats_a = [pivot - fwd * s + up * (self.top_at(i, j - 1, run - s) + h * bore) + axis * x for s in steps(back[0] * run, back[1] * run, 5) for h in high]
+            seats_a = [pivot - fwd * s + up * (self.top_at(i, j - 1, run - s) + h * bore) + axis * x for s in steps(back[0] * run, back[1] * run, 6) for h in high]
         joint = self.joints[f"toe{i}.pitch{j}"]
         name = f"toe{i}.ram{j}"
+        M.update()
+        shells = {"before": self._shells(parent, Matrix.Identity(4)), "segment": self._shells(child, rest0),
+                  "core": self._shells(self.core, parent.matrix_world.inverted() @ self.core.matrix_world)}
+        parts = {"before": "parent", "segment": "child", "core": "parent"}
+
+        def touch(m, body):
+            """The zones about the ram's two pins: within three bores of its base pin the barrel and rod may stand
+            beside the part the base's clevis stands on, and within three of the eye beside the segment's back (depth
+            0: beside, never inside), no wider than the ram is long."""
+            r = min(3.0 * body.bore, 0.45 * float(np.linalg.norm(m.b - m.a)))
+            return {member: [("before", "a", r, 0.0), ("segment", "b", r, 0.0)] for member in ("barrel", "rod")}
         for scale in (1.0, 0.8, 0.64):      # a slimmer ram is shorter closed: tried when the bore asked for finds no seat
-            body = ram.Ram(bore * scale, min_arm=min_arm)
-            found = ram.search("direct", {"pivot": list(pivot), "axis": list(axis), "lo": joint["lo"], "hi": joint["hi"]}, body, {"a": [list(p) for p in seats_a], "b": [list(p) for p in seats_b]})
+            body = ram.Ram(bore * scale, min_arm=min_arm, tail=tail * bore * scale)
+            oracle = ram.Signed(shells, cap=body.reach())
+            found = ram.search("direct", {"pivot": list(pivot), "axis": list(axis), "lo": joint["lo"], "hi": joint["hi"]}, body, {"a": [list(p) for p in seats_a], "b": [list(p) for p in seats_b]},
+                               world=lambda m: (parts, touch(m, body), oracle))
             print(f"RAM {self.name}.{name} bore {bore * scale:.4f}: {found.report()}", flush=True)
             if found.found:
                 break
@@ -394,6 +447,9 @@ class Foot:
         M.update()
 
     def done(self):
+        for ask in self.asked:
+            self._seat(**ask)
+        self.asked = []
         bevel = 0.005 * self.w
         for dr in self.dress.values():
             self.objects += dr.make(bevel)
@@ -420,7 +476,8 @@ class Foot:
 def kestrel_talons(name, shin=None, socket="clevis", width=1.0, length=1.9, drop=0.46, pin_r=0.07, claw=0.34, splay=16.0, rams=True):
     """KESTREL, FOOT (FRONT) and FOOT (REAR): two long talons, each a root block, a stepped mid plate and a long
     tapering claw on three pitch pins, fanned on splay pins either side of a bare ankle drum in a yoke; two short
-    rear toes angled out behind, and a ram from each talon's root horn to its first plate."""
+    rear toes angled out behind; a booted ram from each talon's root horn to its first plate and a second from
+    that plate to the next."""
     w, l, d = width, length, drop
     front = [(0.19 * l, 0.3 * w, 0.46 * d), (0.2 * l, 0.28 * w, 0.4 * d), (claw * l, 0.27 * w, 0.34 * d)]
     rear = [(0.17 * l, 0.24 * w, 0.44 * d)]
@@ -464,8 +521,8 @@ def _heavy(f, drum=0.42, drum_x=0.36, drum_w=0.16, top=0.95, back=-0.16, front=0
 @concept("walker", 23, (700, 770, 1010, 950), view=(12.0, 12.0), variant={"outrigger": 0.3, "splay": 30.0}, dims=(1.5, 1.9, 0.6, 0.09))
 def walker_slabs(name, shin=None, socket="clevis", width=1.5, length=1.9, drop=0.6, pin_r=0.09, outrigger=0.22, splay=18.0, rams=True):
     """walker (23), the hero view's two feet: two wide slab toes, each an upper plate sloping down from the instep
-    and a blunt toe block with a wear tab let into its nose; a ram on each slab's inner edge, from a horn at the
-    instep to the upper plate, either side of the centre line; a wedge outrigger fanned out on a splay pin either side; and
+    and a blunt toe block with a wear tab let into its nose; a ram on each slab's inner edge, from the upper
+    plate to the toe block, either side of the centre line; a wedge outrigger fanned out on a splay pin either side; and
     behind, a tall tapered heel pylon on its own pin."""
     w, l, d = width, length, drop
     slab = [(0.25 * l, 0.36 * w, 0.4 * d), (0.24 * l, 0.36 * w, 0.42 * d)]
@@ -474,9 +531,9 @@ def walker_slabs(name, shin=None, socket="clevis", width=1.5, length=1.9, drop=0
              + [T((0, -0.17 * l), 180.0, [(0.21 * l, 0.36 * w, 0.44 * d)], role="rear", lim=[(-12.0, 26.0)])], shin, socket, toe_h=0.5)
     for i in (0, 1):
         f.armour(i, [(0.52 * d, 0.36 * d), (0.3 * d, 0.3 * d)], widen=1.22, cap="block", tab=True, plate=0.03 * d, nose=0.34)
-        f.housing(i, horn=0.34 * d)
+        f.housing(i)
         if rams:
-            f.ram(i, 0, 0.024 * w, x=(0.1 if i == 0 else -0.1) * w)
+            f.ram(i, 1, 0.024 * w, x=(0.1 if i == 0 else -0.1) * w, tail=2.5)
     for i in (2, 3):
         f.armour(i, [(0.62 * d, 0.3 * d)], widen=1.3, cap="block", nose=0.3, plate=0.025 * d)
         f.housing(i, horn=0.2 * d)
@@ -534,7 +591,7 @@ def mcr3_wedges(name, shin=None, socket="clevis", width=1.3, length=1.6, drop=0.
 @concept("R-3", 26, (845, 725, 1015, 925), view=(20.0, 22.0), variant={"rear": 2, "splay": 34.0}, dims=(0.42, 0.62, 0.2, 0.035))
 def r3_tripod(name, shin=None, socket="clevis", width=0.42, length=0.62, drop=0.2, pin_r=0.035, rear=1, splay=24.0, rams=True):
     """R-3, FOOT DESIGN (three-toed stability): a tripod. Two long front toes of three stepped segments fan out
-    on splay pins from under a twin-disc ankle, a ram from each root horn to its first segment; behind, one
+    on splay pins from under a twin-disc ankle, a ram from each one's first segment to its second; behind, one
     shorter toe of two segments (`rear` 2: the inset's pair, angled out)."""
     w, l, d = width, length, drop
     front = [(0.26 * l, 0.26 * w, 0.44 * d), (0.22 * l, 0.25 * w, 0.4 * d), (0.2 * l, 0.24 * w, 0.36 * d)]
@@ -545,7 +602,7 @@ def r3_tripod(name, shin=None, socket="clevis", width=0.42, length=0.62, drop=0.
         f.armour(i, [(0.44 * d, 0.36 * d), (0.34 * d, 0.3 * d), (0.28 * d, 0.2 * d)], widen=1.3, cap="block", plate=0.04 * d, nose=0.4)
         f.housing(i, horn=0.3 * d)
         if rams:
-            f.ram(i, 0, 0.03 * w)
+            f.ram(i, 1, 0.03 * w, tail=2.5)
     for i in range(2, len(f.toes)):
         f.armour(i, [(0.42 * d, 0.34 * d), (0.3 * d, 0.2 * d)], widen=1.3, cap="block", plate=0.04 * d, nose=0.4)
         f.housing(i, horn=0.2 * d)
@@ -650,20 +707,19 @@ def spectre_shocks(name, shin=None, socket="clevis", width=1.3, length=1.6, drop
     return f
 
 
-@concept("CHIMERA (34)", 34, (725, 628, 872, 812), view=(-52.0, 12.0), variant={"hoof": 0.26, "rams": False}, dims=(1.6, 1.9, 0.8, 0.1))
-def chimera_hooves(name, shin=None, socket="clevis", width=1.6, length=1.9, drop=0.8, pin_r=0.1, hoof=0.2, rams=True):
+@concept("CHIMERA (34)", 34, (725, 628, 872, 812), view=(-52.0, 12.0), variant={"hoof": 0.3, "width": 1.9}, dims=(1.6, 1.9, 0.8, 0.1))
+def chimera_hooves(name, shin=None, socket="clevis", width=1.6, length=1.9, drop=0.8, pin_r=0.1, hoof=0.2):
     """CHIMERA (sheet 34), LEG DETAIL (RIGHT) and (LEFT): three hooves abreast, each a sloped plate and a drawn-in
-    hoof on two pins, the outer two hung on rams from horns on the instep as the leg detail's twin struts come down;
-    a block toe at each rear corner and a heel block; a tall stepped instep with the ankle's drum cluster."""
+    hoof on two pins; a block toe at each rear corner and a heel block; a tall stepped instep with the ankle's drum
+    cluster. No toe ram: the leg detail's twin struts are the ankle's, and a ram from the instep to a hoof found
+    no seat clear of the drums (ram core, 324 candidates)."""
     w, l, d = width, length, drop
     f = Foot(name, (w, l, d, pin_r), [T((x * w, (0.1 if x else 0.13) * l), x * 26.0, [(0.2 * l, 0.3 * w, 0.4 * d), (hoof * l, 0.3 * w, 0.4 * d)]) for x in (-0.34, 0.0, 0.34)]
              + [T((s * 0.38 * w, -0.1 * l), s * 132.0, [(0.2 * l, 0.26 * w, 0.4 * d)], role="rear", lim=[(-10.0, 24.0)]) for s in (-1, 1)]
              + [T((0, -0.2 * l), 180.0, [(0.19 * l, 0.5 * w, 0.4 * d)], role="rear", lim=[(-12.0, 24.0)])], shin, socket, toe_h=0.52)
     for i in (0, 1, 2):
         f.armour(i, [(0.46 * d, 0.34 * d), (0.3 * d, 0.26 * d)], widen=1.2, cap="hoof", plate=0.03 * d, nose=0.4)
-        f.housing(i, horn=(0.4 if i != 1 else 0.0) * d)
-        if rams and i != 1:
-            f.ram(i, 0, 0.026 * w, along=(0.12, 0.5), back=(0.5, 1.7))
+        f.housing(i)
     for i in (3, 4, 5):
         f.armour(i, [(0.36 * d, 0.24 * d)], widen=1.15, cap="block", plate=0.03 * d, nose=0.3)
         f.housing(i)
