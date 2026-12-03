@@ -3209,5 +3209,569 @@
    ]
   }
  },
- "_doc_skeleton": "skeleton: joints marked by hand on the sheet (pixels of the sheet scaled to skeleton.unit wide), the mech's own left and right; ground is the soles' line, top the figure's highest point in that view. skeleton.py reads it."
+ "_doc_skeleton": "skeleton: joints marked by hand on the sheet (pixels of the sheet scaled to skeleton.unit wide), the mech's own left and right; ground is the soles' line, top the figure's highest point in that view. skeleton.py reads it.",
+ "stag": {
+  "sheet": "37.webp",
+  "unit": 1024,
+  "_doc": "STAG (images/37.webp). Joints marked by hand to about 5 px (orthographic views) and 10 px (the perspective views). Pairs past skeleton.PAIRS: hock (the digitigrade leg's third pin, between the shin and the metatarsus). housings: the centre of each sensor housing's face; lines: the traced flow lines of the hero view (the spars of the two sensor arrays first, the character line), each a polyline from its root outward.",
+  "skeleton": {
+   "unit": 1024,
+   "height_m": 8.5,
+   "views": {
+    "rear": {
+     "box": [
+      190,
+      788,
+      312,
+      1004
+     ],
+     "ground": 999,
+     "top": 796,
+     "faces": "rear",
+     "joints": {
+      "shoulder_l": [
+       221,
+       846
+      ],
+      "shoulder_r": [
+       279,
+       846
+      ],
+      "elbow_l": [
+       213,
+       875
+      ],
+      "elbow_r": [
+       288,
+       875
+      ],
+      "wrist_l": [
+       211,
+       900
+      ],
+      "wrist_r": [
+       291,
+       900
+      ],
+      "waist": [
+       250,
+       872
+      ],
+      "hip_l": [
+       237,
+       887
+      ],
+      "hip_r": [
+       264,
+       887
+      ],
+      "knee_l": [
+       233,
+       928
+      ],
+      "knee_r": [
+       268,
+       928
+      ],
+      "hock_l": [
+       230,
+       952
+      ],
+      "hock_r": [
+       271,
+       952
+      ],
+      "ankle_l": [
+       229,
+       982
+      ],
+      "ankle_r": [
+       273,
+       982
+      ]
+     }
+    },
+    "side": {
+     "box": [
+      340,
+      788,
+      440,
+      1004
+     ],
+     "ground": 999,
+     "top": 796,
+     "faces": "left",
+     "joints": {
+      "hip_l": [
+       398,
+       885
+      ],
+      "knee_l": [
+       386,
+       928
+      ],
+      "hock_l": [
+       407,
+       952
+      ],
+      "ankle_l": [
+       393,
+       982
+      ],
+      "shoulder_l": [
+       397,
+       848
+      ],
+      "waist": [
+       400,
+       872
+      ]
+     }
+    },
+    "hero": {
+     "box": [
+      0,
+      0,
+      470,
+      790
+     ],
+     "ground": 760,
+     "top": 18,
+     "joints": {
+      "shoulder_r": [
+       170,
+       242
+      ],
+      "elbow_r": [
+       148,
+       305
+      ],
+      "wrist_r": [
+       150,
+       385
+      ],
+      "shoulder_l": [
+       340,
+       242
+      ],
+      "elbow_l": [
+       368,
+       322
+      ],
+      "wrist_l": [
+       405,
+       385
+      ],
+      "waist": [
+       297,
+       305
+      ],
+      "hip_r": [
+       252,
+       350
+      ],
+      "hip_l": [
+       322,
+       348
+      ],
+      "knee_r": [
+       198,
+       505
+      ],
+      "knee_l": [
+       330,
+       505
+      ],
+      "hock_r": [
+       168,
+       600
+      ],
+      "hock_l": [
+       302,
+       600
+      ],
+      "ankle_r": [
+       150,
+       700
+      ],
+      "ankle_l": [
+       310,
+       700
+      ]
+     }
+    },
+    "rear3q": {
+     "box": [
+      430,
+      90,
+      740,
+      790
+     ],
+     "ground": 700,
+     "top": 110,
+     "joints": {
+      "shoulder_l": [
+       482,
+       300
+      ],
+      "elbow_l": [
+       465,
+       368
+      ],
+      "wrist_l": [
+       470,
+       420
+      ],
+      "shoulder_r": [
+       662,
+       300
+      ],
+      "elbow_r": [
+       668,
+       352
+      ],
+      "waist": [
+       560,
+       345
+      ],
+      "hip_l": [
+       522,
+       392
+      ],
+      "hip_r": [
+       600,
+       392
+      ],
+      "knee_l": [
+       500,
+       520
+      ],
+      "knee_r": [
+       640,
+       525
+      ],
+      "hock_l": [
+       515,
+       592
+      ],
+      "hock_r": [
+       645,
+       592
+      ],
+      "ankle_l": [
+       510,
+       678
+      ],
+      "ankle_r": [
+       690,
+       680
+      ]
+     }
+    }
+   }
+  },
+  "housings": {
+   "hero": {
+    "r.optical": [
+     60,
+     40
+    ],
+    "r.comms": [
+     68,
+     88
+    ],
+    "r.radar": [
+     128,
+     30
+    ],
+    "r.lidar": [
+     152,
+     47
+    ],
+    "r.ir": [
+     180,
+     80
+    ],
+    "l.optical": [
+     432,
+     65
+    ],
+    "l.comms": [
+     410,
+     107
+    ],
+    "l.radar": [
+     357,
+     33
+    ],
+    "l.lidar": [
+     338,
+     62
+    ],
+    "l.ir": [
+     318,
+     55
+    ]
+   },
+   "inset": {
+    "box": [
+     735,
+     0,
+     1024,
+     255
+    ],
+    "_doc": "SENSOR ARRAY DETAIL: the mech's left array (the brow at the bottom left is the cockpit's, inboard), seen from the front and a little outboard, low",
+    "l.ir": [
+     785,
+     53
+    ],
+    "l.lidar": [
+     812,
+     70
+    ],
+    "l.radar": [
+     915,
+     42
+    ],
+    "l.optical": [
+     965,
+     93
+    ],
+    "l.comms": [
+     917,
+     143
+    ],
+    "l.node": [
+     832,
+     150
+    ],
+    "l.root": [
+     808,
+     200
+    ]
+   }
+  },
+  "lines": {
+   "hero": {
+    "r.optical": [
+     [
+      140,
+      110
+     ],
+     [
+      100,
+      90
+     ],
+     [
+      72,
+      65
+     ]
+    ],
+    "r.comms": [
+     [
+      110,
+      100
+     ],
+     [
+      86,
+      95
+     ]
+    ],
+    "r.radar": [
+     [
+      145,
+      110
+     ],
+     [
+      135,
+      60
+     ],
+     [
+      128,
+      47
+     ]
+    ],
+    "r.lidar": [
+     [
+      150,
+      102
+     ],
+     [
+      148,
+      65
+     ]
+    ],
+    "r.ir": [
+     [
+      160,
+      110
+     ],
+     [
+      172,
+      95
+     ]
+    ],
+    "r.trunk": [
+     [
+      160,
+      170
+     ],
+     [
+      150,
+      112
+     ]
+    ],
+    "l.optical": [
+     [
+      360,
+      110
+     ],
+     [
+      400,
+      90
+     ],
+     [
+      420,
+      80
+     ]
+    ],
+    "l.comms": [
+     [
+      360,
+      115
+     ],
+     [
+      390,
+      110
+     ]
+    ],
+    "l.radar": [
+     [
+      345,
+      110
+     ],
+     [
+      350,
+      65
+     ]
+    ],
+    "l.ir": [
+     [
+      330,
+      110
+     ],
+     [
+      320,
+      75
+     ]
+    ],
+    "l.trunk": [
+     [
+      335,
+      170
+     ],
+     [
+      340,
+      115
+     ]
+    ],
+    "brow": [
+     [
+      215,
+      140
+     ],
+     [
+      260,
+      120
+     ],
+     [
+      300,
+      125
+     ],
+     [
+      330,
+      150
+     ]
+    ],
+    "keel": [
+     [
+      300,
+      165
+     ],
+     [
+      292,
+      230
+     ],
+     [
+      290,
+      290
+     ]
+    ],
+    "breast_r": [
+     [
+      145,
+      165
+     ],
+     [
+      140,
+      230
+     ],
+     [
+      175,
+      255
+     ],
+     [
+      225,
+      250
+     ]
+    ],
+    "breast_l": [
+     [
+      355,
+      165
+     ],
+     [
+      372,
+      230
+     ],
+     [
+      350,
+      255
+     ]
+    ],
+    "thigh_r": [
+     [
+      235,
+      335
+     ],
+     [
+      205,
+      380
+     ],
+     [
+      200,
+      470
+     ],
+     [
+      215,
+      495
+     ]
+    ],
+    "thigh_l": [
+     [
+      325,
+      335
+     ],
+     [
+      360,
+      380
+     ],
+     [
+      370,
+      470
+     ]
+    ]
+   }
+  }
+ }
 }

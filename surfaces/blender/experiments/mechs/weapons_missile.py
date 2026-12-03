@@ -177,3 +177,29 @@ def mcr3_ammo_box(b, size="M", cells=None, wing=True):
         d.box(hinge @ T((-0.02, -0.06, 0)), (0.1, 0.1, 0.8 * h))
         b["stencil"].prism(hinge @ T((-0.34, 0.092, 0.12)) @ Y(0.0), [(0.14, 0.14), (-0.14, 0.14), (0.0, -0.14)], 0.004, 0.0)
     return H.mount(b, size, F((0.1, -depth - 0.3, 0), (0, -1, 0), (0, 0, 1)), 0.3)
+
+
+@weapon("Launcher", "STAG, MISSILE BATTERY DETAIL (twin batteries, angled upward)", "37.webp", (737, 628, 1022, 785), view=(-30, 8, 0.84), sweeps=GRIDS)
+def stag_battery(b, size="M", cols=2, rows=2):
+    """STAG, MISSILE BATTERY DETAIL inset and the rear view: a compact square box, its face a deep frame round a
+    dark block of `cols` x `rows` wide tubes, each with a bright lip and a missile set well down it; a cross bar
+    between the cells, a raised seam plate on the top and on each side, a stepped rear block. Mount: below, at
+    the box's back half (the upper rear torso carries it, turned up and out by the caller)."""
+    H.begin(b, size)
+    k, d = b["khaki"], b["gunmetal"]
+    p, r, depth = 0.3, 0.115, 0.9
+    w, h = cols * p + 0.2, rows * p + 0.2
+    solid, cut = M.Geo(), M.Geo()
+    solid.prism(Y(-0.5 * depth), M.rect(w, h, 0.08), depth, 0.04)
+    cut.prism(Y(0.5 * depth - 0.14), M.rect(w - 0.16, h - 0.16, 0.03), 0.4, 0.0)
+    H.drilled(k, solid, cut)
+    H.tube_grid(b, Y(0.5 * depth - 0.12), cols, rows, p, r, 0.7, block=(w - 0.15, h - 0.15), lip=0.14, nose="warhead_grey", recess=0.25)
+    d.box(T((0, 0.5 * depth - 0.1, 0)), (w - 0.16, 0.03, 0.035))                                       # the cross bars
+    d.box(T((0, 0.5 * depth - 0.1, 0)), (0.035, 0.03, h - 0.16))
+    k.prism(T((0, -0.05, 0.5 * h)), M.rect(0.72 * w, 0.66 * depth, 0.04), 0.035, 0.015)
+    for s in (-1, 1):
+        k.prism(side(s * 0.5 * w, -0.05, 0, s), M.rect(0.66 * depth, 0.7 * h, 0.04), 0.035, 0.015)
+        H.bolt_grid(b["machine"], side(s * (0.5 * w + 0.035), -0.05, 0, s), 0.56 * depth, 0.56 * h, 2, 2, 0.016)
+    k.prism(Y(-0.5 * depth - 0.12), M.rect(0.82 * w, 0.82 * h, 0.06), 0.13, 0.03)
+    d.box(T((0, -0.1, -0.5 * h - 0.06)), (0.5 * w, 0.5 * depth, 0.12))                                 # the saddle
+    return H.mount(b, size, BELOW(-0.1, -0.5 * h - 0.3), 0.18, muzzle=Y(0.5 * depth))

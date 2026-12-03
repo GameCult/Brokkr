@@ -729,3 +729,30 @@ def chimera_hooves(name, shin=None, socket="clevis", width=1.6, length=1.9, drop
     for s in (-1, 1):
         f.on(f.core).cyl("machine", (s * 0.44 * w, -0.12 * l, 0.2 * d), 0.2 * d, 0.1 * w)
     return f
+
+
+@concept("STAG", 37, (20, 640, 420, 790), view=(30.0, 12.0), variant={"splay": 26.0, "claw": 0.26}, dims=(1.25, 1.85, 0.71, 0.09))
+def stag_claws(name, shin=None, socket="clevis", width=1.25, length=1.85, drop=0.71, pin_r=0.09, claw=0.2, splay=16.0, rams=False):
+    """STAG, the hero view's feet and the rear view's: three front toes, each a drum knuckle, a sloped plate and a
+    wedge cap stepping down to a blunt point on two pins, the outer two fanned on splay pins; a heel toe behind on
+    its own pin; a booted ram from each outer toe's root horn to its plate; over the toes' roots a stepped instep
+    with the ankle's drums and, up its front, the ribbed strut the hero view draws as a ladder."""
+    w, l, d = width, length, drop
+    seg = [(0.25 * l, 0.25 * w, 0.42 * d), (claw * l, 0.25 * w, 0.4 * d)]
+    lim = [(-8.0, 20.0), (-12.0, 40.0)]
+    f = Foot(name, (w, l, d, pin_r), [T((0, 0.12 * l), 0.0, seg, lim=lim)] + [T((s * 0.3 * w, 0.06 * l), s * 22.0, seg, splay=splay, lim=lim) for s in (-1, 1)]
+             + [T((0, -0.17 * l), 180.0, [(0.2 * l, 0.34 * w, 0.42 * d)], role="rear", lim=[(-12.0, 28.0)])], shin, socket, toe_h=0.5)
+    for i in (0, 1, 2):
+        f.armour(i, [(0.5 * d, 0.36 * d), (0.32 * d, 0.24 * d)], widen=1.22, cap="claw", plate=0.03 * d, nose=0.55, tip=(0.55, 0.3))
+        f.housing(i, horn=(0.0 if i == 0 else 0.4 * d))
+        if rams and i:
+            f.ram(i, 0, 0.022 * w, boot=True, tail=2.0)
+    f.armour(3, [(0.46 * d, 0.26 * d)], widen=1.15, cap="block", plate=0.03 * d, nose=0.32)
+    f.housing(3)
+    _heavy(f, drum=0.4, drum_x=0.3, drum_w=0.12, top=0.98, half=0.26, front=0.16, nose=0.7)
+    core = f.on(f.core)
+    for k in range(6):                                                   # the strut's rungs up the instep's front
+        core.box("machine", f.plan(0.0, 0.13 * l - 0.012 * k, (0.62 + 0.06 * k) * d), (0.2 * w, 0.03 * l, 0.025 * d))
+    for s in (-1, 1):
+        core.box("gunmetal", f.plan(s * 0.11 * w, 0.11 * l, 0.8 * d), (0.035 * w, 0.05 * l, 0.42 * d))
+    return f

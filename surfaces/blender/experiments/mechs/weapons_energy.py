@@ -167,3 +167,37 @@ def paladin_energy_emitter(b, size="M", coils=4, fins=14):
     H.ring(d, mouth, [(r - 0.08, 0), (r + 0.12, 0), (r + 0.12, 0.12), (r + 0.06, 0.18), (r - 0.04, 0.18), (r - 0.08, 0.1)], 40)
     H.lens(b, mouth @ T((0, 0, -0.16)), 0.17, glass=amber(), steps=2, depth=0.08)
     return H.mount(b, size, REAR, 0.3, muzzle=mouth @ T((0, 0, 0.18)))
+
+
+def red_eye():
+    if "red_eye" not in M.MATS:
+        M.material("red_eye", (0.05, 0.0, 0.0), 0.0, 0.15, emission=((1.0, 0.06, 0.03), 9.0), coat=1.0)
+    return "red_eye"
+
+
+@weapon("Energy", "STAG, ARM DETAIL: DEFENSIVE LASER EMITTER (built into the forearm)", "37.webp", (880, 445, 1020, 612), view=(-34, 6, 0.9),
+        sweeps=[("length=1.4", {"length": 1.4}), ("lens=0.16", {"lens": 0.16})])
+def stag_laser(b, size="M", length=1.1, lens=0.12, plates=3):
+    """STAG, ARM DETAIL (DEFENSIVE LASER EMITTER) inset and the hero view's right forearm: the emitter built into
+    the forearm, a deep box housing as long as the forearm, its sides lapped by `plates` stepped armour plates;
+    its muzzle end a framed dark face with a round red lens in a stepped bezel low on it and a small sensor
+    above; a ribbed collar at the back. Mount: at the origin, facing -y (the elbow end); the beam leaves +y."""
+    H.begin(b, size)
+    k, d = b["khaki"], b["gunmetal"]
+    w, h = 0.58, 0.56
+    k.prism(Y(0.0), M.rect(w, h, 0.08), length, 0.05)                                                # the housing
+    for i in range(plates):                                                                           # lapped plates, stepping toward the muzzle
+        y0 = 0.08 + i * (length - 0.2) / plates
+        k.prism(T((0, y0 + 0.5 * (length - 0.2) / plates, 0.5 * h - 0.01)), M.rect(w - 0.08 - 0.03 * i, (length - 0.24) / plates, 0.04), 0.05 + 0.015 * i, 0.02)
+        for s in (-1, 1):
+            k.prism(side(s * (0.5 * w - 0.01), y0 + 0.5 * (length - 0.2) / plates, 0.02, s), M.rect((length - 0.24) / plates, h - 0.14, 0.04), 0.045, 0.018)
+    solid, cut = M.Geo(), M.Geo()                                                                    # the muzzle's frame
+    solid.prism(Y(length - 0.02), M.rect(w + 0.06, h + 0.06, 0.1), 0.16, 0.03)
+    cut.box(T((0, length + 0.14, 0)), (w - 0.1, 0.2, h - 0.1))
+    H.drilled(k, solid, cut)
+    d.box(T((0, length + 0.05, 0)), (w - 0.1, 0.04, h - 0.1))
+    H.lens(b, Y(length + 0.07, z=-0.08), lens, glass=red_eye(), steps=3, hood=0.02)
+    H.lens(b, Y(length + 0.07, x=0.16, z=0.14), 0.035, steps=1)
+    for j in range(4):                                                                               # the collar
+        d.lathe(Y(-0.02 - 0.05 * j), [(0.0, 0.0), (0.3, 0.0), (0.3, 0.03), (0.0, 0.03)], 24)
+    return H.mount(b, size, REAR @ T((0, 0, 0.2)), 0.2, muzzle=Y(length + 0.1))
