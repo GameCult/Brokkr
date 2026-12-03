@@ -332,6 +332,9 @@ most from it, in four points; 0.05 s. A twisted pentagon 1.2 m across with sides
 17.6 m off at 663 px: 39 and 52 mm from the truth at 60 degrees with traces 0.5 and 1.5 px off, every corner
 decided by the views; 65 and 135 mm at 19 degrees, where the plane already has 0.30 to 0.38 of each corner. At
 that range and lens two views 19 degrees apart do not decide a corner by this report's own line.
+Paladin's 16 plates, each a polygon traced in one view with the plane its agent gave: every corner decided by the
+plane, the crown within 1 mm of the one the harness had lifted. Its two thigh shields traced as partners are
+refused, a side 19 px unexplained: the sheet draws two different polygons, not one plate and its reflection.
 
 What it gives up. One outline loop a plate: a plate that wraps a corner is two plates, and creases inside the
 outline are not blocked. A bend smaller than `tol` is built straight: the bowed pentagon's 56 mm bow reads under

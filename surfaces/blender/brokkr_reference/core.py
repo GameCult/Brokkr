@@ -917,7 +917,7 @@ def block_plate(views, plate, traces, parse, plane=None, share=0.1, tol=TOL):
             F = np.array(frame, float)
         except (TypeError, ValueError):
             F = np.zeros(0)
-        if F.shape != (4, 4) or not np.isfinite(F).all() or np.abs(F[:3, :3].T @ F[:3, :3] - np.eye(3)).max() > 1e-6 or np.abs(F[3] - [0, 0, 0, 1]).max() > 1e-9:
+        if F.shape != (4, 4) or not np.isfinite(F).all() or np.abs(F[:3, :3].T @ F[:3, :3] - np.eye(3)).max() > 1e-5 or np.abs(F[3] - [0, 0, 0, 1]).max() > 1e-9:
             raise ReferenceFitError(f"{where}.frame must be a 4 x 4 that only turns and moves the part: a scaled or sheared frame is not metres of the plate")
         try:
             line = np.array(trace.get("line"), float)

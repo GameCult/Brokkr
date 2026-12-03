@@ -900,6 +900,35 @@ class BlockTests(unittest.TestCase):
         self.assertEqual(out["sheet"]["mirror"], True)
         self.assertEqual(out["sheet"]["poles"], [seam[0], seam[1], len(out["sheet"]["verts"]) - 1])
 
+    def test_paladin_plates_one_view_each(self):
+        """block-paladin (tests/fixtures/paladin_plates.json). Paladin's 16 traced plates, each a polygon traced in
+        one view with the plane the agent gave it: every corner is decided by the plane (prior_share 1.00 to 2.13:
+        over 1 where the sight line leans on the plane), every side stays two points, and the crown is the one the
+        harness lifted onto that plane, within 1 mm (its fit_shell read 0.65 to 1.0 on the same plates). None of
+        the 16 planes stands over 66 degrees off its view at e688951 (ForearmL.Outer, 61.6, is the furthest): the
+        guard is claimed by test_a_plane_far_off_square_on_to_its_one_view_is_refused. The thigh shields as
+        partners, the left's polygon seen as the right's reflection in the left thigh's frame, are refused, a side
+        19.0 px unexplained at six points: the sheet's two polygons are not one plate mirrored (their lifted corners
+        stand 0.16 to 0.77 m apart), so no Paladin plate has a corner decided by a partner view here."""
+        fixture = json.loads((Path(__file__).resolve().parent / "fixtures" / "paladin_plates.json").read_text(encoding="utf-8"))
+
+        def block(name):
+            plate = fixture["plates"][name]
+            views = [(fixture["cameras"][trace["view"]], fixture["frames"][trace["frame"]]) for trace in plate["traces"]]
+            return plate, core.block_plate(views, plate["plate"], [{key: trace[key] for key in ("from", "to", "side", "line")} for trace in plate["traces"]], kit.sheet, plane=plate.get("plane"))
+
+        single = sorted(name for name in fixture["plates"] if name != "ThighShield.partners")
+        self.assertEqual(len(single), 16)
+        for name in single:
+            plate, out = block(name)
+            n = len(plate["plate"]["corners"])
+            self.assertEqual(({corner["decided_by"] for corner in out["corners"]}, [side["points"] for side in out["sides"]], out["plane"]["from"]), ({"plane"}, [2] * n, "given"), name)
+            self.assertGreater(min(corner["prior_share"] for corner in out["corners"]), 0.9, name)
+            crown, lifted = np.array(out["sheet"]["verts"])[:n], np.array(plate["reference"]["crown"])  # the harness turned some crowns to face out: the same ring from another corner, or the other way round
+            self.assertLess(min(float(np.abs(crown - np.roll(lifted[::way], turn, axis=0)).max()) for way in (1, -1) for turn in range(n)), 0.001, name)
+        with self.assertRaisesRegex(core.ReferenceFitError, r"^the side from 'c0' to 'c1' is not explained at 6 points, the most a side is given: traces\[0\] is not explained"):
+            block("ThighShield.partners")
+
     def test_the_blocking_goes_to_the_parser_and_to_fit_shell(self):
         """block-then-fit without Blender (tests/live/reference_block.py builds it): the sheet is one the cage's
         parser takes, fit_traces name each side as a run of authored vertices, and fit_sheet takes both. On the
