@@ -27,7 +27,6 @@ import re
 import sys
 import types
 import unittest
-import unittest.mock
 from pathlib import Path
 
 SURFACE = Path(__file__).resolve().parents[1]
@@ -221,15 +220,15 @@ class SolveTests(unittest.TestCase):
         core.lm = lambda *args, **kwargs: solved.append(1) or lm(*args, **kwargs)
         self.addCleanup(setattr, core, "lm", lm)
         plane = np.c_[self.points[:, :2], np.zeros(13)]
-        on_plane = dict(zip(NAMES, plane.tolist())), dict(zip(NAMES, core.project(self.oblique, plane).tolist()))
-        square_on = on_plane[0], dict(zip(NAMES, core.project(camera(plane, 35, 90, 50), plane).tolist()))
+        in_plane = dict(zip(NAMES, plane.tolist())), dict(zip(NAMES, core.project(self.oblique, plane).tolist()))
+        square_on = in_plane[0], dict(zip(NAMES, core.project(camera(plane, 35, 90, 50), plane).tolist()))
         line = dict(zip(NAMES, np.outer(np.arange(13.0), [1.0, 2.0, 0.5]).tolist()))
         cases = (((self.world, {k: [500.0, 400.0] for k in NAMES}), {}, "1 different pixels"),
                  (({k: [1.0, 2.0, 3.0] for k in NAMES}, self.pixels), {}, "1 different world points"),
                  ((self.world, {**self.pixels, **{k: self.pixels["p0"] for k in NAMES[:9]}}), {}, "5 different pixels are marked; six are needed ('p0' and 'p1'"),
                  ((self.world, {k: [100.0 + 10 * i, 200.0 + 5 * i] for i, k in enumerate(NAMES)}), {}, "pixels lie on one line"),
                  ((line, self.pixels), {}, "world points lie on one line"),
-                 (on_plane, {"model": "free"}, "one plane, which does not decide the centre"), (on_plane, {"model": "free", "lens": 50.0}, "does not decide the centre"))
+                 (in_plane, {"model": "free"}, "one plane, which does not decide the centre"), (in_plane, {"model": "free", "lens": 50.0}, "does not decide the centre"))
         for args, kwargs, said in cases:
             with self.assertRaises(core.ReferenceFitError) as caught:
                 core.solve(*args, BOX, **kwargs)
@@ -341,221 +340,17 @@ class SolveTests(unittest.TestCase):
                     self.assertIn(said, str(refusal))
 
 
-def crease(n=2000):
-    """A crease of a part in its frame, x > 0: a bowed line 2 m long, as dense as a line drawn with a ruler."""
-    t = np.linspace(0, 1, n)
-    return np.stack([0.4 + 0.2 * np.sin(2.5 * t), -1.0 + 2.0 * t, 0.5 + 0.3 * t * t], 1)
-
-
-FRAME = [[0.9659258262890683, -0.25881904510252074, 0.0, 0.3], [0.25881904510252074, 0.9659258262890683, 0.0, -0.2], [0.0, 0.0, 1.0, 0.1], [0.0, 0.0, 0.0, 1.0]]  # turned 15 degrees about z and moved
-VIEWS = ((35, 20, 50), (-60, 40, 85), (150, 10, 35))
-
-
 @unittest.skipIf(np is None, "numpy")
-class LiftTests(unittest.TestCase):
-    """Traced lines lifted into a frame, the cage through a crease, and the flow score. Mutants, each run once:
-      N1 the mirror camera without MIRROR                 test_a_mirrored_pair_lifts_back_to_its_crease
-      N2 the first crossing kept                          test_a_folded_line_takes_the_smoothest_crossing, and the two after it
-      K1 no point skipped                                 test_strokes_doubled_back_lift_exactly_with_a_point_skipped
-      K2, K3 SKIP 1.0 and 8                               the same, where TURN is set to 0
-      K5 a skip's turn not read across the gap            the same
-      K4 a point with one crossing may be skipped         test_a_cornered_crease_lifts_whole
-      T1, T2 TURN 0.04 and 0.09                           the same; the doubled strokes
-      R1, R2 SHARE 0.15 and 0.4                           test_a_scribbled_line_is_refused_by_its_share_of_skips
-      S1 a crease that stands still costs no turn         test_a_crease_that_stands_still_is_a_half_turn
-      H1 a crossing snapped to line b's point before it   test_a_hand_traced_pair_lifts_within_a_bound
+class FlowTests(unittest.TestCase):
+    """The crease Blender builds from a cage column, the flow score and the line parsers. Mutants, each run once:
       N3 crease_run without the limit step                test_crease_run_is_one_level_of_subdivision
       N3b its first step weighs (1, 4, 1) / 6             the same
       N4 along without the direction test                 test_along_scores_edges_that_run_with_the_line
-      N6 cage_through stops after one round               test_the_cage_through_a_crease_builds_through_it
-    N5 (back-facing creases counted) is claimed by tests/live/reference_lift.py."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.truth = crease()
-        F = np.array(FRAME)
-        both = np.vstack([cls.truth, cls.truth * [-1, 1, 1]]) @ F[:3, :3].T + F[:3, 3]
-        cls.cams = [camera(both, *view) for view in VIEWS]
-
-    def traced(self, cam, side=1):
-        return core.seen(cam, FRAME, self.truth * [side, 1, 1])
-
-    def off(self, lifted):
-        """How far lifted points stand from the true crease, metres: the worst."""
-        return float(core._off(np.array(lifted), self.truth).max())
-
-    def test_a_mirrored_pair_lifts_back_to_its_crease(self):
-        """pair-exact, N1: with nothing mirrored both sight lines are one camera's and the lift is nowhere: 6.0 m off
-        at the first view and on the wrong side at the second. Shipped reads 1e-15 m, float noise; 1e-6 m is the
-        cut's tolerance round the truth."""
-        for cam, flipped in zip(self.cams, (1, -1, 1)):
-            out = core.pair(cam, FRAME, self.traced(cam, flipped), self.traced(cam, -flipped))
-            self.assertEqual((len(out["crease"]), out["side"], out["ambiguous"], out["unmatched"]), (24, flipped, 0, 0))
-            self.assertLess(self.off(out["crease"]), 1e-6)
-            for side, line in ((out["side"], self.traced(cam, flipped)), (-out["side"], self.traced(cam, -flipped))):
-                self.assertLess(float(core._off(core.seen(cam, FRAME, np.array(out["crease"]) * [side, 1, 1]), line).max()), 1e-6)
-
-    def test_a_hand_traced_pair_lifts_within_a_bound(self):
-        """pair-exact at 1.5 px, H1: twelve points a line, each 1.5 px off (a hand's trace). The worst of three views
-        reads 0.0122 m, 0.6% of the crease's 2.05 m; with each crossing snapped to the traced point before it
-        instead of taken where the lines cross (H1) 0.277 m. The bound is their geometric mean, separation 4.8
-        each side."""
-        r = np.random.default_rng(11)
-        worst = 0.0
-        for cam in self.cams:
-            a, b = (core.resampled(self.traced(cam, side), 12) + r.normal(0, 1.5, (12, 2)) for side in (1, -1))
-            out = core.pair(cam, FRAME, a, b)
-            self.assertGreaterEqual(len(out["crease"]), 20)
-            worst = max(worst, self.off(out["crease"]))
-        self.assertLess(worst, 0.058)
-
-    def test_a_folded_line_takes_the_smoothest_crossing(self):
-        """pair-folded-line, N2: line b starts with a stroke that doubles back beside itself, so the first points of
-        `a` meet it twice or more. Shipped reads 8.9e-16 m off the true crease, the first crossing kept (N2)
-        0.00892 m: the bound is their geometric mean, separation 3.2e6 each side."""
-        cam = self.cams[0]
-        a, b = self.traced(cam)[100:], self.traced(cam, -1)
-        d = b[600] - b[0]
-        hook = b[600:0:-40] + 0.04 * np.array([-d[1], d[0]])
-        out = core.pair(cam, FRAME, a, np.vstack([hook, b]), extend=0.02)
-        self.assertGreater(out["ambiguous"], 3)
-        self.assertEqual((out["unmatched"], len(out["crease"])), (0, 24))
-        self.assertLess(self.off(out["crease"]), 2.8e-9)
-
-    def test_a_fold_at_the_far_end_is_settled(self):
-        """pair-folded-line: line b's last two fifths are drawn three times over, out, back and out again beside
-        themselves, so the last points of `a` meet it more than once and have no lifted point after them. Shipped
-        reads 7.2e-16 m and the first crossing kept (N2) 0.0302 m: the bound is their geometric mean, separation
-        6.5e6 each side."""
-        cam = self.cams[0]
-        b = self.traced(cam, -1)
-        v = b[-1] - b[1199]
-        d = np.array([-v[1], v[0]]) / np.linalg.norm(v) * 0.06 * np.ptp(b, axis=0).max()
-        out = core.pair(cam, FRAME, self.traced(cam), np.vstack([b[:1199], b[1199:] + d, b[:1198:-1] + 2 * d, b[1199:]]), extend=0.0)
-        self.assertEqual((out["ambiguous"], out["unmatched"], len(out["crease"])), (10, 2, 22))
-        self.assertLess(self.off(out["crease"]), 4.7e-9)
-
-    def doubled(self):
-        """189 strokes of line b doubled back beside themselves: seven stretches of the crease, three offsets, the
-        true stroke first, between or last, three views."""
-        n = len(self.truth)
-        for view, cam in enumerate(self.cams):
-            a, b = self.traced(cam), self.traced(cam, -1)
-            for start, end in ((0.1, 0.3), (0.3, 0.5), (0.3, 0.7), (0.1, 0.9), (0.5, 0.8), (0.0, 0.4), (0.6, 1.0)):
-                i0, i1 = int(start * (n - 1)), int(end * (n - 1))
-                v = b[i1] - b[i0]
-                out, back = b[i0:i1 + 1], b[i1:i0 - 1 if i0 else None:-1]
-                for offset in (0.01, 0.03, 0.06):
-                    d = np.array([-v[1], v[0]]) / np.linalg.norm(v) * offset * np.ptp(b, axis=0).max()
-                    for which, line in (("first", np.vstack([b[:i1 + 1], back + d, out + 2 * d, b[i1 + 1:]])), ("last", np.vstack([b[:i0], out + d, back + 2 * d, b[i0:]])),
-                                        ("between", np.vstack([b[:i0], out + d, back + 2 * d, out, b[i1 + 1:]]))):
-                        yield (view, start, end, offset, which), cam, a, line
-
-    def test_strokes_doubled_back_lift_exactly_with_a_point_skipped(self):
-        """pair-global-choice, aetheria-release:ruling:lift-skips-points-not-strokes: `extend` 0. The crossings are
-        chosen together, so every stroke whose points all have their true crossing lifts exactly with nothing
-        skipped: 174. In the other 15, all on the view 10 degrees above the crease, the last point of `a` meets
-        only the doubled strokes (its mirror is line b's very end); that point is skipped, it alone, and the other
-        23 lift exactly: worst of the 189, 9.7e-16 m, none refused. Read twice: as shipped, where the crease's
-        median turn (0.025) is under TURN and a skip costs SKIP x TURN, 6.8 medians; and with TURN at 0, where it
-        costs SKIP medians and SKIP's own readings show: 1.25 to 7 read the same, 1.0 (K2) skips points that had
-        their true crossing and lifts strokes wrong, 0.008 m off, 8 (K3) keeps a wrong crossing, 0.018 m off: 2.8
-        is the geometric mean, 2.8 each side. As shipped, TURN up to 0.0749 reads the same and 0.09 (T2) lifts
-        strokes wrong, 0.018 m off. K1 (no skip) lifts the 15 wrong; K5 (the turn not read across a skipped
-        point) skips where nothing is wrong. The lift bound is the folded-line test's."""
-        for turn in (core.TURN, 0.0):
-            with unittest.mock.patch.object(core, "TURN", turn):
-                wrong, skipped = [], []
-                for key, cam, a, line in self.doubled():
-                    lifted = core.pair(cam, FRAME, a, line, extend=0.0)
-                    if self.off(lifted["crease"]) > 2.8e-9 or len(lifted["crease"]) + len(lifted["skipped"]) + lifted["unmatched"] != 24:
-                        wrong.append((key, self.off(lifted["crease"]), lifted["skipped"]))
-                    if lifted["skipped"]:
-                        skipped.append((key[0], lifted["skipped"]))
-                self.assertEqual(wrong, [], turn)
-                self.assertEqual(skipped, [(2, [23])] * 15, turn)
-
-    CORNERS = [[0.4, -1.0, 0.5], [0.7, -0.35, 0.55], [0.35, 0.15, 0.75], [0.6, 0.6, 0.7], [0.4, 1.0, 0.8]]
-
-    def test_a_cornered_crease_lifts_whole(self):
-        """kink-refuses-exact-cornered-crease: a crease of four straight runs, corners of 1.0 to 1.2 radians, traced
-        exactly, no fold. Its median turn is 0 (1.5e-8), and at the first view three points between two corners
-        meet line b twice. All 24 lift at each view, 1.2e-15 m off, nothing skipped: the median is read as TURN.
-        With TURN under 0.0496 (T1 0.04) the three are skipped, which saves the 0.35 radians of the stretch
-        between the corners; K4 (a point with one crossing may be skipped) skips here too."""
-        V = np.array(self.CORNERS)
-        truth = np.vstack([np.linspace(V[i], V[i + 1], 500, endpoint=False) for i in range(4)] + [V[-1:]])
-        for cam, ambiguous in zip(self.cams, (3, 0, 0)):
-            out = core.pair(cam, FRAME, core.seen(cam, FRAME, truth), core.seen(cam, FRAME, truth * [-1, 1, 1]))
-            self.assertEqual((len(out["crease"]), out["ambiguous"], out["skipped"], out["unmatched"]), (24, ambiguous, [], 0))
-            self.assertLess(float(core._off(np.array(out["crease"]), truth).max()), 1e-6)
-
-    def test_a_scribbled_line_is_refused_by_its_share_of_skips(self):
-        """SHARE: line b scribbled over (six loops, 12% of its extent across) on the second view. Over the middle
-        two fifths 4 of the 23 points that meet it are skipped, 0.174, and the lift is given, with the four named;
-        over the whole line 8 of 24, 0.333, and it is refused. 4 of 23 is also the most skipped in 11340 noisy
-        doubled-back strokes (cut_report h4). SHARE 0.24 is the geometric mean, 1.38 each side: R1 (0.15) refuses
-        the first, R2 (0.4) gives the second. The share says how much of the stroke was left out, not that what
-        was kept is right: the first lift is 0.066 m off, the scribble's own width."""
-        cam, n = self.cams[1], len(self.truth)
-        a, b = self.traced(cam), self.traced(cam, -1)
-
-        def scribbled(start, end):
-            i0, i1 = int(start * (n - 1)), int(end * (n - 1))
-            t = np.linspace(0, 1, i1 - i0 + 1)
-            d = np.gradient(b, axis=0)[i0:i1 + 1]
-            d /= np.linalg.norm(d, axis=1)[:, None]
-            wide = 0.12 * np.ptp(b, axis=0).max()
-            line = b.copy()
-            line[i0:i1 + 1] += np.stack([-d[:, 1], d[:, 0]], 1) * ((2 * np.abs((t * 6) % 1 - 0.5) - 0.5) * wide)[:, None] + d * (np.sin(12 * np.pi * t) * wide)[:, None]
-            return line
-
-        out = core.pair(cam, FRAME, a, scribbled(0.3, 0.7), extend=0.0)
-        self.assertEqual((len(out["skipped"]), len(out["crease"]), out["unmatched"]), (4, 19, 1))
-        with self.assertRaises(core.ReferenceFitError) as caught:
-            core.pair(cam, FRAME, a, scribbled(0.0, 1.0), extend=0.0)
-        self.assertIn("8 of the 24 points", str(caught.exception))
-
-    def test_a_crease_that_stands_still_is_a_half_turn(self):
-        """S1: two crossings that lift to one place are not a straight run. A retraced line a does lift a point
-        twice."""
-        X, Y = np.array([0.4, 0.0, 0.5]), np.array([0.5, 0.2, 0.5])
-        self.assertEqual(core._bend(X, X, Y), math.pi)
-        self.assertEqual(core._bend(X, Y, Y), math.pi)
-        self.assertAlmostEqual(core._bend(X, Y, 2 * Y - X), 0.0, delta=1e-7)
-        self.assertAlmostEqual(core._bend(X, Y, X), math.pi, delta=1e-7)
-
-    def test_a_line_that_repeats_an_end_point_is_refused(self):
-        """A doubled click at an end of line b leaves that end no direction to run on in: refused by name (it was a
-        LinAlgError out of the triangulation). A repeat inside either line, or at an end of line a, is harmless."""
-        cam = self.cams[0]
-        a, b = self.traced(cam), self.traced(cam, -1)
-        for line, which, extend in ((np.vstack([b[:1], b]), "first", 0.2), (np.vstack([b, b[-1:]]), "last", 0.2), (np.vstack([b[:1], b]), "first", 0.0)):
-            with self.assertRaises(core.ReferenceFitError) as caught:
-                core.pair(cam, FRAME, a, line, extend=extend)
-            self.assertIn(f"repeats its {which} point", str(caught.exception))
-        for one, other in ((np.vstack([a[:1], a]), b), (a, np.vstack([b[:500], b[500:501], b[500:]]))):
-            out = core.pair(cam, FRAME, one, other)
-            self.assertEqual(len(out["crease"]), 24)
-            self.assertLess(self.off(out["crease"]), 1e-6)
-
-    def test_a_line_with_no_mirror_is_counted_unmatched(self):
-        cam = self.cams[0]
-        out = core.pair(cam, FRAME, self.traced(cam), self.traced(cam, -1)[:1000], extend=0.0)
-        self.assertGreater(out["unmatched"], 8)
-        self.assertEqual(len(out["crease"]) + out["unmatched"], 24)
-        self.assertLess(self.off(out["crease"]), 1e-6)
-
-    def test_a_line_lifted_onto_a_plane_stands_on_it(self):
-        cam = self.cams[1]
-        flat = np.c_[np.full(50, 0.3), np.linspace(-1, 1, 50), np.linspace(0.2, 0.9, 50) ** 2]
-        lifted = np.array(core.on_plane(cam, FRAME, core.seen(cam, FRAME, flat), [0.3, 0.0, 0.0], [1.0, 0.0, 0.0]))
-        self.assertLess(np.abs(lifted[:, 0] - 0.3).max(), 1e-9)
-        self.assertLess(float(core._off(lifted, flat).max()), 1e-3)
+    N5 (back-facing creases counted) is claimed by tests/live/reference_flow.py."""
 
     COLUMN = [[0.5, 0.0, 0.0], [0.6, 0.2, 1.0], [0.4, 0.1, 2.0], [0.7, -0.2, 3.0], [0.5, 0.0, 4.0]]
     BUILT = [[0.5, 0.0, 0.0], [0.54375, 0.09375, 0.5], [0.55, 0.15, 1.0], [0.504167, 0.139583, 1.5], [0.483333, 0.066667, 2.0], [0.55, -0.04375, 2.5],
-             [0.616667, -0.116667, 3.0], [0.589583, -0.089583, 3.5], [0.5, 0.0, 4.0]]  # Blender 5.3's level-1 Subdivision of this column creased hard, as tests/live/reference_lift.py printed it
+             [0.616667, -0.116667, 3.0], [0.589583, -0.089583, 3.5], [0.5, 0.0, 4.0]]  # Blender 5.3's level-1 Subdivision of this column creased hard, as tests/live/reference_flow.py printed it
 
     def test_crease_run_is_one_level_of_subdivision(self):
         """crease-run-and-through, N3: against Blender's own numbers, which are the limit curve's (the modifier's
@@ -564,13 +359,6 @@ class LiftTests(unittest.TestCase):
         run = core.crease_run(self.COLUMN)
         self.assertEqual(run.shape, (9, 3))
         self.assertLess(np.abs(run - np.array(self.BUILT)).max(), 6.8e-5)
-
-    def test_the_cage_through_a_crease_builds_through_it(self):
-        """crease-run-and-through, N6: shipped reads 3.7e-11 m between the built crease and its targets, one round
-        1.57e-3: the bound is their geometric mean, separation 6500 each side."""
-        targets = self.truth[::400]
-        cage = core.cage_through(targets)
-        self.assertLess(np.abs(core.crease_run(cage)[0::2] - targets).max(), 2.4e-7)
 
     def test_along_scores_edges_that_run_with_the_line(self):
         """along-scores, N4: rungs 5 px apart cross the line square-on, each within the 10 px that counts as near."""
@@ -656,8 +444,8 @@ class HostFileTests(unittest.TestCase):
 
     def test_the_row_names_the_operator_and_properties_the_add_on_defines(self):
         source = (SURFACE / "brokkr_reference" / "__init__.py").read_text(encoding="utf-8")
-        self.assertEqual([row["name"] for row in self.document["actions"]], ["brokkr_reference.solve_camera", "brokkr_reference.lift_pair", "brokkr_reference.flow_score"])
-        self.assertEqual(source.count("bl_idname = "), 3)
+        self.assertEqual([row["name"] for row in self.document["actions"]], ["brokkr_reference.solve_camera", "brokkr_reference.flow_score"])
+        self.assertEqual(source.count("bl_idname = "), 2)
         for row in self.document["actions"]:
             self.assertIn(f'bl_idname = "{row["name"]}"', source)
             self.assertEqual(row.get("result"), "brokkr_mesh_polish_result")
@@ -673,12 +461,9 @@ class HostFileTests(unittest.TestCase):
         for bad in ({"lens": 4001}, {"model": "fisheye"}, {"width": 8}, {"world": ""}):
             with self.assertRaises(at.IntentInvalid):
                 at.validate({**self.envelope, **fields, **bad}, self.host)
-        lift = {**self.envelope, "action": "brokkr_reference.lift_pair", "camera_name": "Concept", "frame_name": "Hull", "line_a": "1,2 3,4", "line_b": "5,6 7,8"}
-        admitted = at.validate(lift, self.host)
-        self.assertEqual((admitted["samples"], admitted["extend"]), (24, 0.2))
         flow = {**self.envelope, "action": "brokkr_reference.flow_score", "camera_name": "Concept", "lines": "r: 1,2 3,4"}
         self.assertEqual((at.validate(flow, self.host)["angle"], at.validate(flow, self.host)["height"]), (18, 0))
-        for intent, bad in ((lift, {"samples": 1}), (lift, {"frame_name": ""}), (lift, {"extend": 1.5}), (flow, {"angle": 0}), (flow, {"lines": ""}), (flow, {"camera_name": "x" * 64})):
+        for intent, bad in ((flow, {"angle": 0}), (flow, {"lines": ""}), (flow, {"camera_name": "x" * 64})):
             with self.assertRaises(at.IntentInvalid):
                 at.validate({**intent, **bad}, self.host)
 

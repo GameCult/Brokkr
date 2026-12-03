@@ -1,6 +1,5 @@
-"""Fit a scene to a reference image: the camera a reference view was drawn through, solved from marked points;
-lines traced on the view lifted through that camera into a part's frame; and traced lines scored against the edges
-the camera sees on the build.
+"""Fit a scene to a reference image: the camera a reference view was drawn through, solved from marked points,
+and traced lines scored against the edges the camera sees on the build.
 
 A host add-on for Brokkr beside brokkr_mesh_polish (it imports that package's operator base, and nothing from
 Brokkr): brokkr_actions.json beside this file lists the operators agents may run (docs/reference.md). The
@@ -8,10 +7,9 @@ arithmetic is core.py (numpy, tested without Blender); this file is the bpy arou
 JSON report to WindowManager.brokkr_mesh_polish_result, as the polish operators do.
 
 The camera record core.solve returns is the truth; a Blender camera stood at it is derived by core.blender, and
-core.camera_of reads one back (lift_pair and flow_score take the camera that way, by its object's name). The
-images, traces and masks a view is marked on stay with whoever marked them: this package takes points and lines
-and gives cameras, creases and scores. A curve lift_pair draws is for the eye; its report is the truth. The edges
-flow_score reads are computed on each call and kept nowhere.
+core.camera_of reads one back (flow_score takes the camera that way, by its object's name). The images, traces
+and masks a view is marked on stay with whoever marked them: this package takes points and lines and gives
+cameras and scores. The edges flow_score reads are computed on each call and kept nowhere.
 """
 bl_info = {"name": "Brokkr Reference", "author": "GameCult", "version": (0, 1, 0), "blender": (4, 2, 0),
            "category": "Camera", "description": "Solve a reference view's camera from marked points; agent-callable through Brokkr."}
@@ -176,59 +174,6 @@ def built_edges(context, cam, objects, angle):
     return out
 
 
-class BROKKR_REFERENCE_OT_lift_pair(PolishOperator):
-    """Lift two traced lines that are one crease and its mirror image through a camera into a frame, with the cage
-    column whose built crease passes through it"""
-    bl_idname = "brokkr_reference.lift_pair"
-    bl_label = "Lift Mirrored Pair"
-    camera_name: bpy.props.StringProperty(name="Camera", maxlen=63, description="The camera object the view is seen through (solve_camera stands one)")
-    box: bpy.props.StringProperty(name="Box", maxlen=120, description="u0,v0,u1,v1: the camera's frame on the image, in the pixels the lines were traced in; empty is the render's own frame")
-    frame_name: bpy.props.StringProperty(name="Frame", maxlen=63, description="An object whose matrix_world is the part's frame; its x = 0 is the mirror plane")
-    line_a: bpy.props.StringProperty(name="Line A", maxlen=4000, description="u,v u,v ... the crease as traced on one side")
-    line_b: bpy.props.StringProperty(name="Line B", maxlen=4000, description="u,v u,v ... its mirror image as traced on the other side")
-    samples: bpy.props.IntProperty(name="Samples", default=24, min=2, max=200, description="Points lifted, evenly along line A")
-    extend: bpy.props.FloatProperty(name="Extend", default=0.2, min=0.0, max=1.0, description="Line B is run on straight past its ends by this share of its length, to find mirrors for the ends of line A")
-    curve_name: bpy.props.StringProperty(name="Curve", maxlen=63, description="A curve object to create or update along the crease on line A's side, parented to the frame; empty draws none")
-
-    def work(self, context):
-        frame = bpy.data.objects.get(self.frame_name)
-        if frame is None:
-            raise Refused(f"no object is named {self.frame_name!r}.")
-        if self.curve_name and getattr(bpy.data.objects.get(self.curve_name), "type", "CURVE") != "CURVE":
-            raise Refused(f"{self.curve_name!r} is an object that is not a curve.")
-        try:
-            cam = record(context, self.camera_name, self.box)
-            a, b = core.polyline(self.line_a, "line_a"), core.polyline(self.line_b, "line_b")
-        except core.ReferenceFitError as refusal:
-            raise Refused(str(refusal)) from None
-        F = np.array(frame.matrix_world)
-        try:
-            out = core.pair(cam, F, a, b, n=self.samples, extend=self.extend)
-        except core.ReferenceFitError as refusal:
-            raise Refused(str(refusal)) from None
-        if len(out["crease"]) < 2:
-            raise Refused(f"{out['unmatched']} of {self.samples} points of line A have no mirror on line B: the lines are not a mirrored pair in this frame through this camera.")
-        crease = np.array(out["crease"])
-        cage = core.cage_through(crease)
-        run = core.crease_run(cage)
-        report = {**out, "crease": crease.round(5).tolist(), "cage": cage.round(5).tolist(),
-                  "miss": {"line_a": round(core.drawn_off(cam, F, run * [out["side"], 1, 1], a), 3), "line_b": round(core.drawn_off(cam, F, run * [-out["side"], 1, 1], core.extended(b, self.extend)), 3)},
-                  "curve": None}
-        if self.curve_name:
-            obj = bpy.data.objects.get(self.curve_name)
-            if obj is None:
-                obj = bpy.data.objects.new(self.curve_name, bpy.data.curves.new(self.curve_name, "CURVE"))
-                context.scene.collection.objects.link(obj)
-            obj.data.dimensions = "3D"
-            obj.data.splines.clear()
-            spline = obj.data.splines.new("POLY")
-            spline.points.add(len(crease) - 1)
-            spline.points.foreach_set("co", np.c_[crease * [out["side"], 1, 1], np.ones(len(crease))].ravel())
-            obj.parent, obj.matrix_parent_inverse, obj.matrix_basis = frame, Matrix(), Matrix()
-            report["curve"] = obj.name
-        return report
-
-
 class BROKKR_REFERENCE_OT_flow_score(PolishOperator):
     """Score traced lines against the edges a camera sees on the build: how much of each line has a built crease,
     contour or border running along it"""
@@ -259,7 +204,7 @@ class BROKKR_REFERENCE_OT_flow_score(PolishOperator):
                 "objects": [o.name for o in meshes], "height": height}
 
 
-classes = (BROKKR_REFERENCE_OT_solve_camera, BROKKR_REFERENCE_OT_lift_pair, BROKKR_REFERENCE_OT_flow_score)
+classes = (BROKKR_REFERENCE_OT_solve_camera, BROKKR_REFERENCE_OT_flow_score)
 
 
 def register():

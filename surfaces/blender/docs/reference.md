@@ -1,18 +1,18 @@
-# Reference views: the camera a picture was drawn through, and lines lifted through it
+# Reference views: the camera a picture was drawn through, and traced lines scored against the build
 
 `surfaces/blender/brokkr_reference` is a Blender add-on that fits a scene to a reference image. A concept sheet,
 a render or a photograph draws its subject through a camera nobody wrote down; given points whose place in the
 world is known and the pixel where the image draws each, `solve_camera` finds that camera, so that a render through
-it lays over the image pixel for pixel and a line traced on the image can be lifted into the scene.
+it lays over the image pixel for pixel and a line traced on the image can be scored against the build's edges.
 
 It is a host add-on in Brokkr's sense (`install.md`, "Host add-on actions"), a sibling of `brokkr_mesh_polish`: it
 imports that package's operator base and `Refused`, and nothing from `brokkr_bridge`. Enable `brokkr_mesh_polish`
 first; `brokkr_reference` refuses to register without it. `brokkr_actions.json` beside its `__init__.py` lists the
-three operators agents may run (`solve_camera`, `lift_pair`, `flow_score`); the arithmetic is `core.py` (numpy only, tested without Blender), which a script may
+two operators agents may run (`solve_camera`, `flow_score`); the arithmetic is `core.py` (numpy only, tested without Blender), which a script may
 import directly. The action writes its JSON report to `brokkr_mesh_polish_result`, returned in the receipt's
 `hostResult`.
 
-The package takes points and traced lines and gives cameras, creases and scores. The images, the marks on them, traces and masks belong to whoever
+The package takes points and traced lines and gives cameras and scores. The images, the marks on them, traces and masks belong to whoever
 made them; nothing here opens an image.
 
 ## Conventions
@@ -139,72 +139,6 @@ place, not about a lift made in the view's own frame.
 pseudo-Huber loss; `median` beside it shows when a few points carry the error. A solve with `auto` on 13 points
 takes several seconds (three models, each from 16 starts, plus a left-out solve per point per model).
 
-## lift_pair: a crease from two traced lines
-
-A line traced on the view is two numbers a point; a crease in the scene is three. `lift_pair` takes the third from
-symmetry: two traced lines that are one crease and its mirror image, on a part symmetric about the x = 0 plane of
-its frame. A point of one line and its mirror on the other lie on a line through the vanishing point of the frame's
-x axis; the pair is triangulated as one point seen by the camera and by the camera's mirror image.
-
-| field | |
-| --- | --- |
-| `camera_name` | the camera object the view is seen through; `solve_camera` stands one |
-| `box` | `u0,v0,u1,v1`, the camera's frame on the image, in the pixels the lines were traced in; absent is the render's own frame |
-| `frame_name` | an object whose `matrix_world` is the part's frame; its x = 0 is the mirror plane |
-| `line_a`, `line_b` | `u,v u,v ...`, the crease as traced on one side and its mirror image on the other |
-| `samples` | points lifted, evenly along `line_a` (default 24) |
-| `extend` | `line_b` is run on straight past its ends by this share of its length (default 0.2), to find mirrors for the ends of `line_a` |
-| `curve_name` | a poly curve to create or update along the crease on `line_a`'s side, parented to the frame; absent draws none |
-
-The report: `crease` (`[[x, y, z], ...]` in the frame, x >= 0, in the order of `line_a`), `side` (+1 or -1: the side
-of the frame `line_a` is on), `unmatched` (points of `line_a` whose line to the vanishing point never meets
-`line_b`; they are left out), `ambiguous` (points whose line meets `line_b` more than once), `skipped`, `cage`, `miss` and
-`curve`. The camera is read back from the object (`core.camera_of`): a perspective camera with a horizontal sensor
-fit. The curve is for the eye; the report is the truth.
-
-Every lifted point draws back onto both traced lines exactly, so the drawing cannot tell two crossings apart. Where
-a line folds back, the crease can: the crossings of all the points are chosen together, as the choice whose lifted
-crease turns least in all (the sum of its turns at each point, by dynamic programming), so no point is settled
-before the points after it are read. Wherever each point's true crossing is among its crossings, that is the true
-crease. Where it is not (most often the last point of `line_a`, whose mirror is the very end of `line_b`, meeting
-only the doubled strokes) every crossing of that point kinks the crease, and the point is given none: it is left
-out of `crease` and named in `skipped`, the indices of such points among the `samples` of `line_a`. Only a point
-with more than one crossing can be skipped. A skip costs 2.8 (`core.SKIP`) times the crease's median turn, and the
-turn is read across the gap, so a skip cannot hide a turn. The median is never read as less than 0.061 radians
-(`core.TURN`), so a crease of straight runs and corners, whose median turn is nothing, lifts whole. A lift that
-skips more than 0.24 (`core.SHARE`) of the points that met `line_b` is refused, and no more than that are skipped
-in a row: draw `line_b` as one stroke.
-
-On 189 exact strokes of `line_b` doubled back beside themselves (a tenth to nine tenths of the crease, three
-views) every one lifts exactly, none refused; 15, all on the view 10 degrees above the crease, skip their last
-point. On hand-traced lines (the same folds on traces 0.25 to 3 px off: twelve jittered points, thirty, and a slow
-wobble; 11340 strokes) none is refused, 1824 skip a point or more, at most 4 of 23, and 475 lift more than 5 mm
-worse than the same trace unfolded, 131 of them more than 20 mm: 21 of the 3780 wobbled, 130 of the twelve-point
-and 324 of the thirty-point, where a 1 px tremor already stands in for a wrong crossing. A trace's own wobble
-turns the crease as much as a wrong crossing does, and no reading of the lift tells them apart: `skipped` says
-what was left out, not that the rest is right. A scribbled `line_b` can lift 0.07 m off with nothing skipped and
-takes seconds. A lift with no ambiguous
-point has no choice anywhere and is never refused. A line whose first or last point is given twice is refused: that end of
-`line_b` has no direction to run on in.
-
-`cage` is the column of cage points whose hard crease, as Blender's Subdivision modifier builds it at one level,
-passes through the lifted crease at the cage's own points (`core.cage_through`, `core.crease_run`). The built
-crease is not the cage: with Limit Surface on (the modifier's default, and what kitbash shells use) a cage point is
-built at (1, 4, 1) / 6 of itself and its neighbours along the column, the ends staying; a cage laid on the lifted
-points would be built inside every bend. With Limit Surface off the weights differ and `cage` is not that
-column. `miss` is the mean distance in pixels from where the camera draws that built crease to each traced line
-(`line_b` run on by `extend`).
-
-How far to trust it: the lift is as sure as the frame and as the angle between the line of sight and the mirror
-plane. Seen nearly along the mirror plane the two sight lines are nearly parallel, and a degree of the frame's turn
-moves the crease a long way in depth. On twelve-point traces 1.5 px off, three views of a 2 m crease lifted within
-0.6% of its length. On the Orchid's concept render (a hand trace of the upper petals' inboard edges, eight hand
-marks, the frame fitted to a generated mesh's own mirror plane, 34 degrees between sight and mirror plane) the
-lifted creases stood a mean 0.9% and 1.7% of the hull's length from that mesh, 4% at worst, at a petal's tip, and
-moved 0.6% between the ends of the lens band. A wrong frame is not reported: the lift cannot see it.
-
-One traced line with no mirror is lifted onto a plane of the frame by `core.on_plane` (no action).
-
 ## flow_score: traced lines against built edges
 
 `flow_score` says how much of each traced line the build already carries as an edge. It reads the evaluated meshes
@@ -215,7 +149,8 @@ by its winding does not count as seen, so a cage with flipped normals shows no c
 
 | field | |
 | --- | --- |
-| `camera_name`, `box` | as for `lift_pair` |
+| `camera_name` | the camera object the view is seen through (`solve_camera` stands one) |
+| `box` | `u0,v0,u1,v1`: the camera's frame on the image, in the pixels the lines were traced in; absent is the render's own frame from 0,0 |
 | `height` | the figure's height in the box's pixels; an edge within 1% of it is near. 0 (default) is the box's height |
 | `lines` | `tag: u,v u,v ...; tag: u,v u,v ...` |
 | `objects` | `name; name; ...`, the meshes whose edges are read; absent is every mesh the render shows. Everything the scene shows hides |
@@ -252,14 +187,13 @@ cam = core.solve(world, pixels, box, model="auto")          # dicts by name; the
 u_v = core.project(cam, points)                             # where it draws world points
 origin, direction = core.ray(cam, (u, v))                   # a pixel's line of sight
 point = core.lift(cam, (u, v), plane_point, plane_normal)   # a traced pixel on a plane
-out = core.pair(cam, frame, line_a, line_b)                 # crease, side, ambiguous, unmatched, skipped
-cage = core.cage_through(out["crease"])                     # the column whose built crease passes through it
+run = core.crease_run(column)                               # the hard crease Blender builds from a cage column
 score = core.along(line, segments, height)                  # on, off, run against [u0, v0, u1, v1] segments
 params = core.blender(cam, 1000)                            # matrix_world, lens, shifts, resolution
 cam2 = core.camera_of(params, box)                          # and back
 ```
 
 The tests are `tests/test_reference.py` (no Blender), `tests/live/reference.py` (a known scene rendered, solved
-through the action and rendered again; `reference.result.json` is its last run) and `tests/live/reference_lift.py`
-(`crease_run` against Blender's own subdivision, a crease lifted through `lift_pair`, a box and a folded sheet
-scored by `flow_score`; `reference_lift.result.json` is its last run).
+through the action and rendered again; `reference.result.json` is its last run) and `tests/live/reference_flow.py`
+(`crease_run` against Blender's own subdivision, a box and a folded sheet scored by `flow_score`;
+`reference_flow.result.json` is its last run).

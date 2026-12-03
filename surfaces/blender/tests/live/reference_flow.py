@@ -1,10 +1,8 @@
-"""Live proof, in a background Blender, of brokkr_reference.lift_pair and flow_score through run_intent, and of
-core.crease_run against Blender's own subdivision.
+"""Live proof, in a background Blender, of brokkr_reference.flow_score through run_intent, and of core.crease_run
+against Blender's own subdivision.
 
   crease_run   a strip of quads with its middle column creased hard, subdivided once by Blender: the built crease
                is where core.crease_run says (the numbers printed as BUILT are test_reference.py's fixture)
-  lift_pair    a crease of a turned frame and its mirror image, drawn by Blender's own projection through a known
-               camera, lifted back; again with the lines in an image's pixels through `box`; the curve it draws
   flow_score   a box and, beside it, a folded sheet seen from behind: the box's front edge scores 1, its back edge 0
                (it faces away, so it is never read), and the sheet's fold 0, since neither of its faces is toward
                the camera (mutant N5, which counts such creases, reads 1 and four creases). Then the box alone at
@@ -18,7 +16,7 @@ core.crease_run against Blender's own subdivision.
                Cameras 30 and 144 diagonals off still read every edge (O5, HIDE at 1e-6, loses four contours
                at 144)
 
-  blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/reference_lift.py -- <out>
+  blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/reference_flow.py -- <out>
 
 Run it with private BLENDER_USER_CONFIG, BLENDER_USER_EXTENSIONS and BLENDER_USER_SCRIPTS directories (it refuses
 without them). <out> is an absolute path: it writes <out>.result.json and exits 1 when a check failed. Not part
@@ -64,7 +62,7 @@ for module in ("brokkr_mesh_polish", "brokkr_reference"):
 from brokkr_reference import core  # noqa: E402
 
 target = bt.BrokkrBlenderTarget(bpy)
-target.configure_action_dirs("", tempfile.mkdtemp(prefix="brokkr-reference-lift-live-"))
+target.configure_action_dirs("", tempfile.mkdtemp(prefix="brokkr-reference-flow-live-"))
 target.reload_host_actions()
 R = {"blender": bpy.app.version_string, "checks": [], "hostErrors": target.host_actions()[1],
      "hostRows": [row["name"] for row in target.host_actions()[0]]}
@@ -105,7 +103,7 @@ def traced(camera, points, scale=1.0, corner=(0.0, 0.0)):
 
 
 try:
-    check("host file admitted", not R["hostErrors"] and {"brokkr_reference.lift_pair", "brokkr_reference.flow_score"} <= set(R["hostRows"]), R["hostRows"])
+    check("host file admitted", not R["hostErrors"] and "brokkr_reference.flow_score" in R["hostRows"], R["hostRows"])
     scene = bpy.context.scene
     scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = WIDTH, HEIGHT, 100
 
@@ -131,49 +129,13 @@ try:
     strip.hide_render = True
     strip.hide_viewport = True
 
-    # --- lift_pair: a crease of a turned frame and its mirror image, drawn by Blender, lifted back ---------------------
+    # --- the camera every flow_score check below is seen through -------------------------------------------------------
     truth = bpy.data.objects.new("Truth", bpy.data.cameras.new("Truth"))
     scene.collection.objects.link(truth)
     truth.data.lens, truth.data.sensor_width, truth.data.sensor_fit = 50.0, 36.0, "HORIZONTAL"
     truth.matrix_world = Matrix.Translation((-6.5, -8.0, 4.6)) @ Euler((1.2, 0.03, -0.72), "XYZ").to_matrix().to_4x4()
-    hull = bpy.data.objects.new("Hull", None)
-    scene.collection.objects.link(hull)
-    hull.matrix_world = Matrix.Translation((0.3, -0.2, 0.1)) @ Euler((0.0, 0.0, 0.2618), "XYZ").to_matrix().to_4x4()
     bpy.context.view_layer.update()
-    t = np.linspace(0, 1, 40)
-    crease = np.stack([0.4 + 0.2 * np.sin(2.5 * t), -1.0 + 2.0 * t, 0.5 + 0.3 * t * t], 1)
-    F = np.array(hull.matrix_world)
-    world = lambda side: (crease * [side, 1, 1]) @ F[:3, :3].T + F[:3, 3]  # noqa: E731
-    before = sorted(o.name for o in bpy.data.objects)
-    receipt, lifted = send("brokkr_reference.lift_pair", camera_name="Truth", frame_name="Hull", line_a=traced(truth, world(-1)), line_b=traced(truth, world(1)))
-    off = lifted and float(core._off(np.array(lifted["crease"]), crease).max())
-    check("lift_pair: accepted, 24 points on the crease within 1 mm, on the frame's -x side, none ambiguous, skipped or unmatched, no object made",
-          receipt["status"] == "accepted" and len(lifted["crease"]) == 24 and off < 1e-3 and lifted["side"] == -1 and lifted["ambiguous"] == 0 and lifted["skipped"] == [] and lifted["unmatched"] == 0
-          and lifted["curve"] is None and sorted(o.name for o in bpy.data.objects) == before, [receipt["message"], off])
-    through = lifted and float(np.abs(core.crease_run(lifted["cage"])[0::2] - np.array(lifted["crease"])).max())
-    check("the cage column's built crease passes through the lifted crease, and draws within 1 px of both lines",
-          lifted and through < 1e-4 and max(lifted["miss"].values()) < 1.0, [through, lifted and lifted["miss"]])
-    R["lift"] = {"off": off, "through": through, "miss": lifted and lifted["miss"]}
-
     box = "100,50,1700,1250"  # the same view as an image twice the frame's size, its corner at 100, 50
-    receipt, boxed = send("brokkr_reference.lift_pair", camera_name="Truth", box=box, frame_name="Hull", line_a=traced(truth, world(1), 2.0, (100.0, 50.0)),
-                          line_b=traced(truth, world(-1), 2.0, (100.0, 50.0)), samples=12, curve_name="Crease")
-    curve = bpy.data.objects.get("Crease")
-    drawn_at = curve and np.array([core.project(core.camera_of({"matrix_world": [list(r) for r in truth.matrix_world], "lens": 50.0, "shift_x": 0.0, "shift_y": 0.0,
-                                                                  "resolution": [WIDTH, HEIGHT]}), [curve.matrix_world @ Vector(p.co[:3])])[0] for p in curve.data.splines[0].points])
-    on_line = curve and float(core._off(drawn_at, core.polyline(traced(truth, world(1)), "a")).max())
-    check("lift_pair through a box, with curve_name: 12 points on the +x side, a poly curve parented to the frame that the camera draws on line A",
-          receipt["status"] == "accepted" and len(boxed["crease"]) == 12 and boxed["side"] == 1 and float(core._off(np.array(boxed["crease"]), crease).max()) < 1e-3
-          and curve is not None and curve.type == "CURVE" and curve.parent == hull and len(curve.data.splines[0].points) == 12 and on_line < 0.05, [receipt["message"], on_line])
-    receipt, _ = send("brokkr_reference.lift_pair", camera_name="Truth", box=box, frame_name="Hull", line_a=traced(truth, world(1), 2.0, (100.0, 50.0)),
-                      line_b=traced(truth, world(-1), 2.0, (100.0, 50.0)), curve_name="Crease")
-    check("a second run updates the one curve: 24 points, one spline", receipt["status"] == "accepted" and [o.name for o in bpy.data.objects if o.type == "CURVE"] == ["Crease"]
-          and len(curve.data.splines) == 1 and len(curve.data.splines[0].points) == 24, receipt["message"])
-    for fields, said in (({"frame_name": "Nobody"}, "no object is named"), ({"camera_name": "Hull"}, "not a camera"), ({"line_a": "1,2"}, "no length"),
-                         ({"curve_name": "Truth"}, "not a curve"), ({"line_b": "5000,5000 5010,5000"}, "no mirror"),
-                         ({"line_b": " ".join(traced(truth, world(-1)).split()[:1] * 2 + traced(truth, world(-1)).split()[1:])}, "repeats its first point")):
-        receipt, _ = send("brokkr_reference.lift_pair", **{"camera_name": "Truth", "frame_name": "Hull", "line_a": traced(truth, world(1)), "line_b": traced(truth, world(-1)), **fields})
-        check(f"lift_pair refuses {next(iter(fields))}: failed, saying '{said}'", receipt["status"] == "failed" and said in receipt["message"], receipt["message"])
 
     # --- flow_score: the edges the camera sees on a box and on a folded sheet seen from behind ------------------------
     bm = bmesh.new()
@@ -216,7 +178,7 @@ try:
         """A box of half-width `half` standing on z = 0, alone or over a square ground `ground` across, and a camera:
         the first box's, scaled with the box, or one `far` box diagonals off with the lens grown to match. Returns
         the camera, the box's front edge, and its line as the camera draws it."""
-        for obj in [o for o in bpy.data.objects if o.type in ("MESH", "CURVE")]:
+        for obj in [o for o in bpy.data.objects if o.type == "MESH"]:
             bpy.data.objects.remove(obj)
         name = f"Staged {half:g} {ground:g} {far:g}"
         staged = bpy.data.objects.new(name, bpy.data.cameras.new(name))

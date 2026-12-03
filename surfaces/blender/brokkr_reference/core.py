@@ -25,15 +25,10 @@ focal length trade against each other (a dolly zoom), and "lens_band" says how f
   in_frame(cam, pixels, width)                 image pixels as pixels of the frame blender() renders
   points, numbers, polyline, polylines         the actions' string fields
 
-A line traced on the view is two numbers a point; a crease in the world is three. The third comes from what is
-known of the part, in a frame: a 4 x 4 frame-to-world matrix whose x = 0 is the part's mirror plane.
+A traced line is pixels; a part's points are given in its frame, a 4 x 4 frame-to-world matrix.
 
-  pair(cam, frame, a, b)                       two traced lines that are one crease and its mirror image: the crease
-  on_plane(cam, frame, line, point, normal)    one traced line lifted onto a plane of the frame
   seen(cam, frame, points)                     pixels of points of a frame
   crease_run(points)                           where Blender builds the hard crease of a cage column at one level
-  cage_through(targets)                        the cage column whose built crease passes through the targets
-  drawn_off(cam, frame, points, line)          mean distance, pixels, from a drawn polyline of the frame to a line
   along(line, segments, height)                the flow score: how much of a traced line has a seen edge along it
 """
 from __future__ import annotations
@@ -49,9 +44,6 @@ BAND = 1.1  # lens_band: the lenses whose refitted rms is within this multiple o
 STEP = 0.1  # the band is walked in steps of this in log f
 FINE = 1.0  # pixels: no mark is placed truer than this, so the band is never judged against a smaller error (exact marks fit every lens of a flat view to 1e-6 px and would call one of them best)
 PLANAR = 0.12  # marks thinner than this share of their spread (their planarity) are near a plane: a band of theirs that is open at one end of LENS_MM is reported open at both. The geometric mean of 0.041, a panel with relief whose band does open at one end, and 0.36, marks with depth: separation 2.9 each side (tests/test_reference.py)
-SKIP = 2.8  # pair: a point that met line b more than once may be given no crossing, at the cost of this many times the crease's median turn. On 189 exact doubled-back strokes 1.25 to 7 lift every one exactly with one point skipped in 15; 1.0 and 8 lift some wrong: the geometric mean, 2.8 each side (read with TURN out of the way, tests/test_reference.py)
-TURN = 0.061  # radians: the median turn is never read as less than this, so a crease of straight runs (median turn 0) does not skip for nothing. The geometric mean of 0.0496, under which a cornered crease drops the points between two of its corners, and 0.0749, over which a wrong crossing of a gentle crease (median turn 0.025) is cheaper than its skip: separation 1.23 each side
-SHARE = 0.24  # pair refuses a lift that skips more than this share of the points that met line b, and never skips more than this share in a row. The geometric mean of 4 of 23, the most skipped on 11340 noisy doubled-back strokes, and 8 of 24, a scribbled line b: separation 1.38 each side
 DECIDED = 1.57  # a lens is determined when its band is inside LENS_MM and spans no more than this factor. A band's span is a whole number of STEPs: this is the geometric mean of four steps (1.49, the widest that marks with depth 3 px off read) and five (1.65). An exception to lodur:ruling:deterministic-bound-margin: the two readings are one STEP apart, 1.105, and readings quantised in STEPs have no pair 1.2 apart with nothing between; a host that moves a band by a step fails the span assertion in tests/test_reference.py
 MODELS = {"upright": (), "rolled": ("roll",), "free": ("roll", "centre"), "square": ("square",)}  # what a model solves beyond place, yaw, pitch and focal length; "square" holds the yaw at a quarter turn instead
 QUARTER = math.pi / 2
@@ -374,16 +366,7 @@ def in_frame(cam, pixels, width):
     return (np.asarray(pixels, float) - np.array([u0, v0], float)) * k + np.array([0.0, (round(k * (v1 - v0)) - k * (v1 - v0)) / 2])
 
 
-# --- traced lines lifted into a frame ---------------------------------------------------------------------------------
-
-MIRROR = np.diag([-1.0, 1.0, 1.0, 1.0])  # a frame's mirror plane is its x = 0
-
-
-def matrix(cam):
-    """The camera as a 3 x 4 projection: pixels = (P @ [x, y, z, 1])[:2] / its third."""
-    R, C, f, c = np.asarray(cam["R"], float), np.asarray(cam["C"], float), cam["f"], cam["c"]
-    K = np.array([[f, 0, -c[0]], [0, -f, -c[1]], [0, 0, -1.0]])
-    return K @ np.c_[R, -R @ C]
+# --- traced lines and built edges -------------------------------------------------------------------------------------
 
 
 def resampled(points, n):
@@ -392,125 +375,6 @@ def resampled(points, n):
     d = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
     t = np.linspace(0, d[-1], n)
     return np.stack([np.interp(t, d, p[:, k]) for k in range(p.shape[1])], 1)
-
-
-def extended(points, by):
-    """A polyline run on straight past both ends by `by` of its length. Refuses one whose first or last point is
-    given twice."""
-    p = np.asarray(points, float)
-    length = np.linalg.norm(np.diff(p, axis=0), axis=1).sum()
-    head, tail = p[0] - p[1], p[-1] - p[-2]
-    if not (head.any() and tail.any()):
-        raise ReferenceFitError(f"a line to run on past its ends repeats its {'last' if head.any() else 'first'} point, so that end has no direction (line b of a pair is run on): drop the repeated point")
-    return np.vstack([p[0] + head / np.linalg.norm(head) * by * length, p, p[-1] + tail / np.linalg.norm(tail) * by * length])
-
-
-def _bend(X0, X1, X2):
-    """The turn, in radians, of a crease that runs X0, X1, X2 (three numbers each); a half turn where it stands
-    still. Plain arithmetic: _smoothest reads it a million times on a long fold."""
-    u, v = (X1[0] - X0[0], X1[1] - X0[1], X1[2] - X0[2]), (X2[0] - X1[0], X2[1] - X1[1], X2[2] - X1[2])
-    along = math.sqrt((u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]))
-    return math.acos(max(-1.0, min(1.0, (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / along))) if along > 1e-24 else math.pi
-
-
-def _smoothest(candidates, skip=None, run=0):
-    """One candidate per point, chosen together: the choice whose curve turns least in all (the sum of _bend over
-    every three taken points in a row), found by dynamic programming over pairs of neighbouring taken points, so
-    no point is settled before the points after it are read. With `skip` (radians) a point that has more than one
-    candidate may take none, at that cost, up to `run` such points in a row: the turn is then read across the gap,
-    over the points that are taken, so a skip cannot hide a turn. Returns the index taken at each point, None where it is skipped; ties go to the
-    earlier candidate and to the choice reached first."""
-    m = len(candidates)
-    C = [[tuple(float(v) for v in X) for X in options] for options in candidates]
-    free = [skip is not None and len(options) > 1 for options in C]
-
-    best = {}  # (t, k, the taken point before it, its candidate) -> (cost, the state before)
-    for t in range(min(m, run + 1)):
-        for k in range(len(C[t])):
-            best[t, k, -1, -1] = (skip * t if t else 0.0, None)
-        if not free[t]:
-            break
-    end, least = None, math.inf
-    for t in range(m):
-        for state in [s for s in best if s[0] == t]:
-            cost, _ = best[state]
-            _, k, tp, kp = state
-            if m - 1 - t <= run and all(free[t + 1:]) and cost + (skip or 0.0) * (m - 1 - t) < least:
-                end, least = state, cost + (skip or 0.0) * (m - 1 - t)
-            for t2 in range(t + 1, min(m, t + run + 2)):
-                for k2, X in enumerate(C[t2]):
-                    total = cost + (skip * (t2 - t - 1) if t2 > t + 1 else 0.0) + (_bend(C[tp][kp], C[t][k], X) if tp >= 0 else 0.0)
-                    if (t2, k2, t, k) not in best or total < best[t2, k2, t, k][0]:
-                        best[t2, k2, t, k] = (total, state)
-                if not free[t2]:
-                    break
-    taken = [None] * m
-    while end is not None:
-        taken[end[0]] = end[1]
-        end = best[end][1]
-    return taken
-
-
-def pair(cam, frame, a, b, n=24, extend=0.2):
-    """The crease that traced lines `a` and `b` (pixels) are the two mirror images of, on a part symmetric about its
-    frame's x = 0. A point of `a` and its mirror on `b` lie on a line through the vanishing point of the frame's x
-    axis; the pair is triangulated as one point seen by the camera and by the camera's mirror image, so each lifted
-    point draws back onto both lines exactly. `b` is run on past its ends by `extend` of its length to find mirrors
-    for the ends of `a`.
-
-    Returns {"crease": [[x, y, z], ...] in the frame, x >= 0, in the order of `a`; "side": the side of the frame
-    `a` is on, +1 or -1; "unmatched": points of `a` whose line to the vanishing point never meets `b`, left out;
-    "ambiguous": points whose line meets `b` more than once; "skipped": the points of `a` (their indices among
-    its n) that met `b` more than once and were given no crossing, left out}. Every crossing of such a line
-    triangulates to a point that draws back onto both lines, so the drawing cannot say which is meant; the crease
-    can: the crossings are chosen together, as the choice whose crease turns least in all (_smoothest). That is
-    the true crease wherever every point's true crossing is among its crossings. Where one is not (the end of `a`
-    mirrors the very end of `b`, and only the doubled strokes are met) every crossing of that point kinks the
-    crease, and the point is skipped instead: a skip costs SKIP times the crease's median turn (the median of the
-    choice with no skips, never under TURN), and only a point with a choice can be skipped. A lift that skips more
-    than SHARE of the points it had crossings for is refused, and the choice never skips more than that in a row.
-
-    The lift is as sure as the frame's turn to the camera: seen nearly along the mirror plane the two sight lines
-    are nearly parallel, and a degree of turn moves the crease a long way in depth."""
-    P = matrix(cam)
-    F = np.asarray(frame, float)
-    P1, P2 = P @ F, P @ F @ MIRROR
-    vp = P1 @ np.array([1.0, 0, 0, 0])
-    A, B = resampled(a, n), extended(b, extend)
-    found = []
-    for q in A:
-        d = vp[:2] - vp[2] * q  # toward the vanishing point, wherever it is (at infinity too)
-        s = (B - q) @ (np.array([-d[1], d[0]]) / np.linalg.norm(d))
-        lifts = []
-        for k in np.nonzero((s[:-1] < 0) != (s[1:] < 0))[0]:
-            m = B[k] + s[k] / (s[k] - s[k + 1]) * (B[k + 1] - B[k])
-            M = np.array([q[0] * P1[2] - P1[0], q[1] * P1[2] - P1[1], m[0] * P2[2] - P2[0], m[1] * P2[2] - P2[1]])
-            X = np.linalg.svd(M)[2][-1]
-            lifts.append(X[:3] / X[3])
-        found.append(lifts)
-    fold = lambda X: np.array([abs(X[0]), X[1], X[2]])  # noqa: E731
-    at = [i for i, lifts in enumerate(found) if lifts]
-    folded = [[fold(X) for X in found[i]] for i in at]
-    taken = _smoothest(folded)
-    if any(len(options) > 1 for options in folded) and len(at) > 2:
-        whole = [folded[t][k] for t, k in enumerate(taken)]
-        usual = float(np.median([_bend(*whole[t - 2:t + 1]) for t in range(2, len(whole))]))
-        taken = _smoothest(folded, SKIP * max(usual, TURN), int(SHARE * len(at)))
-    skipped = [i for i, k in zip(at, taken) if k is None]
-    if len(skipped) > SHARE * len(at):
-        raise ReferenceFitError(f"line b doubles back and {len(skipped)} of the {len(at)} points of line a that meet it have no crossing that fits the crease (points {skipped}; over {SHARE:g} of them is refused). Draw line b as one stroke that does not run beside itself")
-    lifted = [found[i][k] for i, k in zip(at, taken) if k is not None]
-    return {"crease": [[float(v) for v in fold(X)] for X in lifted], "side": 1 if sum(np.sign(X[0]) for X in lifted) >= 0 else -1,
-            "ambiguous": sum(1 for lifts in found if len(lifts) > 1), "skipped": skipped, "unmatched": sum(1 for lifts in found if not lifts)}
-
-
-def on_plane(cam, frame, line, point, normal, n=24):
-    """A traced line (pixels) lifted onto the plane of the frame through `point` with `normal`: [[x, y, z], ...] in
-    the frame."""
-    F = np.asarray(frame, float)
-    inv = np.linalg.inv(F)
-    p0, nw = F[:3, :3] @ np.asarray(point, float) + F[:3, 3], np.asarray(normal, float) @ inv[:3, :3]
-    return [[float(v) for v in inv[:3, :3] @ lift(cam, q, p0, nw) + inv[:3, 3]] for q in resampled(line, n)]
 
 
 def seen(cam, frame, points):
@@ -535,26 +399,12 @@ def crease_run(points):
     return out
 
 
-def cage_through(targets, rounds=30):
-    """The cage column whose built crease (crease_run) passes through `targets` at its own points."""
-    t = np.asarray(targets, float)
-    c = t.copy()
-    for _ in range(rounds):
-        c += t - crease_run(c)[0::2]
-    return c
-
-
 def _off(points, line):
     """Per point, its distance to a polyline."""
     p, q = np.asarray(points, float), np.asarray(line, float)
     a, d = q[:-1], q[1:] - q[:-1]
     t = np.clip(((p[:, None] - a) * d).sum(2) / np.maximum((d * d).sum(1), 1e-18), 0, 1)
     return np.linalg.norm(a + t[:, :, None] * d - p[:, None], axis=2).min(1)
-
-
-def drawn_off(cam, frame, points, line, n=200):
-    """Mean distance, pixels, from where the camera draws a polyline of the frame to a traced line."""
-    return float(_off(resampled(seen(cam, frame, points), n), line).mean())
 
 
 def along(line, segments, height, near=0.01, turn=20.0, cap=0.05):
