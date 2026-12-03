@@ -48,7 +48,8 @@ TIE = 1e-9           # areas (m2) and lengths (m) closer than this are equal: th
 OUTER = 0.97         # clad facets "outer": the facet's normal on the face's normal is over this
 SHARE = (0.36, 0.64)  # where a split panel's cut falls along the facet's longest edge
 MITER = 0.3          # an inset corner moves at most c / MITER
-REFLEX = 1e-6        # an outline corner turning right by more than this (the sine) makes the outline not convex
+REFLEX = 1e-6        # a corner turning right by more than this (radians) can reach an edge that is not its own
+PARALLEL = 1e-9      # two edges whose normals cross by less than this (the sine) are parallel
 PANEL_MIN = (0.25, 0.02)  # a panel under this share of its facet, or under this many m2, is not made
 SINK, CHAMFER = 0.02, 0.02  # a panel starts this far under its facet; its far rim is chamfered this much
 BOLT = 0.028
@@ -60,8 +61,8 @@ class PlateError(ValueError):
     """The plate table breaks a rule of the format, or a row bounds no solid; the message names the path."""
 
 
-class NotConvex(PlateError):
-    """inset2d met an edge running backwards on an outline that is not convex: half-planes do not bound that one."""
+class NotSimple(PlateError):
+    """inset2d cannot keep the ring simple: moved in, a corner that turns right reaches an edge that is not its own."""
 
 
 # --- reading the table ----------------------------------------------------------------------------------------------
@@ -345,18 +346,22 @@ def plane_basis(normal, up=(0.0, 0.0, 1.0), right=None, path: str = "plane"):
 
 def inset2d(ring, c: float) -> np.ndarray:
     """A counter-clockwise outline moved in by c on every edge, and it stands inside the outline. Each corner moves
-    along its miter to where its two edges' lines, moved in by c, cross. Where every edge still runs forwards
-    (longer than TIE) those corners are the answer, a sharp one held to c / MITER from where it was unless that
-    turns the ring the other way at some corner. Otherwise a convex outline gives what its edges' half-planes, each
-    moved in by c, leave of it, sharp corners and all: empty, shape (0, 2), when that is nothing. An outline that is
-    not convex is refused there: NotConvex, naming the first point whose edge ran backwards; a slab's row adds its
-    path."""
+    along its miter, where its two edges' lines, moved in, cross. Where no edge runs out of length on the way (TIE)
+    those corners are the answer, a sharp one held to c / MITER from where it was unless that turns the ring the
+    other way at some corner. Otherwise the ring is followed in: the edge that runs out first is dropped where it
+    does and its neighbours meet there, then the next, the sharp corners standing where the lines cross; two edges
+    left facing each other on one line take the shorter away, two left on one line are one. Empty, shape (0, 2),
+    when nothing is left. A corner that turns right can reach an edge that is not its own before c: the ring would
+    meet itself there, and NotSimple names them; a slab's row adds its path. An outline with no right turn over
+    REFLEX never does."""
     ring = np.asarray(ring, dtype=np.float64)
     count = len(ring)
     ways = [(ring[(k + 1) % count] - ring[k]) / np.linalg.norm(ring[(k + 1) % count] - ring[k]) for k in range(count)]
     lefts = [np.array([-e[1], e[0]]) for e in ways]
     turn = lambda into, away: float(into[0] * away[1] - into[1] * away[0])   # noqa: E731
+    move = lambda n0, n1: (n0 + n1) * (2.0 / max(float((n0 + n1) @ (n0 + n1)), 1e-24))   # noqa: E731  the miter over its cosine, with no 1 + cos lost to rounding at a sharp corner
     met, out = np.empty_like(ring), np.empty_like(ring)
+    corners = []                                              # where a corner stood, at what inset, its move per metre, its turn
     for i in range(count):
         n0 = lefts[i - 1]
         miter = n0 + lefts[i]
@@ -364,15 +369,68 @@ def inset2d(ring, c: float) -> np.ndarray:
         miter = miter / length if length > 0 else n0
         met[i] = ring[i] + miter * (c / max(float(miter @ n0), 1e-12))
         out[i] = ring[i] + miter * (c / max(float(miter @ n0), MITER))
-    back = [k for k in range(count) if float((met[(k + 1) % count] - met[k]) @ ways[k]) <= TIE]
-    if not back and (np.array_equal(met, out) or all(
-            turn(out[k] - out[k - 1], out[(k + 1) % count] - out[k]) * turn(ways[k - 1], ways[k]) >= 0 for k in range(count))):
-        return out
-    if any(turn(ways[k - 1], ways[k]) < -REFLEX for k in range(count)):
-        raise NotConvex(f"the outline is not convex and, moved in {c}, " + (f"its edge from point {back[0]} runs backwards" if back else "a sharp corner turns it the other way"))
-    left = list(ring)
-    for k in range(count):
-        left = clip(left, ring[k] + lefts[k] * c, -lefts[k])
+        corners.append((ring[i], 0.0, move(n0, lefts[i]), math.atan2(turn(ways[i - 1], ways[i]), float(ways[i - 1] @ ways[i]))))
+    live = list(range(count))                                 # the edges left, in ring order: corner j stands where live[j - 1] meets live[j]
+
+    def at(j: int, t: float) -> np.ndarray:
+        q, since, move, _ = corners[j % len(corners)]
+        return q + move * (t - since)
+    now = 0.0
+    while len(live) > 2:
+        n = len(live)
+        first, when = None, math.inf
+        for j in range(n):                                    # the edge that runs out first, of those with no length left at c
+            if float((at(j + 1, c) - at(j, c)) @ ways[live[j]]) > TIE:
+                continue
+            length, rate = float((at(j + 1, now) - at(j, now)) @ ways[live[j]]), float((corners[(j + 1) % n][2] - corners[j][2]) @ ways[live[j]])
+            t = min(now + max(length, 0.0) / -rate, c) if rate < 0 else now
+            if t < when:
+                first, when = j, t
+        for j in range(n):                                    # a corner turning right that reaches another edge before that
+            if corners[j][3] >= -REFLEX:
+                continue
+            for m in range(n):
+                if m in (j, (j - 1) % n):
+                    continue
+                edge = live[m]
+                closing = 1.0 - float(lefts[edge] @ corners[j][2])
+                ahead = float(lefts[edge] @ (at(j, now) - ring[edge])) - now
+                if closing <= 1e-12 or ahead < -TIE:
+                    continue
+                t = now + max(ahead, 0.0) / closing
+                if t <= min(when - TIE, c + TIE) and float((at(j, t) - at(m, t)) @ ways[edge]) >= -TIE and float((at(m + 1, t) - at(j, t)) @ ways[edge]) >= -TIE:
+                    raise NotSimple(f"moved in {c}, the outline meets itself: the corner of the edges from points {live[j - 1]} and {live[j]} reaches the edge from point {edge}")
+        if first is None:
+            break
+        now = when
+        q, angle = at(first, now), corners[first][3] + corners[(first + 1) % n][3]
+        del live[first], corners[first]
+        i = first % len(live)                                 # the corner the dropped edge's two ends are now
+        while len(live) > 2:
+            n = len(live)
+            a, b = live[i - 1], live[i]
+            level = abs(turn(lefts[a], lefts[b])) <= PARALLEL
+            if not level and angle < math.pi:                 # a corner: it turns left by less than half a turn
+                corners[i] = (q, now, move(lefts[a], lefts[b]), angle)
+                break
+            if level and float(lefts[a] @ lefts[b]) > 0:      # one line: the two edges are one edge, and no corner is between them
+                del live[i], corners[i]
+                break
+            span = float((q - at(i - 1, now)) @ ways[a]), float((at(i + 1, now) - q) @ ways[b])   # facing each other: the shorter is gone
+            if span[1] < span[0] - TIE:
+                q, angle = at(i + 1, now), angle + corners[(i + 1) % n][3]
+            else:
+                q, angle = at(i - 1, now), angle + corners[i - 1][3] + (corners[(i + 1) % n][3] if span[1] <= span[0] + TIE else 0.0)
+                i = (i - 1) % n
+                del live[i], corners[i]
+                i %= len(live)
+            if span[1] <= span[0] + TIE:
+                del live[i], corners[i]
+                i %= max(len(live), 1)
+    if len(live) == count:
+        held = np.array_equal(met, out) or all(turn(out[k] - out[k - 1], out[(k + 1) % count] - out[k]) * turn(ways[k - 1], ways[k]) >= 0 for k in range(count))
+        return out if held else met
+    left = [at(j, c) for j in range(len(live))] if len(live) > 2 else []
     left = [p for k, p in enumerate(left) if np.linalg.norm(p - left[k - 1]) > TIE]
     return np.array(left) if len(left) > 2 else np.zeros((0, 2))
 
@@ -477,7 +535,7 @@ def _row_points(row: dict, path: str):
             if slab["taper"] and 2 * slab["taper"] >= _width(drawn):
                 raise PlateError(f"{at}.taper: {slab['taper']} is half the outline's least width ({_width(drawn):.4f}) or more")
             points = slab_points(origin, a, b, n, ring, slab["thick"], slab["taper"], slab["back"], slab["gap"])
-        except NotConvex as error:
+        except NotSimple as error:
             raise PlateError(f"{key}: {error}") from None
         face = (origin, a, b, n)
     elif "sections" in row:
@@ -695,12 +753,22 @@ def clip(poly: list[np.ndarray], point: np.ndarray, normal: np.ndarray) -> list[
     return out
 
 
+def _moved(outline: np.ndarray, c: float) -> np.ndarray:
+    """inset2d for a ring build makes of a facet: empty where the outline, moved in, would meet itself. No table row
+    draws such a ring, so there is none to refuse; a slab's outline is refused in _row_points, which check and build
+    both run."""
+    try:
+        return inset2d(outline, c)
+    except NotSimple:
+        return np.zeros((0, 2))
+
+
 def prism(mesh: _Mesh, origin, x, y, z, outline: np.ndarray, depth: float, chamfer: float) -> None:
     """A block on a counter-clockwise outline, drawn depth along z, its far rim chamfered; the rim is the outline
     itself where the chamfer leaves it fewer corners."""
     c = min(chamfer, 0.45 * depth)
     n = len(outline)
-    rim = inset2d(outline, c) if c > 1e-6 else outline
+    rim = _moved(outline, c) if c > 1e-6 else outline
     rings = [(outline, 0.0), (outline, depth - c), (rim if len(rim) == n else outline, depth)]
     verts = [origin + x * q[0] + y * q[1] + z * h for ring, h in rings for q in ring]
     faces = [list(reversed(range(n))), [2 * n + k for k in range(n)]]
@@ -719,10 +787,10 @@ def hex_bolt(mesh: _Mesh, origin, x, y, z, r: float, depth: float) -> None:
 
 
 def panel(panels: _Mesh, bolts: _Mesh, polygon: list[np.ndarray], out: np.ndarray, lift: float, inset: float, bolt_r: float) -> bool:
-    """A raised panel on a flat convex polygon: the polygon moved in inset on every edge, standing lift over it from
-    SINK below, its far rim chamfered; a bolt inside each of its corners, 3.2 bolt_r in, none where that leaves no
-    ring, and bolts whose centres stand under 2 bolt_r apart made one at their middle. False for a polygon too small
-    for a panel, or one the inset leaves nothing of."""
+    """A raised panel on a flat polygon, a facet or a part of one: the polygon moved in inset on every edge,
+    standing lift over it from SINK below, its far rim chamfered; a bolt inside each of its corners, 3.2 bolt_r in,
+    none where that leaves no ring, and any two bolts whose centres stand under 2 bolt_r apart made one at their
+    middle. False for a polygon too small for a panel, or one the inset leaves nothing of or cannot keep simple."""
     pts = np.array(polygon)
     centre = pts.mean(axis=0)
     normal = np.cross(pts - centre, np.roll(pts, -1, axis=0) - centre).sum(axis=0)
@@ -733,20 +801,22 @@ def panel(panels: _Mesh, bolts: _Mesh, polygon: list[np.ndarray], out: np.ndarra
         pts, normal = pts[::-1], -normal
     x, y = _stand(normal)
     flat = np.column_stack(((pts - centre) @ x, (pts - centre) @ y))
-    inner = inset2d(flat, inset)
+    inner = _moved(flat, inset)
     if _area2(inner) < PANEL_MIN[0] * _area2(flat) or _area2(inner) < PANEL_MIN[1]:
         return False
     prism(panels, centre - normal * SINK, x, y, normal, inner, lift + SINK, CHAMFER)
-    heads = list(inset2d(inner, 3.2 * bolt_r))
-    k = 0
-    while k < len(heads) > 1:                                 # neighbours in ring order, the first pair first
-        after = (k + 1) % len(heads)
-        if np.linalg.norm(heads[after] - heads[k]) < 2 * bolt_r:
-            heads[k] = (heads[k] + heads[after]) / 2
-            del heads[after]
-            k = 0
-        else:
+    heads = list(_moved(inner, 3.2 * bolt_r))
+    reach, k = 1, 0
+    while reach <= len(heads) // 2:                           # the pair fewest corners apart round the ring first, of those the first
+        other = (k + reach) % len(heads)
+        if np.linalg.norm(heads[other] - heads[k]) < 2 * bolt_r:
+            heads[k] = (heads[k] + heads[other]) / 2
+            del heads[other]
+            reach, k = 1, 0
+        elif k + 1 < len(heads):
             k += 1
+        else:
+            reach, k = reach + 1, 0
     for q in heads:
         hex_bolt(bolts, centre + x * q[0] + y * q[1] + normal * (lift + 0.3 * bolt_r), x, y, normal, bolt_r, 0.6 * bolt_r)
     return True

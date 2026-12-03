@@ -153,12 +153,41 @@ def within(point, ring):
     return bool(np.sum(a[over, 0] + (point[1] - a[over, 1]) * (b[over, 0] - a[over, 0]) / (b[over, 1] - a[over, 1]) > point[0]) % 2)
 
 
-def blade(tip, length, rear, bolt_r=0.03):
-    """A blade plate 0.4 thick, its tip at the origin `tip` degrees wide, `rear` across its far end, clad on top."""
+def blade_top(tip, length, rear):
+    """A blade's outline: its tip at the origin `tip` degrees wide, widest at 0.7 of its length, `rear` across its far end."""
     half = math.tan(math.radians(tip / 2)) * 0.7 * length
-    top = [(0, 0), (0.7 * length, -half), (length, -rear / 2), (length, rear / 2), (0.7 * length, half)]
-    clad = {"mat": "c", "facets": [{"n": [0, 0, 1], "cos": 0.6}], "min_area": 0.01, "lifts": [0.045, 0.075], "inset": 0.11, "gap": 0.05, "split": 99, "seed": 1, "bolt_r": bolt_r}
-    return doc(row("Fin", clad=clad, points=[[x, y, z] for z in (0, 0.4) for x, y in top]))
+    return [(0, 0), (0.7 * length, -half), (length, -rear / 2), (length, rear / 2), (0.7 * length, half)]
+
+
+def blade(tip, length, rear, inset=0.11, bolt_r=0.03):
+    """A blade plate 0.4 thick on blade_top, clad on top."""
+    clad = {"mat": "c", "facets": [{"n": [0, 0, 1], "cos": 0.6}], "min_area": 0.01, "lifts": [0.045, 0.075], "inset": inset, "gap": 0.05, "split": 99, "seed": 1, "bolt_r": bolt_r}
+    return doc(row("Fin", clad=clad, points=[[x, y, z] for z in (0, 0.4) for x, y in blade_top(tip, length, rear)]))
+
+
+def followed(made, ring, c):
+    """Whether a ring is its outline moved in by c, edges dropped or not: it stands inside the outline and does not
+    cross, c clear of every edge of it, and each of its edges runs along one of the outline's, c inside that edge's
+    line, in the outline's order."""
+    made, ring = np.asarray(made, dtype=np.float64), np.asarray(ring, dtype=np.float64)
+    if not all(within(p, ring) for p in made) or plate._crosses(made) or float(clear(made, ring).min()) < c - 1e-9:
+        return False
+    ways = [(np.roll(r, -1, axis=0) - r) / np.linalg.norm(np.roll(r, -1, axis=0) - r, axis=1)[:, None] for r in (made, ring)]
+    along = [[j for j in range(len(ring)) if ways[0][i] @ ways[1][j] > 1 - 1e-9 and abs(float((made[i] - ring[j]) @ (-ways[1][j][1], ways[1][j][0])) - c) < 1e-9]
+             for i in range(len(made))]
+    took = []
+    for found in along:                                           # of two outline edges on one line, the next one round
+        if not found:
+            return False
+        took.append(next((j for j in found if took and j > took[-1]), found[0]))
+    return sum(took[i] < took[i - 1] for i in range(len(took))) == 1
+
+
+def sheet(top, inset=0.11, bolt_r=0.03):
+    """A sheet 0.3 thick under `top`, its top facets clad: points that stand a little off one plane make top facets
+    within MERGE of each other, which the hull makes one facet that need not be convex."""
+    clad = {"mat": "c", "facets": [{"n": [0, 0, 1], "cos": 0.6}], "min_area": 0.01, "lifts": [0.045, 0.075], "inset": inset, "gap": 0.05, "split": 99, "seed": 1, "bolt_r": bolt_r}
+    return doc(row("Fin", clad=clad, points=[list(p) for p in top] + [[x, y, z - 0.3] for x, y, z in top]))
 
 
 def turns(ring):
@@ -248,20 +277,55 @@ class InsetTests(unittest.TestCase):
                 self.assertLess(apart2(made, half_planes(ring, c)), 1e-12)
         self.assertEqual((held, dropped, empty), HELD)
 
-    def test_an_outline_that_is_not_convex_is_moved_or_refused(self):
+    def test_an_outline_that_is_not_convex_is_followed_in(self):
         tab = [[0, 0], [4, 0], [4, 2], [2.2, 2], [2.2, 2.8], [1.8, 2.8], [1.8, 2], [0, 2]]   # a tab 0.4 wide on a 4 by 2 body
-        for c in (0.05, 0.15):
+        for c in (0.05, 0.15, 0.1999):
             made = plate.inset2d(tab, c)
             self.assertEqual(made.tobytes(), corner_move(tab, c)[0].tobytes())
-            self.assertGreater(float(clear(made, tab).min()), c - 1e-12)
-            self.assertTrue(all(within(p, tab) for p in made) and not plate._crosses(made))
-        with self.assertRaises(plate.NotConvex) as caught:
-            plate.inset2d(tab, 0.25)
-        self.assertIn("its edge from point 4 runs backwards", str(caught.exception))
+            self.assertTrue(followed(made, tab, c))
+        arm = [[0, 0], [4, 0], [4, 2], [0.4, 2], [0.4, 5], [0, 5]]                           # an arm 0.4 wide up the body's left side
+        self.assertEqual(len(plate.inset2d(arm, 0.1999)), 6)
+        for outline in (tab, arm):                              # the tab's end runs out at 0.2: its sides face each other and go, the body's top is one edge again
+            for c in (0.2001, 0.25, 0.9):
+                made = plate.inset2d(outline, c)
+                self.assertLess(apart2(made, [[c, c], [4 - c, c], [4 - c, 2 - c], [c, 2 - c]]), 1e-12)
+                self.assertTrue(len(made) == 4 and followed(made, outline, c))
+            self.assertEqual(plate.inset2d(outline, 1.0001).shape, (0, 2))
+        barb = [[0, 0], [6, 0], [2, 0.5], [0, 2]]              # a sharp tip whose upper edge ends at a corner turning right
+        self.assertEqual(plate.inset2d(barb, 0.2).tobytes(), corner_move(barb, 0.2)[0].tobytes())
+        made = plate.inset2d(barb, 0.3)                         # that edge has run out: its two neighbours bound a triangle
+        self.assertLess(apart2(made, half_planes([[0, 0], [8 / 3, 0], [0, 2]], 0.3)), 1e-12)
+        self.assertTrue(len(made) == 3 and followed(made, barb, 0.3))
         straight = [[0, 0], [3 * 0.3, 3 * 0.3 * 0.3], [3, 3 * 0.3], [3, 3 * 0.3 + 0.2], [0, 1]]   # its second point is on a straight run
-        self.assertTrue(-1e-12 < float(turns(straight)[1]) < 0)                 # and turns right by a rounding: that is no outline to refuse
-        self.assertEqual(len(plate.inset2d(straight, 0.15)), 3)
-        self.assertLess(apart2(plate.inset2d(straight, 0.15), half_planes(straight, 0.15)), 1e-12)
+        self.assertTrue(-1e-12 < float(turns(straight)[1]) < 0)                 # and turns right by a rounding: no corner that can reach an edge
+        made = plate.inset2d(straight, 0.15)                    # its short edge runs out; the point on the run stays a point on the run
+        self.assertTrue(len(made) == 4 and followed(made, straight, 0.15))
+        self.assertLess(apart2(made[[0, 2, 3]], half_planes(straight, 0.15)), 1e-12)
+
+    def test_an_outline_that_would_meet_itself_is_refused_at_half_its_neck(self):
+        neck = [[0, 0], [2, 0], [2, 0.9], [4, 0.9], [4, 0], [6, 0], [6, 2], [4, 2], [4, 1.1], [2, 1.1], [2, 2], [0, 2]]   # two lobes, a neck 0.2 wide
+        for c in (0.05, 0.0999):
+            made = plate.inset2d(neck, c)
+            self.assertEqual(made.tobytes(), corner_move(neck, c)[0].tobytes())
+            self.assertTrue(followed(made, neck, c))
+        for c in (0.1001, 0.15, 0.3):
+            with self.assertRaises(plate.NotSimple) as caught:
+                plate.inset2d(neck, c)
+            self.assertEqual(str(caught.exception), f"moved in {c}, the outline meets itself: the corner of the edges from points 1 and 2 reaches the edge from point 8")
+        hook = [[0, -2], [3, -2], [3, 5], [0, 5], [0, 2.2], [2, 1.5], [0, 0.8]]             # a corner turning right, 1 from the far side
+        reach = 1 / (1 + math.hypot(2, 0.7) / 0.7)                                         # it moves in 3.03 for the far side's 1: they meet at 0.2483
+        self.assertTrue(followed(plate.inset2d(hook, reach - 1e-4), hook, reach - 1e-4))
+        self.assertRaises(plate.NotSimple, plate.inset2d, hook, reach + 1e-4)
+
+    def test_a_held_corner_steps_to_the_crossing_where_the_ring_first_loses_an_edge(self):
+        """The step kitbash.md states: c / MITER from the outline's corner while every edge has length, c over the sine
+        of half the corner from there on, and never out of the outline."""
+        top, sine = blade_top(10.5, 2.43, 0.2), math.sin(math.radians(10.5 / 2))
+        for c, corners, tip in ((0.05, 5, 0.05 / plate.MITER), (0.108, 5, 0.108 / plate.MITER), (0.109, 4, 0.109 / sine), (0.15, 4, 0.15 / sine)):
+            made = plate.inset2d(top, c)
+            self.assertEqual(len(made), corners)
+            self.assertLess(abs(float(np.linalg.norm(made, axis=1).min()) - tip), 1e-12)
+            self.assertGreater(float(depths(made, top).min()), 0)
 
     def test_every_inset_of_the_fixtures_is_what_the_half_planes_leave(self):
         inset, calls = plate.inset2d, []
@@ -366,11 +430,20 @@ class CheckTests(unittest.TestCase):
     def test_outline_of_zero_area(self):
         self.refused(doc(row(slab=dict(SLAB, outline=[[0, 0], [1, 0], [2, 0]]))), "plates[0].slab.outline: the outline has zero area")
 
-    def test_an_outline_not_convex_that_the_gap_or_the_taper_collapses(self):
+    def test_an_outline_not_convex_is_refused_where_the_gap_or_the_taper_makes_it_meet_itself(self):
         tab = [[0, 0], [4, 0], [4, 2], [2.2, 2], [2.2, 2.8], [1.8, 2.8], [1.8, 2], [0, 2]]
-        self.refused(doc(row(slab=dict(SLAB, outline=tab, gap=0.25))), "plates[0].slab.outline: the outline is not convex and, moved in 0.25, its edge from point 4 runs backwards")
-        self.refused(doc(row(slab=dict(SLAB, outline=tab, gap=0.15, taper=0.06))), "plates[0].slab.outline: the outline is not convex and, moved in 0.06,")
-        plate.check(doc(row(slab=dict(SLAB, outline=tab, gap=0.15))))
+        neck = [[0, 0], [2, 0], [2, 0.9], [4, 0.9], [4, 0], [6, 0], [6, 2], [4, 2], [4, 1.1], [2, 1.1], [2, 2], [0, 2]]
+        meets = "the outline meets itself: the corner of the edges from points 1 and 2 reaches the edge from point 8"
+        for document, message in ((doc(row(slab=dict(SLAB, outline=neck, gap=0.15))), f"plates[0].slab.outline: moved in 0.15, {meets}"),
+                                  (doc(row(slab=dict(SLAB, outline=neck, gap=0.05, taper=0.06))), f"plates[0].slab.outline: moved in 0.06, {meets}")):
+            self.refused(document, message)
+            with self.assertRaises(plate.PlateError) as caught:                 # build refuses what check does, in the same words
+                plate.build(document)
+            self.assertEqual(str(caught.exception), message)
+        plate.check(doc(row(slab=dict(SLAB, outline=neck, gap=0.0999, taper=0.0))))
+        for gap in (0.15, 0.25):                                # the tab is gone at 0.2: the slab is the body's
+            (entry,) = plate.build(plate.check(doc(row(slab=dict(SLAB, outline=tab, gap=gap, taper=0.0)))))
+            self.assertEqual(entry["report"]["corners"], 12 if gap < 0.2 else 8)
 
     def test_slab_ranges(self):
         for key, low, high in (("thick", 0.0005, 2.5), ("taper", -0.01, 0.6), ("back", 0.05, 1.6), ("gap", -0.01, 0.6)):
@@ -637,6 +710,18 @@ class CladTests(unittest.TestCase):
         made = bolts.done()[0].reshape(-1, 12, 3).mean(axis=1)[:, :2]
         self.assertLess(apart2(made, np.array([[1.5, 40], [-18, 40], [-18, 9], [0.95, 0]]) * r), 1e-12)
 
+    def test_two_near_heads_that_are_not_neighbours_are_one(self):
+        """Kills: the merge reading neighbours in ring order only (it leaves the second and the fourth 1.8 r apart)."""
+        r = 0.06
+        heads = np.array([[2.2, 0], [0, 0.9], [-2.2, 0], [0, -0.9]]) * r        # neighbours 2.38 r apart, the second and the fourth 1.8 r
+        outline = corner_move(heads, -(0.05 + 3.2 * r))[0]
+        self.assertLess(apart2(plate.inset2d(plate.inset2d(outline, 0.05), 3.2 * r), heads), 1e-12)
+        bolts = plate._Mesh()
+        self.assertTrue(plate.panel(plate._Mesh(), bolts, [np.array([x, y, 0.0]) for x, y in outline], np.array([0.0, 0.0, 1.0]), 0.04, 0.05, r))
+        made = bolts.done()[0].reshape(-1, 12, 3).mean(axis=1)[:, :2]
+        self.assertLess(apart2(made, np.array([[2.2, 0], [0, 0], [-2.2, 0]]) * r), 1e-12)
+        self.assertLess(float(np.abs(made[1]).max()), 1e-12)                   # the one made of two stands where the first of them stood in the ring
+
     def test_every_bolt_of_a_blade_plate_stands_on_it(self):
         """Kills: the half-planes left out (10 of these blades then put a bolt off the plate, the worst 3.3 m)."""
         entry = plate.build(blade(20, 1.5, 0.3), 1)[0]                          # its bolt ring is narrower than the bolts stand in: no ring, no bolts
@@ -653,6 +738,72 @@ class CladTests(unittest.TestCase):
                         least = min(least, float(depths(entry["bolts"][0].reshape(-1, 12, 3).mean(axis=1)[:, :2], V[top][:, :2]).min()))
         self.assertEqual(bolted, 104)
         self.assertGreater(least, 0.03)                                          # a head's corners reach bolt_r: every head whole on its facet
+
+    def test_no_two_bolt_heads_of_a_blade_plate_overlap(self):
+        """3,591 blades, tips of 8 to 44 degrees. Kills: the merge reading neighbours in ring order only (50 of them
+        then keep two heads under 2 bolt_r apart, the nearest 0.27)."""
+        bolted, heads, nearest = 0, 0, math.inf
+        for tip in range(8, 46, 2):
+            for length in (0.5, 0.8, 1.0, 1.5, 2.0, 3.0, 4.0):
+                for rear in (0.03, 0.06, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8):
+                    for inset in (0.05, 0.11, 0.2):
+                        at = plate.build(blade(tip, length, rear, inset), 1)[0]["bolts"][0].reshape(-1, 12, 3).mean(axis=1)
+                        bolted, heads = bolted + (len(at) > 0), heads + len(at)
+                        if len(at) > 1:
+                            nearest = min(nearest, float((np.linalg.norm(at[:, None] - at[None], axis=2) + 9 * np.eye(len(at))).min()))
+        self.assertEqual((bolted, heads), (1857, 7446))
+        self.assertGreaterEqual(nearest, 2 * 0.03)
+
+    def test_a_facet_that_is_not_convex_is_built_as_check_says(self):
+        """Top facets within MERGE of each other are one facet, and that one need not be convex. Soul's table, then
+        1,500 drawn like it. Kills: an inset that refuses such a facet (build then raises on 77 sheets check passed);
+        panel taking that refusal for the table's (the 3 rings that would meet themselves raise)."""
+        soul = [[0.46231115288947655, -0.7464122608740515, 0.005076090953713479], [0.48625943944459826, -0.5771679834143375, 0.006610213759068515],
+                [0.7933326463565815, 0.3201403232773634, 0.009341146944706617], [-0.06168868858561849, 0.6415607593647952, 0.006680572413020032],
+                [-0.5231073349097417, 0.9203597671588255, 0.00622360127002797], [0.8223018952005992, -0.9577282429612575, 0.0028711637754610976],
+                [0.7686109712617415, -0.6216304824437804, 0.007801596935861264]]
+        (entry,) = plate.build(plate.check(sheet(soul)), 1)
+        self.assertEqual(entry["report"], {"corners": 9, "facets": 8, "panels": 1, "bolts": 3})
+        inset, calls = plate.inset2d, []
+
+        def spy(ring, c):
+            calls.append([np.array(ring, dtype=np.float64), c, None])
+            calls[-1][2] = inset(ring, c)
+            return calls[-1][2]
+        draw, tally = random.Random(5), {"reflex": 0, "short": 0, "met": 0, "panels": 0, "bolts": 0}
+        with mock.patch.object(plate, "inset2d", spy):
+            for _ in range(1500):
+                top = [[draw.uniform(-1, 1), draw.uniform(-1, 1), draw.uniform(0, 0.012)] for _ in range(draw.randint(5, 9))]
+                del calls[:]
+                (entry,) = plate.build(plate.check(sheet(top, draw.choice((0.05, 0.11, 0.2)))), 1)
+                tally["panels"], tally["bolts"] = tally["panels"] + entry["report"]["panels"], tally["bolts"] + entry["report"]["bolts"]
+                at = entry["bolts"][0].reshape(-1, 12, 3).mean(axis=1)
+                self.assertTrue(len(at) < 2 or float((np.linalg.norm(at[:, None] - at[None], axis=2) + 9 * np.eye(len(at))).min()) >= 2 * 0.03)
+                for ring, c, made in calls:
+                    if float(turns(ring).min()) < -plate.REFLEX:
+                        tally["reflex"], tally["met"] = tally["reflex"] + 1, tally["met"] + (made is None)
+                        if made is not None and len(made) != len(ring):
+                            tally["short"] += 1
+                            self.assertTrue(not len(made) or followed(made, ring, c))
+        self.assertEqual(tally, {"reflex": 519, "short": 84, "met": 2, "panels": 1991, "bolts": 5946})
+
+    def test_a_ring_that_would_meet_itself_is_left_out_and_not_refused(self):
+        """Kills: panel or prism letting NotSimple through (build would refuse what check passed)."""
+        neck = [[0, 0], [2, 0], [2, 0.9], [4, 0.9], [4, 0], [6, 0], [6, 2], [4, 2], [4, 1.1], [2, 1.1], [2, 2], [0, 2]]   # two lobes, a neck 0.2 wide
+        facet, up = [np.array([x, y, 0.0]) for x, y in neck], np.array([0.0, 0.0, 1.0])
+        self.assertRaises(plate.NotSimple, plate.inset2d, neck, 0.15)
+        panels, bolts = plate._Mesh(), plate._Mesh()
+        self.assertFalse(plate.panel(panels, bolts, facet, up, 0.04, 0.15, 0.03))            # the panel's outline would: no panel
+        self.assertEqual((len(panels.verts), len(bolts.verts)), (0, 0))
+        self.assertTrue(plate.panel(panels, bolts, facet, up, 0.04, 0.05, 0.03))             # its neck is 0.1 wide and the bolts stand 0.096 in: a bare panel
+        self.assertEqual((len(panels.verts), len(bolts.verts)), (36, 0))
+        self.assertTrue(plate.panel(plate._Mesh(), bolts, facet, up, 0.04, 0.001, 0.03))     # a neck 0.198 wide: the bolts' ring keeps 0.006 of it,
+        self.assertEqual(len(bolts.verts), 12 * 10)                                          # and its heads across each end of the neck are one: 10 of 12
+        thin = np.array([[x, y if y in (0, 2) else 1 + (y - 1) * 0.15] for x, y in neck])   # a neck 0.03 wide: the rim, 0.02 in, would
+        mesh = plate._Mesh()
+        plate.prism(mesh, np.zeros(3), *np.eye(3), thin, 0.1, 0.02)
+        V = mesh.done()[0]
+        self.assertTrue(np.array_equal(V[24:, :2], thin) and np.array_equal(V[12:24, :2], thin))
 
     def test_a_rim_the_chamfer_leaves_fewer_corners_is_the_outline(self):
         mesh, axes = plate._Mesh(), np.eye(3)
