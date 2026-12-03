@@ -2439,6 +2439,30 @@ class OwnershipTests(unittest.TestCase):
         for path in schemas:
             self.assertIsNone(re.search(self.SCHEMAS, path.read_text(encoding="utf-8", errors="replace")), path.name)
 
+    def test_a_follower_has_one_writer_and_one_place_it_is_derived(self):
+        """The negative patterns of cut kit-follows-2: kit_follows and its driver pointer are written only inside
+        write_connections; set_params seats through it, its checks before the mesh is rebuilt; no linkage record is
+        stored and no Blender driver or constraint is made; close_loop is called from driven alone."""
+        source = self.sources()["__init__.py"]
+        writer = source.split("\ndef write_connections(")[1].split("\n\n\n")[0]
+        writes = r"\[FOLLOWS(?:_DRIVER)?\] ="
+        self.assertEqual(re.findall(writes, source), re.findall(writes, writer))
+        self.assertEqual(len(re.findall(writes, writer)), 2)
+        for name, text in self.sources().items():
+            self.assertIsNone(re.search("kit_" "drive" r"\b", text), name)
+        self.assertIsNone(re.search(r"seat\(seated|driver_add\(|constraints\.new\(", source))
+        self.assertEqual(source.count("seat("), 5)  # its def, write_connections, and a cutter's, a ribs' and a hose's own frames
+        body = source.split("class BROKKR_KITBASH_OT_set_params(")[1].split("class BROKKR_KITBASH_OT_")[0]
+        self.assertLess(body.index("connection_checks(entries)"), body.index("clear_geometry()"))
+        self.assertLess(body.index("clear_geometry()"), body.index("write_connections(entries)"))
+        self.assertEqual(source.count("core.close_loop("), 1)
+        self.assertIn("core.close_loop(", source.split("\ndef driven(")[1].split("\n\n\n")[0])
+        self.assertEqual(source.count("write_connections(["), 2)  # write_connection, and follow clearing a statement
+        pose = source.split("\ndef pose(")[1].split("\n\n\n")[0]
+        self.assertLess(pose.index("if follows is not None and not keeps:"), pose.index("= solve(child"))
+        self.assertEqual(source.count("keeps=True"), 1)
+        self.assertIn("keeps=True", source.split("class BROKKR_KITBASH_OT_joint(")[1].split("class BROKKR_KITBASH_OT_")[0])
+
     def test_only_cut_boolean_and_ribs_evaluate_a_modifier_stack(self):
         """An Exact Boolean costs from tenths of a second to seconds: report, attach, detach and set_params read stored
         state only, and cut evaluates its target with the Booleans off."""
@@ -2574,23 +2598,26 @@ class OwnershipTests(unittest.TestCase):
         its own, and no DOF kind is read from a socket type's name."""
         source = self.sources()["__init__.py"]
         writes = re.findall(r'[^\n]*(?:\[ROLL\]|\["kit_roll"\])\s*=(?!=)[^\n]*', source)
-        self.assertEqual(writes, ["    child[SOCKET], child[PARENT_SOCKET], child[ROLL] = socket, parent_socket, roll"])
-        writer = source.split("def write_connection(")[1].split("\n\n\n")[0]
+        self.assertEqual(writes, ["        child[SOCKET], child[PARENT_SOCKET], child[ROLL] = socket, parent_socket, roll"])
+        writer = source.split("def write_connections(")[1].split("\n\n\n")[0]
         self.assertIn(writes[0], writer)
         record = r"SLIDE|LIMIT_MIN|LIMIT_MAX|MECHANISM|COMPLIANCE|RECORD"
         written = rf'\[(?:{record})\](?:, \w+\[\w+\])*\s*=(?!=)|\["kit_(?:slide|min|max|mechanism|compliance)"\]'
         self.assertIsNone(re.search(written, source))
-        self.assertEqual(re.findall(r"[^\n]*\[key\] = [^\n]*", source), ["            child[key] = value"])
-        self.assertIn("            child[key] = value", writer)
+        self.assertEqual(re.findall(r"[^\n]*\[key\] = [^\n]*", source), ["                child[key] = value"])
+        self.assertIn("                child[key] = value", writer)
         named = [body.split("(")[0] for body in re.split(r"\n(?:def|class) ", source)[1:] if re.search(rf"\b(?:{record})\b", body)]
-        self.assertEqual(named, ["link", "joint_record", "mated", "write_connection", "BROKKR_KITBASH_OT_detach"])
+        self.assertEqual(named, ["link", "joint_record", "mated", "write_connections", "BROKKR_KITBASH_OT_detach"])
         for text in ("child[SLIDE] = slide", "obj[LIMIT_MIN], obj[LIMIT_MAX] = limits", 'obj["kit_compliance"] = text'):
             self.assertIsNotNone(re.search(written, text))
         self.assertNotIn('"range"', source)
         self.assertNotIn('"pivot"', source)
         bodies = {body.split("(")[0]: body.split("\n\n\n")[0] for body in source.split("class BROKKR_KITBASH_OT_")[1:]}
         callers = [name for name, body in bodies.items() if "write_connection(" in body]
-        self.assertEqual((callers, source.count("write_connection("), source.split("def pose(")[1].split("\n\n\n")[0].count("write_connection(")), (["attach"], 3, 1))
+        self.assertEqual((callers, source.count("write_connection(")), (["attach"], 2))  # its def, which is write_connections for one, and attach
+        callers = [name for name, body in bodies.items() if "write_connections(" in body]
+        self.assertEqual((callers, source.count("write_connections("), source.split("def pose(")[1].split("\n\n\n")[0].count("write_connections(entries)")),
+                         (["set_params", "follow"], 6, 1))  # its def, write_connection, set_params, pose, and follow stating and clearing
         for name in ("roll", "aim", "reach", "slide", "joint"):
             self.assertEqual((bodies[name].count("pose(context, self.object_name, "), bool(re.search(r"\.parent\s*=(?!=)|\bseat\(|matrix_basis", bodies[name]))), (1, False), name)
         self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|matrix_basis", bodies["attach"]))
@@ -2617,7 +2644,7 @@ class OwnershipTests(unittest.TestCase):
         self.assertIsNone(re.search(placing, bodies["close"]))
         for text in ("child.matrix_basis = basis", "obj.matrix_world = world", "obj.parent = other", "seat(obj, basis)"):
             self.assertIsNotNone(re.search(placing, text))
-        self.assertIsNotNone(re.search(placing, source.split("def write_connection(")[1].split("\n\n\n")[0]))
+        self.assertIsNotNone(re.search(placing, source.split("def write_connections(")[1].split("\n\n\n")[0]))
 
     def test_the_patterns_bite(self):
         planted = ("value = eval(text)", "from brokkr_bridge import x", 'modifier.solver = "MANIFOLD"', "cutter.hide_render = True", 'obj["kit_parent"] = parent.name',
