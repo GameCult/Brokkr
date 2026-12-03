@@ -1351,6 +1351,63 @@ class Refusals(unittest.TestCase):
         for gone in (top, top[:1]):
             self.assertEqual(int((R.winding(verts, np.delete(tris, gone, axis=0), inner) < 0.5).sum()), 0)
 
+    def test_inside_is_half_a_winding_or_more(self):
+        # the bound, on a mesh only a test may read: a unit cube less its top winds 0.527 on the hole's axis 0.03
+        # under the hole's plane and 0.473 as far over it (1 less, and plainly, asin(0.25 / 0.2509) / pi). A bound
+        # of 0.45 reads the point over the hole inside and one of 0.55 the point under it outside: 0.473 and 0.527
+        # stand at the geometric means of 0.5 and those two, 1.06 from each, all the room there is between them
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        opened = np.delete(tris, [k for k, t in enumerate(tris) if (verts[t][:, 2] == 1.0).all()], axis=0)
+        pts = np.array([(0.5, 0.5, 0.97), (0.5, 0.5, 1.03)])
+        w = R.winding(verts, opened, pts)
+        self.assertLess(float(np.abs(w - (0.5270, 0.4730)).max()), 1e-4)
+        self.assertEqual(R.inside(verts, opened, pts).tolist(), [True, False])
+        # about closed solids the number is whole, so there the bound reads as any over 0 and up to 1 would
+        cloud = np.random.default_rng(5).uniform(-0.2, 1.2, (500, 3))
+        self.assertEqual(R.inside(verts, tris, cloud).tolist(), ((cloud > 0) & (cloud < 1)).all(axis=1).tolist())
+
+    def test_solids_are_the_closed_pieces_of_a_part(self):
+        # the jointlib rocker plates are four closed bars, each wound outward: none is refused. Two boxes that cut
+        # through one another are two solids, sharing a corner's index or not
+        fixture = json.loads((SURFACE / "tests" / "fixtures" / "ram_plates.json").read_text(encoding="utf-8"))
+        self.assertEqual(np.bincount(R.solids("plates", fixture["verts"], fixture["faces"])).tolist(), [84, 84, 84, 84])
+        for weld in (False, True):
+            verts, tris = joined(block((0, 0, 0), (1, 1, 1)), block((0, 0, 0), (2, 0.5, 0.5)), weld)
+            self.assertEqual(R.solids("boxes", verts, tris).tolist(), [0] * 12 + [1] * 12)
+        self.assertEqual(R.solids("stairs", *staircase()).tolist(), [0] * 28)
+
+    def test_an_open_part_is_refused_by_its_edge_count(self):
+        # a cube less a triangle has 3 edges no face runs back along, less its top 4, less two adjacent faces 6
+        # (the edge between them is gone with both); one triangle turned over leaves its 3 edges run twice one way
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        top = [k for k, t in enumerate(tris) if (verts[t][:, 2] == 1.0).all()]
+        side = [k for k, t in enumerate(tris) if (verts[t][:, 1] == 1.0).all()]
+        turned_over = tris.copy()
+        turned_over[0] = tris[0][::-1]
+        less = lambda gone: (verts, np.delete(tris, gone, axis=0))
+        for name, mesh, count, solid in (("a triangle off", less(top[:1]), 3, "solid 0 of 1"), ("the top off", less(top), 4, "solid 0 of 1"), ("two faces off", less(top + side), 6, "solid 0 of 1"),
+                                         ("a triangle turned over", (verts, turned_over), 3, "solid 0 of 1"), ("the second of two open", joined(block((2, 0, 0), (3, 1, 1)), less(top), False), 4, "solid 1 of 2")):
+            with self.assertRaises(R.RamError, msg=name) as caught:
+                R.solids("cube", *mesh)
+            self.assertEqual(caught.exception.gate, "signed", name)
+            self.assertIn(f"part 'cube' is open: {solid} has {count} edges no face runs the other way", str(caught.exception), name)
+
+    def test_an_inside_out_solid_is_refused_by_name(self):
+        # a cube with every face turned over, or mirrored with its winding kept, has volume -1. A cube with a bar
+        # of half its volume turned over beside it has a positive volume in all: the bar is refused as its solid
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        for name, v, t in (("turned over", verts, tris[:, ::-1]), ("mirrored", verts * (-1, 1, 1), tris)):
+            with self.assertRaises(R.RamError, msg=name) as caught:
+                R.solids("cube", v, t)
+            self.assertIn("part 'cube' is wound inside out: solid 0 of 1 (12 faces from face 0) has volume -1", str(caught.exception), name)
+        bar_v, bar_t = block((2, 0, 0), (3, 1, 0.5))
+        mixed = joined((verts, tris), (bar_v, bar_t[:, ::-1]), False)
+        self.assertAlmostEqual(sum(float(mixed[0][a] @ np.cross(mixed[0][b], mixed[0][c])) / 6.0 for a, b, c in mixed[1]), 0.5, places=12)
+        with self.assertRaises(R.RamError) as caught:
+            R.solids("pair", *mixed)
+        self.assertIn("part 'pair' is wound inside out: solid 1 of 2 (12 faces from face 12) has volume -0.5", str(caught.exception))
+        self.assertEqual(R.solids("pair", *joined((bar_v, bar_t), (verts, tris), False)).tolist(), [0] * 12 + [1] * 12)
+
     def test_no_blender(self):
         source = (SURFACE / "brokkr_kitbash" / "ram.py").read_text(encoding="utf-8")
         for word in ("bpy", "np.gradient"):

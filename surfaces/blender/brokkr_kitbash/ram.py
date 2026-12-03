@@ -25,6 +25,8 @@ the coupler bar at c's, the ram at a's plus each of `offsets`.
     record(m, ram), from_record           the JSON record a rig or runtime drives from
     swept(fit, body, ...)                 points of the swept ram's surface in a body's rest frame
     winding(vertices, triangles, points)  the generalized winding number of a triangle soup about points
+    inside(vertices, triangles, points)   whether points are inside it: the number is 0.5 or more
+    solids(part, vertices, faces)         the closed, outward wound solids of a part, or the refusal
     Signed(shells, cap)                   the distance oracle over meshes, signed by the winding number
 
 Clearance. The record names the mechanism's `parts`, each a piece of one body (part -> the body whose rest frame
@@ -754,11 +756,12 @@ def winding(vertices, triangles, points):
     2013): the triangles' signed solid angles, summed, over 4 pi. A triangle counts positive from the side its normal
     points away from (counterclockwise seen from outside). About a closed mesh it is the whole number of times the
     surface wraps the point: 0 outside, 1 inside, 2 where two solids of one mesh overlap, whether they share vertices
-    or cut through one another. About an open mesh it is a fraction that falls off toward the hole: the closed
-    mesh's number less the missing faces' share of the sphere about the point, so across a flat hole it passes
-    through 0.5 on the hole's own plane. The plain sum: a point costs every triangle. The corners' offsets from the
-    point are taken in double precision and the angles in single (2.4 times the pace): the number is good to 1e-5 a
-    millimetre off a face and to 1e-2 at 1e-7 off it, and nearer than that its side of the face is not held."""
+    or cut through one another. About an open mesh it is a fraction that falls off toward the hole (the closed
+    mesh's number less the missing faces' share of the sphere about the point), and about a mesh wound inside out
+    it is the negative: neither has an inside to read, and Signed refuses both. The plain sum: a point costs every
+    triangle. The corners' offsets from the point are taken in double precision and the angles in single (2.4 times
+    the pace): the number is good to 1e-5 a millimetre off a face and to 1e-2 at 1e-7 off it, and nearer than that
+    its side of the face is not held."""
     v, t, pts = np.asarray(vertices, dtype=float).reshape(-1, 3), np.asarray(triangles, dtype=int).reshape(-1, 3), np.asarray(points, dtype=float).reshape(-1, 3)
     A, B, C = (np.ascontiguousarray(v[t[:, k]].T) for k in range(3))                # each (3, F): a corner of every triangle
     out, step = np.zeros(len(pts)), max(1, 32768 // max(len(t), 1))                 # a block of pairs that stays in cache: 3.1 times the pace of 400,000
@@ -771,17 +774,61 @@ def winding(vertices, triangles, points):
     return out / (2.0 * math.pi)
 
 
+def inside(vertices, triangles, points):
+    """Whether each of `points` is inside the triangle soup: its winding number is 0.5 or more. About the closed,
+    outward wound solids `solids` passes the number is whole and any bound over 0 and up to 1 reads the same; 0.5
+    is the bound because it is the middle, the farthest from both whole numbers the single-precision sum rounds
+    about."""
+    return winding(vertices, triangles, points) >= 0.5
+
+
+def solids(part, vertices, faces):
+    """The solid each face of a part belongs to (faces joined across an edge are one solid), or a RamError where
+    the part has no inside to sign: a solid with an edge no face runs the other way (a boundary edge, or two faces
+    wound against each other across it) is open, and a closed solid of negative volume is wound inside out.
+    Nothing is repaired. A cavity cut as its own inward shell is such a solid and is refused with the rest."""
+    v = np.asarray(vertices, dtype=float).reshape(-1, 3)
+    owner, edges = list(range(len(faces))), {}
+
+    def root(k):
+        while owner[k] != k:
+            owner[k] = k = owner[owner[k]]
+        return k
+
+    for k, face in enumerate(faces):
+        for i, j in zip(face, tuple(face[1:]) + tuple(face[:1])):
+            there = edges.setdefault((min(i, j), max(i, j)), [k, 0])
+            there[1] += 1 if i < j else -1
+            owner[root(k)] = root(there[0])
+    of = np.array([root(k) for k in range(len(faces))], dtype=int)
+    names = {r: n for n, r in enumerate(dict.fromkeys(of.tolist()))}                # solids numbered in the order of their first faces
+    unmatched = {}
+    for first, balance in edges.values():
+        if balance:
+            unmatched[names[of[first]]] = unmatched.get(names[of[first]], 0) + 1
+    for n, count in sorted(unmatched.items()):
+        raise RamError("mesh", "signed", f"part {part!r} is open: solid {n} of {len(names)} has {count} edge{'s' if count > 1 else ''} no face runs the other way")
+    of = np.array([names[r] for r in of.tolist()], dtype=int)
+    fan = np.array([(k, face[0], face[n], face[n + 1]) for k, face in enumerate(faces) for n in range(1, len(face) - 1)], dtype=int).reshape(-1, 4)
+    volume = np.bincount(of[fan[:, 0]], (v[fan[:, 1]] * np.cross(v[fan[:, 2]], v[fan[:, 3]])).sum(axis=1) / 6.0, len(names))
+    for n in np.flatnonzero(volume < 0.0):
+        raise RamError("mesh", "signed", f"part {part!r} is wound inside out: solid {n} of {len(names)} ({int((of == n).sum())} faces from face {int(np.flatnonzero(of == n)[0])}) has volume {volume[n]:.3g}")
+    return of
+
+
 class Signed:
-    """The distance oracle over meshes: distance(part, points) is the nearest face's distance, negative where the
-    point is inside the part (its depth below the nearest face), capped at `cap` outside only. shells: part ->
-    [(vertices (N, 3), faces)], in the rest frame of the part's body, faces wound counterclockwise seen from
-    outside. Inside is where the winding number of all the part's faces (winding; a face of more than three corners
-    as a fan) is 0.5 or more: solids that overlap, in one mesh or several, welded or not, read inside wherever any
-    is. A mesh wound inside out reads outside everywhere. An open mesh is read as its faces wind: no point is
-    refused, and a point inside by a flat hole reads inside up to the hole's plane, where the sign turns with no
-    face there, so the reading steps by twice the distance to the hole's rim. The depth is to the nearest face of
-    any of the part's meshes, one buried in another included. An unknown part raises. Needs Blender's mathutils
-    (BVHTree) for the nearest face."""
+    """The distance oracle over meshes: distance(part, points) is the distance to the part's surface, negative
+    where the point is inside the part (its depth), capped at `cap` outside only. shells: part -> [(vertices
+    (N, 3), faces)], in the rest frame of the part's body. Every solid of a part (`solids`) is closed and wound
+    counterclockwise seen from outside: a part with an open or an inside-out solid is refused when the oracle is
+    made, by a RamError that names the part, the solid and the edge count or the volume. Inside is where `inside`
+    says, by the winding number of all the part's faces (a face of more than three corners as a fan): solids that
+    overlap, in one mesh or several, welded or not, read inside wherever any is. The depth is to the nearest
+    exposed face: one whose centroid, set 1e-6 of the part's extent off the face along its normal, is not inside
+    the part. A face buried in another solid is not the part's surface and is left out. A face that crosses
+    another solid is taken whole by where its centroid is: left out, the depth by it reads greater than it is;
+    kept, a point by its buried stretch reads shallower than the part's surface is. Outside, the distance is to
+    the nearest face of all. An unknown part raises. Needs Blender's mathutils (BVHTree) for the nearest face."""
 
     def __init__(self, shells, cap=None):
         from mathutils import Vector
@@ -795,16 +842,25 @@ class Signed:
                 faces += [tuple(at + int(i) for i in face) for face in f]
                 at += len(v)
             verts = np.concatenate(verts)
+            solids(part, verts, faces)
             fan = np.array([(face[0], face[k], face[k + 1]) for face in faces for k in range(1, len(face) - 1)], dtype=int)
-            self.parts[part] = (BVHTree.FromPolygons(verts.tolist(), faces, epsilon=0.0), verts, fan)
+            normal = np.zeros((len(faces), 3))
+            np.add.at(normal, np.repeat(np.arange(len(faces)), [len(face) - 2 for face in faces]), np.cross(verts[fan[:, 1]] - verts[fan[:, 0]], verts[fan[:, 2]] - verts[fan[:, 0]]))
+            size = np.linalg.norm(normal, axis=1)
+            flat = np.flatnonzero(size > 0.0)                                           # a face of no area has no side to be exposed on
+            off = np.array([verts[list(faces[k])].mean(axis=0) for k in flat]) + 1e-6 * np.linalg.norm(np.ptp(verts, axis=0)) * normal[flat] / size[flat, None]
+            exposed = [faces[k] for k in flat[~inside(verts, fan, off)]]
+            if not exposed:
+                raise RamError("mesh", "signed", f"part {part!r} has no exposed face")
+            self.parts[part] = (BVHTree.FromPolygons(verts.tolist(), faces, epsilon=0.0), BVHTree.FromPolygons(verts.tolist(), exposed, epsilon=0.0), verts, fan)
 
     def __call__(self, part, pts):
         pts = np.asarray(pts, dtype=float).reshape(-1, 3)
         self.asked += len(pts)
-        tree, verts, fan = self.parts[part]
+        tree, surface, verts, fan = self.parts[part]
         out = np.full(len(pts), math.inf if self.cap is None else self.cap)
-        for i in np.flatnonzero(winding(verts, fan, pts) >= 0.5):
-            out[i] = -tree.find_nearest(self.vector(pts[i]))[3]
+        for i in np.flatnonzero(inside(verts, fan, pts)):
+            out[i] = -surface.find_nearest(self.vector(pts[i]))[3]
         for i in np.flatnonzero(out >= 0):
             hit = tree.find_nearest(self.vector(pts[i]), self.cap) if self.cap else tree.find_nearest(self.vector(pts[i]))
             if hit[0] is not None:
