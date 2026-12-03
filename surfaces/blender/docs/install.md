@@ -182,7 +182,9 @@ Behaviour the table does not say, per action:
 
 - `createObject`: a `MESH` is a cube of `size`. `lightType`, `emptyDisplayType` and `meshType` apply
   only to their own `objectType`.
-- `setObjectParent`: an empty or absent `parentObjectName` clears the parent.
+- `setObjectParent`: an empty or absent `parentObjectName` clears the parent. Before it writes, each enabled
+  add-on that defines `brokkr_parent_refusal(object, parent)` is asked, and a reason it answers refuses the
+  intent with nothing changed (`brokkr_kitbash` answers its one-driver rule, `docs/kitbash.md`).
 - `importGltf`: `filepath`, `.gltf` or `.glb`, relative to the add-on preference
   `Import Directory` (absolute paths, `..` and symlinks that resolve outside it are
   refused). Empty `Import Directory` disables the action. Needs Blender's glTF add-on.
