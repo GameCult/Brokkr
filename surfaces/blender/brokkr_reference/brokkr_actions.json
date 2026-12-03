@@ -174,6 +174,63 @@
           "doc": "pixels: nine tenths of every trace must lie this near its built run, or the fit is refused"
         }
       ]
+    },
+    {
+      "name": "brokkr_reference.block_plate",
+      "doc": "Block a plate's first free cage from traces of its outline, each seen through a scene camera and naming the two consecutive corners it runs between: the only correspondence is a trace's ends to its corners. The crown (the corners and each side's points between) is solved until the sides as built draw on the traces; a side whose trace is not explained gains a point, up to 6. Depth comes from the views where two see a corner and a pixel moves their meeting point less than share x the plate's extent, from x = 0 for a mirrored plate's seam corners whose view crosses it, and otherwise from a plane: the one given, or the one through the corners the views and the seam decide. Every corner, and every point between corners (sides[].inner), says what decided it by its prior_share: plane from 0.2 up, else mirror on the seam, else views; a side says corners, views, mirror or plane. A corner one view sees, a seam corner seen along x = 0 included, is refused when the plane stands over 66 degrees off that view. Returns the sheet for brokkr_kitbash.shell, checked by its parser, and fit_traces for brokkr_reference.fit_shell (left_out lists the traces fit_shell cannot state: another frame, or a partner's side -1). Writes nothing (docs/reference.md).",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "frame_object",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "an empty or object, unscaled, whose place in the world is the plate's frame"
+        },
+        {
+          "name": "plate",
+          "type": "string",
+          "required": true,
+          "minLength": 2,
+          "maxLength": 2000,
+          "doc": "JSON {corners: [names, in the outline's order], mirror: true or false, seam: [the corners on x = 0 of a mirrored plate, two or more next to each other]}; side i runs from corner i to corner i + 1 and is one hard crease"
+        },
+        {
+          "name": "traces",
+          "type": "string",
+          "required": true,
+          "minLength": 2,
+          "maxLength": 12000,
+          "doc": "a JSON array of {camera, box, frame, from, to, side, line}: camera a camera object's name; box [u0,v0,u1,v1], its frame on the image, absent for the render's own; frame a 4 x 4 (rows), the part's pose in that view, absent for frame_object's; from and to two consecutive corners; side 1, or -1 for the mirrored half or the partner across the frame's x = 0; line [[u,v],...] drawn from `from` to `to`"
+        },
+        {
+          "name": "plane",
+          "type": "string",
+          "required": false,
+          "maxLength": 200,
+          "default": "",
+          "doc": "'' for the plane through the corners the views and the seam decide, or 'x,y,z; nx,ny,nz' in the frame: a point of the plane and its normal"
+        },
+        {
+          "name": "share",
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 10,
+          "default": 0.1,
+          "doc": "the prior: a crown point this share of the corners' extent off the plane costs what one pixel of miss does"
+        },
+        {
+          "name": "tol",
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 100,
+          "default": 5.2,
+          "doc": "pixels: nine tenths of every trace must lie this near its built side, or the side gains a point"
+        }
+      ]
     }
   ]
 }

@@ -14,6 +14,8 @@ cameras, scores and a fitted sheet. The edges flow_score reads are computed on e
 
 fit_shell reads a shell's request through brokkr_kitbash (the sheet's one parser) and returns a sheet; it writes
 nothing. brokkr_kitbash.shell is the cage's one writer: the caller applies the fitted sheet with it.
+block_plate returns a plate's first sheet from traces of its outline, checked by the same parser, and the traces as
+fit_shell takes them; it writes nothing either.
 """
 bl_info = {"name": "Brokkr Reference", "author": "GameCult", "version": (0, 1, 0), "blender": (4, 2, 0),
            "category": "Camera", "description": "Solve a reference view's camera from marked points; agent-callable through Brokkr."}
@@ -263,7 +265,63 @@ class BROKKR_REFERENCE_OT_fit_shell(PolishOperator):
         return {"object": obj.name, **out, "seconds": round(time.perf_counter() - started, 3)}
 
 
-classes = (BROKKR_REFERENCE_OT_solve_camera, BROKKR_REFERENCE_OT_flow_score, BROKKR_REFERENCE_OT_fit_shell)
+class BROKKR_REFERENCE_OT_block_plate(PolishOperator):
+    """Block a plate's first free cage from traces of its outline through solved cameras, each trace naming the two
+    corners it runs between, and say what decided each corner's depth; nothing is written"""
+    bl_idname = "brokkr_reference.block_plate"
+    bl_label = "Block Plate From Traces"
+    frame_object: bpy.props.StringProperty(name="Frame", maxlen=63, description="An empty or object, unscaled, whose place in the world is the plate's frame")
+    plate: bpy.props.StringProperty(name="Plate", maxlen=2000, description="JSON {corners: [names in the outline's order], mirror, seam: [corners on x = 0]}")
+    traces: bpy.props.StringProperty(name="Traces", maxlen=12000, description="A JSON array of {camera, box, frame, from, to, side, line: [[u, v], ...]}")
+    plane: bpy.props.StringProperty(name="Plane", maxlen=200, description="'' for the plane through the corners the views decide, or 'x,y,z; nx,ny,nz' in the frame")
+    share: bpy.props.FloatProperty(name="Share", default=0.1, min=0.0009, max=10.0, description="A crown point this share of the plate's extent off the plane costs what one pixel of miss does")
+    tol: bpy.props.FloatProperty(name="Tolerance", default=core.TOL, min=0.09, max=100.0, description="Pixels: nine tenths of every trace must lie this near its built side, or the side gains a point")
+
+    def work(self, context):
+        try:
+            import brokkr_kitbash
+        except ImportError as error:
+            raise Refused(f"block_plate needs the brokkr_kitbash add-on beside this one ({error}).") from None
+        obj = bpy.data.objects.get(self.frame_object)
+        if obj is None or obj.name not in context.scene.objects:
+            raise Refused(f"frame_object {self.frame_object!r} is not an object of this scene.")
+        if max(abs(v - 1.0) for v in obj.matrix_world.to_scale()) > 1e-6:
+            raise Refused(f"frame_object {obj.name!r} is scaled {tuple(round(v, 6) for v in obj.matrix_world.to_scale())}: a plate is in metres of its frame. Apply or clear the scale.")
+        try:
+            plate, traces = json.loads(self.plate), json.loads(self.traces)
+        except ValueError as error:
+            raise Refused(f"plate and traces must be JSON ({error}).") from None
+        if not isinstance(traces, list) or not all(isinstance(trace, dict) for trace in traces):
+            raise Refused("traces must be a JSON array of objects {camera, box, frame, from, to, side, line}.")
+        plane = None
+        if self.plane.strip():
+            halves = self.plane.split(";")
+            try:
+                if len(halves) != 2:
+                    raise core.ReferenceFitError(f"plane {self.plane.strip()!r} is not 'x,y,z; nx,ny,nz'")
+                plane = {"point": core.numbers(halves[0], 3, "plane's point"), "normal": core.numbers(halves[1], 3, "plane's normal")}
+            except core.ReferenceFitError as refusal:
+                raise Refused(f"{refusal}.") from None
+        own, views = [list(row) for row in obj.matrix_world], []
+        for k, trace in enumerate(traces):
+            box = trace.get("box")
+            if box is not None and not (isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in box)):
+                raise Refused(f"traces[{k}].box must be [u0, v0, u1, v1], or absent for the render's own frame.")
+            if not isinstance(trace.get("camera"), str):
+                raise Refused(f"traces[{k}].camera must name a camera object.")
+            try:
+                views.append((record(context, trace["camera"], "" if box is None else ",".join(repr(float(v)) for v in box)), trace.get("frame") or own))
+            except (Refused, core.ReferenceFitError) as refusal:
+                raise Refused(f"traces[{k}]: {refusal}") from None
+        started = time.perf_counter()
+        try:
+            out = core.block_plate(views, plate, traces, brokkr_kitbash.core.sheet, plane=plane, share=self.share, tol=self.tol)
+        except core.ReferenceFitError as refusal:
+            raise Refused(f"{refusal}. Nothing changed.") from None
+        return {"frame_object": obj.name, **out, "seconds": round(time.perf_counter() - started, 3)}
+
+
+classes = (BROKKR_REFERENCE_OT_solve_camera, BROKKR_REFERENCE_OT_flow_score, BROKKR_REFERENCE_OT_fit_shell, BROKKR_REFERENCE_OT_block_plate)
 
 
 def register():
