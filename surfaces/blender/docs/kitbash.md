@@ -871,8 +871,15 @@ plates somewhere owns that matrix. The table alone decides the result. A table h
 | `face` | `{at, normal, up, right}`: the face anchors stand on, for a row that is not a slab |
 | `fits` | anchors (below) |
 
-`mirror` and `sides` are independent. Side -1 negates x of every point before the hull is built, so facets,
-panels and anchors are those of the mirrored solid as built.
+`mirror` and `sides` are independent. A two-sided row with one seed, or with no clad, is drawn once, at side +1,
+and its `.L` is the mirror of its `.R`: the same facets in the same order, the same cuts and lifts, every face
+wound the other way from the vertex it started at. Everywhere else, which is a one-sided row built at side -1 and
+a two-sided row with a pair of seeds, side -1 negates x of every point before the hull is built, and facets, ties
+and draws are those of the mirrored solid as built. That is not the mirror of side +1's panels even under the
+same seed: a cut is measured along its edge in the facet's winding, which a mirror reverses, and a tie goes to the
+greater x of the mirrored solid. The mech tracks' builders work this way (paladin's left thigh is its right
+thigh's table at side -1 with the same seeds, and its split panels are cut at the other share), and the fixtures
+hold `build` to them.
 
 ### Solid forms
 
@@ -928,7 +935,7 @@ first.
 | `inset` | how far a panel stands in from its facet's edges |
 | `gap` | the seam between the two panels of a split facet |
 | `split` | a facet over this area is cut in two |
-| `seed` | an integer, or `[right, left]` on a row with `sides: "both"`. There is no default. |
+| `seed` | an integer, or `[right, left]` on a row with `sides: "both"`. There is no default. One integer on a two-sided row makes a mirrored pair; a pair of seeds draws each side on its own solid, also where the two are equal. |
 | `bolt_r` | a bolt's corner radius (default 0.028) |
 
 One `random.Random(seed)` draws, in facet order. A chosen facet over `split` is cut across its longest edge at a
@@ -938,6 +945,12 @@ go to the edge whose middle is greater by x, y, z. Then every chosen facet draws
 refused under a quarter of the part's area or under 0.02 m2; it is a prism from 0.02 below the facet to its lift
 above, its far rim chamfered 0.02. A hexagonal bolt of radius `bolt_r` stands inside each panel corner, 3.2
 `bolt_r` in.
+
+The inset moves each corner along its own miter and does not look at its neighbours, so where it passes the two
+ends of a short edge over each other the panel's outline crosses itself. `build` makes that panel as it stands;
+Blender fills a face that crosses itself by where its loop starts, so the same vertices can render differently
+from another builder's mesh. Two of the 104 fixture panels do it (bastion's `Hull.Cheek.R` and paladin's
+`Thigh.Outer`), and the test names them.
 
 ### Anchors
 
@@ -980,10 +993,17 @@ from a mech branch's own numbers and the solids, panels and bolt counts that bra
 5.3; `tests/test_plate.py` holds `build` to them (solid vertices within 1e-6 m, panel vertices within 1e-5 m,
 facet and bolt counts equal). The branches' builders work in float32 and leave two choices to Blender's mesh
 order, so eleven of the 126 fixture plates are held to something else, each named in the test's `KNOWN`:
-eight stand 1 to 2 micrometres (solid) or 29 micrometres (panels) from the float64 result; bastion's two
-quarter pods lack a corner their faces do bound (the branch's inside test lost it to float32), so its solid is
-smaller than the table's; and one of bastion's two belly-side plates splits its panel from the other of two
-equally long edges.
+eight stand 1 to 2 micrometres (solid) or 29 micrometres (panels) from the float64 result and are held at 4 and
+40; bastion's two quarter pods lack a corner their faces do bound (the branch's inside test lost it to float32),
+so the branch's solid is smaller than the table's and its panels are another solid's; and one of bastion's two
+belly-side plates splits its panel from the other of two equally long edges. Those three are held, solid, facets,
+panels and bolts, to `repaired` in `plates_bastion.json`: the branch's own builder run in Blender 5.3 with the
+inside test at 1e-5 m, and with its clad cutting from the other tied edge.
+
+The same test builds the three fixtures to one sha256 of every coordinate rounded to 1e-9 m and every face,
+pinned from Starfire (Windows 11, numpy 2.5.4) and Yggdrasil (Debian 13, numpy 2.2.4 on the system LAPACK). The
+two hosts' coordinates differ by up to 2.7e-15 m, so the bytes of `build`'s arrays are equal between runs on one
+host and not between hosts.
 
 ## Hoses between sockets
 

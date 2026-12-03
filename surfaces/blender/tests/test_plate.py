@@ -4,12 +4,13 @@ tracks' own builders (fixtures/plates_*.json: each a table and the truth its bra
 Run: python3 -m unittest discover -s surfaces/blender/tests -v     (needs numpy; skipped without it)
 
 The truth is float32 (mathutils and Blender meshes) and plate.py is float64; KNOWN lists every fixture plate where
-that, a corner the branch's builder lost, or a tie Blender's mesh order decided keeps the two apart, with what is
-asserted of it instead.
+that, a corner the branch's builder lost, or a tie Blender's mesh order decided keeps the two apart, with what it
+is held to instead.
 """
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib
 import inspect
 import json
@@ -63,6 +64,29 @@ def apart(a, b):
         return 0.0 if len(a) == len(b) else math.inf
     d = np.linalg.norm(a[:, None, :] - b[None, :, :], axis=2)
     return float(max(d.min(axis=1).max(), d.min(axis=0).max()))
+
+
+def fixture(mech):
+    return json.loads((FIXTURES / f"plates_{mech}.json").read_text(encoding="utf-8"))
+
+
+def across(mesh):
+    """A mesh mirrored across x = 0, each face wound the other way from where it started."""
+    return mesh[0] * (-1, 1, 1), [face[:1] + face[:0:-1] for face in mesh[1]]
+
+
+def rings(panels):
+    """Every panel's three rings (under the facet, under the rim, the rim), each flat in its own plane as (n, 2)."""
+    V, faces = panels
+    at = 0
+    while at < len(faces):
+        n = len(faces[at])
+        cap = V[faces[at + 1]]
+        normal = np.cross(cap - cap.mean(axis=0), np.roll(cap, -1, axis=0) - cap.mean(axis=0)).sum(axis=0)
+        x, y = plate._stand(normal / np.linalg.norm(normal))
+        low = min(faces[at])
+        yield [np.column_stack((V[low + k * n:low + (k + 1) * n] @ x, V[low + k * n:low + (k + 1) * n] @ y)) for k in range(3)]
+        at += 2 + 2 * n
 
 
 @unittest.skipIf(np is None, "numpy is not installed")
@@ -318,6 +342,29 @@ class CladTests(unittest.TestCase):
         self.assertEqual(pair[1]["panels"][0].tobytes(), ten["panels"][0].tobytes())
         self.assertNotEqual(pair[1]["panels"][0].tobytes(), plate.build(doc(row(clad=dict(CLAD, facets="all", seed=9))), -1)[0]["panels"][0].tobytes())
 
+    def test_a_two_sided_row_with_one_seed_is_a_mirrored_pair(self):
+        cube = row(sides="both", clad=dict(CLAD, facets="all"))                # every facet ties with another, every edge with three
+        skew = [[x + s, y, z] for x, y, s in ((1, 0, 0), (3, 0, 0), (4, 1, 0), (2, 1, 0)) for z in (0, 1)]      # its top's two longest edges tie
+        for case in (cube, row(points=skew, sides="both", clad=dict(CLAD, facets="all"))):
+            right, left = plate.build(doc(case))
+            self.assertGreater(right["report"]["panels"], 6)                   # facets were split: the cuts are mirrored too
+            self.assertEqual(left["report"], right["report"])
+            for key in ("solid", "panels", "bolts"):
+                self.assertTrue(np.array_equal(across(right[key])[0], left[key][0]))
+                self.assertEqual(across(right[key])[1], left[key][1])
+            self.assertAlmostEqual(volume(left["panels"]), volume(right["panels"]), places=12)
+            for a, b in zip(right["facets"], left["facets"]):
+                self.assertTrue(np.array_equal(a["normal"] * (-1, 1, 1), b["normal"]) and np.array_equal(a["centre"] * (-1, 1, 1), b["centre"]) and a["area"] == b["area"])
+            back = plate.build(doc(case), -1)
+            self.assertEqual([e["name"] for e in back], ["p.L", "p.R"])
+            self.assertEqual(back[0]["panels"][0].tobytes(), left["panels"][0].tobytes())
+            self.assertEqual(back[1]["panels"][0].tobytes(), right["panels"][0].tobytes())
+
+    def test_a_pair_of_seeds_draws_each_side_on_its_own_solid(self):
+        pair = plate.build(doc(row(sides="both", clad=dict(CLAD, facets="all", seed=[5, 5]))))
+        self.assertGreater(apart(across(pair[0]["panels"])[0], pair[1]["panels"][0]), 0.1)
+        self.assertEqual(pair[1]["panels"][0].tobytes(), plate.build(doc(row(clad=dict(CLAD, facets="all"))), -1)[0]["panels"][0].tobytes())
+
     def test_a_split_facet_takes_two_panels_and_a_whole_one_a_panel(self):
         made = plate.build(doc(row(clad=dict(CLAD, facets=[{"n": [0, 0, 1], "cos": 0.9}], split=2.2))))[0]
         self.assertEqual(made["report"], {"corners": 8, "facets": 6, "panels": 2, "bolts": 8})
@@ -414,51 +461,84 @@ class DeterminismTests(unittest.TestCase):
         plate.build(table)
         self.assertEqual(table, kept)
 
+    def test_the_fixtures_build_to_one_hash_on_every_platform(self):
+        made = hashlib.sha256()
+        for mech in ("bastion", "paladin", "raptor"):
+            for case in fixture(mech)["cases"]:
+                for entry in plate.build(fixture(mech)["table"], case["side"]):
+                    made.update(entry["name"].encode())
+                    for key in ("solid", "panels", "bolts"):
+                        made.update(np.round(entry[key][0] / QUANTUM).astype("<i8").tobytes())
+                        made.update(json.dumps(entry[key][1]).encode())
+                    for anchor in entry["anchors"]:
+                        made.update(json.dumps([anchor["kind"], anchor["name"], anchor["mirrored"], anchor.get("height")]).encode())
+                        made.update(np.round(np.array(anchor["matrix"]) / QUANTUM).astype("<i8").tobytes())
+        self.assertEqual(made.hexdigest(), HASH)
 
-# Fixture plates the truth cannot be met on, each with what is asserted instead (cut hard-plate-core's report has the readings):
-#   float32  the branch solved the plate in float32 (mathutils); it stands up to 2e-6 m (solid) or 3e-5 m (panels) from the float64 solid
-#   corner   the branch's massing.corners lost a true corner to its float32 inside test: its solid lacks one corner plate.py has
-#   tie      two edges of the split facet are equally long and the branch's choice followed Blender's loop order, which differs
-#            between the two sides of this row; plate.py's rule (the greater middle) meets the other side's truth
+
+# Fixture plates the branch's truth cannot be met on, each with what it is held to instead:
+#   float32  the branch solved the plate in float32 (mathutils); it stands up to 2e-6 m (solid) or 3e-5 m (panels) from the float64 solid:
+#            held to the truth at FLOAT32
+#   corner   the branch's massing.corners lost a true corner to its float32 inside test, so its solid lacks one corner plate.py has and its
+#            clad is another solid's: held to the fixture's repaired truth (the branch's builder with that test at 1e-5 m), solid, facets,
+#            panels and bolts, and its corners to the branch's plus that one
+#   tie      two edges of the split facet are equally long and the branch's choice followed Blender's loop order, which differs between
+#            the two sides of this row: solid, facets and counts held to the branch's truth, panels to the fixture's repaired truth (the
+#            branch's clad cutting from the other of the two edges)
 KNOWN = {("bastion", "Hull.Cheek.R"): "float32", ("bastion", "Hull.Cheek.L"): "float32", ("bastion", "Hull.BellySide.L"): "float32",
          ("bastion", "Hull.Quarter.R"): "corner", ("bastion", "Hull.Quarter.L"): "corner", ("bastion", "Hull.BellySide.R"): "tie",
          ("raptor", "Torso.Jaw1.L"): "float32", ("raptor", "Torso.Cheek.R"): "float32", ("raptor", "Torso.Cheek.L"): "float32",
          ("raptor", "Torso.Belt3.R"): "float32", ("raptor", "Torso.Belt3.L"): "float32"}
 SOLID, PANELS = 1e-6, 1e-5                  # the cut's tolerances, metres
-FLOAT32 = (4e-6, 4e-5)                      # for a KNOWN float32 plate: a few float32 steps at 8 m, and the same through an inset
+FLOAT32 = (4e-6, 4e-5)                      # for a KNOWN plate: a few float32 steps at 8 m, and the same through an inset
+# Panels whose outline crosses itself: the inset passes the two ends of a short edge over each other, as the branches' own inset does.
+# Blender fills such a cap by where its loop starts, and a facet's loop starts at plate.py's least vertex but at Blender's own in a
+# branch's mesh: that is the whole of Hull.Cheek.R's difference in a render (109 pixels at 1024 from above, vertices 2e-6 m apart).
+CROSSED = {("bastion", 1, "Hull.Cheek.R", 4), ("paladin", 1, "Thigh.Outer", 0)}        # (mech, side, plate, panel)
+# The three fixtures' builds as one sha256, of coordinates rounded to QUANTUM metres and of every face. Starfire (Windows 11, numpy
+# 2.5.4) and Yggdrasil (Debian 13, numpy 2.2.4 on the system LAPACK) give this hash; their coordinates differ in 3,221 of 34,359 by up
+# to 2.7e-15 m and in no face. QUANTUM is TIE: 3.7e5 times that, and 1e3 under the least difference KNOWN holds (1.06e-6 m).
+QUANTUM = 1e-9
+HASH = "ff870b40db0baac928dd6462260e92e8c4e1ebb77f80adc15e1aff551fe41f0e"
 
 
 @unittest.skipIf(np is None, "numpy is not installed")
 class ParityTests(unittest.TestCase):
     """plate.build against each branch's own builder: solid vertices as a set, facet count, panel vertices as a set,
     bolt count. Kills: the miter clamp 0.3 -> 0.5; the cut's share (0.36, 0.64) -> (0.3, 0.7); the lift-order coin
-    removed; a slab's gap ignored (raptor). The outer test 0.97 -> 0.9 is CladTests' (no fixture facet stands
-    between the two)."""
+    removed; a slab's gap ignored (raptor); the clad of Hull.Quarter left out; Hull.BellySide.R's panels moved
+    0.5 m. The outer test 0.97 -> 0.9 is CladTests' (no fixture facet stands between the two)."""
+
+    def held(self, made, truth, solid, panels):
+        self.assertEqual(made["report"]["facets"], truth["facets"])
+        self.assertEqual(made["report"]["bolts"], truth["bolts"])
+        self.assertEqual(len(made["panels"][0]), len(truth["panels"]))
+        self.assertEqual(len(made["solid"][0]), len(truth["solid"]))
+        self.assertLessEqual(apart(made["solid"][0], truth["solid"]), solid)
+        self.assertLessEqual(apart(made["panels"][0], truth["panels"]), panels)
 
     def parity(self, mech, plates):
-        fixture = json.loads((FIXTURES / f"plates_{mech}.json").read_text(encoding="utf-8"))
+        table, cases, repaired = fixture(mech)["table"], fixture(mech)["cases"], fixture(mech).get("repaired", {"truth": {}})["truth"]
         seen = 0
-        for case in fixture["cases"]:
-            built = {e["name"]: e for e in plate.build(fixture["table"], case["side"])}
+        self.assertEqual(set(repaired), {name for (m, name), kind in KNOWN.items() if m == mech and kind != "float32"})
+        for case in cases:
+            built = {e["name"]: e for e in plate.build(table, case["side"])}
             for name, truth in case["truth"].items():
                 made, known = built[name], KNOWN.get((mech, name))
                 seen += 1
                 with self.subTest(plate=name, side=case["side"]):
-                    solid, panels = apart(made["solid"][0], truth["solid"]), apart(made["panels"][0], truth["panels"])
                     if known == "corner":
                         V, T = made["solid"][0], np.array(truth["solid"])
                         d = np.linalg.norm(V[:, None, :] - T[None, :, :], axis=2)
                         self.assertLess(float(d.min(axis=0).max()), FLOAT32[0])           # every corner of the branch's is one of these
                         self.assertEqual(int((d.min(axis=1) > 1e-3).sum()), 1)               # and one more, which the faces do bound
-                        continue
-                    self.assertEqual(made["report"]["facets"], truth["facets"])
-                    self.assertEqual(made["report"]["bolts"], truth["bolts"])
-                    self.assertEqual(len(made["panels"][0]), len(truth["panels"]))
-                    self.assertLessEqual(solid, FLOAT32[0] if known == "float32" else SOLID)
-                    if known == "tie":
-                        self.assertGreater(panels, 0.1)
+                        self.held(made, repaired[name], *FLOAT32)
+                    elif known == "tie":
+                        self.assertGreater(apart(made["panels"][0], truth["panels"]), 0.1)   # the branch cut from the other edge
+                        self.held(made, dict(truth, panels=repaired[name]["panels"]), *FLOAT32)
+                        self.assertEqual({key: repaired[name][key] for key in ("solid", "facets", "bolts")}, {key: truth[key] for key in ("solid", "facets", "bolts")})
                     else:
-                        self.assertLessEqual(panels, FLOAT32[1] if known == "float32" else PANELS)
+                        self.held(made, truth, *(FLOAT32 if known == "float32" else (SOLID, PANELS)))
         self.assertEqual(seen, plates)
 
     def test_bastion(self):
@@ -471,13 +551,22 @@ class ParityTests(unittest.TestCase):
         self.parity("raptor", 50)
 
     def test_the_lost_corner_is_a_corner(self):
-        table = plate.check(json.loads((FIXTURES / "plates_bastion.json").read_text(encoding="utf-8"))["table"])
+        table = plate.check(fixture("bastion")["table"])
         quarter = next(r for r in table["plates"] if r["name"] == "Hull.Quarter")
         points, _ = plate._row_points(quarter, "plates")
         planes = [(np.array(f["normal"]) / np.linalg.norm(f["normal"]), np.array(f["at"])) for f in quarter["faces"]]
         slack = np.array([[float(n @ (p - at)) for n, at in planes] for p in points])
         self.assertTrue((slack < 1e-9).all())                        # every corner is inside every face
         self.assertTrue(((np.abs(slack) < 1e-9).sum(axis=1) >= 3).all())    # and on three of them
+
+    def test_the_panels_whose_outline_crosses_itself(self):
+        crossed = set()
+        for mech in ("bastion", "paladin", "raptor"):
+            for case in fixture(mech)["cases"]:
+                for entry in plate.build(fixture(mech)["table"], case["side"]):
+                    if entry["name"] in case["truth"]:
+                        crossed |= {(mech, case["side"], entry["name"], k) for k, three in enumerate(rings(entry["panels"])) if any(plate._crosses(ring) for ring in three)}
+        self.assertEqual(crossed, CROSSED)
 
 
 if __name__ == "__main__":

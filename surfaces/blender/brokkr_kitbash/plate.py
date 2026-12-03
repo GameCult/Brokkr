@@ -708,7 +708,7 @@ def panel(panels: _Mesh, bolts: _Mesh, polygon: list[np.ndarray], out: np.ndarra
 
 def _longest(pts: list[np.ndarray]) -> int:
     """The index of a polygon's longest edge; edges within TIE of it tie, and the tie goes to the edge whose middle
-    is least by x, y, z."""
+    is greatest by x, y, z."""
     lengths = [float(np.linalg.norm(pts[(k + 1) % len(pts)] - pts[k])) for k in range(len(pts))]
     top = max(lengths)
     return max((k for k in range(len(pts)) if top - lengths[k] <= TIE), key=lambda k: _lexical((pts[k] + pts[(k + 1) % len(pts)]) / 2))
@@ -764,11 +764,20 @@ def clad_layout(V: np.ndarray, faces, facets, clad: dict, seed: int, face_n, sid
 
 
 # --- build ------------------------------------------------------------------------------------------------------------
+def _across(mesh):
+    """A mesh (V, faces) mirrored across x = 0, its faces wound outward still and starting where they did."""
+    V, faces = mesh
+    return V * (-1.0, 1.0, 1.0), [face[:1] + face[:0:-1] for face in faces]
+
+
 def build(table: Any, side: int = 1) -> list[dict]:
     """One entry per plate built, in the table's order: a row with sides "both" is built at `side`, then at -side.
-    Side -1 negates x of every point before the hull, so facets, panels and anchors are those of the mirrored solid
-    as built; a clad selector's direction is mirrored with it. Names end .R at side +1 and .L at -1 on a two-sided
-    row. Each entry: {name, row (its index in the table), mat, bevel, side, solid: (V, faces), facets, panels: (V, faces), bolts: (V, faces),
+    Names end .R at side +1 and .L at -1 on a two-sided row. A two-sided row with one seed (or no clad) is drawn
+    once, at side +1, and its .L is the mirror of its .R: the same facets in the same order, the same cuts and
+    lifts. Anywhere else (a one-sided row at side -1, a two-sided row with a pair of seeds) side -1 negates x of
+    every point before the hull, and facets, ties and draws are those of the mirrored solid as built, which is not
+    the mirror of side +1's panels; a clad selector's direction is mirrored with it. Each entry: {name, row (its
+    index in the table), mat, bevel, side, solid: (V, faces), facets, panels: (V, faces), bolts: (V, faces),
     anchors: [{kind, name, matrix, mirrored, height?}], report: {corners, facets, panels, bolts}}."""
     if side not in (1, -1):
         raise PlateError(f"side: {side!r} is not 1 or -1")
@@ -777,16 +786,26 @@ def build(table: Any, side: int = 1) -> list[dict]:
     for i, row in enumerate(table["plates"]):
         path = f"plates[{i}]"
         points, face = _row_points(row, path)
+        clad = row["clad"]
+        pair = clad is not None and not isinstance(clad["seed"], int)
+        drawn: dict[int, tuple] = {}
         for s in ((side, -side) if row["sides"] == "both" else (side,)):
             flip = np.array([float(s), 1.0, 1.0])
-            V, faces, facets = hull(_mirrored(points * flip, row["mirror"]), path)
             face_n = None if face is None else face[3] * flip
-            clad, top = row["clad"], 0.0
-            panels = bolts = (np.zeros((0, 3)), [])
-            made = 0
-            if clad is not None:
-                seed = clad["seed"] if isinstance(clad["seed"], int) else clad["seed"][0 if s > 0 else 1]
-                panels, bolts, made, top = clad_layout(V, faces, facets, clad, seed, face_n, s)
+            where = 1 if row["sides"] == "both" and not pair else s         # the side this plate is drawn at
+            if where not in drawn:
+                turn = np.array([float(where), 1.0, 1.0])
+                V, faces, facets = hull(_mirrored(points * turn, row["mirror"]), path)
+                panels = bolts = (np.zeros((0, 3)), [])
+                made, top = 0, 0.0
+                if clad is not None:
+                    seed = clad["seed"][0 if where > 0 else 1] if pair else clad["seed"]
+                    panels, bolts, made, top = clad_layout(V, faces, facets, clad, seed, None if face is None else face[3] * turn, where)
+                drawn[where] = ((V, faces), facets, panels, bolts, made, top)
+            solid, facets, panels, bolts, made, top = drawn[where]
+            if where != s:
+                solid, panels, bolts = _across(solid), _across(panels), _across(bolts)
+                facets = [{"normal": f["normal"] * flip, "area": f["area"], "centre": f["centre"] * flip} for f in facets]
             anchors = []
             for j, fit in enumerate(row["fits"]):
                 origin, a, b, n = face
@@ -797,6 +816,6 @@ def build(table: Any, side: int = 1) -> list[dict]:
                     anchor["height"] = fit["height"]
                 anchors.append(anchor)
             built.append({"name": row["name"] + ((".R" if s > 0 else ".L") if row["sides"] == "both" else ""), "row": i, "mat": row["mat"], "bevel": row["bevel"], "side": s,
-                          "solid": (V, faces), "facets": facets, "panels": panels, "bolts": bolts, "anchors": anchors,
-                          "report": {"corners": len(V), "facets": len(faces), "panels": made, "bolts": len(bolts[0]) // 12}})
+                          "solid": solid, "facets": facets, "panels": panels, "bolts": bolts, "anchors": anchors,
+                          "report": {"corners": len(solid[0]), "facets": len(solid[1]), "panels": made, "bolts": len(bolts[0]) // 12}})
     return built
