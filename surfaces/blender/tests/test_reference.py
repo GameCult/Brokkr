@@ -778,15 +778,21 @@ def blocked_plate(views, traces, **more):
     return core.block_plate(views, {"corners": PLATE}, traces, kit.sheet, **more)
 
 
-def rendered(name, corners, sigma=0.0, close=0.0, seed=0, take=None):
+def rendered(name, corners, sigma=0.0, close=0.0, seed=0, take=None, off=None):
     """(views, plate, traces, the true sides, the fixture's plate) of a plate of tests/fixtures/spectre_truth.json
     with `corners` of its loop named: each stroke traced from the renders is cut at the named corners it passes
     through, every point `sigma` px off, a closing stroke moved `close` px as one. The strokes are the fixture's
-    own, searched from the truth's projection, or those of its `take`, searched from a seed off it."""
+    own, searched from the truth's projection, or those of its `take`, searched from a seed off it, or with
+    `off` (d, degrees) no search at all: the truth's projection, each point of each stroke in turn moved d px
+    in its own direction."""
     fixture = json.loads((Path(__file__).resolve().parent / "fixtures" / "spectre_truth.json").read_text(encoding="utf-8"))
     plate, rng, views, traces = fixture["plates"][name], np.random.default_rng(seed), [], []
+    turns = iter(np.radians(off[1])) if off else None
     for k, stroke in enumerate(plate["strokes"]):
         line = np.array(stroke["line"] if take is None else plate["takes"][take]["lines"][k])
+        if off:
+            line = core.seen(fixture["cameras"][stroke["view"]], fixture["frames"][stroke["view"]], np.array([plate["truth"][corner] for corner in stroke["through"]]) * [stroke["side"], 1, 1])
+            line = line + off[0] * np.array([[math.cos(turn), math.sin(turn)] for _, turn in zip(line, turns)])
         line = line + (rng.normal(0, sigma, line.shape) if sigma else 0.0)
         if stroke["closing"] and close:
             turn = rng.uniform(0, 2 * math.pi)
@@ -829,7 +835,7 @@ class BlockTests(unittest.TestCase):
     """block_plate: a plate's first cage from traces of its outline. Bounds follow
     lodur:ruling:deterministic-bound-margin; the other numbers are tolerances round a known truth. Mutants, each
     run once on a copy:
-      M1 no end terms                                       test_spectre_roof_and_cheek
+      M1 no end terms                                       test_spectre_roof_and_cheek, test_every_point_as_far_off_bounds_the_rendered_roof
       M2 a point prior (fit_shell's) for the plane distance test_one_view_and_a_plane_block_a_bowed_plate, test_fairness_is_set_by_the_rendered_roof
       M3 a seam corner's x free                             test_spectre_roof_and_cheek, test_the_rendered_roof_blocks_from_traces_of_its_renders
       M4 no fairness                                        test_fairness_is_set_by_the_rendered_roof
@@ -869,10 +875,11 @@ class BlockTests(unittest.TestCase):
         corner where one pixel moves their meeting point less than core.START x share x the plate's extent, the
         prior's own scale; with no plane a plate blocks when three corners start. START is 1, the prior's own
         unit: it is not derived from a measurement, it is pinned between two. At Paladin's lens and range the
-        pentagon's third corner starts at START 0.724 with the views 19 degrees apart, 0.831 at 16.5, 1.241 at 11
-        and 2.729 at 5. So at 16.5 degrees it blocks with no plane (73.0 mm from the truth) and at 11 it is
-        refused naming its corners: 1 stands 1.20 over the one reading and 1.24 under the other, the two's
-        geometric mean within 2%. START 0.6 and 0.8 refuse the 16.5 degrees; 2.0, 2.6 and 3.3 block the 11 (104.4
+        pentagon's third corner starts at START 0.724 with the views 19 degrees apart, 0.831 at 16.5 and 2.729 at 5;
+        at 11 this test's plate (0.5 px, seed 7) turns from refused to blocked between START 1.22 and 1.23. So
+        at 16.5 degrees it blocks with no plane (73.0 mm from the truth) and at 11 it is refused naming its
+        corners: 1 stands 1.20 over the one reading and 1.22 under the other, the two's geometric mean within
+        1%. START 0.6 and 0.8 refuse the 16.5 degrees; 2.0, 2.6 and 3.3 block the 11 (104.4
         mm off; the line switches blocking and refusal and is no cliff in accuracy). At 5 degrees the corners
         triangulate 0.25 to 1.5 m off: with a plane every corner is decided by it (prior_share 0.795 to 0.838),
         with none the plate is refused. The line is metres a pixel, not degrees: through a lens three times as
@@ -1045,13 +1052,14 @@ class BlockTests(unittest.TestCase):
         parser), every one with the ridge's six corners decided by the mirror plane and the outer edge's five by
         the views (prior_share 0.037 at most).
 
-        What holds: a blocked plate's worst corner stands within 1.18 x its take's worst point x the coarser
-        view's pixel (1.12, 1.16, 1.18, 1.04, 1.06, 1.11 by family), 33 to 929 mm, 142 at the median; the bound is
-        a tolerance 1.2 over that, and no mutant is claimed by a margin (M1 reads 1.31). No family stands out of
-        it: the three draws that grow a side stand at 0.51, 0.75 and 1.08. M3 lands the ridge off x = 0 and every
-        take is refused. No bound is stated in the takes' rms: a take's worst corner follows its worst point,
-        and against the rms the same readings reach 5.3. A search seeded on the truth's projection itself is no
-        reading: its 2.5 px window ends its strokes 2.5 px off and its plate 39 mm off."""
+        What the takes read: a blocked plate's worst corner over its take's worst point x the coarser view's
+        pixel is 1.18 at most (1.12, 1.16, 1.18, 1.04, 1.06, 1.11 by family), 33 to 929 mm, 142 at the median;
+        the three draws that grow a side stand at 0.51, 0.75 and 1.08. That is no bound: a take's worst point is
+        one far crossing, and it inflates the denominator (Soul s3, bound-is-the-takes-outliers). The bound is
+        BOUND, set by test_every_point_as_far_off_bounds_the_rendered_roof, and the takes are held to it. M3
+        lands the ridge off x = 0 and every take is refused. No bound is stated in the takes' rms: against the
+        rms the same readings reach 5.3. A search seeded on the truth's projection itself is no reading: its
+        2.5 px window ends its strokes 2.5 px off and its plate 39 mm off."""
         corners = ["ridge_rear", "r4", "r3", "r2", "r1", "nose", "a", "b", "c", "d", "e"]
         views, plate, traces, sides, (fixture, record) = rendered("roof", corners)
         middle = np.mean(list(record["truth"].values()), axis=0)
@@ -1070,8 +1078,39 @@ class BlockTests(unittest.TestCase):
             self.assertLess(max(corner["prior_share"] for corner in out["corners"]), core.VIEWS / 1.2, take)
             self.assertGreater(min(corner["parallax_deg"] for corner in out["corners"][6:]), 59, take)
             self.assertEqual(max(abs(float(np.array(out["sheet"]["verts"])[chain[0], 0])) for chain in crown_chains(out)[:6]), 0.0, take)
-            self.assertLess(off_rendered(out, sides)[0], 1.42 * off_projection(fixture, record, take) * pixel, take)
+            self.assertLess(off_rendered(out, sides)[0], self.BOUND * off_projection(fixture, record, take) * pixel, take)
         self.assertGreaterEqual(blocked, 52)
+
+    BOUND = 2.08  # a blocked plate's worst corner, in its worst traced point x the coarser view's pixel: one plate, one pair of views
+    FAR = [0, 107, 45, 33, 216, 300, 270, 165, 99, 150, 45, 30, 90, 270, 180, 285, 345, 270, 90, 240, 125, 184, 321, 279]  # degrees, a point: the worst a search found
+
+    def test_every_point_as_far_off_bounds_the_rendered_roof(self):
+        """block-bound (Soul s3, bound-is-the-takes-outliers, bound-families-left-out), M1. The worst a trace
+        does for its worst point is to have no outlier: every point of every stroke the same d px off the
+        truth's projection. No search, no renders: the rendered roof's truth drawn through its two cameras and
+        moved. Each view moved as one, 12 directions by 12 at 1 px: all 144 block and the worst corner stands
+        1.005 to 1.505 x d x the coarser view's pixel off (1.096 at the median; 1.504 and 1.502 at 2 and 3 px).
+        M1 reads 2.865 there: BOUND, 2.08, is the geometric mean, separation 1.38 each side. Each stroke its own
+        direction reaches 1.582 (a coordinate ascent over 12 and 36 directions, six starts) and each point its
+        own 1.666 at 1 px and 1.659 at 3: FAR, a coordinate ascent over 8 directions from nine starts, which
+        end at 1.57 to 1.65, the best refined over 24. FAR is the worst found, not the worst there is; BOUND
+        stands 1.25 over it and claims no mutant there (M1 reads 1.994). The eight families of searched takes,
+        40 fresh draws each, read 1.11 to 1.33 (docs/reference.md), every one under the 1.505."""
+        corners = ["ridge_rear", "r4", "r3", "r2", "r1", "nose", "a", "b", "c", "d", "e"]
+        _, _, _, _, (fixture, record) = rendered("roof", corners)
+        middle = np.mean(list(record["truth"].values()), axis=0)
+        pixel = max(float(np.linalg.norm(np.array(cam["C"]) - middle)) / cam["f"] for cam in fixture["cameras"].values())
+
+        def reads(d, degrees):
+            views, plate, traces, sides, _ = rendered("roof", corners, off=(d, degrees))
+            return off_rendered(core.block_plate(views, plate, traces, kit.sheet), sides)[0] / (d * pixel)
+
+        moved = [reads(1.0, [side if stroke["view"] == "side" else hero for stroke in record["strokes"] for _ in stroke["through"]])
+                 for hero in range(0, 360, 30) for side in range(0, 360, 30)]
+        self.assertLess(max(moved), self.BOUND)
+        for d in (1.0, 3.0):
+            self.assertLess(1.6, reads(d, self.FAR), d)  # still the far draw
+            self.assertLess(reads(d, self.FAR), self.BOUND, d)
 
     def test_fairness_is_set_by_the_rendered_roof(self):
         """fair (Soul s1, fair-default-tuned-to-a-fit), F5, M4, M2. The rendered roof with four corners named
@@ -1084,8 +1123,9 @@ class BlockTests(unittest.TestCase):
         ways, and the bowed pentagon at 60 and 30 degrees and in one view) the mean of the cells' 90th percentiles
         reads 194, 184, 178, 178, 179, 186, 193, 196 mm at FAIR 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 1 and the
         worst draw 301, 275, 273, 272, 312, 382, 494, 577, over the draws that blocked: 19, 20, 23, 24, 24, 25,
-        26, 27 of the 168 are refused and counted in neither. On Soul's seeds (verdict cut-trace-block.s2) 0.2 is
-        again lowest by the 90th percentile and not by the worst draw. The roof's strokes here are the fixture's
+        26, 27 of the 168 are refused and counted in neither. FAIR is flat from 0.1 to 0.3: 0.2 and 0.25
+        tie here, and on Soul's seeds (verdict cut-trace-block.s3) 0.1, 0.15 and 0.2 read 196, 196, 195. 0.2 is
+        kept as a point on that plateau, not a resolved lowest (docs/reference.md has all three sets). The roof's strokes here are the fixture's
         own, searched from the truth's projection, with the noise added on top. From exact traces weaker
         fairness is nearer the truth (the bowed pentagon: 41.6 mm at 0.2, 16.2 at 0.5, 12.1 with none); nobody
         traces exactly, and at 1 px the difference is 16 mm at 60 degrees and the other way at 30."""

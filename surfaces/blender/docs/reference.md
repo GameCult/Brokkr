@@ -297,7 +297,7 @@ Where a corner's depth comes from, in this order:
   plane would and are not used as its start. That factor of 1 is the prior's own unit, not a derived value; the
   tests pin it between a plate that blocks and one that is refused. The line is metres a pixel, so it moves
   with lens and range: a 1.2 m plate 17.6 m off at 663 px has three corners started at 0.72 of the scale with
-  its views 19 degrees apart, 0.83 at 16.5, 1.24 at 11 and 2.73 at 5. With no plane given it blocks down to
+  its views 19 degrees apart, 0.83 at 16.5, between 1.22 and 1.23 at 11 and 2.73 at 5. With no plane given it blocks down to
   16.5 degrees (73 mm from the truth) and is refused at 11, where it would have stood 104 mm off: the line
   switches blocking and refusal, it is no cliff in accuracy. At 5 degrees its corners landed 0.25 to 1.5 m off;
   through a lens three times as long it starts at 0.65 at 7 degrees and blocks.
@@ -354,30 +354,45 @@ side view's pixel is 27.6 mm across at the plate.
 
 How the traces were taken. No hand drew them. A search follows a seed polyline, takes the strongest brightness
 step within a window across each edge, lays a straight stroke through the steps found on each segment, and ends
-each stroke where it crosses its neighbours. The seed is the truth's projection moved off the answer, twelve
-draws a family: the whole seed by 0.5, 1 or 1.5 px in a drawn direction (a 2.5 px window), or each of its
-vertices by a normal draw of 1 or 2 px (3.5 px) or 3 px (6 px). The takes' points end up 2.1 to 30.7 px from the
-truth's projection, 6.8 at the median: two strokes that run nearly along each other cross far from the corner.
-Every corner is named.
+each stroke where it crosses its neighbours. The seed is the truth's projection moved off the answer, in eight
+families: the whole seed by 0.5, 1 or 1.5 px in a drawn direction (a 2.5 px window), or each of its vertices by
+a normal draw of 1 or 2 px (3.5 px), 2 px (5 px), 3 px (6 px) or 4 px (8 px). Every corner is named. A take's
+worst point stands far from the truth's projection, 3 to 12 px at the families' medians: two strokes that run
+nearly along each other cross far from the corner. Forty fresh draws a family (the fixture holds twelve of
+each of six, 72 takes, which the test blocks; the 2 px, 5 px and the 4 px, 8 px families are in neither):
 
-| seed | window | blocked of 12 | worst traced point, px: median, most | worst corner, mm: median, most | worst corner over worst point x 27.6 mm, at most |
+| seed | window | blocked of 40 | worst traced point, px: median, most | worst corner, mm: median, most | worst corner over worst point x 27.6 mm, at most |
 | --- | --- | --- | --- | --- | --- |
-| moved 0.5 px as one | 2.5 px | 12 | 6.5, 30.7 | 173, 929 | 1.12 |
-| moved 1 px as one | 2.5 px | 12 | 7.1, 30.4 | 225, 916 | 1.16 |
-| moved 1.5 px as one | 2.5 px | 11 | 6.6, 16.5 | 148, 450 | 1.18 |
-| each vertex 1 px | 3.5 px | 10 | 4.8, 15.9 | 79, 458 | 1.04 |
-| each vertex 2 px | 3.5 px | 10 | 5.3, 17.6 | 131, 342 | 1.06 |
-| each vertex 3 px | 6 px | 7 | 10.2, 20.1 | 215, 436 | 1.11 |
+| moved 0.5 px as one | 2.5 px | 40 | 3.4, 30.2 | 47, 913 | 1.11 |
+| moved 1 px as one | 2.5 px | 39 | 3.5, 30.4 | 67, 916 | 1.15 |
+| moved 1.5 px as one | 2.5 px | 39 | 3.6, 24.9 | 66, 370 | 1.19 |
+| each vertex 1 px | 3.5 px | 35 | 8.5, 28.2 | 171, 559 | 1.13 |
+| each vertex 2 px | 3.5 px | 35 | 9.1, 28.8 | 153, 745 | 1.14 |
+| each vertex 2 px | 5 px | 30 | 9.4, 41.5 | 170, 512 | 1.25 |
+| each vertex 3 px | 6 px | 17 | 10.2, 73.6 | 231, 2038 | 1.15 |
+| each vertex 4 px | 8 px | 8 | 12.0, 29.0 | 322, 417 | 1.33 |
 
-What holds: the worst corner of a blocked plate stood within about 1.2 x the furthest any traced point stood
-from the truth's projection x the coarser view's pixel (1.18 over the 62 that blocked, which the test holds to
-1.42). No family stands out of it, and the three draws that grew a side read 0.51, 0.75 and 1.08. It is a
-reading on one plate and one pair of views, not a law, and it says a plate is as good as its worst traced
-point: one stroke end 30 px off puts a corner 0.9 m off, and nothing in the report says so, because that trace
-is explained. The ten not blocked were refused, nine at a side not explained at six points and one at the
-cage's parser. No bound is given in the traces' rms: against it the same readings run 0.57 to 5.3. The same
-search seeded on the truth's projection itself, with a 2.5 px window, reads 39 mm; that is the window ending
-every stroke within 2.5 px of the answer, and it is not an accuracy.
+The fixture's 72 takes read 1.18 at most (62 block; nine are refused at a side not explained at six points,
+one at the cage's parser). These ratios are not the bound. A take's worst point is one far crossing, and it
+inflates what the corner is measured against: the worst a trace does for its worst point is to have no
+outlier, every point the same d px off the truth's projection. With no search, the truth's projection moved:
+
+| every traced point d px off | worst corner over d x 27.6 mm, at most |
+| --- | --- |
+| each view moved as one, 12 directions by 12, at 1, 2, 3 px (all 144 block) | 1.505, 1.504, 1.502 (1.10 at the median) |
+| each stroke its own direction, searched | 1.58 |
+| each point its own direction, searched, at 1 and 3 px | 1.67, 1.66 |
+
+The bound: worst corner <= 2.08 x d x pixel, d the furthest any traced point stands from the truth's
+projection and pixel the coarser view's. 2.08 is the geometric mean of the 1.505 and of 2.865, what the
+blocking reads on the same 144 without its end terms; it stands 1.25 over the worst a search found, which is
+not the worst there is, and 1.57 over the worst family of takes. The test holds the 144, the searched worst
+at 1 and 3 px and the 72 takes to it. It is a reading on one plate through one pair of views, 62 degrees
+apart, not a law, and it says a plate is as good as its worst traced point: one stroke end 30 px off puts a
+corner 0.9 m off, and nothing in the report says so, because that trace is explained. No bound is given in
+the traces' rms: against it the fixture's takes run 0.57 to 5.3. The same search seeded on the truth's
+projection itself, with a 2.5 px window, reads 39 mm; that is the window ending every stroke within 2.5 px of
+the answer, and it is not an accuracy.
 
 The error is not a multiple of `m_per_px` either: a seam corner 98 mm off reports 0.0008 m a pixel, because
 `m_per_px` is depth along the sight line and most of this error lies across it. With only four corners named,
@@ -399,7 +414,10 @@ refused, which no percentile counts:
 A higher FAIR, which is weaker fairness, refuses more draws, so each column's percentiles are
 over a different set. On other seeds (Soul's probe, verdict cut-trace-block.s2, FAIR 0.1, 0.2, 0.3, 0.5) the
 mean 90th percentile read 216, 188, 216, 250, the worst draw 542, 855, 679, 807 and the refused 18, 21, 26,
-27: 0.2 is lowest by the 90th percentile on both sets of seeds and not by the worst draw on the second. From
+27; on a third (verdict cut-trace-block.s3, all eight) 196, 196, 195, 202, 199, 220, 234, 255, the worst draw
+652, 876, 690, 843, 871, 500, 673, 741 and the refused 10, 15, 20, 20, 22, 22, 23, 23. FAIR is flat from 0.1
+to 0.3 and worse above: 0.2 and 0.25 tie in the table, and 0.1 to 0.2 stand within 1 mm on the third set. 0.2
+is kept as a point on that plateau, not a resolved lowest. From
 exact traces weaker fairness is nearer the truth (a pentagon bowed 35% of its sides: 42 mm at 0.2, 16 at 0.5,
 12 with none).
 
