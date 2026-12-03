@@ -3209,5 +3209,475 @@
    ]
   }
  },
- "_doc_skeleton": "skeleton: joints marked by hand on the sheet (pixels of the sheet scaled to skeleton.unit wide), the mech's own left and right; ground is the soles' line, top the figure's highest point in that view. skeleton.py reads it."
+ "_doc_skeleton": "skeleton: joints marked by hand on the sheet (pixels of the sheet scaled to skeleton.unit wide), the mech's own left and right; ground is the soles' line, top the figure's highest point in that view. skeleton.py reads it.",
+ "bastion": {
+  "sheet": "36.webp",
+  "unit": 1024,
+  "skeleton": {
+   "unit": 1024,
+   "height_m": 9.0,
+   "origin": "ring",
+   "note": "Marked by hand to about 3 px on elevations 155 px tall (0.17 m). Height 9.0 m from the hero's soldiers (85 px against the 310 px from the ground to the hull's top over the front leg). The plan states its own scale, 0.0716 m a pixel, at which its hull is as wide as the front view's and as long as the side view's; its magazine boxes then stand 1.2 m outside the rim, which no elevation shows.",
+   "views": {
+    "side": {
+     "kind": "side",
+     "faces": "left",
+     "box": [
+      237,
+      570,
+      522,
+      770
+     ],
+     "ground": 744,
+     "top": 585,
+     "joints": {
+      "ring": [
+       365,
+       607
+      ],
+      "hip_fl": [
+       290,
+       682
+      ],
+      "knee_fl": [
+       270,
+       706
+      ],
+      "ankle_fl": [
+       272,
+       727
+      ],
+      "hip_rl": [
+       440,
+       663
+      ],
+      "knee_rl": [
+       492,
+       717
+      ],
+      "ankle_rl": [
+       484,
+       732
+      ],
+      "nose": [
+       258,
+       645
+      ],
+      "tail": [
+       470,
+       622
+      ],
+      "muzzle": [
+       262,
+       608
+      ],
+      "trunnion": [
+       330,
+       607
+      ],
+      "cupola": [
+       388,
+       586
+      ],
+      "block": [
+       505,
+       640
+      ],
+      "emblem": [
+       265,
+       660
+      ]
+     }
+    },
+    "front": {
+     "kind": "front",
+     "box": [
+      0,
+      570,
+      237,
+      770
+     ],
+     "ground": 742,
+     "top": 590,
+     "joints": {
+      "hip_fl": [
+       189,
+       682
+      ],
+      "hip_fr": [
+       47,
+       682
+      ],
+      "knee_fl": [
+       191,
+       706
+      ],
+      "knee_fr": [
+       45,
+       706
+      ],
+      "ankle_fl": [
+       191,
+       728
+      ],
+      "ankle_fr": [
+       45,
+       728
+      ],
+      "muzzle": [
+       118,
+       602
+      ],
+      "ring": [
+       118,
+       608
+      ],
+      "flank_l": [
+       205,
+       652
+      ],
+      "flank_r": [
+       31,
+       652
+      ],
+      "emblem": [
+       118,
+       662
+      ]
+     }
+    },
+    "rear": {
+     "kind": "rear",
+     "box": [
+      522,
+      570,
+      787,
+      770
+     ],
+     "ground": 742,
+     "top": 587,
+     "joints": {
+      "hip_rl": [
+       588,
+       662
+      ],
+      "hip_rr": [
+       715,
+       662
+      ],
+      "knee_rl": [
+       566,
+       716
+      ],
+      "knee_rr": [
+       737,
+       716
+      ],
+      "ankle_rl": [
+       568,
+       731
+      ],
+      "ankle_rr": [
+       735,
+       731
+      ],
+      "ring": [
+       651,
+       606
+      ]
+     }
+    },
+    "top": {
+     "kind": "top",
+     "front": "down",
+     "box": [
+      787,
+      570,
+      1024,
+      770
+     ],
+     "ground": 760,
+     "top": 575,
+     "scale": 0.0716,
+     "stretch": 1.0,
+     "joints": {
+      "ring": [
+       905,
+       664
+      ],
+      "nose": [
+       905,
+       752
+      ],
+      "tail": [
+       905,
+       582
+      ],
+      "flank_l": [
+       975,
+       668
+      ],
+      "flank_r": [
+       835,
+       668
+      ],
+      "muzzle": [
+       905,
+       746
+      ]
+     }
+    },
+    "hero": {
+     "kind": "perspective",
+     "box": [
+      0,
+      0,
+      1024,
+      560
+     ],
+     "ground": 525,
+     "top": 18,
+     "joints": {
+      "hip_fl": [
+       533,
+       332
+      ],
+      "hip_fr": [
+       222,
+       345
+      ],
+      "hip_rl": [
+       855,
+       283
+      ],
+      "knee_rl": [
+       925,
+       455
+      ],
+      "ankle_fl": [
+       445,
+       465
+      ],
+      "ankle_fr": [
+       190,
+       462
+      ],
+      "ankle_rl": [
+       890,
+       482
+      ],
+      "muzzle": [
+       300,
+       68
+      ],
+      "emblem": [
+       277,
+       270
+      ]
+     },
+     "horizon": 437,
+     "horizon_note": "The heads of three soldiers standing at different places on the field, all near v 437: the eye is at a standing man's height."
+    }
+   }
+  },
+  "flow": {
+   "unit": 1024,
+   "note": "Traced by hand on the sheet, to about 4 px. The character line is the carapace's rim (the broad overhanging perimeter) under the dome's low profile.",
+   "character": "rim",
+   "lines": {
+    "side": {
+     "rim": [
+      [
+       262,
+       656
+      ],
+      [
+       300,
+       655
+      ],
+      [
+       350,
+       655
+      ],
+      [
+       390,
+       652
+      ],
+      [
+       440,
+       641
+      ],
+      [
+       470,
+       640
+      ]
+     ],
+     "dome": [
+      [
+       258,
+       645
+      ],
+      [
+       280,
+       636
+      ],
+      [
+       300,
+       628
+      ],
+      [
+       340,
+       610
+      ],
+      [
+       380,
+       605
+      ],
+      [
+       420,
+       607
+      ],
+      [
+       445,
+       614
+      ],
+      [
+       470,
+       622
+      ]
+     ]
+    },
+    "hero": {
+     "rim": [
+      [
+       400,
+       230
+      ],
+      [
+       505,
+       227
+      ],
+      [
+       560,
+       250
+      ],
+      [
+       660,
+       256
+      ]
+     ],
+     "dome": [
+      [
+       190,
+       205
+      ],
+      [
+       255,
+       150
+      ],
+      [
+       330,
+       125
+      ],
+      [
+       420,
+       103
+      ],
+      [
+       500,
+       93
+      ]
+     ],
+     "shoulder": [
+      [
+       455,
+       170
+      ],
+      [
+       545,
+       160
+      ],
+      [
+       640,
+       172
+      ]
+     ]
+    },
+    "top": {
+     "rim": [
+      [
+       905,
+       752
+      ],
+      [
+       948,
+       745
+      ],
+      [
+       967,
+       735
+      ],
+      [
+       975,
+       700
+      ],
+      [
+       975,
+       630
+      ],
+      [
+       957,
+       600
+      ],
+      [
+       925,
+       585
+      ],
+      [
+       905,
+       582
+      ]
+     ]
+    }
+   }
+  },
+  "insets": {
+   "cockpit": [
+    0,
+    778,
+    165,
+    925
+   ],
+   "magazine": [
+    170,
+    778,
+    338,
+    925
+   ],
+   "turret": [
+    343,
+    778,
+    560,
+    925
+   ],
+   "interceptor": [
+    567,
+    778,
+    695,
+    925
+   ],
+   "rear_leg": [
+    703,
+    778,
+    857,
+    925
+   ],
+   "cooling": [
+    862,
+    778,
+    1024,
+    925
+   ]
+  }
+ }
 }

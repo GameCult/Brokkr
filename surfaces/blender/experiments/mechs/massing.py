@@ -8,6 +8,10 @@ a wall, so plates conform to the mass by construction and step from their neighb
 Tools here (seraph_body uses each more than once):
 
   solid(name, points, faces, frame, ...)   a closed cage, subdivided: the mass. Its mesh is in its own frame.
+  cage(name, sheet, frame, ...)             the same from a free-cage sheet as brokkr_kitbash.shell takes one (verts,
+                                            faces, creases, mirror): a closed, creased, minimal cage made a mass.
+                                            cage_sheet(sheet) is that sheet wound and with its poles declared, and
+                                            cage_report(sheet) what the shell action reports of it.
   ellipsoid / slab                          cutters (hidden objects) in a mass's frame
   carve(obj, cutters)                       wells: an exact Boolean difference, applied
   plate(name, mass, keep, ...)              the mass's surface lifted `proud`, kept inside the half-spaces `keep`
@@ -60,6 +64,142 @@ def solid(name, points, faces, frame, mat="khaki", levels=1, flat=True):
     for p in obj.data.polygons:
         p.use_smooth = not flat
     return obj
+
+
+def _cage_bmesh(sheet):
+    """(bmesh, crease layer) of a free-cage sheet, mirrored about x where it says so, its faces wound outward."""
+    V = [Vector(p) for p in sheet["verts"]]
+    faces = [list(f) for f in sheet["faces"]]
+    creases = [tuple(c) for c in sheet.get("creases", ())]
+    if sheet.get("mirror"):
+        tol = 0.005 * max(abs(p.x) for p in V)
+        twin = {}
+        for i, p in enumerate(list(V)):
+            if abs(p.x) <= tol:
+                V[i] = Vector((0.0, p.y, p.z))
+                twin[i] = i
+            else:
+                twin[i] = len(V)
+                V.append(Vector((-p.x, p.y, p.z)))
+        faces += [[twin[i] for i in reversed(f)] for f in faces]
+        creases += [(twin[a], twin[b], w) for a, b, w in creases if (twin[a], twin[b]) != (a, b)]
+    bm = bmesh.new()
+    verts = [bm.verts.new(p) for p in V]
+    for f in faces:
+        bm.faces.new([verts[i] for i in f])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    layer = bm.edges.layers.float.new("crease_edge")
+    bm.verts.ensure_lookup_table()
+    for a, b, w in creases:
+        e = bm.edges.get((bm.verts[a], bm.verts[b]))
+        if e is None:
+            raise ValueError(f"cage: a crease on no edge ({a}, {b})")
+        e[layer] = w
+    return bm, layer
+
+
+def cage_sheet(sheet, inside=None):
+    """The sheet as brokkr_kitbash.shell takes it: every authored face wound counter-clockwise seen from outside (read
+    off the cage's recalculated normals; an open cage says where `inside` is, a point its faces look away from) and
+    its poles declared (the authored vertices whose valence is not 4 off the boundary, not 2 or 3 on it)."""
+    bm, _ = _cage_bmesh(sheet)
+    n = len(sheet["verts"])
+    out = dict(sheet)
+    if inside is not None and sum(f.normal.dot(f.calc_center_median() - Vector(inside)) * f.calc_area() for f in bm.faces) < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    out["faces"] = [[v.index for v in f.verts] for f in bm.faces[:len(sheet["faces"])]]
+    bm.verts.ensure_lookup_table()
+    out["poles"] = [i for i in range(n) if len(bm.verts[i].link_edges) not in ((2, 3) if bm.verts[i].is_boundary else (4,))]
+    bm.free()
+    return out
+
+
+def cage_stats(sheet):
+    """{"verts" (authored), "all_verts" (mirrored), "edges", "creased", "crease_share", "poles" {valence: count},
+    "triangles"} of the cage as built."""
+    bm, layer = _cage_bmesh(sheet)
+    poles = {}
+    for v in bm.verts:
+        if len(v.link_edges) != 4:
+            poles[len(v.link_edges)] = poles.get(len(v.link_edges), 0) + 1
+    out = {"verts": len(sheet["verts"]), "all_verts": len(bm.verts), "faces": len(bm.faces), "edges": len(bm.edges), "creased": sum(1 for e in bm.edges if e[layer] > 0),
+           "poles": poles, "triangles": sum(1 for f in bm.faces if len(f.verts) == 3), "closed": all(e.is_manifold for e in bm.edges)}
+    out["crease_share"] = out["creased"] / out["edges"]
+    bm.free()
+    return out
+
+
+def cage(name, sheet, frame, mat="khaki", levels=3, flat=True):
+    """A free cage made a mass: Catmull-Clark `levels` times with its creases, applied. Closed where the cage is."""
+    bm, _ = _cage_bmesh(sheet)
+    obj = _object(name, bm, mat, frame)
+    mod = obj.modifiers.new("Subdivision", "SUBSURF")
+    mod.levels = mod.render_levels = levels
+    mod.use_creases = True
+    M.bake(obj)
+    for p in obj.data.polygons:
+        p.use_smooth = not flat
+    return obj
+
+
+def cage_through(sheet, levels=3, rounds=5):
+    """The sheet with its vertices moved until the subdivided surface passes through the points it was authored at:
+    a Catmull-Clark surface lies inside its cage, by a tenth of its size on a cage this coarse, so a cage authored
+    on the concept's outline builds a mass a tenth too small. Each round moves every vertex by what its surface
+    point misses (a subdivided mesh keeps the cage's vertices first, in order)."""
+    want = [Vector(p) for p in sheet["verts"]]
+    out = dict(sheet, verts=[list(p) for p in sheet["verts"]])
+    for _ in range(rounds):
+        obj = cage("Cage.through", out, Matrix.Identity(4), levels=levels)
+        got = [obj.data.vertices[i].co.copy() for i in range(len(want))]
+        bpy.data.objects.remove(obj, do_unlink=True)
+        out["verts"] = [list(Vector(p) + (w - g)) for p, w, g in zip(out["verts"], want, got)]
+        if sheet.get("mirror"):
+            out["verts"] = [[0.0 if abs(w.x) < 1e-6 else p[0], p[1], p[2]] for p, w in zip(out["verts"], want)]
+    return out
+
+
+def cage_shell(name, sheet, host=None, to_host=None, mat="khaki", thickness=0.1, levels=2, bevel=0.02, inside=(0, 0, 0)):
+    """A sculpted plate as a minimal free cage, by brokkr_kitbash.shell: the sheet in its own frame, the object
+    parented to `host` at `to_host`. Prints the cage's count (CAGE). Returns the object."""
+    import json
+    result = bpy.ops.brokkr_kitbash.shell(object_name=name, sheet=json.dumps(cage_sheet(sheet, inside)), thickness=thickness, levels=levels, bevel=bevel, count_folds=True)
+    if "FINISHED" not in result:
+        raise SystemExit(f"cage_shell {name}: {result}")
+    report = json.loads(getattr(bpy.context.window_manager, M.KB.RESULT))
+    stats = cage_stats_open(sheet)
+    print("CAGE", name, json.dumps({"authored": len(sheet["verts"]), "cageVerts": report["cageVerts"], "cageFaces": report["cageFaces"], "creases": report["creases"], "crease_share": round(stats, 3),
+                                    "poles": report["poles"], "folded": report["folded"]}), flush=True)
+    obj = bpy.data.objects[name]
+    if host is not None:
+        obj.parent = host
+        obj.matrix_parent_inverse = Matrix.Identity(4)
+    obj.matrix_local = Matrix(to_host) if to_host is not None else Matrix.Identity(4)
+    M.assign(obj, mat)
+    for p in obj.data.polygons:
+        p.use_smooth = False
+    return obj
+
+
+def cage_stats_open(sheet):
+    """The share of the cage's edges that carry a crease (the rim's own weight not counted)."""
+    bm, layer = _cage_bmesh(sheet)
+    share = sum(1 for e in bm.edges if e[layer] > 0) / max(len(bm.edges), 1)
+    bm.free()
+    return share
+
+
+def cage_report(sheet, thickness=0.05, levels=2):
+    """What brokkr_kitbash.shell reports of the cage (it refuses an unsound one, naming the fault): the action's own
+    count of vertices, faces, creases and poles. The shell it makes is removed."""
+    import json
+    name = "Cage.report"
+    result = bpy.ops.brokkr_kitbash.shell(object_name=name, sheet=json.dumps(cage_sheet(sheet)), thickness=thickness, levels=levels)
+    if "FINISHED" not in result:
+        raise SystemExit(f"cage_report: {result}")
+    report = json.loads(getattr(bpy.context.window_manager, M.KB.RESULT))
+    bpy.data.objects.remove(bpy.data.objects[name], do_unlink=True)
+    return {key: report.get(key) for key in ("cageVerts", "cageFaces", "triangles", "creases", "poles", "closed", "subdividedFaces")}
 
 
 def _cutter(name, bm, frame):
