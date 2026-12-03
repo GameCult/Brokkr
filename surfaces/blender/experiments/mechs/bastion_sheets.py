@@ -7,6 +7,8 @@ the kept cameras (bastion_cameras.json) and the marks and traced lines of concep
   bastion_character.png   the character line: the carapace's rim under the dome, the mass alone and the plated build
   bastion_plan.png        our top view against the concept's, and ours drawn over it
   bastion_components.png  each inset beside its built part
+  bastion_vs_pass1.png    concept | first pass | this pass, hero, side, rear and front (BASTION_PASS1 names the first
+                          pass's render directory; each pass stands at its own solved cameras)
   bastion_scores.json     the cameras' errors, the flow scores, the silhouettes' overlap"""
 import json, math, os, sys
 from pathlib import Path
@@ -189,12 +191,12 @@ def character_sheet():
     crop = lambda im: im.crop([round(v * k) for v in box])     # noqa: E731
     c = SHEET.crop(box).resize((round((box[2] - box[0]) * k), round((box[3] - box[1]) * k)), Image.LANCZOS)
     panels = [label(c, "concept: the rim and the dome")]
-    for stage, text in (("volume", "the mass alone (one closed free cage, 45 authored vertices)"), ("full", "plated, at the solved hero camera")):
+    for stage, text in (("volume", "the mass alone: hard plates, each authored by its faces, before any detail"), ("full", "detail plating and the rest, at the solved hero camera")):
         p = OUT / f"{stage}_hero.png"
         if p.exists():
             panels.append(label(crop(framed(Image.open(p).resize((1536, 840), Image.LANCZOS))), text))
     side = [label(fit(concept("side", 3), 420), "concept, side"), label(fit(framed(ours("side")), 420), "ours, side")]
-    label(stack([row(panels), row(side)]), "BASTION character line: the carapace's overhanging rim under a low dome").save(CMP / "bastion_character.png")
+    label(stack([row(panels), row(side)]), "BASTION character: an angular, layered carapace - faceted pods overhanging round the turret's collar").save(CMP / "bastion_character.png")
 
 
 def plan_sheet(scores):
@@ -224,9 +226,25 @@ def components_sheet():
             continue
         c = SHEET.crop(box)
         cells.append(label(row([fit(c, 400), fit(Image.open(p).convert("RGB"), 400)]), names[key]))
-    extra = [label(fit(Image.open(OUT / f"close_{k}.png").convert("RGB"), 400), t) for k, t in (("front_leg", "front leg (no inset): guard plates, hip housing"), ("foot", "foot (no inset): feet.bastion_pads")) if (OUT / f"close_{k}.png").exists()]
-    rows = [row(cells[i:i + 2]) for i in range(0, len(cells), 2)] + ([row(extra)] if extra else [])
+    extra = [label(fit(Image.open(OUT / f"close_{k}.png").convert("RGB"), 400), t) for k, t in (("front_leg", "front leg (no inset): armoured housings on the hip's and knee's bearings"), ("foot", "foot (no inset): feet.bastion_pads"),
+                                                                                              ("hull", "the carapace: hard plates, stepped panels"), ("cooling_flank", "a cooling housing's flank (the hero)")) if (OUT / f"close_{k}.png").exists()]
+    rows = [row(cells[i:i + 2]) for i in range(0, len(cells), 2)] + [row(extra[i:i + 2]) for i in range(0, len(extra), 2)]
     label(stack(rows), "BASTION components: the sheet's inset | the built part").save(CMP / "bastion_components.png")
+
+
+def pass1_sheet():
+    """Concept | first pass | this pass. The first pass's renders are read where BASTION_PASS1 says they are."""
+    old = Path(os.environ.get("BASTION_PASS1", ""))
+    if not old.is_dir():
+        return
+    rows = []
+    for tag, h in (("hero", 620), ("side", 460), ("rear", 460), ("front", 460)):
+        p = old / f"full_{tag}.png"
+        if not p.exists():
+            continue
+        cells = [label(fit(concept(tag, 2), h), f"{tag}: concept"), label(fit(framed(Image.open(p)), h), "first pass (one soft cage)"), label(fit(framed(ours(tag)), h), "this pass (hard plates)")]
+        rows.append(row(cells))
+    label(stack(rows), "BASTION: concept | first pass | second pass, each pass at its own solved camera").save(CMP / "bastion_vs_pass1.png")
 
 
 if __name__ == "__main__":
@@ -237,6 +255,7 @@ if __name__ == "__main__":
     character_sheet()
     plan_sheet(scores)
     components_sheet()
+    pass1_sheet()
     (CMP / "bastion_scores.json").write_text(json.dumps(scores, indent=1), encoding="utf-8")
     for p in sorted(CMP.glob("bastion_*.png")):
         im = Image.open(p)

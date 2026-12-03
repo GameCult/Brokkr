@@ -1,18 +1,20 @@
-"""BASTION beyond its hull's mass: the kit skeleton (quadruped.build), the wells, the plates, the hip housings, the
-legs' dress and rams, the feet (feet.bastion_pads), the turret and gun, the magazines, the interceptors, the cooling.
+"""BASTION beyond its hull's mass, second pass: the kit skeleton (quadruped.build), the head's visor, the magazines,
+the legs as armoured housings on rotary bearings with their rams (ram core), the feet (feet.bastion_pads), the
+turret and gun, the interceptors, the cooling assemblies under their housings, the surface detail.
 Every part function takes the host it is authored on; every finished part is frozen (brokkr_kitbash.freeze).
+
+Rebuilt in this pass: the hull (bastion_body: hard plates), the visor, the hip housings, both leg dresses, the
+cooling, the detail. Carried over from the first pass unchanged in form: magazine, interceptor, foot, turret, gun.
 
 Reconciliations with the design prompt (ruling concept-prompt-is-design-intent), each built as the prompt says:
   magazines     the sheet draws an open recess in the flank and, in plan, a box outside the rim. The prompt: recessed
-                side compartments with segmented doors that open upward. Built: a recess in the flank band, a
+                side compartments with segmented doors that open upward. Built: a framed compartment in the flank, a
                 three-segment door hinged on its upper edge and standing open (the plan's box is the open door).
-  interceptors  the sheet's inset shows one launcher; the hero scatters seven boxes on the dome. The prompt: spread
-                round the shell's perimeter. Built: eight, evenly round the shoulder line, the inset's look.
-  cooling       the rear view shows two bare radiator faces flush in the tail, the side view a block 2 m behind the
-                hull, the plan nothing behind the tail. The prompt: under sculpted protective housings. Built: two
-                housings (free cages) over the banks, standing 0.7 m behind the tail, the fins in their mouths.
-  hips          the prompt: rotary housings at the hull's corners. Built: a fixed drum housing under each corner of the
-                overhang, the thigh's drum turning in it.
+  interceptors  the sheet's inset shows one launcher; the hero scatters seven boxes on the deck. The prompt: spread
+                round the shell's perimeter. Built: eight, on the pods and the flank roofs, the inset's look.
+  cooling       the rear view shows two framed radiator faces either side of the tail, the hero a ribbed housing with
+                a grille in its flank, the side view a block 1.3 m behind the tail. Built: two housings, each a
+                hood over a ribbed wall, radiator faces to the rear and in the flank, a machinery block between.
   legs          front shorter and heavily armoured, rear longer with exposed hydraulics: as the sheet draws them."""
 import json
 import math
@@ -20,7 +22,7 @@ import os
 import time
 
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 import bastion_form as BF
 import bastion_body as BB
@@ -29,8 +31,9 @@ import mechlib as M
 import quadruped as Q
 
 F, T = M.frame_at, Matrix.Translation
-P, P2, CORE = "olive", "olive_light", "gunmetal"
+P, P2, CORE = BF.P, BF.P2, BF.CORE
 FOOT_PIN = 0.1
+LEAN_FRONT = 18.0      # degrees a front thigh's housing stands off upright (the side view)
 RECORDS = {"hip_splay": ((-6.0, 14.0), "hip_splay"), "hip_pitch_front": ((-32.0, 32.0), "hip_pitch"), "hip_pitch_rear": ((-30.0, 34.0), "hip_pitch"),
            "knee_front": ((-35.0, 40.0), "knee"), "knee_rear": ((-40.0, 45.0), "knee"), "turret_yaw": ((-180.0, 180.0), "turret_yaw"), "gun_pitch": ((-8.0, 28.0), "gun_pitch"),
            "ankle": ((-30.0, 30.0), "ankle_pitch"), "ankle_roll": ((-22.0, 22.0), "ankle_roll")}
@@ -38,6 +41,7 @@ RX = lambda d: Matrix.Rotation(math.radians(d), 4, "X")  # noqa: E731
 RY = lambda d: Matrix.Rotation(math.radians(d), 4, "Y")  # noqa: E731
 RZ = lambda d: Matrix.Rotation(math.radians(d), 4, "Z")  # noqa: E731
 TIMES = {}
+HARD = {}        # every hard plate's report: kind, corners, facets
 
 
 def frozen(before):
@@ -74,6 +78,36 @@ def geo(name, mat, host, build, smooth=38.0, bevel=0.0):
     return obj
 
 
+def hard(name, points, host, mat=P, bevel=0.035, clad=None, seed=0, **kw):
+    """massing.hard, reported; `clad` is a test (normal, centre) of which facets take detail plating."""
+    obj = MS.hard(name, points, host, mat, bevel=bevel, **kw)
+    HARD[name] = {"kind": "hard", "corners": len(obj.data.vertices), "facets": len(obj.data.polygons)}
+    if clad:
+        g, bolts = M.Geo(), M.Geo()
+        if MS.clad(obj, g, keep=clad, min_area=0.5, seed=seed, inset=0.09, bolts=bolts):
+            bolts.to_object(name + ".bolts", "gunmetal", host)
+            o = g.to_object(name + ".panels", P2 if mat == P else P, host, 1.0)
+            mod = o.modifiers.new("Bevel", "BEVEL")
+            mod.width, mod.segments, mod.limit_method, mod.angle_limit = 0.012, 1, "ANGLE", math.radians(20)
+            for p in o.data.polygons:
+                p.use_smooth = False
+    return obj
+
+
+def box_pts(x0, x1, y0, y1, z0, z1):
+    return [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+
+
+def ring8(w, y0, y1, c):
+    """A chamfered rectangle's eight corners: w across x, from y0 to y1."""
+    return [(-w / 2 + c, y0), (w / 2 - c, y0), (w / 2, y0 + c), (w / 2, y1 - c), (w / 2 - c, y1), (-w / 2 + c, y1), (-w / 2, y1 - c), (-w / 2, y0 + c)]
+
+
+def housing_pts(sections):
+    """A housing's corners from its sections down a limb: [(z, width, y0, y1, chamfer)]."""
+    return [(x, y, z) for z, w, y0, y1, c in sections for x, y in ring8(w, y0, y1, c)]
+
+
 def disc(g, at, r, w, rings=3, bolts=12):
     """A rotary housing's face: a drum along at's z from 0 to w, its outer face stepped in `rings` rings to a hub."""
     prof = [(0, 0), (r, 0), (r, 0.72 * w)]
@@ -87,64 +121,56 @@ def disc(g, at, r, w, rings=3, bolts=12):
     return g
 
 
-# --- wells and plates ---------------------------------------------------------------------------------------------------
-CROWN = 7.6
-MAG = dict(y0=-1.25, y1=1.05, z0=5.55, z1=6.55, depth=1.5)
+def stack(g, at, bolts=20):
+    """A rear hip's bearing as the hero draws it: a drum, a flange, two stepped discs and a hub along at's z, bolted,
+    the second step webbed with eight ribs."""
+    g.lathe(at, [(0, 0.55), (1.2, 0.55), (1.2, 0.8), (1.32, 0.8), (1.32, 0.88), (1.0, 0.88), (1.0, 1.06), (0.78, 1.06), (0.78, 1.2), (0.3, 1.2), (0.3, 1.32), (0, 1.32)], 56)
+    g.bolts(at @ T((0, 0, 0.88)), 1.16, bolts, 0.04, 0.05)
+    g.bolts(at @ T((0, 0, 1.2)), 0.54, 10, 0.035, 0.04)
+    for k in range(8):
+        g.box(at @ RZ(45.0 * k + 22.5) @ T((0.89, 0, 1.13)), (0.2, 0.08, 0.14))
+    return g
 
 
-def wells():
-    """The cutters: the cockpit's recess under the nose's rim, a magazine's compartment in each flank band."""
-    cuts = [MS.slab("Cockpit.cut", (0, 6.0, 5.2), (3.5, 1.9, 0.5), BB.I4)]
-    for sx in (-1, 1):
-        cuts.append(MS.slab(f"Magazine.cut.{'L' if sx < 0 else 'R'}", (sx * 4.6, 0.5 * (MAG["y0"] + MAG["y1"]), 0.5 * (MAG["z0"] + MAG["z1"])), (2 * MAG["depth"], MAG["y1"] - MAG["y0"], MAG["z1"] - MAG["z0"]), BB.I4))
-    return cuts
-
-
-def plates(skin, cuts):
-    """The carapace split into its plates along the shoulder line and the quarters: fewer, bigger, each at its own
-    depth. A plate is the mass's own surface (massing.plate), so they conform by construction."""
-    g = 0.035
-    up = lambda e: ((0, -0.065, -1), -(6.62 + e))        # noqa: E731  above the shoulder line
-    low = lambda e: ((0, 0.065, 1), 6.62 - e)            # noqa: E731  below it
-    rim = ((0, -0.085, -1), -5.27)                       # above the rim: the overhang's underside stays the mass
-    H = MS.half
-    made = []
-
-    def add(name, keep, proud, wall, mat=P):
-        o = MS.plate(name, skin, keep, proud=proud, wall=wall, mat=mat, cutters=cuts, bevel=0.03)
-        if o is not None:
-            made.append(o)
-    add("Hull.Crown", [H("z", -1, CROWN)], 0.07, 0.1)
-    add("Hull.Glacis", [H("x", 1, 1.85), H("x", -1, -1.85), H("y", -1, 2.3), H("z", 1, CROWN - 2 * g), H("z", -1, 5.52)], 0.15, 0.16)
-    add("Hull.Tail", [H("x", 1, 1.15), H("x", -1, -1.15), H("y", 1, -2.7), H("z", 1, CROWN - 2 * g), rim], 0.12, 0.14)
-    for sx, tag in ((-1, "L"), (1, "R")):
-        side = lambda at: H("x", -sx, sx * at)           # noqa: E731  outboard of |x| = at
-        for name, extra, proud, wall, mat in (
-                ("CheekUp", [side(1.85 + 2 * g), H("y", -1, 1.5), up(g)], 0.08, 0.12, P),
-                ("CheekBand", [side(1.85 + 2 * g), H("y", -1, 1.5), low(g), rim], 0.13, 0.16, P),
-                ("FlankUp", [side(1.0), H("y", 1, 1.5 - 2 * g), H("y", -1, -2.0), up(g)], 0.05, 0.1, P2),
-                ("FlankBand", [side(1.0), H("y", 1, 1.5 - 2 * g), H("y", -1, -2.0), low(g), rim], 0.17, 0.2, P),
-                ("RearUp", [side(1.15 + 2 * g), H("y", 1, -2.0 - 2 * g), up(g)], 0.09, 0.12, P),
-                ("RearBand", [side(1.15 + 2 * g), H("y", 1, -2.0 - 2 * g), low(g), rim], 0.12, 0.15, P2)):
-            add(f"Hull.{name}.{tag}", [H("z", 1, CROWN - 2 * g)] + extra, proud, wall, mat)
-    add("Hull.Chin", [H("x", 1, 2.0), H("x", -1, -2.0), H("y", -1, 4.75), H("z", 1, 4.9), H("z", -1, 3.75)], 0.1, 0.14, P2)
-    return made
-
-
+# --- the head ------------------------------------------------------------------------------------------------------------
 def cockpit(host):
-    """RECESSED COCKPIT & SENSOR SUITE inset: a narrow armoured visor deep under the nose's rim, a row of lamps."""
-    def build(g):
-        g.box(T((0, 5.45, 5.2)), (3.3, 0.3, 0.46))
-        for x in (-1.2, 0.0, 1.2):
-            g.box(T((x, 5.62, 5.2)), (0.12, 0.2, 0.46))
-    geo("Cockpit.frame", CORE, host, build)
-    geo("Cockpit.visor", "glass", host, lambda g: [g.box(T((x, 5.61, 5.22)) @ RX(-12), (1.05, 0.05, 0.3)) for x in (-0.6, 0.6)])
-    geo("Cockpit.lamps", "glow_blue", host, lambda g: [g.box(T((x, 5.64, 5.07)), (0.22, 0.04, 0.05)) for x in (-1.0, -0.45, 0.45, 1.0)])
-    # the cheeks' lamp slots under the rim, either side (the hero's light bars)
-    for sx in (-1, 1):
-        at = F((sx * 3.3, 5.02, 4.98), (sx * 0.45, 1, -0.1))
-        geo(f"Cheek.lamp.{sx}", CORE, host, lambda g: g.box(at, (1.3, 0.34, 0.5)), bevel=0.02)
-        geo(f"Cheek.glow.{sx}", "lamp", host, lambda g: g.box(at @ T((0.2, 0.0, 0.26)), (0.42, 0.09, 0.02)))
+    """RECESSED COCKPIT & SENSOR SUITE inset: a narrow armoured visor deep under the brow, three panes round the
+    head's front and its two chamfers, dark glass between an upper and a lower armoured lid, two sensor lamps."""
+    V = BF.VISOR
+    z0, z1, yf, h, (wx, wy), yb, (g0, g1) = V["z0"], V["z1"], V["front"], V["half"], V["wing"], V["back"], V["glass"]
+    MS.hard("Cockpit.tub", [(x, y, z) for z in (z0, z1) for x, y in ((0, yf), (h, yf), (wx, wy), (wx, yb), (0, yb))], host, CORE, mirror=True, bevel=0.0)
+    zc, gh = 0.5 * (g0 + g1), g1 - g0
+    n = Vector((yf - wy, wx - h, 0)).normalized()
+    length = math.hypot(wx - h, wy - yf)
+    wing = lambda sx, lift: F((sx * (0.5 * (h + wx) + n.x * lift), 0.5 * (yf + wy) + n.y * lift, 0), (sx * n.x, n.y, 0))   # noqa: E731
+
+    def glass(g):
+        g.box(T((0, yf + 0.02, zc)), (2 * h - 0.14, 0.04, gh))
+        for sx in (-1, 1):
+            g.box(wing(sx, 0.02) @ T((0, zc, 0)), (length - 0.16, gh, 0.04))
+    geo("Cockpit.visor", "glass", host, glass)
+
+    def lids(g):
+        for za, zb in ((g1, z1), (z0, g0)):
+            g.box(T((0, yf + 0.05, 0.5 * (za + zb))), (2 * h + 0.06, 0.12, zb - za))
+            for sx in (-1, 1):
+                g.box(wing(sx, 0.05) @ T((0, 0.5 * (za + zb), 0)), (length + 0.04, zb - za, 0.12))
+        for sx in (-1, 1):
+            g.box(T((sx * h, yf + 0.03, zc)), (0.12, 0.14, gh + 0.02))
+            g.box(wing(sx, 0.05) @ T((sx * 0.5 * length - sx * 0.04, zc, 0)), (0.1, gh, 0.12))
+        g.box(T((0, yf + 0.04, zc)), (0.07, 0.1, gh))
+    geo("Cockpit.frame", P2, host, lids, bevel=0.015)
+    geo("Cockpit.lamps", "glow_blue", host, lambda g: [g.box(T((x, yf + 0.045, g0 + 0.07)), (0.14, 0.02, 0.045)) for x in (-0.62, 0.62)])
+
+
+def cheek_lamp(host, sx):
+    """The light bar in the slot under a cheek pod's front (the hero and the front view): a dark housing on the
+    tray's face, one lit lens at its inboard end, two dark ones."""
+    L = BF.LAMP
+    at = F((sx * L["at"][0], L["at"][1], L["at"][2]), (sx * L["normal"][0], L["normal"][1], 0))
+    tag = "L" if sx < 0 else "R"
+    geo(f"Cheek.lamp.{tag}", CORE, host, lambda g: [g.box(at @ T((0, 0, 0.03)), (2.0, 0.17, 0.1))] + [g.box(at @ T((x, 0, 0.09)), (0.34, 0.12, 0.04)) for x in (-0.25, 0.3)], bevel=0.01)
+    geo(f"Cheek.glow.{tag}", "lamp", host, lambda g: g.box(at @ T((sx * 0.72, 0, 0.1)), (0.3, 0.07, 0.02)))
 
 
 def magazine(host, sx):
@@ -152,9 +178,10 @@ def magazine(host, sx):
     prompt's segmented door, hinged on the upper edge, open upward."""
     import hardpoint as HP
     tag = "L" if sx < 0 else "R"
+    MAG = BF.MAG
     y0, y1, z0, z1 = MAG["y0"], MAG["y1"], MAG["z0"], MAG["z1"]
     w, h = y1 - y0, z1 - z0
-    face = F((sx * 4.3, 0.5 * (y0 + y1), 0.5 * (z0 + z1)), (sx, 0, 0.0), (0, 0, 1))     # z outboard, y up, x along the hull
+    face = F((sx * (MAG["face"] - 0.1), 0.5 * (y0 + y1), 0.5 * (z0 + z1)), (sx, 0, 0.0), (0, 0, 1))     # z outboard, y up, x along the hull
     b = M.Build(f"Magazine.{tag}", host, None)
     fr = b["gunmetal"]
     for u in (-0.5 * w - 0.06, 0.5 * w + 0.06):
@@ -186,7 +213,6 @@ def magazine(host, sx):
         b["steel"].rod(face @ Vector((s * 0.46 * w, 0.45 * h, 0.0)), hinge @ RX(-78.0) @ Vector((s * 0.46 * w, -0.8 * seg, 0.0)), 0.03, 8)
     return b.done()
 
-
 def interceptor(name, host, at, yaw):
     """PERIMETER INTERCEPTOR LAUNCHER inset: a small box of four tubes, two over two, with a hooded sight on its
     cheek, trunnioned in a fork on a turning pedestal. `at` is the pedestal's foot, z out of the shell."""
@@ -206,141 +232,181 @@ def interceptor(name, host, at, yaw):
     return b.done()
 
 
+# --- cooling ---------------------------------------------------------------------------------------------------------------
 def cooling(host):
-    """REAR COOLING ARRAYS inset under the prompt's sculpted housings: two fin banks on the tail, each under a
-    housing that is a minimal free cage (an arched hood open to the rear), a manifold between them."""
+    """REAR COOLING ARRAYS inset, the rear view's two framed radiator faces and the hero's ribbed housing: each
+    assembly is a fin bank behind a framed rear face of two panels and a second bank in its flank, under a housing
+    (a chamfered hood that overhangs the rear face and falls forward into the tail, a ribbed outer wall, an inner
+    wall, a floor); a machinery block with its manifold stands between the two. Hard: the concept draws them boxed."""
+    x0, x1, ya, yb, z0, z1 = 1.5, 3.64, -4.85, -7.15, 5.14, 7.35
+    xc = 0.5 * (x0 + x1)
     out = []
     for sx in (-1, 1):
         tag = "L" if sx < 0 else "R"
-        c = Vector((sx * 2.25, -5.6, 6.3))
-        w, d, h = 1.6, 1.8, 2.2
-        # the hood: authored on its right half and mirrored; front (toward the hull), crown and flank, open behind and below
-        verts = [[0.0, 0.5 * d, 0.5 * h + 0.05], [0.0, -0.5 * d, 0.5 * h + 0.2],
-                 [0.5 * w, 0.5 * d, 0.32 * h], [0.5 * w, -0.5 * d, 0.4 * h],
-                 [0.56 * w, 0.42 * d, -0.5 * h], [0.56 * w, -0.5 * d, -0.5 * h],
-                 [0.0, 0.62 * d, -0.1 * h], [0.5 * w, 0.6 * d, -0.2 * h]]
-        faces = [[0, 1, 3, 2], [2, 3, 5, 4], [6, 0, 2, 7]]
-        sheet = {"verts": verts, "faces": faces, "creases": [[2, 3, 0.7], [0, 2, 0.5]], "mirror": True, "rim": 0.6}
-        out.append(MS.cage_shell(f"Cooling.hood.{tag}", sheet, host, T(c), mat=P, thickness=0.14, levels=2, bevel=0.03, inside=(0, 0, -0.3)))
+        hood = [(x0 - 0.08, yb - 0.1, z1 - 0.2), (x1 + 0.08, yb - 0.1, z1 - 0.2), (x0 + 0.12, yb - 0.02, z1), (x1 - 0.14, yb - 0.02, z1), (x0 + 0.12, ya - 0.7, z1 + 0.04), (x1 - 0.14, ya - 0.7, z1 + 0.04),
+                (x0, ya + 0.55, 6.98), (x1 - 0.1, ya + 0.55, 6.84), (x0 - 0.08, ya - 0.7, z1 - 0.2), (x1 + 0.08, ya - 0.7, z1 - 0.2), (x0 - 0.08, ya + 0.55, 6.78), (x1 + 0.08, ya + 0.55, 6.66),
+                (x0 - 0.08, yb - 0.1, z1 - 0.36), (x1 + 0.08, yb - 0.1, z1 - 0.36), (x0 - 0.08, ya + 0.55, 6.6), (x1 + 0.08, ya + 0.55, 6.5)]
+        out.append(hard(f"Cooling.hood.{tag}", hood, host, P, bevel=0.06, sx=sx, clad=lambda n, c: n.z > 0.6, seed=3))
+        out.append(hard(f"Cooling.wall.{tag}", box_pts(x1 - 0.16, x1 + 0.04, ya, yb + 0.78, z0, z1 - 0.3), host, P, bevel=0.03, sx=sx))
+        out.append(hard(f"Cooling.inner.{tag}", box_pts(x0 - 0.04, x0 + 0.14, ya, yb, z0, z1 - 0.3), host, P, bevel=0.03, sx=sx))
+        out.append(hard(f"Cooling.floor.{tag}", box_pts(x0 - 0.08, x1 + 0.08, ya, yb - 0.06, z0 - 0.04, z0 + 0.16), host, P2, bevel=0.04, sx=sx))
+
+        def frame(g):
+            for x, w in ((x0 + 0.1, 0.22), (xc, 0.14), (x1 - 0.07, 0.2)):          # posts and the mullion of the rear face
+                g.box(T((sx * x, yb + 0.06, 0.5 * (z0 + z1) - 0.1)), (w, 0.2, z1 - z0 - 0.5))
+            for z, hgt in ((z1 - 0.44, 0.2), (z0 + 0.25, 0.2)):
+                g.box(T((sx * xc, yb + 0.06, z)), (x1 - x0, 0.2, hgt))
+            for y in (yb + 0.74,):                                              # the flank window's forward post
+                g.box(T((sx * (x1 - 0.06), y, 0.5 * (z0 + z1) - 0.1)), (0.2, 0.16, z1 - z0 - 0.5))
+            for k in range(5):                                                  # the ribs of the outer wall
+                g.box(T((sx * (x1 + 0.07), ya - 0.2 - 0.27 * k, 0.5 * (z0 + z1) - 0.12)), (0.12, 0.11, z1 - z0 - 0.62))
+        out.append(geo(f"Cooling.frame.{tag}", P2, host, frame, bevel=0.03))
 
         def fins(g):
-            n = 15
-            for k in range(n):
-                g.box(T(c + Vector(((k - (n - 1) / 2) * 0.085, -0.25, -0.1))), (0.03, 1.2, 1.9))
+            for x_a, x_b in ((x0 + 0.23, xc - 0.09), (xc + 0.09, x1 - 0.19)):
+                n = int((x_b - x_a) / 0.062)
+                for k in range(n + 1):
+                    g.box(T((sx * (x_a + (x_b - x_a) * k / n), yb + 0.24, 0.5 * (z0 + z1) - 0.1)), (0.02, 0.3, z1 - z0 - 0.86))
+            n = 9
+            for k in range(n + 1):
+                g.box(T((sx * (x1 - 0.2), yb + 0.2 + 0.46 * k / n, 0.5 * (z0 + z1) - 0.1)), (0.3, 0.02, z1 - z0 - 0.86))
         out.append(geo(f"Cooling.fins.{tag}", "machine", host, fins, smooth=5))
-
-        def core(g):
-            g.box(T(c + Vector((0, 0.1, -0.15))), (1.36, 1.5, 1.7))
-            g.box(T(c + Vector((0, -0.86, -1.1))), (1.42, 0.12, 0.14))
-            g.box(T(c + Vector((0, -0.86, 0.82))), (1.42, 0.12, 0.14))
-        out.append(geo(f"Cooling.core.{tag}", CORE, host, core))
+        out.append(geo(f"Cooling.core.{tag}", CORE, host, lambda g: g.box(T((sx * xc, 0.5 * (ya + yb) + 0.2, 0.5 * (z0 + z1) - 0.1)), (x1 - x0 - 0.5, ya - yb - 0.4, z1 - z0 - 0.5))))
+    out.append(hard("Cooling.block", box_pts(-1.5, 1.5, -6.5, -4.6, 5.5, 7.18), host, CORE, bevel=0.04))
+    out.append(hard("Cooling.block.cap", [(-1.46, -6.62, 7.18), (1.46, -6.62, 7.18), (-1.46, -4.9, 7.18), (1.46, -4.9, 7.18), (-1.3, -6.5, 7.34), (1.3, -6.5, 7.34), (-1.3, -4.9, 7.34), (1.3, -4.9, 7.34)],
+                    host, P2, bevel=0.03, clad=lambda n, c: n.z > 0.6, seed=5))
+    out.append(hard("Cooling.block.low", box_pts(-1.15, 1.15, -6.1, -4.4, 4.1, 5.5), host, CORE, bevel=0.04))
 
     def manifold(g):
-        g.box(T((0, -5.5, 5.75)), (3.0, 1.2, 1.3))
-        for z in (5.4, 5.9, 6.3):
-            g.rod((-1.5, -6.05, z), (1.5, -6.05, z), 0.11, 12)
-        g.box(T((0, -5.8, 4.9)), (1.8, 0.9, 0.7))
-    out.append(geo("Cooling.manifold", CORE, host, manifold))
+        for z in (5.95, 6.4, 6.85):
+            g.rod((-1.5, -6.6, z), (1.5, -6.6, z), 0.12, 12)
+            for x in (-1.2, 0.0, 1.2):
+                g.cylinder(T((x, -6.6, z)) @ RY(90), 0.16, 0.12, 12)
+        g.box(T((0, -6.62, 5.2)), (1.7, 0.3, 0.75))
+        for x in (-0.55, 0.55):
+            g.cylinder(T((x, -6.8, 5.2)) @ RX(90), 0.24, 0.12, 20)
+    out.append(geo("Cooling.manifold", "machine", host, manifold))
     return out
 
 
 # --- legs -----------------------------------------------------------------------------------------------------------
 def hip_housing(tag, host, hip, rear):
-    """The rotary housing at a corner of the hull: a fixed drum under the overhang, on the hull's flank, the thigh's
-    drum turning in it. Authored in the world (the trunk's frame)."""
+    """The reinforced rotary housing at a corner of the hull (the prompt): a fixed drum under the overhang on a
+    bracket into the hull, its outer race bolted; over a front hip an armoured shroud."""
     sx = -1 if tag[-1] == "l" else 1
-    r = 1.3 if rear else 0.98
+    r = 1.25 if rear else 0.8
     hip = Vector(hip)
     inner = 2.3
+    reach = abs(hip.x) - inner - (0.62 if rear else 1.0)
 
     def fixed(g):
         at = F((sx * inner, hip.y, hip.z), (sx, 0, 0), (0, 0, 1))
-        g.lathe(at, [(0, 0), (1.02 * r, 0), (1.02 * r, abs(hip.x) - inner - 0.5), (0.9 * r, abs(hip.x) - inner - 0.42), (0, abs(hip.x) - inner - 0.42)], 48)
-        # the bracket up into the overhang
+        g.lathe(at, [(0, 0), (1.02 * r, 0), (1.02 * r, reach), (0.9 * r, reach + 0.08), (0, reach + 0.08)], 48)
         g.box(T((sx * (inner + 0.6), hip.y, hip.z + 0.75 * r)), (1.3, 1.5 * r, 1.4 * r))
     geo(f"Hip.housing.{tag}", CORE, host, fixed)
-    geo(f"Hip.collar.{tag}", "machine", host, lambda g: (g.lathe(F((sx * (abs(hip.x) - 0.52), hip.y, hip.z), (sx, 0, 0), (0, 0, 1)),
-                                                              [(1.08 * r, 0), (1.08 * r, 0.14), (0.96 * r, 0.14), (0.96 * r, 0)], 48),
-                                                      g.bolts(F((sx * (abs(hip.x) - 0.38), hip.y, hip.z), (sx, 0, 0), (0, 0, 1)), 1.02 * r, 20, 0.035, 0.04)))
+    geo(f"Hip.collar.{tag}", "machine", host, lambda g: (g.lathe(F((sx * (inner + reach - 0.02), hip.y, hip.z), (sx, 0, 0), (0, 0, 1)), [(1.08 * r, 0), (1.08 * r, 0.14), (0.96 * r, 0.14), (0.96 * r, 0)], 48),
+                                                      g.bolts(F((sx * (inner + reach + 0.12), hip.y, hip.z), (sx, 0, 0), (0, 0, 1)), 1.02 * r, 20, 0.035, 0.04)))
+    if not rear:
+        hard(f"Hip.shroud.{tag}", [(sx * x, hip.y + y, hip.z + z) for x, y, z in ((2.35, -1.2, 0.5), (2.35, 1.0, 0.5), (3.5, -1.2, 0.7), (3.5, 1.0, 0.7), (2.35, -1.3, 1.75), (2.35, 1.1, 1.75), (3.7, -1.3, 1.75), (3.7, 1.1, 1.75))],
+             host, P2, bevel=0.03)
 
 
-def shield_sheet(w, top, bottom, lead, crown, back):
-    """A leg's guard plate as a minimal free cage, right half (mirrored): a front face from `top` to `bottom` (z,
-    down the limb is negative) standing `lead` before the limb's axis and `crown` further at its middle, a side
-    wrapped back to `back`, a hood over the top. Ten authored vertices."""
-    mid = 0.45 * top + 0.55 * bottom
-    verts = [[0, lead + 0.1, top + 0.1], [0, lead + crown, mid], [0, lead + 0.05, bottom - 0.1],          # the seam
-             [0.5 * w, lead - 0.05, top], [0.52 * w, lead + 0.7 * crown, mid], [0.44 * w, lead - 0.05, bottom],   # the front's edge
-             [0.56 * w, back, top - 0.05], [0.58 * w, back + 0.05, mid], [0.5 * w, back + 0.1, bottom + 0.1],     # the side's rear edge
-             [0, back + 0.1, top + 0.22]]                                                                    # the hood's rear, on the seam
-    faces = [[0, 3, 4, 1], [1, 4, 5, 2], [3, 6, 7, 4], [4, 7, 8, 5], [9, 6, 3, 0]]
-    return {"verts": verts, "faces": faces, "creases": [[3, 4, 0.75], [4, 5, 0.75], [0, 3, 0.5]], "mirror": True, "rim": 0.7}
-
-
-def leg_dress(tag, bones, pose):
-    """One leg's machinery and armour on its bones (z up the segment, toward its upper joint; x the pin).
-    Front: a short stout girder, a great guard plate before the thigh that hides the hip from the front, a smaller
-    one down the shin. Rear: REAR LEG PROPULSION ASSEMBLY inset - a long open twin-beam thigh, two exposed chromed
-    rams from the hip's housing to the hock, a great layered hip disc, a guard plate behind the lower thigh."""
-    rear, sx = tag[0] == "r", (-1 if tag[-1] == "l" else 1)
+def leg_front(tag, bones, pose):
+    """A front leg (the hero's near leg, the side and front views; no inset): short and heavily armoured. The thigh is
+    an armoured housing on the hip's bearing, its discs standing proud either side; the shin a second, flared
+    housing; each housing a hard solid of chamfered sections with stepped panels on its face and flanks. A ram
+    behind the thigh drives the hip's pitch (ram core)."""
+    sx = -1 if tag[-1] == "l" else 1
     th, sh, hipb = bones[f"Thigh.{tag}"], bones[f"Shin.{tag}"], bones[f"Bone.hip_splay.{tag}"]
     l1, l2 = (float(json.loads(o["kit_params"])["length"]) for o in (th, sh))
-    r_hip, r_knee = (1.22, 0.62) if rear else (0.9, 0.56)
-    out = F((0, 0, 0), (sx, 0, 0), (0, 0, 1))                # a frame whose z is outboard
+    r_hip, r_knee = 0.88, 0.56
+    out = F((0, 0, 0), (sx, 0, 0), (0, 0, 1))
+    face = lambda n, c: n.y > 0.5 or abs(n.x) > 0.7      # noqa: E731  the front and the flanks take panels
 
-    def thigh(g):
-        if rear:
-            for s in (-1, 1):
-                g.sweep([(s * 0.52, 0, 0), (s * 0.52, 0, -l1)], [(-0.09, -0.3), (0.09, -0.3), (0.09, 0.3), (-0.09, 0.3)], (0, 1, 0))
-            for z in (0.3, 0.52, 0.74):
-                g.box(T((0, 0.12, -z * l1)), (1.0, 0.18, 0.24))
-            g.cylinder(T((0, 0, -l1)) @ RY(90), 0.3, 1.3, 20)
-        else:
-            g.box(T((0, 0, -0.5 * l1)), (0.9, 0.8, l1))
-            g.box(T((0, -0.36, -0.5 * l1)), (0.6, 0.3, 0.7 * l1))
-    geo(f"Thigh.girder.{tag}", CORE, th, thigh, bevel=0.015)
+    # the housing leans less than the thigh under it: the side view's guard stands about 18 degrees off upright over a
+    # thigh the marks put at 39, and the hero's near leg reads as a pillar. G is that frame, in the thigh's own.
+    M.update()
+    upright = (th.matrix_world.inverted() @ hipb.matrix_world).to_3x3().to_quaternion()
+    pitch = math.degrees(upright.angle)
+    G = Quaternion().slerp(upright, max(0.0, 1.0 - LEAN_FRONT / max(pitch, 1e-6))).to_matrix().to_4x4()
+    knee = G.inverted() @ Vector((0, 0, -l1))
+    geo(f"Thigh.girder.{tag}", CORE, th, lambda g: (g.box(T((0, 0, -0.5 * l1)), (1.5, 0.9, l1)), g.box(T((0, -0.5, -0.5 * l1)), (0.7, 0.4, 0.8 * l1))), bevel=0.015)
+    y1 = knee.y + 0.62
+    pts = housing_pts([(1.0, 1.35, -0.3, 0.6, 0.2), (0.72, 1.9, -0.6, y1, 0.24), (knee.z + 0.1, 1.9, -0.45, y1, 0.24), (knee.z - 0.42, 1.62, -0.2, y1 - 0.14, 0.2)])
+    made = [hard(f"Thigh.guard.{tag}", [G @ Vector(p) for p in pts], th, P, clad=lambda n, c: (G.inverted().to_3x3() @ n).y > 0.5 or abs(n.x) > 0.7, seed=11)]
 
     def drums(g):
-        disc(g, out @ T((0, 0, 0.1)), r_hip, 0.62 if rear else 0.5, rings=4 if rear else 3, bolts=20 if rear else 14)
-        g.cylinder(RY(90), 0.82 * r_hip, 1.0, 40)
-        kn = T((0, 0, -l1))
-        disc(g, kn @ out @ T((0, 0, 0.42)), r_knee, 0.22, rings=2, bolts=10)
-        g.cylinder(kn @ RY(90), r_knee, 0.84, 32)
-        disc(g, kn @ F((0, 0, 0), (-sx, 0, 0), (0, 0, 1)) @ T((0, 0, 0.42)), 0.8 * r_knee, 0.14, rings=2, bolts=8)
+        for s in (-1, 1):
+            side = F((0, 0, 0), (s, 0, 0), (0, 0, 1))
+            disc(g, side @ T((0, 0, 0.93)), r_hip, 0.3, rings=3, bolts=14)
+            disc(g, T((0, 0, -l1)) @ side @ T((0, 0, 0.93)), r_knee, 0.22, rings=2, bolts=10)
+        g.cylinder(RY(90), 0.8 * r_hip, 1.9, 40)
+        g.cylinder(T((0, 0, -l1)) @ RY(90), 0.9 * r_knee, 1.9, 32)
     geo(f"Thigh.drums.{tag}", "machine", th, drums)
 
-    def shin(g):
-        g.box(T((0, 0, -0.5 * l2)), (0.74, 0.7, l2))
-        g.cylinder(T((0, 0, -l2)) @ RY(90), 0.4, 1.0, 24)
-        if rear:
-            g.box(T((0, 0.3, -0.45 * l2)), (0.5, 0.4, 0.7 * l2))
-    geo(f"Shin.column.{tag}", CORE, sh, shin, bevel=0.015)
-    made = []
-    if rear:
-        # the guard plate behind the lower thigh (the hero's plate standing up from the hock), its face aft
-        sheet = shield_sheet(1.5, -0.42 * l1, -l1 - 0.25, 0.62, 0.16, 0.05)
-        made.append(MS.cage_shell(f"Thigh.guard.{tag}", sheet, th, RZ(180), mat=P, thickness=0.12, levels=2, bevel=0.025, inside=(0, 0, -0.7 * l1)))
-        # the propulsion rams: from the fixed housing under the hip, either side of the beams' middle, to the hock
-        M.update()
-        to_hip = hipb.matrix_world.inverted() @ th.matrix_world
-        a = [to_hip @ Vector((0, y, z)) for y in (0.7, 0.95, 1.2) for z in (0.3, 0.0, -0.3)]
-        fit, objs = Q.drive(f"Leg.ram.{tag}", hipb, th, a, [(0, 0.34, -k * l1) for k in (0.9, 0.8, 0.7)], 0.15, RECORDS["hip_pitch_rear"][0], twin=0.26)
-        made += objs
-    else:
-        # the thigh's guard hangs upright at the stance, a boxed shroud before the hip and over the knee: the concept's
-        # front leg reads as a pillar, whatever the thigh's lean under it
-        M.update()
-        upright = (th.matrix_world.inverted() @ hipb.matrix_world).to_3x3().to_4x4()
-        knee = upright.inverted() @ Vector((0, 0, -l1))
-        sheet = shield_sheet(2.0, 1.0, knee.z - 0.45, knee.y + 0.55, 0.14, 0.4)
-        made.append(MS.cage_shell(f"Thigh.guard.{tag}", sheet, th, upright @ T((sx * 0.25, 0, 0)), mat=P, thickness=0.14, levels=2, bevel=0.03, inside=(0, 0, 0.5 * knee.z)))
-        sheet = shield_sheet(1.45, 0.25, -l2 + 0.1, 0.5, 0.12, -0.2)
-        made.append(MS.cage_shell(f"Shin.guard.{tag}", sheet, sh, T((sx * 0.1, 0, 0)), mat=P2, thickness=0.11, levels=2, bevel=0.025, inside=(0, 0, -0.5 * l2)))
-        to_hip = hipb.matrix_world.inverted() @ th.matrix_world
-        a = [to_hip @ Vector((0, y, z)) for y in (-0.5, -0.75, -1.0) for z in (0.9, 0.6, 0.3)]
-        fit, objs = Q.drive(f"Leg.ram.{tag}", hipb, th, a, [(0, -0.52, -k * l1) for k in (0.95, 0.8, 0.65)], 0.11, RECORDS["hip_pitch_front"][0])
-        made += objs
-    return made
+    geo(f"Shin.column.{tag}", CORE, sh, lambda g: (g.box(T((0, 0, -0.5 * l2)), (1.2, 0.8, l2)), g.cylinder(T((0, 0, -l2)) @ RY(90), 0.42, 1.5, 24)), bevel=0.015)
+    made.append(hard(f"Shin.guard.{tag}", housing_pts([(0.02, 1.5, -0.42, 0.62, 0.18), (-0.3, 1.74, -0.5, 0.76, 0.2), (-l2 + 0.3, 1.9, -0.56, 0.84, 0.22), (-l2 + 0.08, 1.7, -0.46, 0.72, 0.2)]), sh, P2, clad=face, seed=12))
+    M.update()
+    to_hip = hipb.matrix_world.inverted() @ th.matrix_world
+    a = [to_hip @ Vector((0, y, z)) for y in (-0.6, -0.85, -1.1) for z in (0.9, 0.6, 0.3)]
+    fit, objs = Q.drive(f"Leg.ram.{tag}", hipb, th, a, [(0, -0.66, -k * l1) for k in (0.95, 0.8, 0.65)], 0.11, RECORDS["hip_pitch_front"][0])
+    return made + objs
+
+
+def leg_rear(tag, bones, pose):
+    """A rear leg, REAR LEG PROPULSION ASSEMBLY inset with orientation and exposure from the side view and the hero:
+    longer, its hydraulics exposed. A great stepped bearing stack outboard of the hip; a long open twin-beam thigh;
+    two chromed rams under it from a mount on the hull's hip housing to the hock, seated by ram core (the hip's
+    pitch); an armoured shroud over the thigh's head and a tall guard plate standing off the back of its lower
+    half; a bearing either side of the hock; a short armoured shin."""
+    sx = -1 if tag[-1] == "l" else 1
+    th, sh, hipb = bones[f"Thigh.{tag}"], bones[f"Shin.{tag}"], bones[f"Bone.hip_splay.{tag}"]
+    l1, l2 = (float(json.loads(o["kit_params"])["length"]) for o in (th, sh))
+    out = F((0, 0, 0), (sx, 0, 0), (0, 0, 1))
+    inb = F((0, 0, 0), (-sx, 0, 0), (0, 0, 1))
+    kn = T((0, 0, -l1))
+
+    def thigh(g):
+        for s in (-1, 1):
+            g.sweep([(s * 0.52, 0, 0), (s * 0.52, 0, -l1)], [(-0.09, -0.32), (0.09, -0.32), (0.09, 0.32), (-0.09, 0.32)], (0, 1, 0))
+            g.sweep([(s * 0.52, -0.3, -0.1 * l1), (s * 0.52, -0.3, -0.95 * l1)], [(-0.13, -0.05), (0.13, -0.05), (0.13, 0.05), (-0.13, 0.05)], (0, 1, 0))
+        for z in (0.3, 0.46, 0.62, 0.78):
+            g.box(T((0, 0.1, -z * l1)), (1.0, 0.2, 0.26))
+        g.rod((0, -0.12, -0.2 * l1), (0, -0.12, -0.92 * l1), 0.16, 16)
+        g.cylinder(kn @ RY(90), 0.34, 1.5, 24)
+    geo(f"Thigh.girder.{tag}", CORE, th, thigh, bevel=0.015)
+
+    def bearings(g):
+        stack(g, out)
+        g.cylinder(RY(90), 0.98, 1.3, 48)
+        g.lathe(inb, [(0, 0.6), (1.05, 0.6), (1.05, 0.72), (0.6, 0.72), (0.6, 0.8), (0, 0.8)], 40)
+        for at in (kn @ out, kn @ inb):
+            disc(g, at @ T((0, 0, 0.62)), 0.62, 0.24, rings=3, bolts=12)
+    geo(f"Thigh.drums.{tag}", "machine", th, bearings)
+
+    behind = lambda n, c: n.y < -0.5      # noqa: E731
+    made = [hard(f"Thigh.shroud.{tag}", housing_pts([(-0.75, 1.5, -1.08, -0.25, 0.2), (-1.35, 1.62, -1.12, -0.2, 0.22), (-0.42 * l1, 1.5, -0.98, -0.2, 0.2), (-0.42 * l1 - 0.3, 1.2, -0.8, -0.2, 0.16)]), th, P2, clad=behind, seed=21)]
+    zt, zb = -0.4 * l1, -l1 - 0.35
+    outline = [(-0.5, zt), (0.5, zt), (0.8, zt - 0.4), (0.8, zb + 0.35), (0.55, zb), (-0.55, zb), (-0.8, zb + 0.35), (-0.8, zt - 0.4)]
+    made.append(hard(f"Thigh.guard.{tag}", [(x, -0.86, z) for x, z in outline] + [(1.06 * x, -0.56, z + 0.04 * (1 if z > 0.5 * (zt + zb) else -1)) for x, z in outline], th, P, clad=behind, seed=22))
+    geo(f"Thigh.struts.{tag}", CORE, th, lambda g: [g.box(T((s * 0.52, -0.46, z * l1)), (0.2, 0.3, 0.3)) for s in (-1, 1) for z in (-0.5, -0.72, -0.94)])
+
+    geo(f"Shin.column.{tag}", CORE, sh, lambda g: (g.box(T((0, 0, -0.5 * l2)), (0.9, 0.7, l2)), g.cylinder(T((0, 0, -l2)) @ RY(90), 0.4, 1.3, 24), g.box(T((0, 0.3, -0.45 * l2)), (0.6, 0.4, 0.7 * l2))), bevel=0.015)
+    made.append(hard(f"Shin.guard.{tag}", housing_pts([(-0.1, 1.3, -0.62, -0.15, 0.14), (-l2 + 0.05, 1.5, -0.7, -0.15, 0.16)]), sh, P2, clad=behind, seed=23))
+
+    # the propulsion rams: from the hull's mount ahead of and under the hip to the hock, a pair either side of the beams' middle
+    M.update()
+    to_hip = hipb.matrix_world.inverted() @ th.matrix_world
+    a = [to_hip @ Vector((0, y, z)) for y in (0.85, 1.1, 1.35) for z in (0.25, -0.05, -0.35)]
+    fit, objs = Q.drive(f"Leg.ram.{tag}", hipb, th, a, [(0, 0.44, -k * l1) for k in (0.93, 0.85, 0.77)], 0.18, RECORDS["hip_pitch_rear"][0], twin=0.3)
+    if fit is not None:
+        from brokkr_kitbash import ram as R
+        base = Vector(R.pose(fit.m, [0.0]).base[0])
+        axis = (to_hip.to_3x3() @ Vector((1, 0, 0))).normalized()
+        toward = (-base).normalized()
+        pts = [base + axis * s * 0.62 + d for s in (-1, 1) for d in (toward * -0.3, toward.cross(axis) * 0.3, toward.cross(axis) * -0.3)] + [axis * s * 0.6 + toward.cross(axis) * k for s in (-1, 1) for k in (-0.5, 0.5)]
+        objs.append(MS.hard(f"Leg.ram.mount.{tag}", pts, hipb, CORE, bevel=0.03))
+    return made + objs
 
 
 def foot(tag, bones, pose):
@@ -353,7 +419,6 @@ def foot(tag, bones, pose):
     Q.record(f.core, "ankle_roll", RECORDS)
     f.done()
     return f
-
 
 # --- turret -------------------------------------------------------------------------------------------------------------
 def turret_ring(host):
@@ -407,117 +472,133 @@ def gun(gb):
     return out
 
 
-def detail():
-    """The detail pass by surface.py on the plates (its Skin reads a massing plate's own face): the 03 on each cheek
-    band, the wings on the chin, panel lines, bolt rows inside the rims, hatches on the upper plates. A feature that
-    misses its plate is reported, not drawn. Returns (made, failed)."""
+# --- detail ----------------------------------------------------------------------------------------------------------------
+def ray_down(xy, keep=lambda name: name.startswith("Hull.")):
+    """Where a ray straight down meets the hull's plates at a plan point: (point, normal, object) in the world."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    origin = Vector((xy[0], xy[1], 30.0))
+    for _ in range(8):
+        ok, loc, nor, _, obj, _ = bpy.context.scene.ray_cast(dg, origin, Vector((0, 0, -1)))
+        if not ok:
+            return None
+        if keep(obj.name):
+            return loc, nor, obj
+        origin = loc - Vector((0, 0, 0.002))
+    return None
+
+
+def detail(plates, host):
+    """The detail pass on the hard plates (massing.Face stands in for surface.py's Skin): the 03 on each skirt and the
+    wings on the chin, each on a raised panel of its own; bolt rows round the collar and along the brow; grab
+    handles and lifting eyes on the pods. Returns (made, failed)."""
     import surface as S
     S.materials()
-    made, failed = [0], []
-
-    def on(plate, steps):
-        if plate not in bpy.data.objects:
-            failed.append(f"{plate}: no such plate")
-            return
-        try:
-            skin = S.Skin(plate)
-        except BaseException as error:
-            failed.append(f"{plate}: {type(error).__name__} {error}")
-            return
-        for label, step in steps:
-            try:
-                step(skin)
-                made[0] += 1
-            except BaseException as error:
-                failed.append(f"{plate} {label}: {type(error).__name__} {error}")
-        try:
-            skin.prune()
-            skin.commit()
-        except BaseException as error:
-            failed.append(f"{plate} commit: {type(error).__name__} {error}")
-
-    def rim(k, spacing=0.4):
-        return (f"bolts on rim {k}", lambda s: S.bolt_row(s, S.along(s, ("rim", k), spacing=spacing, offset=0.12, margin=0.2), r=0.03))
-    for sx, tag in ((-1, "L"), (1, "R")):
-        side = ((sx * 9.0, 3.2, 5.9), (-sx, 0, 0))
-        on(f"Hull.CheekBand.{tag}", [("03", lambda s: S.numeral(s, s.at(*side), "03", 0.75, "marking_fresh")), rim(0),
-                                     ("hatch", lambda s: S.hatch(s, s.at((sx * 9.0, 2.0, 5.75), (-sx, 0, 0)), size=(0.6, 0.5)))])
-        on(f"Hull.CheekUp.{tag}", [rim(0), ("hatch", lambda s: S.hatch(s, s.at((sx * 3.0, 3.2, 12.0), (0, 0, -1), up=(0, 1, 0)), size=(0.8, 0.6))),
-                                   ("port", lambda s: S.access_port(s, s.at((sx * 3.4, 2.2, 12.0), (0, 0, -1), up=(0, 1, 0)), r=0.16))])
-        on(f"Hull.RearUp.{tag}", [rim(0), ("louvres", lambda s: S.louvre_bank(s, s.at((sx * 2.6, -3.4, 12.0), (0, 0, -1), up=(0, 1, 0)), size=(0.9, 0.6), slats=6))])
-        on(f"Hull.RearBand.{tag}", [rim(0), ("port", lambda s: S.access_port(s, s.at((sx * 9.0, -3.2, 6.3), (-sx, 0, 0)), r=0.18))])
-        on(f"Hull.FlankUp.{tag}", [rim(0)])
-    on("Hull.Chin", [("wings", lambda s: S.emblem(s, s.at((0, 9.0, 4.45), (0, -1, 0)), "wings", 0.6, "marking_fresh")), rim(0)])
-    on("Hull.Glacis", [rim(0), ("hatch", lambda s: S.hatch(s, s.at((0.9, 4.4, 12.0), (0, 0, -1), up=(0, 1, 0)), size=(0.7, 0.6))),
-                       ("panel", lambda s: S.inset(s, s.at((-0.8, 4.6, 12.0), (0, 0, -1), up=(0, 1, 0)), size=(0.8, 0.5)))])
-    on("Hull.Crown", [rim(0, 0.5)])
-    print(f"DETAIL {made[0]} features made; {len(failed)} failed", flush=True)
+    made, failed = 0, []
+    for sx, tag in ((1, "R"), (-1, "L")):
+        sk = plates[f"Hull.Skirt.{tag}"]
+        n = Vector((sx * BF.NUMERAL["normal"][0], BF.NUMERAL["normal"][1], BF.NUMERAL["normal"][2]))
+        g = M.Geo()
+        MS.panel(g, [(sx * x, y, z) for x, y, z in BF.SKIRT["points"][:6]], lift=0.06, inset=0.13, out=n)
+        o = g.to_object(f"Hull.Skirt.{tag}.panels", P, host, 1.0)
+        face = MS.Face(o, P)
+        at = Vector((sx * BF.NUMERAL["at"][0], BF.NUMERAL["at"][1], BF.NUMERAL["at"][2])) + n * 0.068
+        S.numeral(face, F(at, n), BF.NUMERAL["text"], BF.NUMERAL["height"], "marking_fresh")
+        face.done()
+        made += 2
+    chin = plates["Hull.Chin"]
+    n = Vector(BF.EMBLEM["normal"]).normalized()
+    c = BF.CHIN["points"]
+    g = M.Geo()
+    MS.panel(g, [c[1], (-c[1][0], c[1][1], c[1][2]), (-c[5][0], c[5][1], c[5][2]), c[5]], lift=0.06, inset=0.1, out=n)
+    o = g.to_object("Hull.Chin.panels", P2, host, 1.0)
+    face = MS.Face(o, P2)
+    S.emblem(face, F(Vector(BF.EMBLEM["at"]) + n * 0.068, n), "wings", BF.EMBLEM["height"], "marking_fresh")
+    face.done()
+    made += 2
+    M.update()
+    fit = MS.Face(plates["Hull.Collar"], "gunmetal")
+    for k in range(8):
+        a = math.radians(45.0 * k)
+        for off in (-0.8, 0.0, 0.8):
+            hit = ray_down((3.2 * math.sin(a) + off * math.cos(a), 3.2 * math.cos(a) - off * math.sin(a)), keep=lambda name: name == "Hull.Collar")
+            if hit:
+                S.bolt_row(fit, [F(hit[0], hit[1])], r=0.04, mat="gunmetal")
+                made += 1
+    for sx in (-1, 1):
+        for xy, length, turn in (((sx * 3.9, -2.9), 0.7, 20.0 * sx), ((sx * 3.3, -3.9), 0.6, 60.0 * sx), ((sx * 3.9, 2.6), 0.7, -10.0 * sx), ((sx * 1.1, 4.6), 0.6, 90.0)):
+            hit = ray_down(xy)
+            if hit:
+                S.grab_handle(fit, F(hit[0], hit[1], (0, 1, 0)) @ RZ(turn), length=length, lift=0.11, r=0.025)
+                made += 1
+            else:
+                failed.append(f"handle at {xy}: no plate under it")
+        for xy in ((sx * 4.2, 1.4), (sx * 2.9, 4.4), (sx * 4.3, -1.9)):
+            hit = ray_down(xy)
+            if hit:
+                S.lifting_eye(fit, F(hit[0], hit[1], (0, 1, 0)), size=0.16)
+                made += 1
+    fit.done()
+    print(f"DETAIL {made} features made; {len(failed)} failed", flush=True)
     for f in failed:
         print("  DETAIL failed:", f, flush=True)
-    return made[0], failed
+    return made, failed
 
 
 # --- the build ------------------------------------------------------------------------------------------------------------
-def run(mass, at, stand):
+def body(trunk, at):
+    """The hull: its mass (bastion_body.hull), the magazines' wells cut from the core, and from the full stage its
+    detail plating."""
+    plates, dark = BB.hull(trunk)
+    M.update()
+    cuts = [MS.slab(f"Magazine.cut.{'L' if sx < 0 else 'R'}", (sx * (BF.MAG["face"] - 0.5 * BF.MAG["depth"] + 0.3), 0.5 * (BF.MAG["y0"] + BF.MAG["y1"]), 0.5 * (BF.MAG["z0"] + BF.MAG["z1"])),
+                    (BF.MAG["depth"] + 0.6, BF.MAG["y1"] - BF.MAG["y0"] + 0.2, BF.MAG["z1"] - BF.MAG["z0"] + 0.2), BB.I4) for sx in (-1, 1)]
+    MS.carve(dark["Core.upper"], cuts)
+    HARD.update(BB.report(plates))
+    if at >= 2:
+        made = BB.plating(plates, trunk)
+        print("PLATING", sum(made.values()), "panels on", len(made), "plates", flush=True)
+    return plates, dark
+
+
+def run(at, stand):
     pose = {k: list(v) for k, v in stand.items()}
     ring = BF.RING
     trunnion = (0.0, 1.75, ring[2] + 0.68)
     bones = part("skeleton", Q.build, pose, RECORDS, pin=2 * FOOT_PIN, turret={"ring": list(ring), "trunnion": list(trunnion), "yaw": 0.0, "pitch": 2.0})
     trunk = bones["Trunk"]
     print("SKELETON miss", round(Q.miss(bones, pose), 4), "m", flush=True)
-    mass.parent = trunk
-    for t in Q.LEGS:
-        part(f"hip {t}", hip_housing, t, trunk, pose[f"hip_{t}"], t[0] == "r")
-        part(f"leg {t}", leg_dress, t, bones, pose)
-        part(f"foot {t}", foot, t, bones, pose)
-    part("turret ring", turret_ring, trunk)
-    part("turret", turret, bones["Aim.Turret"])
-    part("gun", gun, bones["Aim.Gun"])
-    part("cooling", cooling, trunk)
+    plates, dark = part("hull", body, trunk, at)
+    if at >= 1:
+        for t in Q.LEGS:
+            part(f"hip {t}", hip_housing, t, trunk, pose[f"hip_{t}"], t[0] == "r")
+            part(f"leg {t}", leg_rear if t[0] == "r" else leg_front, t, bones, pose)
+            part(f"foot {t}", foot, t, bones, pose)
     if at >= 2:
-        skin = mass.copy()
-        skin.data = mass.data.copy()
-        bpy.context.scene.collection.objects.link(skin)
-        skin.hide_render = True
-        M.update()
-        cuts = wells()
-        MS.carve(mass, cuts)
         part("cockpit", cockpit, trunk)
         for sx in (-1, 1):
+            part(f"cheek lamp {sx}", cheek_lamp, trunk, sx)
             part(f"magazine {sx}", magazine, trunk, sx)
-    if at >= 3:
-        M.assign(mass, CORE)
-        before = set(bpy.data.objects.keys())
-        t = time.time()
-        made = plates(skin, cuts)
-        for o in made:
-            o.parent = trunk
-        if at >= 4:
-            detail()
-        M.update()
-        TIMES["plates"] = round(time.time() - t, 1)
-        print(f"PART plates: {TIMES['plates']} s, {frozen(before)} frozen", flush=True)
-        n = 8
-        for k in range(n):
-            a = math.radians(22.5 + 360.0 * k / n)
-            d = Vector((math.sin(a), math.cos(a), 0))
-            hit = ray_down(skin, d * 1.0 + Vector((d.x * 2.9, d.y * 3.6, 0)))
-            if hit:
-                part(f"interceptor {k}", interceptor, f"Interceptor.{k}", trunk, T(hit[0] - Vector((0, 0, 0.12))), -math.degrees(a))
-    if at >= 2:
-        bpy.data.objects.remove(skin, do_unlink=True)
-    report = Q.report(trunk, more=[bones[f"Ankle.{t}"] for t in Q.LEGS])
-    rows = report["joints"]
-    print("JOINTS", report["schema"], len(rows), "rows;", json.dumps({m: sum(1 for r in rows if r["mechanism"] == m) for m in sorted({str(r["mechanism"]) for r in rows})}), flush=True)
-    out = os.environ.get("MECH_OUT")
-    if out:
-        with open(os.path.join(out, "bastion", "bastion_joints.json"), "w", encoding="utf-8") as fh:
-            json.dump(report, fh, indent=1)
+        part("turret ring", turret_ring, trunk)
+        part("turret", turret, bones["Aim.Turret"])
+        part("gun", gun, bones["Aim.Gun"])
+        part("cooling", cooling, trunk)
+        k = 0
+        for sx in (-1, 1):
+            for x, y in BF.INTERCEPTORS:
+                hit = ray_down((sx * x, y))
+                if hit:
+                    part(f"interceptor {k}", interceptor, f"Interceptor.{k}", trunk, T(hit[0] - Vector((0, 0, 0.1))), -math.degrees(math.atan2(sx * x, y)))
+                    k += 1
+        part("detail", detail, plates, trunk)
+        report = Q.report(trunk, more=[bones[f"Ankle.{t}"] for t in Q.LEGS])
+        rows = report["joints"]
+        print("JOINTS", report["schema"], len(rows), "rows;", json.dumps({m: sum(1 for r in rows if r["mechanism"] == m) for m in sorted({str(r["mechanism"]) for r in rows})}), flush=True)
+        out = os.environ.get("MECH_OUT")
+        if out:
+            with open(os.path.join(out, "bastion", "bastion_joints.json"), "w", encoding="utf-8") as fh:
+                json.dump(report, fh, indent=1)
+            with open(os.path.join(out, "bastion", "bastion_plates.json"), "w", encoding="utf-8") as fh:
+                json.dump({"kinds": BF.KINDS, "plates": HARD}, fh, indent=1)
+    print("HARD", len(HARD), "hard plates;", json.dumps({k: v["corners"] for k, v in sorted(HARD.items())}), flush=True)
     print("TIMES", json.dumps(TIMES), flush=True)
     return bones
-
-
-def ray_down(obj, xy):
-    """Where a ray straight down meets the mass at a plan point: (point, normal) in the world."""
-    ok, loc, nor, _ = obj.ray_cast(obj.matrix_world.inverted() @ Vector((xy.x, xy.y, 20.0)), Vector((0, 0, -1)))
-    return (obj.matrix_world @ loc, (obj.matrix_world.to_3x3() @ nor).normalized()) if ok else None

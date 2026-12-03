@@ -20,6 +20,20 @@ Tools here (seraph_body uses each more than once):
   Curtain(cam, line, frame)                 a line traced on the concept as a cut: the solved camera's sight lines
                                             along it, so the plate's edge is drawn exactly on the line
   half(axis, sign, at)                      a half-space by axis: half("x", -1, 0.3) keeps x >= 0.3
+
+Hard plates (a plate whose silhouette the concept draws faceted: mech-lessons-2026-12-03; bastion_body uses each):
+
+  plane(point, normal) / through(a, b, c, out)   a face as a half-space (n, d): kept where n.p <= d
+  corners(planes)                           the corners of the convex solid a set of faces bounds: every three
+                                            faces' meeting point that lies inside all the others. Authoring a
+                                            plate by its faces is what keeps every facet flat.
+  hard(name, points, host, ...)             a faceted solid on those corners (or any points): flat faces, every
+                                            edge chamfered by a bevel; obj["plate_kind"] = "hard"
+  panel(geo, polygon, ...)                  a raised inner panel on a flat polygon: inset, lifted, chamfered
+  clad(obj, geo, ...)                       detail plating after the main split: every large facet of a hard solid
+                                            gets its own raised panel, split in two at varied depths
+  Face(obj)                                 a flat facet standing in for a surface.Skin, so surface.py's numerals,
+                                            emblems, bolt rows and handles land on a hard plate
 """
 import math
 
@@ -352,3 +366,159 @@ def plate(name, mass, keep, proud=0.06, wall=0.08, mat="khaki", cutters=(), beve
     lo, hi = (min(v.co[k] for v in obj.data.vertices) for k in range(3)), (max(v.co[k] for v in obj.data.vertices) for k in range(3))
     print(f"PLATE {name}: {len(obj.data.polygons)} faces, " + " ".join(f"{a:.2f}..{b:.2f}" for a, b in zip(lo, hi)), flush=True)
     return obj
+
+
+# --- hard plates ---------------------------------------------------------------------------------------------------------
+def plane(point, normal):
+    """A face through `point` whose outward normal is `normal`: (n, d), kept where n.p <= d."""
+    n = Vector(normal).normalized()
+    return (n, n.dot(Vector(point)))
+
+
+def through(a, b, c, out):
+    """The face through three points, its outward side the one `out` points to."""
+    a, b, c = Vector(a), Vector(b), Vector(c)
+    n = (b - a).cross(c - a).normalized()
+    if n.dot(Vector(out)) < 0:
+        n = -n
+    return (n, n.dot(a))
+
+
+def moved(face, by):
+    """A face moved `by` metres along its outward normal (negative: inward)."""
+    return (face[0], face[1] + by)
+
+
+def corners(planes, tol=1e-6):
+    """The corners of the convex solid bounded by `planes` [(n, d)]: each three faces' meeting point that is inside
+    every other face. An unbounded or empty set of faces is an error, not a guess."""
+    out = []
+    P = [(Vector(n), float(d)) for n, d in planes]
+    for i in range(len(P)):
+        for j in range(i + 1, len(P)):
+            for k in range(j + 1, len(P)):
+                m = Matrix((P[i][0], P[j][0], P[k][0]))
+                if abs(m.determinant()) < 1e-7:
+                    continue
+                p = m.inverted() @ Vector((P[i][1], P[j][1], P[k][1]))
+                if p.length < 1e3 and all(n.dot(p) <= d + tol for n, d in P) and not any((p - q).length < 1e-5 for q in out):
+                    out.append(p)
+    if len(out) < 4:
+        raise ValueError(f"massing.corners: {len(planes)} faces bound no solid ({len(out)} corners)")
+    return out
+
+
+def hard(name, points, host=None, mat="olive", mirror=False, bevel=0.03, sx=1):
+    """A hard plate or block: the faceted convex solid on `points` (massing.corners of its faces, or corners given
+    outright), every facet flat, every edge chamfered `bevel` wide. `sx` -1 builds its mirror across x; `mirror`
+    one solid across the centre line from its right half."""
+    g = M.Geo()
+    g.hull([(sx * Vector(p).x, Vector(p).y, Vector(p).z) for p in points], mirror=mirror)
+    bmesh.ops.dissolve_limit(g.bm, angle_limit=math.radians(0.5), verts=g.bm.verts[:], edges=g.bm.edges[:])
+    obj = g.to_object(name, mat, host, 1.0)
+    if bevel:
+        mod = obj.modifiers.new("Bevel", "BEVEL")
+        mod.width, mod.segments, mod.limit_method, mod.angle_limit = bevel, 1, "ANGLE", math.radians(12)
+    for p in obj.data.polygons:
+        p.use_smooth = False
+    obj["plate_kind"] = "hard"
+    return obj
+
+
+def _clip(poly, point, normal):
+    """A convex polygon (3D points in one plane) kept on the side of a line the normal points away from."""
+    out = []
+    for i, a in enumerate(poly):
+        b = poly[(i + 1) % len(poly)]
+        da, db = (a - point).dot(normal), (b - point).dot(normal)
+        if da <= 0:
+            out.append(a)
+        if (da < 0) != (db < 0) and abs(da - db) > 1e-9:
+            out.append(a + (b - a) * (da / (da - db)))
+    return out
+
+
+def panel(geo, polygon, lift=0.05, inset=0.1, chamfer=0.02, out=None, sink=0.02, bolts=None, bolt_r=0.028):
+    """A raised inner panel on a flat convex polygon (3D points, either winding): the polygon moved in `inset` on
+    every edge, standing `lift` proud, its outer rim chamfered. `bolts` is a Geo that takes a hex head inside each
+    of the panel's corners. Returns its frame (z the outward normal), or None for a polygon too small to take one."""
+    P = [Vector(p) for p in polygon]
+    c = sum(P, Vector()) / len(P)
+    n = sum(((P[i] - c).cross(P[(i + 1) % len(P)] - c) for i in range(len(P))), Vector())
+    if n.length < 1e-9:
+        return None
+    n.normalize()
+    if out is not None and n.dot(Vector(out)) < 0:
+        P.reverse()
+        n = -n
+    frame = M.frame_at(c, n)
+    inv = frame.inverted()
+    flat = [(inv @ p).to_2d() for p in P]
+    inner = M._inset(flat, inset)
+    area = lambda q: 0.5 * sum(q[i].x * q[(i + 1) % len(q)].y - q[(i + 1) % len(q)].x * q[i].y for i in range(len(q)))    # noqa: E731
+    if area(inner) < 0.25 * area(flat) or area(inner) < 0.02:
+        return None
+    geo.prism(frame @ Matrix.Translation((0, 0, -sink)), inner, lift + sink, chamfer)
+    if bolts is not None:
+        for q in M._inset(inner, 3.2 * bolt_r):
+            bolts.cylinder(frame @ Matrix.Translation((q.x, q.y, lift + 0.3 * bolt_r)), bolt_r, 0.6 * bolt_r, 6)
+    return frame
+
+
+def facets(obj, min_area=0.6):
+    """The flat facets of a hard solid's own mesh, in its frame: [(points, normal, area)], largest first."""
+    out = []
+    for p in obj.data.polygons:
+        if p.area >= min_area:
+            out.append(([obj.data.vertices[i].co.copy() for i in p.vertices], p.normal.copy(), p.area))
+    return sorted(out, key=lambda f: -f[2])
+
+
+def clad(obj, geo, keep=None, min_area=0.9, lifts=(0.045, 0.075), inset=0.11, gap=0.05, split=2.2, seed=0, bolts=None):
+    """Detail plating on a hard solid, after the main split: each facet of at least `min_area` (and passing
+    `keep(normal, centre)`) takes a raised panel; a facet over `split` square metres is cut in two across its
+    longest side at an uneven share, the two panels at different lifts. Geometry goes into `geo`, in the solid's
+    frame; `bolts` is a Geo for the panels' corner bolts. Returns the number of panels made."""
+    import random
+    rnd = random.Random(seed)
+    made = 0
+    for pts, n, area in facets(obj, min_area):
+        c = sum(pts, Vector()) / len(pts)
+        if keep and not keep(n, c):
+            continue
+        if area > split:
+            k = max(range(len(pts)), key=lambda i: (pts[(i + 1) % len(pts)] - pts[i]).length)
+            a, b = pts[k], pts[(k + 1) % len(pts)]
+            way = (b - a).normalized()
+            at = a + (b - a) * rnd.uniform(0.36, 0.64)
+            parts = [_clip(pts, at - way * gap / 2, way), _clip(pts, at + way * gap / 2, -way)]
+        else:
+            parts = [pts]
+        order = list(lifts) if rnd.random() < 0.5 else list(reversed(lifts))
+        for i, part in enumerate(parts):
+            if len(part) >= 3 and panel(geo, part, lift=order[i % len(order)], inset=inset, out=n, bolts=bolts) is not None:
+                made += 1
+    return made
+
+
+class Face:
+    """A hard plate's flat facet standing in for a surface.Skin: surface.py's numeral, emblem, bolt_row, rivet_row,
+    grab_handle and lifting_eye take it. Frames are in the plate object's own frame; done() makes the geometry."""
+
+    def __init__(self, obj, mat="olive"):
+        self.obj, self.name, self.mat = obj, obj.name, mat
+        self.geos, self.decals, self.count = {}, [], 0
+
+    def frame(self, point, normal, up=(0, 0, 1)):
+        return M.frame_at(point, normal, up)
+
+    def sub(self, frame, x, y, roll=0.0, z=0.0):
+        return frame @ Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(roll), 4, "Z")
+
+    def geo(self, mat=None):
+        return self.geos.setdefault(mat or self.mat, M.Geo())
+
+    def done(self, smooth=32.0):
+        made = [g.to_object(f"{self.name}.fit.{mat}", mat, self.obj, smooth) for mat, g in self.geos.items() if len(g.bm.verts)]
+        self.geos = {}
+        return made + self.decals
