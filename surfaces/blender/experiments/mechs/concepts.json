@@ -4029,6 +4029,12 @@
      648,
      1024,
      878
+    ],
+    "arm": [
+     395,
+     190,
+     530,
+     310
     ]
    },
    "labels": {
@@ -4037,8 +4043,13 @@
     "battery": "DORSAL MISSILE BATTERY",
     "spine": "REAR EQUIPMENT SPINE",
     "leg": "LEG DETAIL",
-    "foot": "FOOT DETAIL"
+    "foot": "FOOT DETAIL",
+    "arm": "ARM AND PAULDRON (hero view)"
    }
+  },
+  "second": {
+   "sheet": "43.webp",
+   "note": "the operator's second output of the same prompt, a hero view only: smaller arms, the body further back over the hips"
   }
  }
 }

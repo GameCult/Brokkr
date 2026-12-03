@@ -4,11 +4,13 @@ One function a part; each returns its objects. Metres at the sheet's 6.8 m; the 
 Order of the build, which raptor.py follows and can stop after any step of (RAPTOR_STAGE):
   volume   torso_mass: ONE closed mass from the nose to the spine's tip whose side profile is the traced curve; the
            legs' masses on the digitigrade skeleton at the SIDE pose
-  recess   torso_wells: the two laser sockets under the chest, the shoulders' bores
-  plates   torso_plates: the mass's surface split in the curve's coordinates (raptor_form.torso_plates)
+  plates   hull_plates: the hull's armour and glazing as FREE cages lapped over the dark core (raptor_form.hull_plates)
   full     the skeleton as kit joints (digitigrade.py: hip, knee, hock, ankle; shoulder, elbow; the lasers'
            traverse), the legs' armour carried by its links, the feet (feet.raptor_claws), the lasers and the
-           dorsal battery from the weapons library, the spine's cooling and jump jets, the detail pass
+           dorsal battery from the weapons library, the spine's cooling and jump jets
+
+The hull is authored in its own coordinates (raptor_form.SHEET) and stood in the world by OFF, which carries it
+back over the hips; W(yh) is a hull station's world y.
 """
 import json
 import math
@@ -25,31 +27,22 @@ import sidehull as SH
 
 T = Matrix.Translation
 I4 = Matrix.Identity(4)
+OFF = Matrix(RF.OFF)
 CORE = "gunmetal"
 P = "khaki"
-_CURTAINS = {}
 CAGES = {}           # free-cage plates as built: {name: {"verts", "authored", "faces", "edges", "creased", "share", "poles"}}
 JOINTS = {}          # the kit's joints reports, by root
 
 
-def curtains(lines, world=I4):
-    """[(massing.Curtain, pixel)] for a plate's seams: the side camera's sight curtains, so each edge is drawn on
-    its line in the side view exactly."""
-    out, cam = [], RF.SIDE.camera()
-    for line, ref in lines:
-        key = (tuple(map(tuple, line)), tuple(round(v, 6) for row in world for v in row))
-        if key not in _CURTAINS:
-            _CURTAINS[key] = MS.Curtain(cam, line, world, n=max(3, min(28, len(line))), extend=1.5)
-        out.append((_CURTAINS[key], ref))
-    return out
+def W(yh):
+    return yh - RF.SHIFT
 
 
-def plates(prefix, mass, specs, cutters=None, smooth=14.0):
-    """massing.plate for each spec (name, keep, proud, wall, chamfer, seams, material). `cutters` is {plate's name:
-    [cutter objects]}: a plate is cut only by the wells that are its own."""
+def plates(prefix, mass, specs, smooth=14.0):
+    """massing.plate for each spec (name, keep, proud, wall, chamfer, material): a limb's mass split into plates."""
     out = []
-    for name, keep, proud, wall, chamfer, lines, mat in specs:
-        obj = MS.plate(f"{prefix}.{name}", mass, keep, proud, wall, mat=mat, cutters=(cutters or {}).get(name, ()), bevel=chamfer, curtains=curtains(lines, mass.matrix_world), flat=False)
+    for name, keep, proud, wall, chamfer, mat in specs:
+        obj = MS.plate(f"{prefix}.{name}", mass, keep, proud, wall, mat=mat, bevel=chamfer, flat=False)
         if obj:
             obj.modifiers["Kit Solidify"].use_even_offset = False
             M.shade(obj, smooth)
@@ -65,6 +58,8 @@ def freeze(objects):
             try:
                 bpy.ops.brokkr_kitbash.freeze(object_name=o.name)
                 n += 1
+                if o.name in CAGES:
+                    M.shade(o, 30.0)          # a cage's facets and walls read flat; only its own soft turns are smoothed
             except RuntimeError as error:
                 print(f"FREEZE {o.name}: {str(error).strip()[:160]}", flush=True)
     return n
@@ -75,38 +70,32 @@ def faceted(obj, angle=14.0):
     return obj
 
 
-def torso_mass(mat=P):
+def torso_mass(mat=P, core=False):
     """SIDE view, the whole body: ONE closed mass whose side profile is the traced character curve (nose, canopy,
     back, equipment spine, tail) and the belly, `inset` inside the trace so the silhouette's plates stand on it.
-    Ten-sided sections (sidehull.Hull), widths from the FRONT and REAR views. Returns the mass (uncarved)."""
-    return faceted(MS.solid("Torso.mass", *RF.HULL.cage(), I4, mat, levels=0, flat=False))
+    Ten-sided sections (sidehull.Hull), widths from the FRONT and REAR views. `core`: the dark body under the
+    plates, 0.16 m inside them, with the two laser sockets carved up into its chest."""
+    if not core:
+        return faceted(MS.solid("Torso.mass", *RF.HULL.cage(), OFF, mat, levels=0, flat=False))
+    obj = faceted(MS.solid("Torso.core", *RF.HULL.cage(0.16, narrow=0.16), OFF, mat, levels=0, flat=False))
+    y, x = RF.LASER["yh"], RF.LASER["x"]
+    MS.carve(obj, [MS.drum(f"Laser{tag}.cut", (side * x, y, belly(y) + 0.1), (0, 0, 1), 0.5, 0.5, OFF) for tag, side in (("L", -1), ("R", 1))], flat=False)
+    return obj
 
 
-def belly(y):
-    return RF.HULL.chines(y)[0]
+def belly(yh):
+    return RF.HULL.chines(yh)[0]
 
 
-def torso_wells():
-    """DUAL LASER EMITTERS inset, placed by the design prompt: an armoured socket under the chest for each laser, a
-    round well up into the belly; and the bore each arm's shoulder pin comes out of."""
-    out = {}
-    sx, sy, sz = RF.SHOULDER
-    y, x = RF.LASER["y"], RF.LASER["x"]
-    for side in (-1, 1):
-        tag = "L" if side < 0 else "R"
-        out[f"laser{tag}"] = MS.drum(f"Laser{tag}.cut", (side * x, y, belly(y) + 0.02), (0, 0, 1), 0.62, 1.5, I4)
-        out[f"shoulder{tag}"] = MS.drum(f"Shoulder{tag}.cut", (side * 1.3, sy, sz), (1, 0, 0), 0.4, 1.0, I4)
+def hull_plates():
+    """SIDE, FRONT and hero views, image 43, RECESSED COCKPIT inset: the hull's armour and glazing, every plate a
+    free cage on the mass's surface (raptor_form.hull_plates, plate_cage), lapped like scales. Returns the objects."""
+    out = []
+    for spec in RF.hull_plates():
+        for tag, side in ((("R", 1), ("L", -1)) if spec["sided"] else (("", 1),)):
+            verts, faces, creases, pins, inside = RF.plate_cage(spec, side)
+            out.append(cage(f"Torso.{spec['name']}{tag}", verts, faces, OFF, inside, creases=creases, mirror=spec["mirror"], mat=spec["mat"], thickness=spec["thick"], rim=0, corners=pins))
     return out
-
-
-WELLS = {"JawR": ("laserR",), "JawL": ("laserL",), "KeelR": ("laserR",), "KeelL": ("laserL",), "ShoulderR": ("shoulderR",), "ShoulderL": ("shoulderL",)}
-
-
-def torso_plates(skin, wells):
-    """SIDE view (seams), FRONT view (the crown's taper), RECESSED COCKPIT and REAR EQUIPMENT SPINE insets: the mass's
-    surface split in the curve's own coordinates (raptor_form.torso_plates). The canopy's glass is sunk under its
-    frame; each plate is cut by its own wells (WELLS)."""
-    return plates("Torso", skin, RF.torso_plates(), {name: [wells[k] for k in keys] for name, keys in WELLS.items()})
 
 
 def hull(name):
@@ -192,30 +181,35 @@ def link_frame(a, b):
 
 
 def thigh_guard(tag, hip, knee):
-    """Hero view and LEG DETAIL inset: the big curved shield over the upper leg, from above the hip's bearing down
-    the thigh's front to a point over the knee. One free cage, mirrored about the leg's own plane: a crown strip
-    and a flank each side, creased down the shoulder line between them; its foot closes onto a point with two
-    triangles a side (the one pole, where the two creases meet)."""
+    """Hero view, image 43 (the slab that carries the stencil) and LEG DETAIL inset: the big shield over the upper
+    leg, from over the hip's bearing down the thigh's front to a point below the knee. One free cage, mirrored about
+    the leg's own plane: a flat crown strip and a flank each side, creased down the shoulder line between them to
+    its tip; its foot closes onto a point with two triangles a side (the one pole). Outline uncreased, its two
+    top corners pinned. It stands outside the hip's bearing, which shows over its top edge."""
     L = (Vector(knee) - Vector(hip)).length
-    v = [(0, 0.34, -0.78), (0.44, 0.26, -0.72), (0.6, -0.4, -0.56),
-         (0, 0.84, 0.12), (0.48, 0.72, 0.14), (0.62, -0.1, 0.2),
-         (0, 0.8, 0.66 * L), (0.44, 0.68, 0.66 * L), (0.56, 0.0, 0.62 * L),
-         (0, 0.56, L + 0.3)]
+    v = [(0, 0.8, -0.34), (0.6, 0.78, -0.3), (0.8, -0.3, -0.12),
+         (0, 0.98, 0.3), (0.64, 0.95, 0.32), (0.82, -0.2, 0.4),
+         (0, 0.94, 0.74 * L), (0.56, 0.9, 0.74 * L), (0.72, -0.04, 0.68 * L),
+         (0, 0.72, L + 0.5)]
     f = [(0, 1, 4, 3), (1, 2, 5, 4), (3, 4, 7, 6), (4, 5, 8, 7), (6, 7, 9), (7, 8, 9)]
-    return cage(f"ThighGuard{tag}", v, f, link_frame(hip, knee), (0, -0.2, 0.4 * L), creases=[(1, 4, 1.0), (4, 7, 1.0), (7, 9, 1.0)], mirror=True, thickness=0.06, rim=1)
+    return cage(f"ThighGuard{tag}", v, f, link_frame(hip, knee), (0, -0.2, 0.4 * L), creases=[(1, 4, 1.0), (4, 7, 1.0), (7, 9, 1.0)], mirror=True, thickness=0.07, rim=0, corners=[(2, 1.0)])
 
 
 def pauldron(tag, side):
-    """Hero view (the plate that carries the number over the arm): a shoulder shield, one free cage of nine
-    vertices, four quads round one centre, creased along its waist: the upper half leans in to the hull, the lower
-    hangs over the folded arm."""
+    """Hero view (the plate over the arm) and image 43 (the boxed plate round the shoulder's bearing): two real
+    plates lapped over the shoulder pin, hard against the hull's flank. The upper is a free cage of nine vertices,
+    creased once along its waist: its top leans in under the hull's Shoulder plate, its skirt hangs square over
+    the arm, the front lower corner cut back. The lower lame is six vertices, uncreased, tucked under the skirt."""
     sx, sy, sz = RF.SHOULDER
-    v = [(0.2, 0, 0.1), (-0.3, 0, 0.62), (-0.34, 0.6, 0.5), (0.14, 0.72, 0.0), (0.1, 0.56, -0.7), (0.16, 0, -0.84), (0.1, -0.56, -0.7), (0.14, -0.72, 0.0), (-0.34, -0.6, 0.5)]
-    f = [(0, 1, 2, 3), (0, 3, 4, 5), (0, 5, 6, 7), (0, 7, 8, 1)]
-    frame = T((side * (sx + 0.16), sy, sz)) @ Matrix.Diagonal((side, 1, 1, 1))
-    v = [(side * x, y, z) for x, y, z in v]
-    frame = T((side * (sx + 0.42), sy, sz))
-    return cage(f"Pauldron{tag}", v, f, frame, (-side * 0.5, 0, 0), creases=[(0, 3, 1.0), (0, 7, 1.0)], thickness=0.08, rim=1, corners=[(k, 1.0) for k in (2, 4, 6, 8)])
+    frame = T((side * (sx + 0.24), sy, sz))
+    up = [(-0.18, -0.6, 0.46), (-0.18, 0.0, 0.5), (-0.18, 0.62, 0.42),
+          (0.1, -0.7, 0.16), (0.12, 0.0, 0.18), (0.1, 0.76, 0.12),
+          (0.1, -0.6, -0.44), (0.12, 0.0, -0.5), (0.1, 0.5, -0.36)]
+    lo = [(0.02, -0.5, -0.3), (0.04, 0.0, -0.36), (0.02, 0.42, -0.24), (0.0, -0.4, -0.86), (0.02, 0.0, -0.92), (0.0, 0.3, -0.74)]
+    quads = lambda nr, nc: [(r * nc + k, r * nc + k + 1, (r + 1) * nc + k + 1, (r + 1) * nc + k) for r in range(nr - 1) for k in range(nc - 1)]      # noqa: E731
+    a = cage(f"Pauldron{tag}", [(side * x, y, z) for x, y, z in up], quads(3, 3), frame, (-side * 1.0, 0, 0), creases=[(3, 4, 1.0), (4, 5, 1.0)], thickness=0.09, rim=0, corners=[(k, 1.0) for k in (0, 2, 6, 8)])
+    b = cage(f"PauldronLame{tag}", [(side * x, y, z) for x, y, z in lo], quads(2, 3), frame, (-side * 1.0, 0, -0.5), thickness=0.07, rim=0, corners=[(k, 1.0) for k in (0, 2, 3, 5)])
+    return [a, b]
 
 
 # --- limbs -----------------------------------------------------------------------------------------------------------
@@ -269,8 +263,8 @@ def leg_plates(masses, side):
     for name, (spine, rows) in RF.leg_masses(side).items():
         mass = masses[f"{name}{side}"]
         frame = chord(spine, sx)
-        made = plates(f"{NAMES[name]}{side}", mass, [(plate, quadrant(frame, face, along), proud, wall, chamfer, [], P) for plate, face, along, proud, wall, chamfer in LIMB_PLATES[name]], smooth=20.0)
-        core = faceted(MS.solid(f"{NAMES[name]}{side}.core", *SH.tube(spine, [(t, hw - 0.08, f - 0.08, r - 0.08, p) for t, hw, f, r, p in rows]), I4, CORE, levels=0, flat=False), 20.0)
+        made = plates(f"{NAMES[name]}{side}", mass, [(plate, quadrant(frame, face, along), proud, wall, chamfer, P) for plate, face, along, proud, wall, chamfer in LIMB_PLATES[name]], smooth=20.0)
+        core = faceted(MS.solid(f"{NAMES[name]}{side}.core", *SH.tube(spine, [(t, hw - 0.1, f - 0.1, r - 0.1, p) for t, hw, f, r, p in rows]), I4, CORE, levels=0, flat=False), 20.0)
         bpy.data.objects.remove(mass, do_unlink=True)
         out[name] = made + [core]
     return out
@@ -308,15 +302,15 @@ def actuators(tag, side, hip, knee):
     b = M.Build(f"Actuators{tag}", None, I4)
     d, m, s = b[CORE], b["machine"], b["steel"]
     L = (knee - hip).length
-    for dx in (-0.2, 0.2):
-        a = hip + Vector((dx, 0, 0)) - front * 0.5 + z * 0.02
+    for dx in (-0.26, 0.26):
+        a = hip + Vector((dx, 0, 0)) - front * 0.66 + z * 0.02
         f = M.frame_at(a, z, (1, 0, 0))
-        d.lathe(f, [(0, 0), (0.17, 0), (0.17, 0.5 * L), (0.19, 0.5 * L), (0.19, 0.56 * L), (0.12, 0.58 * L), (0, 0.58 * L)], 28)
-        s.lathe(f @ T((0, 0, 0.58 * L)), [(0, 0), (0.075, 0), (0.075, 0.3 * L), (0, 0.3 * L)], 20)
+        d.lathe(f, [(0, 0), (0.22, 0), (0.22, 0.5 * L), (0.245, 0.5 * L), (0.245, 0.56 * L), (0.15, 0.58 * L), (0, 0.58 * L)], 28)
+        s.lathe(f @ T((0, 0, 0.58 * L)), [(0, 0), (0.1, 0), (0.1, 0.3 * L), (0, 0.3 * L)], 20)
         m.lathe(f @ T((0, 0, 0.86 * L)), [(0, 0), (0.11, 0), (0.11, 0.1), (0, 0.1)], 16)
         m.bolts(f @ T((0, 0, 0.56 * L)), 0.15, 8, 0.02)
-    d.box(M.frame_at(hip - front * 0.5 + z * 0.0, z, (1, 0, 0)), (0.5, 0.86, 0.24))
-    d.box(M.frame_at(knee - front * 0.34 - z * 0.08, z, (1, 0, 0)), (0.3, 0.6, 0.2))
+    d.box(M.frame_at(hip - front * 0.66 + z * 0.0, z, (1, 0, 0)), (0.62, 1.1, 0.3))
+    d.box(M.frame_at(knee - front * 0.44 - z * 0.08, z, (1, 0, 0)), (0.36, 0.76, 0.24))
     return b.done(bevel=0.0)
 
 
@@ -328,10 +322,10 @@ def hydraulics(tag, hock, ankle):
     front = Vector((1, 0, 0)).cross(z) * -1
     b = M.Build(f"Hydraulics{tag}", None, I4)
     L = (ankle - hock).length
-    for dx in (-0.11, 0.11):
-        f = M.frame_at(hock + Vector((dx, 0, 0)) - front * 0.24 + z * 0.18, z, (1, 0, 0))
-        b[CORE].lathe(f, [(0, 0), (0.07, 0), (0.07, 0.42 * L), (0.085, 0.42 * L), (0.085, 0.47 * L), (0, 0.47 * L)], 20)
-        b["steel"].lathe(f @ T((0, 0, 0.47 * L)), [(0, 0), (0.04, 0), (0.04, 0.34 * L), (0, 0.34 * L)], 16)
+    for dx in (-0.15, 0.15):
+        f = M.frame_at(hock + Vector((dx, 0, 0)) - front * 0.34 + z * 0.18, z, (1, 0, 0))
+        b[CORE].lathe(f, [(0, 0), (0.095, 0), (0.095, 0.42 * L), (0.115, 0.42 * L), (0.115, 0.47 * L), (0, 0.47 * L)], 20)
+        b["steel"].lathe(f @ T((0, 0, 0.47 * L)), [(0, 0), (0.055, 0), (0.055, 0.34 * L), (0, 0.34 * L)], 16)
     return b.done(bevel=0.0)
 
 
@@ -340,12 +334,12 @@ def pelvis_block():
     the belly, and a khaki skid plate under it."""
     hy, hz = RF.HIP
     b = M.Build("PelvisBlock", None, I4)
-    top = belly(0.2) + 0.25
-    b[CORE].hull([(0.78, 0.9, top), (0.78, -0.8, top), (0.7, 0.75, hz - 0.5), (0.7, -0.6, hz - 0.5), (0.4, 0.5, hz - 0.78), (0.4, -0.4, hz - 0.78)], mirror=True)
+    top = belly(RF.SHIFT + 0.2) + 0.25
+    b[CORE].hull([(0.86, 1.0, top), (0.86, -0.9, top), (0.8, 0.8, hz - 0.56), (0.8, -0.66, hz - 0.56), (0.46, 0.54, hz - 0.86), (0.46, -0.44, hz - 0.86)], mirror=True)
     b[P].hull([(0.5, 0.96, hz + 0.3), (0.44, 0.9, hz - 0.5), (0.3, 0.66, hz - 0.84), (0.5, 0.86, hz + 0.3), (0.44, 0.8, hz - 0.5), (0.3, 0.56, hz - 0.8)], mirror=True)
     for side in (-1, 1):
         for j in range(4):
-            disc(b["machine"], (0, hy, hz), side, 0.4, 0.82 + 0.09 * j, 0.86 + 0.09 * j)
+            disc(b["machine"], (0, hy, hz), side, 0.48, 0.9 + 0.09 * j, 0.94 + 0.09 * j)
     return b.done(bevel=0.025)
 
 
@@ -357,8 +351,8 @@ def legs(masses):
     Returns (body, objects)."""
     import feet
     hy, hz = RF.HIP
-    widths = [(0.5, 0.5), (0.42, 0.42), (0.34, 0.34)]
-    body = DG.build({"hip": (RF.HIP_X, hy, hz), "links": [(length, w, d) for length, (w, d) in zip(RF.LINKS, widths)], "pin_r": 0.08, "axle": {"r": 0.3, "block": 0.9, "hub": 0.42},
+    widths = [(0.64, 0.64), (0.54, 0.54), (0.44, 0.44)]
+    body = DG.build({"hip": (RF.HIP_X, hy, hz), "links": [(length, w, d) for length, (w, d) in zip(RF.LINKS, widths)], "pin_r": 0.1, "axle": {"r": 0.36, "block": 1.1, "hub": 0.5},
                      "pose": RF.POSES["side"]})
     made = [body["pelvis"]]
     body["feet"] = {}
@@ -367,15 +361,15 @@ def legs(masses):
         links = body["legs"][side]["links"]
         hip, knee, hock, ank = (Vector((sx * RF.HIP_X, y, z)) for y, z in DG.chain(RF.HIP, RF.LINKS, RF.POSES["side"][side]))
         dressed = leg_plates(masses, side)
-        dressed["thigh"] += [thigh_guard(side, hip, knee)] + bearing(f"HipBearing{side}", hip, sx, 0.56, 0.36) + actuators(side, sx, hip, knee)
-        dressed["thigh"] += bearing(f"KneeBearing{side}", knee, sx, 0.46, 0.34)
-        dressed["shin"] += bearing(f"HockBearing{side}", hock, sx, 0.34, 0.3, cap=False)
+        dressed["thigh"] += [thigh_guard(side, hip, knee)] + bearing(f"HipBearing{side}", hip, sx, 0.62, 0.44) + actuators(side, sx, hip, knee)
+        dressed["thigh"] += bearing(f"KneeBearing{side}", knee, sx, 0.5, 0.4)
+        dressed["shin"] += bearing(f"HockBearing{side}", hock, sx, 0.4, 0.36, cap=False)
         dressed["cannon"] += hydraulics(side, hock, ank)
         for name, link in zip(("thigh", "shin", "cannon"), links):
             freeze(dressed[name])
             DG.carry(dressed[name], link)
             made += dressed[name] + [link]
-        foot = feet.raptor_claws(f"Foot{side}", links[-1], "clevis", width=1.3, length=2.0, drop=RF.ANKLE_Z, pin_r=0.08)
+        foot = feet.raptor_claws(f"Foot{side}", links[-1], "clevis", width=1.7, length=2.5, drop=RF.ANKLE_Z, pin_r=0.1)
         foot.level()
         foot.done()
         body["legs"][side]["foot"] = foot.core
@@ -387,46 +381,49 @@ def legs(masses):
 
 
 def arms():
-    """The design prompt's compact arms, folded close against the upper hull, no weapons (the sheet reaches them
-    forward under the chin): a second axle through the hull at the shoulders, an upper arm and a forearm on kit
-    pins (shoulder, elbow, each with its record), folded along the flank; a pauldron (free cage) over each
+    """Hero view and image 43: compact arms hanging forward under the chest, part of the silhouette, no weapons
+    (43's smaller arms are the guide): a second axle through the hull at the shoulders, an upper arm and a forearm
+    on kit pins (shoulder, elbow, each with its record); two lapped pauldron plates (free cages) over each
     shoulder, a slab of armour on each forearm, and the joints library's three-fingered gripper, half closed."""
     import hands
     import jointlib as J
     sx, sy, sz = RF.SHOULDER
-    axle = M.place("axle", "Shoulders", mat=CORE, span=2 * sx, r=0.16, block=0.4, hub=0.3, pin_r=0.05)
+    axle = M.place("axle", "Shoulders", mat=CORE, span=2 * sx, r=0.18, block=0.4, hub=0.28, pin_r=0.05)
     axle.matrix_world = T((0, sy, sz))
     M.update()
     made = [axle]
     lu, lf = RF.ARM["links"]
     for side, s in (("L", -1), ("R", 1)):
-        upper = M.place("link", f"Arm{side}.Upper", mat=CORE, length=lu, width=0.3, depth=0.3, pin_r=0.05)
+        upper = M.place("link", f"Arm{side}.Upper", mat=CORE, length=lu, width=0.28, depth=0.28, pin_r=0.05)
         M.attach(upper, "tongue", axle, "hinge_l" if s < 0 else "hinge_r", 0.0)
         DG._aim(upper, RF.ARM["angles"][0])
-        fore = M.place("link", f"Arm{side}.Fore", mat=CORE, length=lf, width=0.26, depth=0.26, pin_r=0.05)
+        fore = M.place("link", f"Arm{side}.Fore", mat=CORE, length=lf, width=0.24, depth=0.24, pin_r=0.05)
         M.attach(fore, "tongue", upper, "clevis", 0.0)
         DG._aim(fore, RF.ARM["angles"][1])
-        DG._record(upper, "shoulder", (-30.0, 80.0))
-        DG._record(fore, "elbow", (-95.0, 25.0))
+        DG._record(upper, "shoulder", (-70.0, 60.0))
+        DG._record(fore, "elbow", (-60.0, 60.0))
         b = M.Build(f"Forearm{side}", fore, None)                                    # in the forearm's frame: z along it, y its front (up, as it lies)
-        b[P].hull([(0.2, 0.2, 0.12), (0.2, -0.16, 0.12), (0.22, 0.24, 0.5 * lf), (0.22, -0.2, 0.5 * lf), (0.17, 0.18, 0.92 * lf), (0.17, -0.14, 0.92 * lf), (0.12, 0.27, 0.2), (0.12, 0.3, 0.5 * lf), (0.1, 0.22, 0.9 * lf)], mirror=True)
-        b[CORE].box(T((0, 0, 0.5 * lf)), (0.3, 0.3, 0.9 * lf))
-        dress = b.done(bevel=0.02)
+        b[P].hull([(0.18, 0.18, 0.1), (0.18, -0.14, 0.1), (0.2, 0.22, 0.5 * lf), (0.2, -0.18, 0.5 * lf), (0.15, 0.16, 0.94 * lf), (0.15, -0.12, 0.94 * lf), (0.11, 0.25, 0.18), (0.11, 0.28, 0.5 * lf), (0.09, 0.2, 0.9 * lf)], mirror=True)
+        b[CORE].box(T((0, 0, 0.5 * lf)), (0.27, 0.27, 0.9 * lf))
+        bu = M.Build(f"UpperArm{side}", upper, None)
+        bu[P].hull([(0.19, 0.2, 0.2), (0.19, -0.16, 0.2), (0.17, 0.18, 0.86 * lu), (0.17, -0.14, 0.86 * lu), (0.1, 0.25, 0.3), (0.1, 0.23, 0.8 * lu)], mirror=True)
+        dress = bu.done(bevel=0.02)
+        dress += b.done(bevel=0.02)
         p = [Vector((s * sx, y, z)) for y, z in DG.chain((sy, sz), RF.ARM["links"], RF.ARM["angles"])]
         pd = pauldron(side, s)
-        cap = bearing(f"ShoulderBearing{side}", p[0], s, 0.3, 0.2)
-        elb = bearing(f"ElbowBearing{side}", p[1], s, 0.2, 0.17, cap=False)
+        cap = bearing(f"ShoulderBearing{side}", p[0], s, 0.3, 0.16, cap=False)
+        elb = bearing(f"ElbowBearing{side}", p[1], s, 0.2, 0.16, cap=False)
         along = (p[2] - p[1]).normalized()
         y = Vector((-s, 0.0, 0.0))
         m = Matrix((y.cross(-along), y, -along)).transposed().to_4x4()
-        m.translation = p[2] + along * 0.1
-        rig = J.Rig(f"Hand{side}", m @ Matrix.Scale(0.62, 4), 0.0, 100.0)
+        m.translation = p[2] + along * 0.08
+        rig = J.Rig(f"Hand{side}", m @ Matrix.Scale(0.5, 4), 0.0, 100.0)
         hands.gripper(rig, 55.0)
         hand = rig.done()
-        freeze([pd] + dress)
-        DG.carry([pd] + cap + elb, upper)
+        freeze(pd + dress)
+        DG.carry(cap + elb, upper)
         DG.carry(hand, fore)
-        made += [upper, fore, pd] + dress + cap + elb + hand
+        made += [upper, fore] + pd + dress + cap + elb + hand          # the pauldrons are the hull's: they stay as the arm swings
     JOINTS["arms"] = DG.report(axle)
     return made
 
@@ -441,22 +438,29 @@ def mounted_at(name, fn, world, mount, size, **kw):
 
 
 def lasers():
-    """DUAL LASER EMITTERS inset, where the design prompt puts them: under the chest, each in its own armoured
-    socket (torso_wells), each hung on a kit `trunnion`, the visible circular bearing, by a kit pivot whose roll is
-    its traverse (record laser_traverse, 35 degrees either way): two joints, so they traverse independently, and
-    are posed toed differently to show it. The emitter is weapons_energy.raptor_laser_emitter, class M."""
+    """DUAL LASER EMITTERS inset, where the design prompt and image 43 put them: under the chest, each hanging in
+    the open from its own socket. The socket is an eight-sided armoured collar let into the belly (the core is
+    carved under it); in it the kit `trunnion`, the visible circular bearing, at the belly's surface; the emitter
+    hangs from the bearing by a kit pivot whose roll is its traverse (record laser_traverse, 35 degrees either
+    way): two joints, so they traverse independently, and are posed toed differently to show it. The emitter is
+    weapons_energy.raptor_laser_emitter, class M."""
     import weapons_energy as WE
     made = []
-    y, x = RF.LASER["y"], RF.LASER["x"]
-    roof = belly(y) + 0.72
+    yh, x = RF.LASER["yh"], RF.LASER["x"]
+    y, z = W(yh), belly(yh)
     for (side, s), toe in zip((("R", 1), ("L", -1)), RF.LASER["toe"]):
-        ring = M.place("trunnion", f"Laser{side}.Bearing", mat="machine", r=0.42, height=0.16, pin_r=0.05)
-        ring.matrix_world = T((s * x, y, roof))
+        b = M.Build(f"Laser{side}.Socket", None, I4)
+        f = M.frame_at((s * x, y, z + 0.16), (0, 0, -1), (0, 1, 0))
+        b[P].lathe(f, [(0.5, 0.0), (0.66, 0.0), (0.7, 0.2), (0.6, 0.3), (0.5, 0.3)], 8)
+        b["machine"].bolts(f @ T((0, 0, 0.3)), 0.55, 8, 0.03)
+        made += b.done(bevel=0.02)
+        ring = M.place("trunnion", f"Laser{side}.Bearing", mat="machine", r=0.44, height=0.2, pin_r=0.05)
+        ring.matrix_world = T((s * x, y, z - 0.12))
         M.update()
-        yoke = M.place("lug", f"Laser{side}.Yoke", mat=CORE, pin_r=0.05, height=0.16, width=0.2)
+        yoke = M.place("lug", f"Laser{side}.Yoke", mat=CORE, pin_r=0.05, height=0.2, width=0.24)
         M.attach(yoke, "pivot", ring, "pivot", 0.0)
         DG._record(yoke, "laser_traverse", (-35.0, 35.0))
-        gun = mounted_at(f"Laser{side}", WE.raptor_laser_emitter, T((s * x, y, roof - 0.18)) @ Matrix.Rotation(math.radians(-toe), 4, "Z"), WE.ABOVE(-0.05, 0.7), "M")
+        gun = mounted_at(f"Laser{side}", WE.raptor_laser_emitter, T((s * x, y, z - 0.3)) @ Matrix.Rotation(math.radians(-toe), 4, "Z"), WE.ABOVE(-0.05, 0.7), "M")
         DG.carry(gun, yoke)
         made += [ring, yoke] + gun
         JOINTS[f"laser{side}"] = DG.report(ring)
@@ -470,13 +474,13 @@ def battery():
     import weapons_missile as WM
     made = []
     for i, bank in enumerate(RF.BANKS):
-        z = RF.HULL.chines(bank["y"])[3] + RF.SIL + bank["lift"]
+        z = RF.HULL.chines(bank["yh"])[3] + 0.16 + bank["lift"]
         h = bank["rows"] * 0.36
-        frame = M.frame_at((0, bank["y"], z - 0.4), (0, 0, -1), (0, 1, 0))
+        frame = M.frame_at((0, W(bank["yh"]), z - 0.4), (0, 0, -1), (0, 1, 0))
         made += mounted_at(f"Bank{i}", WM.raptor_missile_bank, frame, WM.BELOW(-0.1, -0.5 * h - 0.4), "S", cols=bank["cols"], rows=bank["rows"], depth=2.0, elevation=8.0)
         if bank["lift"]:
             b = M.Build(f"Bank{i}.plinth", None, I4)
-            b[CORE].box(T((0, bank["y"], z - 0.5 * bank["lift"] - 0.02)), (0.6, 0.7, bank["lift"] + 0.06))
+            b[CORE].box(T((0, W(bank["yh"]), z - 0.5 * bank["lift"] - 0.02)), (0.6, 0.7, bank["lift"] + 0.06))
             made += b.done()
     return made
 
@@ -486,83 +490,55 @@ def spine():
     spine a louvred cooling bank per segment; a fin pack on its back behind the battery; two jump-jet bells under
     it, canted back, and a third in its tail."""
     import hardpoint as H
-    b = M.Build("Spine", None, I4)
+    b = M.Build("Spine", None, OFF)                 # authored in the hull's coordinates
     d, m = b[CORE], b["machine"]
-    for y, w in ((0.5 * (RF.Y_SPINE + RF.Y_T1), 0.7), (0.5 * (RF.Y_T1 + RF.Y_T2), 0.6), (RF.Y_T2 - 0.4, 0.5)):
+    for y, w in ((-0.1, 0.7), (-1.05, 0.6), (-1.9, 0.5)):
         zb, zl, zu, zt = RF.HULL.chines(y)
         hw = RF.HULL.section(y)[0]
         for side in (-1, 1):
-            H.louvres(d, M.frame_at((side * (hw + 0.07), y, 0.5 * (zb + zu) + 0.02), (side, 0, 0), (0, 0, 1)), w, 0.7 * (zu - zb), 5, depth=0.06)
-    y = RF.Y_T2 - 0.45
-    H.heat_fins(d, M.frame_at((0, y, RF.HULL.chines(y)[3] + 0.03), (0, 0, 1), (1, 0, 0)), 0.5, 0.16, 7, 0.07)
+            H.louvres(d, M.frame_at((side * (hw - 0.06), y, 0.5 * (zb + zl) + 0.02), (side, 0, 0), (0, 0, 1)), w, 0.8 * (zl - zb), 4, depth=0.06)
+    y = -1.95
+    H.heat_fins(d, M.frame_at((0, y, RF.HULL.chines(y)[3] + 0.12), (0, 0, 1), (1, 0, 0)), 0.5, 0.16, 7, 0.07)
     bell = [(0.0, 0.0), (0.16, 0.0), (0.16, 0.14), (0.12, 0.2), (0.2, 0.42), (0.26, 0.5), (0.23, 0.5), (0.17, 0.42), (0.08, 0.2), (0.0, 0.2)]
     for y in (-0.25, -1.15):
         for side in (-1, 1):
             m.lathe(M.frame_at((side * 0.3, y, belly(y) + 0.1), (0, -0.45, -1.0), (1, 0, 0)), bell, 28)
-    tail = RF.SIDE.world(RF.BOOK["side"]["curve"][-1])
+    tail = RF.SHEET.world(RF.BOOK["side"]["curve"][-1])
     m.lathe(M.frame_at((0, tail[0] + 0.3, tail[1] - 0.12), (0, -1, -0.1), (1, 0, 0)), [(r * 0.8, z * 0.8) for r, z in bell], 28)
     out = b.done(bevel=0.0)
     for side in (-1, 1):
-        pts = [Vector((side * 0.44, y, RF.HULL.chines(y)[3] + 0.02)) for y in (0.3, -0.6, -1.6)]
+        pts = [Vector((side * 0.5, W(y), RF.HULL.chines(y)[2] + 0.1)) for y in (0.3, -0.6, -1.6)]
         out.append(M.hose(f"Spine.pipe{side}", pts[0], pts[1] - pts[0], pts[2], pts[1] - pts[2], 0.045, sag=0.0, via=(pts[1],), mat=CORE))
     return out
 
 
 def detail():
-    """Hero view and the RECESSED COCKPIT inset: the detail pass by surface.py on the hull's plates before they are
-    frozen: the number 27 on each cheek, bolt rows inside the rims, a hatch on each flank, an access port on each
-    shoulder plate, dings on the snout and the jaw. Each feature is tried on its own: one that misses its plate is
-    reported, not drawn. Returns (made, failed)."""
+    """Hero view: the number 27 on each Cheek plate and a bolt row inside the rims of the big plates, by surface.py
+    on the cages as built, before they are frozen. Each feature is tried on its own: one that fails is reported,
+    not drawn. Returns (made, failed)."""
     import surface as S
     S.materials()
-    made, failed = [0], []
-
-    def on(plate, steps):
-        if plate not in bpy.data.objects:
-            failed.append(f"{plate}: no such plate")
-            return
+    made, failed = 0, []
+    for plate, what in [(f"Torso.{n}{t}", w) for t in ("L", "R") for n, w in (("Cheek", "27"), ("Shoulder", "bolts"), ("RoofA", "bolts"), ("Flank", "bolts"))] + [("Torso.DeckA", "bolts"), ("Torso.Hood1", "bolts")]:
         try:
             skin = S.Skin(plate)
-        except Exception as error:
-            failed.append(f"{plate}: Skin {type(error).__name__} {error}")
-            return
-        for label, step in steps:
-            try:
-                step(skin)
-                made[0] += 1
-            except Exception as error:
-                failed.append(f"{plate} {label}: {type(error).__name__} {error}")
-        try:
-            lost = skin.prune()
-            if lost:
-                failed.append(f"{plate}: {lost} cutters fall where the plate is cut away; left out")
+            if what == "27":
+                at = sum((v.co for v in skin.bm.verts), Vector()) / len(skin.bm.verts)
+                S.numeral(skin, S._frame(*skin.nearest(at), (0, 0, 1)), "27", 0.36, "marking_fresh")
+            else:
+                S.bolt_row(skin, S.along(skin, ("rim", 0), spacing=0.3, offset=0.07, margin=0.1), r=0.018)
+            skin.prune()
             skin.commit()
+            made += 1
         except BaseException as error:
-            failed.append(f"{plate} commit: {type(error).__name__} {error}")
-
-    def middle(s, up=(0, 0, 1)):
-        at = sum((v.co for v in s.bm.verts), Vector()) / len(s.bm.verts)
-        return S._frame(*s.nearest(at), up)
-
-    def rim(k, spacing=0.3):
-        return (f"bolts on rim {k}", lambda s: S.bolt_row(s, S.along(s, ("rim", k), spacing=spacing, offset=0.07, margin=0.1), r=0.018))
-
-    for tag in ("L", "R"):
-        on(f"Torso.Cheek{tag}", [("27", lambda s: S.numeral(s, middle(s), "27", 0.34, "marking_fresh")), rim(0)])
-        on(f"Torso.Flank{tag}", [("hatch", lambda s: S.hatch(s, middle(s), (0.44, 0.34))), rim(0)])
-        on(f"Torso.Shoulder{tag}", [rim(0, 0.26)])
-        on(f"Torso.Roof{tag}", [("inset", lambda s: S.inset(s, middle(s, (0, 1, 0)), (0.5, 0.2))), rim(0, 0.34)])
-        on(f"Torso.Jaw{tag}", [("dings", lambda s: S.edge_dings(s, ("rim", 0), count=6, seed=7))])
-        on(f"Torso.T1Side{tag}", [rim(0, 0.26)])
-    on("Torso.Snout", [("dings", lambda s: S.edge_dings(s, ("rim", 0), count=7, seed=3))])
-    on("Torso.DeckA", [("port", lambda s: S.access_port(s, middle(s, (0, 1, 0)), 0.1)), rim(0, 0.3)])
-    print(f"DETAIL: {made[0]} features made, {len(failed)} failed" + "".join("\n  DETAIL FAILED " + f for f in failed), flush=True)
-    return made[0], failed
+            failed.append(f"{plate} {what}: {type(error).__name__} {str(error)[:120]}")
+    print(f"DETAIL: {made} features made, {len(failed)} failed" + "".join("\n  DETAIL FAILED " + f for f in failed), flush=True)
+    return made, failed
 
 
 # What raptor.py photographs for the components sheet: {crop of concepts.json "components": (target, span, azimuth, elevation)}
-COMPONENTS = {"cockpit": ((0.6, 4.4, 5.3), 3.4, -60.0, 14.0), "lasers": ((0.0, 3.6, 3.9), 2.4, 0.0, -14.0), "battery": ((0.0, -0.7, 6.6), 3.6, -40.0, 12.0),
-              "spine": ((0.0, -1.3, 5.9), 3.8, -150.0, 6.0), "leg": ((-1.5, -0.3, 3.2), 3.4, 62.0, 2.0), "foot": ((-1.43, -1.2, 0.5), 3.2, 40.0, 10.0)}
+COMPONENTS = {"cockpit": ((0.6, W(4.4), 5.3), 3.4, -60.0, 14.0), "lasers": ((0.0, W(3.4), 3.7), 2.6, -20.0, -12.0), "battery": ((0.0, W(-0.7), 6.6), 3.6, -40.0, 12.0),
+              "spine": ((0.0, W(-1.3), 5.9), 3.8, -150.0, 6.0), "leg": ((-1.6, 0.2, 3.2), 3.6, 62.0, 2.0), "foot": ((-1.6, 0.4, 0.5), 3.4, 40.0, 10.0), "arm": ((1.6, W(3.1), 4.5), 2.4, -70.0, 4.0)}
 
 
 def full(masses):

@@ -1,16 +1,18 @@
-"""RAPTOR: the operator's concept sheet (images/38.webp) and its design prompt, built mass first.
+"""RAPTOR: the operator's concept sheet (images/38.webp), its second hero (images/43.webp) and its design prompt,
+built mass first. Second pass (ruling concept-divergence-may-be-deliberate).
 
 The character is the body's side profile: one long curve from the nose's low tip up the canopy, over the back and
 along the raised equipment spine to the tail. raptor_trace.py takes it off the sheet's SIDE view; raptor_form.py makes
-it a mass (sidehull.py) and cuts the mass into plates in the curve's own coordinates; raptor_body.py builds; the legs
-are digitigrade.py's kit chain (hip, knee, hock, ankle), re-posed for each view (the sheet's views are not one pose).
+it a mass (sidehull.py) and lays the hull's plates on it as free cages; raptor_body.py builds; the legs are
+digitigrade.py's kit chain (hip, knee, hock, ankle), re-posed for each view (the sheet's views are not one pose);
+balance.py reads the centre of mass against the feet in the standing pose.
 
-RAPTOR_STAGE stops the build early: volume (the solid masses alone), recess (wells cut), plates, full (default).
-MECH_QUICK renders by Workbench. RAPTOR_VIEWS names the views to render (side,front,rear,hero); RAPTOR_NO_DETAIL,
-_NO_EDGES and _NO_PARTS skip the detail pass, the built edges and the components' photographs. Writes under
-MECH_OUT/raptor/: <stage>_<view>.png (each at its camera, the sheet's own pixels), <stage>_sil_<view>.png,
-<stage>_profile.png, <stage>_edges_side.json, <stage>_turn_*.png, part_<name>.png, raptor_skeleton.json,
-raptor_joints.json (the kit's joints reports) and raptor_cages.json (the free cages' counts)."""
+RAPTOR_STAGE stops the build early: volume (the solid masses alone), plates, full (default). MECH_QUICK renders by
+Workbench. RAPTOR_VIEWS names the views to render (side,front,rear,hero,balance,v43); RAPTOR_NO_DETAIL, _NO_EDGES and
+_NO_PARTS skip the detail pass, the built edges and the components' photographs. Writes under MECH_OUT/raptor/:
+<stage>_<view>.png (each at its camera, the sheet's own pixels), <stage>_sil_<view>.png, <stage>_profile.png,
+<stage>_edges_side.json, <stage>_turn_*.png, part_<name>.png, raptor_skeleton.json, raptor_joints.json (the kit's
+joints reports), raptor_cages.json (the free cages' counts) and raptor_balance.json (balance.report, standing)."""
 import json, math, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -26,7 +28,7 @@ from mathutils import Matrix, Vector
 import bpy
 
 t0 = time.time()
-STAGES = ("volume", "recess", "plates", "full")
+STAGES = ("volume", "plates", "full")
 STAGE = os.environ.get("RAPTOR_STAGE", "full")
 AT = STAGES.index(STAGE)
 QUICK = bool(os.environ.get("MECH_QUICK"))
@@ -36,32 +38,27 @@ OUT.mkdir(parents=True, exist_ok=True)
 P = "khaki"
 
 # --- the body: mass first -----------------------------------------------------------------------------------------------
-mass = RB.torso_mass(P if AT < 2 else RB.CORE)
-limbs = RB.leg_masses(P if AT < 3 else RB.CORE)
+mass = RB.torso_mass(P) if AT < 1 else RB.torso_mass(RB.CORE, core=True)
+limbs = RB.leg_masses(P if AT < 2 else RB.CORE)
 body = None
 if AT >= 1:
-    skin = mass.copy()                      # the uncarved surface, which the plates are taken from
-    skin.data = mass.data.copy()
-    wells = RB.torso_wells()
-    if AT >= 2:                             # under plates the mass is the dark core, 0.16 m inside them
-        bpy.data.objects.remove(mass, do_unlink=True)
-        mass = RB.faceted(MS.solid("Torso.core", *RF.HULL.cage(0.16, narrow=0.16), Matrix.Identity(4), RB.CORE, levels=0, flat=False))
-    MS.carve(mass, list(wells.values()), flat=False)
-if AT >= 2:
-    torso = RB.torso_plates(skin, wells)
-    if AT >= 3 and not os.environ.get("RAPTOR_NO_DETAIL"):
+    torso = RB.hull_plates()
+    if AT >= 2 and not os.environ.get("RAPTOR_NO_DETAIL"):
         RB.detail()
         print("detail s", round(time.time() - t0, 1), flush=True)
-    print("FROZEN", RB.freeze(torso), "torso plates; s", round(time.time() - t0, 1), flush=True)
-if AT >= 3:
+    print("FROZEN", RB.freeze(torso), "hull plates; s", round(time.time() - t0, 1), flush=True)
+    (OUT / "raptor_cages.json").write_text(json.dumps(RB.CAGES, indent=1), encoding="utf-8")
+if AT >= 2:
     body = RB.full(limbs)
     (OUT / "raptor_joints.json").write_text(json.dumps(RB.JOINTS, indent=1), encoding="utf-8")
     (OUT / "raptor_cages.json").write_text(json.dumps(RB.CAGES, indent=1), encoding="utf-8")
     for root, rep in RB.JOINTS.items():
         for j in rep.get("joints", []):
             print(f"JOINT {root}: {j.get('part')} {j.get('mechanism')} {j.get('kind')} value {j.get('value'):.1f} limits {j.get('limits')}", flush=True)
-if AT >= 1:
-    bpy.data.objects.remove(skin, do_unlink=True)
+if RB.CAGES:
+    hull = [v for k, v in RB.CAGES.items() if k.startswith("Torso.")]
+    print(f"CAGES: {len(RB.CAGES)} free cages; hull {len(hull)} cages, {sum(v['verts'] for v in hull)} vertices, crease share {sum(v['creased'] for v in hull) / sum(v['edges'] for v in hull):.3f}; "
+          f"all {sum(v['creased'] for v in RB.CAGES.values()) / sum(v['edges'] for v in RB.CAGES.values()):.3f}", flush=True)
 M.update()
 M.reskin({"frame": "gunmetal", "machine": "gunmetal", "structure": "gunmetal", "olive": "khaki"})
 lo, hi = M.bounds()
@@ -95,15 +92,28 @@ scene = bpy.context.scene
 def pose(tag):
     if body is not None:
         DG.pose(body, RF.POSES[RF.VIEW_POSE.get(tag, "side")])
+        if tag == "balance":
+            import balance
+            parts = [o for o in scene.objects if o.type == "MESH" and not o.get("stage") and not o.hide_render]
+            rep = balance.report(parts, [o for o in parts if o.name.startswith("Foot")])
+            (OUT / "raptor_balance.json").write_text(json.dumps(rep, indent=1), encoding="utf-8")
+            print("BALANCE", json.dumps({k: v for k, v in rep.items() if k not in ("groups", "support", "sole")}), flush=True)
+            for g in rep["groups"]:
+                print("  MASS", g, flush=True)
         lo, _ = M.bounds([o for o in scene.objects if o.type == "MESH" and not o.get("stage")])
         print(f"POSE {tag}: {RF.VIEW_POSE.get(tag, 'side')}; lowest point {lo.z:.3f}", flush=True)
 
 
-WIDTH = {"hero": 1050 if QUICK else 1600, "side": 1024, "front": 800, "rear": 800}
-VIEWS = [v for v in os.environ.get("RAPTOR_VIEWS", "side,front,rear,hero").split(",") if v]
+WIDTH = {"hero": 1050 if QUICK else 1600, "side": 1024, "front": 800, "rear": 800, "balance": 1024}
+cams["balance"] = cams["side"]
+VIEWS = [v for v in os.environ.get("RAPTOR_VIEWS", "side,front,rear,hero,balance,v43").split(",") if v]
 HULL_BOX = [176, 650, 432, 765]
 for tag in VIEWS:
     pose(tag)
+    if tag == "v43":                      # image 43's view, set by eye: from ahead of the right side (its lasers' lenses show), a low eye, a short lens
+        cam.data.clip_start = 0.1
+        M.shot(rig, cam, radius, -62.0, 0.0, OUT / f"{STAGE}_v43.png", (900, 900) if QUICK else (1400, 1400), margin=0.92, lens=35.0, eye=1.5)
+        continue
     cam.data.clip_start = max(0.1, cams[tag]["distance"] - 40.0)
     box = cams[tag]["box"]
     M.silhouette(rig, cam, radius, 0, 0, OUT / f"{STAGE}_sil_{tag}.png", (4 * (box[2] - box[0]), 0), solved=cams[tag])
@@ -116,7 +126,7 @@ for tag in VIEWS:
             M.preview(rig, cam, cams["side"], OUT / f"{STAGE}_profile.png", 1536, HULL_BOX)
         else:
             M.shot(rig, cam, radius, 0, 0, OUT / f"{STAGE}_profile.png", (1536, 1536), solved=cams["side"], box=HULL_BOX)
-        if AT >= 2 and not os.environ.get("RAPTOR_NO_EDGES"):
+        if AT >= 1 and not os.environ.get("RAPTOR_NO_EDGES"):
             (OUT / f"{STAGE}_edges_side.json").write_text(json.dumps(M.built_edges(cams["side"], keep=RB.hull)), encoding="utf-8")
             print("edges s", round(time.time() - t0, 1), flush=True)
 pose("side")
