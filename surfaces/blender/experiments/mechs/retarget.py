@@ -21,10 +21,14 @@ chassis; a clip may name a `base` clip and state only what it changes (run.json 
                           then the pelvis goals, so a goal the chassis has no axis for is given up rather than
                           paid for with a sliding foot), then the waist and arms for facing and aim. Returns the
                           poses and, per goal, how much of it the chassis attained.
-  comply(model, goals, clip)   the load-path cylinders: the load each leg carries from the gait's phase (its share of
-                          the weight while planted, a spike as it lands, more when the chassis is hit), each strut
-                          stepped as a damped spring (Model.strut_step), and the pelvis let down by a share of the
-                          settle the legs' geometry asks for, which is what strokes the cylinders.
+  comply(model, goals, clip)   the load struts: the load each leg carries (its share of the weight and of what the
+                          pelvis goal's vertical acceleration asks, a spike as it lands, more when the chassis is
+                          hit), each strut an oleo stepped under it (Model.strut_step) and written to its own slide
+                          DOF by solve(); the pelvis comes down by a chosen share of it, the knee takes the rest.
+  toes(model) / pivots(model, side)   the articulated toes read from the rig, and the pins a foot turns on. The
+                          gait gives the toes goals as it gives the feet theirs (walk_goals: heel rise over flat
+                          toes, close and curl in the swing, cock and open, heel strike, slap, splay under load);
+                          solve() takes each joint to its goal within its limits and lays the pads on the ground.
   mechanisms(model, poses)   the driven mechanisms over a solved clip: Model.rams and Model.hoses, their extremes.
 """
 import json
@@ -60,8 +64,8 @@ def _cross(a, b):
 def ik(model, base, q, tasks, free, base_free=False, iters=12, damping=0.06, rest=None, rest_weight=0.0, centre="pelvis"):
     """Damped least squares over the DOFs in `free` (indices) and, with base_free, the root's six. tasks:
     (kind, name, target, weights): kind "point" (a Model point to a world position) or "dir" (a Model direction to
-    a world direction); weights one number or three (per world axis). rest and rest_weight pull the free DOFs
-    toward a pose. Returns (base, q, residual rows)."""
+    a world direction); weights one number or three (per world axis). rest and rest_weight (one number, or one
+    per free DOF) pull the free DOFs toward a pose. Returns (base, q, residual rows)."""
     q = np.array(q, dtype=float)
     free = list(free)
     col = {j: k for k, j in enumerate(free)}
@@ -100,12 +104,13 @@ def ik(model, base, q, tasks, free, base_free=False, iters=12, damping=0.06, res
                     J[:, nb + col[j]] = _cross(a, cur - Wp @ model.origin[j]) if kind == "point" else _cross(a, cur)
             rows.append(w @ J)
             errs.append(w @ (np.array(target) - np.array(cur)))
-        if rest is not None and rest_weight:
+        if rest is not None and np.any(rest_weight):
+            rw = np.broadcast_to(np.asarray(rest_weight, dtype=float), (len(free),))
             R = np.zeros((len(free), n))
             for k, j in enumerate(free):
-                R[k, nb + k] = rest_weight
+                R[k, nb + k] = rw[k]
             rows.append(R)
-            errs.append(rest_weight * (np.array([rest[j] for j in free]) - q[free]))
+            errs.append(rw * (np.array([rest[j] for j in free]) - q[free]))
         J, err = np.vstack(rows), np.concatenate(errs)
         dq = np.linalg.solve(J.T @ J + damping ** 2 * np.eye(n), J.T @ err)
         big = np.abs(dq).max()
@@ -125,18 +130,73 @@ def _yaw(angle):
 
 
 def chains(model):
-    legs = {s: model.chain(model.points[f"sole{s}"][0]) for s in "LR"}
+    """The DOFs the solver frees: each leg's from the root to its sole, less a load strut (its slide is stepped by
+    comply, not solved); the waist; each arm's; the recoil slides by side."""
+    struts = {st["dof"] for st in model.data["struts"]}
+    legs = {s: [j for j in model.chain(model.points[f"sole{s}"][0]) if model.dofs[j]["name"] not in struts] for s in "LR"}
     waist = [i for i, d in enumerate(model.dofs) if d["mechanism"] == "waist"]
     arms = {s: [j for j in model.chain(model.dirs[f"aim{s}"][0]) if j not in waist] for s in "LR"}
-    slides = {d["side"]: i for i, d in enumerate(model.dofs) if d["kind"] == "slide"}
+    slides = {d["side"]: i for i, d in enumerate(model.dofs) if d["mechanism"] == "recoil slide"}
     return legs, waist, arms, slides
 
 
-def foot_tasks(side, pos, pitch=0.0, heading=0.0, w=20.0, w_ori=None):
-    """A sole at a position, flat but for `pitch` (toe up positive) and facing `heading`."""
+def toes(model):
+    """{side: [toe]}: the articulated toes under each foot, read from the rig: each a chain of toe DOFs down to a
+    leaf that carries a pad direction (dirs "pad.<bone>": the world's down at rest). pitch: its pitch joints, root
+    first; splay: its splay joint or None; role: front (its tip stands well ahead of the sole's middle) or hind
+    (beside or behind it); heel: it is one of the rearmost; ball: its last pin is one of the foremost, the line
+    the foot rolls over. Nothing here is typed per chassis."""
+    out = {}
+    for s in "LR":
+        foot = model.points[f"sole{s}"][0]
+        W0 = model.fk(Matrix.Identity(4), np.zeros(model.n))
+        sole, front = model.point(W0, f"sole{s}"), model.dir(W0, f"sole{s}.front")
+        rows = []
+        for key, (leaf, _) in model.dirs.items():
+            if not key.startswith("pad.") or foot not in model.chain(leaf):
+                continue
+            ch = [j for j in model.chain(leaf) if j != foot and foot in model.chain(j)]
+            name = key[4:]
+            rows.append(dict(name=name, leaf=leaf, pad=key, pitch=[j for j in ch if model.dofs[j]["mechanism"] == "toe pitch"],
+                             splay=next((j for j in ch if model.dofs[j]["mechanism"] == "toe splay"), None), y=(model.point(W0, "tip." + name) - sole).dot(front)))
+        ahead, behind = max((t["y"] for t in rows), default=0.0), min((t["y"] for t in rows), default=0.0)
+        for t in rows:
+            t["role"] = "front" if t["y"] > 0.6 * ahead else "hind"
+            t["heel"] = behind < 0 and t["y"] < 0.6 * behind
+            t["pin_y"] = (model.point(W0, "pin." + t["name"]) - sole).dot(front)
+        fore = max((t["pin_y"] for t in rows), default=0.0)
+        for t in rows:
+            t["ball"] = t["role"] == "front" and t["pin_y"] > 0.85 * fore
+        out[s] = rows
+    return out
+
+
+def pivots(model, side):
+    """Where a foot turns on the ground, as (ahead, above) of the sole point from each pin, in the foot's own frame:
+    ball: the front toes' last pins, which stay where they are while the heel rises; heel: the rearmost toes' pins
+    (or the heel's edge on the ground, where a foot has none), on which it lands."""
+    W0 = model.fk(Matrix.Identity(4), np.zeros(model.n))
+    sole, front, down = model.point(W0, f"sole{side}"), model.dir(W0, f"sole{side}.front"), model.dir(W0, f"sole{side}.down")
+    rel = lambda p: ((sole - p).dot(front), -(sole - p).dot(down))
+    T = toes(model)[side]
+    ball = [model.point(W0, "pin." + t["name"]) for t in T if t["ball"]]
+    heel = [model.point(W0, "pin." + t["name"]) for t in T if t["heel"]]
+    mean = lambda pts: sum(pts, Vector()) / len(pts)
+    return dict(ball=rel(mean(ball)) if ball else rel(model.point(W0, f"toe{side}")), heel=rel(mean(heel)) if heel else rel(model.point(W0, f"heel{side}")))
+
+
+def foot_tasks(side, pos, pitch=0.0, heading=0.0, w=20.0, w_ori=None, pivot=None):
+    """A sole at a position, flat but for `pitch` (toe up positive) and facing `heading`. With `pivot` (pivots():
+    ball and heel) the pitched foot turns about a pin and not about its sole's middle: nose down about the ball,
+    the heel rising over toes that stay where they are; nose up about the heel, on which it lands. `pos` is then
+    where the sole's middle stands with the foot flat."""
     f = _yaw(heading)
-    down = Vector((0, 0, -1)) * math.cos(pitch) - f * math.sin(pitch)      # toe up: the sole's normal tips back
-    front = f * math.cos(pitch) + Vector((0, 0, 1)) * math.sin(pitch)
+    up = Vector((0, 0, 1))
+    down = -up * math.cos(pitch) + f * math.sin(pitch)      # toe up: the sole's normal tips forward, square to its front
+    front = f * math.cos(pitch) + up * math.sin(pitch)
+    if pivot is not None and abs(pitch) > 1e-9:
+        a, b = pivot["ball"] if pitch < 0 else pivot["heel"]
+        pos = Vector(pos) + (front - f) * a + (-down - up) * b
     w_ori = w if w_ori is None else w_ori
     return [("point", f"sole{side}", pos, w), ("dir", f"sole{side}.down", down, w_ori), ("dir", f"sole{side}.front", front, 0.5 * w_ori)]
 
@@ -153,8 +213,6 @@ def fit(model, c):
     lane = {s: P[f"sole{s}"].x for s in "LR"}
     pelvis_up = P["pelvis"].z - ground - hip                                         # the pelvis point above the hip axis
     f = dict(hip=hip, leg=leg, lane=lane, ground=ground, half_width=0.5 * abs(lane["R"] - lane["L"]), pelvis_up=pelvis_up, pelvis_xy=(P["pelvis"].x, P["pelvis"].y))
-    if "toeL" in P:
-        f["foot_half"] = max(abs(P[f"{k}{s}"].y - P[f"sole{s}"].y) for k in ("toe", "heel") for s in "LR")
     f["period"] = c.get("cadence", 0.55) * 2 * math.pi * math.sqrt(leg / G)        # the gait cycle: a share of the leg's pendulum time
     z_walk = ground + hip * c["pelvis"]["height"] + pelvis_up
     f["z_walk"] = z_walk
@@ -164,16 +222,7 @@ def fit(model, c):
         tasks += foot_tasks(s, Vector((lane[s], P["pelvis"].y, ground)))
     base, q, _ = ik(model, Matrix.Identity(4), q0, tasks, legs["L"] + legs["R"], base_free=True, iters=80)
     f["stand"] = (base, q)
-    # the load-path struts: a leg is a closed chain from a planted foot to the pelvis, so its cylinders stroke only as
-    # the pelvis comes down. `strut_ratio` is their stroke per metre the pelvis sinks, found by sinking it: positive where
-    # they close, negative where they draw out (a cylinder behind the ankle holds the shin back, and yields by lengthening)
-    if model.data.get("struts"):
-        eps = 0.01 * hip
-        tk = [("point", "pelvis", (P["pelvis"].x, P["pelvis"].y, z_walk - eps), 5.0)] + tasks[1:]
-        b2, q2, _ = ik(model, base, q, tk, legs["L"] + legs["R"], base_free=True, iters=60)
-        Ra, Rb = model.rams(model.fk(base, q)), model.rams(model.fk(b2, q2))
-        names = [nm for st in model.data["struts"] for nm in st["rams"]]
-        f["strut_ratio"] = sum(Ra[nm]["length"] - Rb[nm]["length"] for nm in names) / len(names) / eps
+    f["pivot"] = {s: pivots(model, s) for s in "LR"}
     # reach: how far fore and aft a flat sole goes at the walk's lowest pelvis, per leg, the lesser kept
     low = Matrix.Translation((0, 0, -(abs(c["pelvis"]["bob"]) + c.get("weight", {}).get("impact_dip", 0.0)) * hip)) @ base
     reach = {}
@@ -283,8 +332,11 @@ def walk_goals(c, f, fps=FPS, origin=None, heading=0.0, length=0.0, extra=()):
         b = stand[side][0] + Vector((dx, dy, 0.0))
         steps.append(dict(side=side, lift=lift, land=lift + 0.8 * swing, a=list(stand[side][0]), b=list(b), ha=stand[side][1], hb=stand[side][1], extra=True))
         stand[side] = (b, stand[side][1])
-    feet = {sd: dict(pos=np.zeros((n, 3)), pitch=np.zeros(n), heading=np.full(n, heading), planted=np.ones(n, bool)) for sd in "LR"}
-    fc = c["foot"]
+    feet = {sd: dict(pos=np.zeros((n, 3)), pitch=np.zeros(n), heading=np.full(n, heading), planted=np.ones(n, bool),
+                     toe=dict(front_conform=np.ones(n), hind_conform=np.ones(n), front_flex=np.zeros(n), hind_flex=np.zeros(n), splay=np.ones(n))) for sd in "LR"}
+    fc, tc = c["foot"], c.get("toes", {})
+    roll, lead, slap = math.radians(tc.get("roll", 0.0)), tc.get("roll_lead", 0.1), tc.get("slap", 0.05)
+    curl, cock = tc.get("curl", 0.0), tc.get("cock", 0.0)
     for sd in "LR":
         p0 = origin + _right(heading) * off[sd]
         feet[sd]["pos"][:] = (p0.x, p0.y, ground)
@@ -298,10 +350,26 @@ def walk_goals(c, f, fps=FPS, origin=None, heading=0.0, length=0.0, extra=()):
             feet[sd]["heading"] = np.where(r >= 1, st["hb"], np.where(air, st["ha"] + (st["hb"] - st["ha"]) * e, feet[sd]["heading"]))
             arc = np.sin(math.pi * rr ** fc["arc_skew"]) ** 1.2                      # the lift comes early: the foot is carried, then set down
             feet[sd]["pos"][:, 2] = np.where(air, ground + fc["lift"] * leg * arc * (0.6 if st.get("extra") else 1.0), feet[sd]["pos"][:, 2])
+            # the foot's pitch and its toes, as goals of the gait's phase. Before it lifts the heel rises over toes that stay
+            # flat (the toe roll); in the air the toes close and curl, then open and cock up; it lands heel first, nose
+            # up, and is set down flat (the slap), the toes coming down and fanning as it takes the weight
+            rise = _smooth((u - st["lift"] + lead) / lead) * (u <= st["lift"])                # 0 to 1 over the roll's lead, on the ground
+            set_down = (u >= st["land"]) & (u < st["land"] + slap)
+            flat = _smooth((u - st["land"]) / slap)                                          # 0 to 1 over the slap
             lift_off = np.sin(math.pi * np.clip(rr / 0.45, 0, 1))                    # heel up as it leaves, toe up as it comes down
-            strike = np.sin(math.pi * np.clip((rr - 0.5) / 0.5, 0, 1))
-            feet[sd]["pitch"] = np.where(air, math.radians(fc["strike_pitch"]) * strike - math.radians(fc["off_pitch"]) * lift_off, feet[sd]["pitch"])
+            strike = math.radians(fc["strike_pitch"])
+            pitch_air = -roll * (1 - _smooth(rr / 0.35)) - math.radians(fc["off_pitch"]) * lift_off + strike * _smooth((rr - 0.55) / 0.35)
+            feet[sd]["pitch"] = np.where(air, pitch_air, np.where(set_down, strike * (1 - flat), np.where(rise > 0, -roll * rise, feet[sd]["pitch"])))
             feet[sd]["planted"] &= ~air
+            tg = feet[sd]["toe"]
+            closed = _smooth(rr / 0.3) * (1 - _smooth((rr - 0.55) / 0.3))                    # 1 while the toes are closed in the swing
+            opening = _smooth((rr - 0.6) / 0.3)
+            late = _smooth((rr - 0.7) / 0.25)
+            tg["front_conform"] = np.where(air, 1 - _smooth(rr / 0.2), np.where(set_down, flat, tg["front_conform"]))
+            tg["front_flex"] = np.where(air, -curl * closed + cock * opening, np.where(set_down, cock * (1 - flat), tg["front_flex"]))
+            tg["hind_conform"] = np.where(air, late, np.where(rise > 0, 1 - rise, tg["hind_conform"]))
+            tg["hind_flex"] = np.where(air, -0.6 * curl * (1 - _smooth(rr / 0.3)) - curl * closed, np.where(rise > 0, -0.6 * curl * rise, tg["hind_flex"]))
+            tg["splay"] = np.where(air, 1 - _smooth(rr / 0.3) + 0.4 * _smooth((rr - 0.8) / 0.2), np.where(set_down, 0.4 + 0.6 * flat, tg["splay"]))
     # the pelvis: over the stance foot's node at each mid-swing; its progress along the nodes is sprung, so it gathers
     # way and overshoots the stop
     gait = steps[:n_steps]
@@ -418,35 +486,60 @@ def duel_goals(c, fits, models, fps=FPS):
 
 
 def comply(model, f, g, c, fps=FPS, hits=()):
-    """The load-path cylinders over a clip, in place. A leg's load comes from the gait's phase: its share of the
-    weight while planted, a spike as it lands, more when the chassis is hit [(seconds, strength)]. Each strut is
-    stepped as a damped spring under it (Model.strut_step): g["strut"][side] is its record's stroke. The pelvis
-    goal comes down by the carrying legs' stroke over f["strut_ratio"], which is what strokes the cylinders that
-    far: the whole chassis sinks into each step, and solve() reports how far the cylinders then stand from their
-    records."""
+    """The load struts over a clip, in place. The ground carries the chassis's weight and what its pelvis goal's
+    vertical acceleration asks; a leg's load is its share of that while planted (the weight comes onto a foot over a
+    tenth of a second), a spike as it lands, more when the chassis is hit [(seconds, strength)]. Each strut is an
+    oleo stepped under its leg's load (Model.strut_step) from the state it stands settled at; g["strut"][side] is
+    its compression, which solve() writes to the strut's own slide. The pelvis goal comes down by `pelvis_share` of
+    the carrying struts' compression; the knee takes the rest. g["strut_report"]: per strut, per plant, the
+    compression at its peak after the heel strikes, at mid-stance and as the foot lifts."""
     sc = c.get("strut", {})
-    spike, spike_t = sc.get("spike", 0.9), sc.get("spike_time", 0.07)
+    spike, spike_t, pelvis_share = sc.get("spike", 0.9), sc.get("spike_time", 0.07), sc.get("pelvis_share", 0.5)
     n, t = g["n"], g["t"]
     planted = {sd: g["feet"][sd]["planted"].astype(float) for sd in "LR"}
     both = planted["L"] + planted["R"]
     struts = {st["side"]: st for st in model.data["struts"]}
+    z = g["pelvis"]["z"]
+    total = np.clip(1.0 + np.gradient(np.gradient(z, 1 / fps), 1 / fps) / G, 0.3, 2.5)
     load = {}
+    landings = {sd: [i for i in range(1, n) if planted[sd][i] and not planted[sd][i - 1]] for sd in "LR"}
+    lifts = {sd: [i for i in range(1, n) if not planted[sd][i] and planted[sd][i - 1]] for sd in "LR"}
+    share = {sd: np.where(both > 0, planted[sd] / np.maximum(both, 1.0), 0.0) for sd in "LR"}
+    for sd, other in (("L", "R"), ("R", "L")):                 # with both feet down the weight goes over from the foot that will lift to the one that landed
+        for i0 in landings[sd]:
+            i1 = next((i for i in lifts[other] if i > i0), None)
+            if i1 is None:                                     # the last footfall: it comes to stand on both
+                i1, to = min(n, i0 + int(0.4 * fps)), 0.5
+            else:
+                to = 1.0
+            w = to * _smooth((np.arange(i0, i1) - i0) / max(1.0, 0.6 * (i1 - i0)))         # it is over before the trailing heel has risen far
+            share[sd][i0:i1], share[other][i0:i1] = w, 1.0 - w
     for sd in "LR":
-        carried = spring(np.where(both > 0, planted[sd] / np.maximum(both, 1.0), 0.0), 1 / fps, 4.0, 1.0, lead=False)      # the weight comes on over a tenth of a second
-        for t0 in [t[i] for i in range(1, n) if planted[sd][i] and not planted[sd][i - 1]]:
+        carried = spring(share[sd], 1 / fps, 8.0, 1.0, lead=False) * total
+        for t0 in [t[i] for i in landings[sd]]:
             carried = carried + np.where(t >= t0, spike * np.exp(-(t - t0) / spike_t), 0.0)
         for t0, k in hits:
             carried = carried + np.where(t >= t0, 0.8 * k * np.exp(-(t - t0) / 0.1), 0.0)
         load[sd] = carried * planted[sd]
-    state, x = {}, {sd: np.zeros(n) for sd in "LR"}
+    state = model.strut_rest({struts[sd]["name"]: load[sd][0] for sd in struts})
+    x = {sd: np.zeros(n) for sd in "LR"}
     for i in range(n):
         got = model.strut_step(state, {struts[sd]["name"]: load[sd][i] for sd in struts}, 1 / fps)
         for sd in struts:
             x[sd][i] = got[struts[sd]["name"]]
-    total = load["L"] + load["R"]
-    carried = spring(np.where(total > 1e-6, (x["L"] * load["L"] + x["R"] * load["R"]) / np.maximum(total, 1e-6), 0.0), 1 / fps, 6.0, 1.0, lead=False)
-    g["load"], g["strut"], g["sink"] = load, x, carried / abs(f["strut_ratio"])
-    g["pelvis"]["z"] = g["pelvis"]["z"] - g["sink"]
+    g["load"], g["strut"] = load, x
+    g["sink"] = spring(pelvis_share * sum(x[sd] * np.clip(load[sd], 0, 1) for sd in "LR"), 1 / fps, 6.0, 1.0, lead=False)
+    g["pelvis"]["z"] = z - g["sink"]
+    report = {}
+    for sd, st in struts.items():
+        rows = []
+        for i0 in landings[sd]:
+            i1 = next((i for i in range(i0, n) if not planted[sd][i]), n - 1)          # the frame it has lifted by
+            k = int(i0 + np.argmax(x[sd][i0:min(i1, i0 + int(0.6 * fps)) + 1]))
+            rows.append(dict(land=float(t[i0]), at_strike=float(x[sd][i0]), peak=float(x[sd][k]), peak_after=float(t[k] - t[i0]), mid=float(x[sd][(i0 + i1) // 2]),
+                             at_lift=float(x[sd][i1]), lift=float(t[i1]), peak_load=float(load[sd][i0:i1 + 1].max())))
+        report[st["name"]] = dict(side=sd, travel=st["travel"], hertz=st["hertz"], damping_ratio=st["damping_ratio"], standing=float(x[sd][0]), plants=rows)
+    g["strut_report"] = report
     return g
 
 
@@ -457,12 +550,17 @@ def solve(model, f, g, log=None):
     legs, waist, arms, slides = chains(model)
     leg_free = legs["L"] + legs["R"]
     upper = waist + [j for sd in "LR" for j in arms[sd] if model.dofs[j]["kind"] != "slide"]
+    strut_dof = {st["side"]: model.index[st["dof"]] for st in model.data["struts"]}
+    T = toes(model)
     x0, y0, h0 = g["start"]
     pivot = Vector((f["pelvis_xy"][0], f["pelvis_xy"][1], 0.0))
     base = Matrix.Translation((x0 - pivot.x, y0 - pivot.y, 0.0)) @ Matrix.Translation(pivot) @ Matrix.Rotation(h0, 4, "Z") @ Matrix.Translation(-pivot) @ f["stand"][0]
     q = f["stand"][1].copy()
     rest = np.zeros(model.n)
-    poses, rep = [], dict(slip=0.0, creep=0.0, twist=0.0, swing_miss=0.0, aim=0.0, sway=[0.0, 0.0], yaw=[0.0, 0.0], heading=0.0, pelvis_z=0.0, path=0.0, facing=0.0, tilt=0.0, limits={})
+    poses, rep = [], dict(slip=0.0, creep=0.0, twist=0.0, swing_miss=0.0, aim=0.0, sway=[0.0, 0.0], yaw=[0.0, 0.0], heading=0.0, pelvis_z=0.0, path=0.0, facing=0.0, tilt=0.0, limits={},
+                          toe_flat=0.0, toe_lift=0.0, toe_range={})
+    W0 = model.fk(Matrix.Identity(4), np.zeros(model.n))
+    pin_z = {t["name"]: model.point(W0, "pin." + t["name"]).z for sd in "LR" for t in T[sd]}
     p = g["pelvis"]
     last = {}
     for i in range(g["n"]):
@@ -470,26 +568,43 @@ def solve(model, f, g, log=None):
         up = Matrix.Rotation(p["yaw"][i], 3, "Z") @ Matrix.Rotation(p["pitch"][i], 3, "X") @ Matrix.Rotation(p["roll"][i], 3, "Y")
         frame = np.array([list(_right(hd)), list(_yaw(hd)), [0, 0, 1]])              # rows: across the path, along it, up
         tasks = [("point", "pelvis", (p["x"][i], p["y"][i], p["z"][i]), np.diag([0.6, 3.0, 3.0]) @ frame), ("dir", "pelvis.up", up @ Vector((0, 0, 1)), 3.0), ("dir", "pelvis.front", up @ Vector((0, 1, 0)), 6.0)]
+        want = {}
         for sd in "LR":
             ft = g["feet"][sd]
             planted = bool(ft["planted"][i])
-            pos = Vector(ft["pos"][i])
-            if not planted:                                                         # a pitched sole turns about its middle: lift it clear of the ground
-                pos.z += abs(math.sin(ft["pitch"][i])) * f.get("foot_half", 0.0)
-            tasks += foot_tasks(sd, pos, ft["pitch"][i], ft["heading"][i], w=40.0 if planted else 6.0, w_ori=24.0 if planted else 3.0)
+            mine = foot_tasks(sd, Vector(ft["pos"][i]), ft["pitch"][i], ft["heading"][i], w=40.0 if planted else 6.0, w_ori=24.0 if planted else 3.0, pivot=f["pivot"][sd])
+            want[sd] = (Vector(mine[0][2]), mine[1][2])
+            tasks += mine
+        for sd, j in strut_dof.items():                                             # a load strut's slide is not solved: its oleo was stepped under the leg's load
+            q[j] = -g["strut"][sd][i] if g.get("strut") is not None else 0.0
         base, q, _ = ik(model, base, q, tasks, leg_free, base_free=True, iters=80 if i == 0 else 10)
+        # the toes, on the foot the legs left them: each joint goes to its goal (a share of its range), and a leaf whose
+        # pad is to lie on the ground is turned until it does
+        for sd in "LR":
+            tg, lay, rest = g["feet"][sd]["toe"], [], q.copy()
+            for toe in T[sd]:
+                flex, conform = tg[toe["role"] + "_flex"][i], tg[toe["role"] + "_conform"][i]
+                for j in toe["pitch"]:
+                    rest[j] = flex * model.hi[j] if flex > 0 else -flex * model.lo[j]
+                    q[j] = rest[j]
+                if toe["splay"] is not None:
+                    j = toe["splay"]
+                    q[j] = (1 - tg["splay"][i]) * (model.lo[j] if abs(model.lo[j]) > abs(model.hi[j]) else model.hi[j])
+                if conform > 1e-3:
+                    lay.append((toe, conform))
+            if lay:
+                base, q, _ = ik(model, base, q, [("dir", toe["pad"], (0, 0, -1), 4.0 * cf) for toe, cf in lay], [toe["leaf"] for toe, _ in lay], iters=5, damping=0.02,
+                                rest=rest, rest_weight=[1.5 * (1 - cf) + 0.02 for _, cf in lay])
         W = model.fk(base, q)
-        if g.get("strut") is not None:                                              # the cylinders against their records: the stroke the sink gave them
-            if i % 4 == 0 and g["sink"][i] > 1e-4 and g["feet"]["L"]["planted"][i] != g["feet"]["R"]["planted"][i]:
-                free = [("point", "pelvis", (p["x"][i], p["y"][i], p["z"][i] + g["sink"][i]), tasks[0][3])] + tasks[1:]
-                Wf = model.fk(*ik(model, base, q, free, leg_free, base_free=True, iters=8)[:2])
-                sd = "L" if g["feet"]["L"]["planted"][i] else "R"
-                Ra, Rb = model.rams(Wf), model.rams(W)
-                for st in [st for st in model.data["struts"] if st["side"] == sd]:
-                    stroke = sum(Ra[nm]["length"] - Rb[nm]["length"] for nm in st["rams"]) / len(st["rams"]) * (1 if f["strut_ratio"] > 0 else -1)
-                    rep["strut_miss"] = max(rep.get("strut_miss", 0.0), abs(stroke - g["strut"][sd][i]))
-            rep["settle"] = max(rep.get("settle", 0.0), max(g["strut"][sd][i] for sd in "LR"))
-            rep["sink"] = max(rep.get("sink", 0.0), g["sink"][i])
+        for sd in "LR":
+            for toe in T[sd]:
+                pitch = g["feet"][sd]["pitch"][i]                                    # the toes the foot is turning on: the front ones as the heel rises, those behind as it lands
+                if g["feet"][sd]["planted"][i] and ((pitch < -1e-4 and toe["ball"]) or (pitch > 1e-4 and toe["heel"])) and g["feet"][sd]["toe"][toe["role"] + "_conform"][i] > 0.999:
+                    rep["toe_flat"] = max(rep["toe_flat"], math.degrees(model.dir(W, toe["pad"]).angle(Vector((0, 0, -1)))))
+                    rep["toe_lift"] = max(rep["toe_lift"], abs(model.point(W, "pin." + toe["name"]).z - pin_z[toe["name"]]))
+                for j in toe["pitch"] + ([toe["splay"]] if toe["splay"] is not None else []):
+                    r = rep["toe_range"].setdefault(model.dofs[j]["name"], [0.0, 0.0])
+                    r[0], r[1] = min(r[0], math.degrees(q[j])), max(r[1], math.degrees(q[j]))
         # the upper body, on the pelvis the legs left it
         ut = [("dir", "torso.front", _yaw(g["torso"][i]), 2.0)]
         for sd in "LR":
@@ -511,13 +626,13 @@ def solve(model, f, g, log=None):
             ft = g["feet"][sd]
             sole, front = model.point(W, f"sole{sd}"), model.dir(W, f"sole{sd}.front")
             if ft["planted"][i]:
-                rep["slip"] = max(rep["slip"], (sole - Vector(ft["pos"][i])).length)
-                rep["tilt"] = max(rep["tilt"], math.degrees(model.dir(W, f"sole{sd}.down").angle(Vector((0, 0, -1)))))
-                if sd in last and i > 0 and g["feet"][sd]["planted"][i - 1]:        # what the eye sees: a planted sole moving between frames
+                rep["slip"] = max(rep["slip"], (sole - want[sd][0]).length)
+                rep["tilt"] = max(rep["tilt"], math.degrees(model.dir(W, f"sole{sd}.down").angle(want[sd][1])))
+                if sd in last and i > 0 and g["feet"][sd]["planted"][i - 1] and abs(ft["pitch"][i]) < 1e-6 and abs(ft["pitch"][i - 1]) < 1e-6:        # what the eye sees: a flat planted sole moving between frames
                     rep["creep"] = max(rep["creep"], (sole - last[sd][0]).length)
                     rep["twist"] = max(rep["twist"], math.degrees(front.angle(last[sd][1])))
             else:
-                rep["swing_miss"] = max(rep["swing_miss"], (sole - Vector(ft["pos"][i])).length - abs(math.sin(ft["pitch"][i])) * f.get("foot_half", 0.0))
+                rep["swing_miss"] = max(rep["swing_miss"], (sole - want[sd][0]).length)
             last[sd] = (sole, front)
             rep["aim"] = max(rep["aim"], math.degrees(model.dir(W, f"aim{sd}").angle(ut[1 + "LR".index(sd)][2])))
         pel = model.point(W, "pelvis")
@@ -534,7 +649,7 @@ def solve(model, f, g, log=None):
         tf = model.dir(W, "torso.front")
         rep["facing"] = max(rep["facing"], abs(math.degrees(_wrap(math.atan2(-tf.x, tf.y) - g["torso"][i]))))
         for j in range(model.n):
-            if model.dofs[j]["kind"] != "slide" and (q[j] <= model.lo[j] + 1e-6 or q[j] >= model.hi[j] - 1e-6):
+            if model.dofs[j]["kind"] != "slide" and not model.dofs[j]["mechanism"].startswith("toe") and (q[j] <= model.lo[j] + 1e-6 or q[j] >= model.hi[j] - 1e-6):
                 rep["limits"][model.dofs[j]["name"]] = rep["limits"].get(model.dofs[j]["name"], 0) + 1
         if log and i % 48 == 0:
             log(f"  solved {i}/{g['n']}")
@@ -568,8 +683,9 @@ def report_lines(rep, rams, hoses):
     out = [f"  planted feet: off their plant {rep['slip'] * 1000:.1f} mm, moved between frames {rep['creep'] * 1000:.2f} mm, turned {rep['twist']:.3f} deg, tilted {rep['tilt']:.2f} deg; swing miss {rep['swing_miss'] * 1000:.0f} mm",
            f"  pelvis: height miss {rep['pelvis_z'] * 1000:.0f} mm, path miss {rep['path'] * 1000:.0f} mm, heading miss {rep['heading']:.2f} deg; sway attained {rep['sway']}; gait yaw attained {rep['yaw']}",
            f"  torso facing miss {rep['facing']:.2f} deg; aim miss {rep['aim']:.2f} deg; frames at a limit {rep['limits']}"]
-    if "settle" in rep:
-        out.append(f"  load-path struts: greatest settle {rep['settle'] * 1000:.0f} mm, a single-support cylinder off its record by at most {rep.get('strut_miss', 0.0) * 1000:.1f} mm; the pelvis sinks up to {rep['sink'] * 1000:.0f} mm")
+    if rep["toe_range"]:
+        out.append(f"  toes: a pad the foot turns on is off the ground's plane by at most {rep['toe_flat']:.2f} deg and its pin rose or sank {rep['toe_lift'] * 1000:.1f} mm; ranges used (deg): "
+                   + ", ".join(f"{k.split('.', 2)[-1]} {a:+.0f}..{b:+.0f}" for k, (a, b) in sorted(rep["toe_range"].items()) if k.startswith("LegR")))
     for k, m in rams.items():
         out.append(f"  ram {k}: travel {m['travel'][0]:+.3f} .. {m['travel'][1]:+.3f} m, least seat: bottom {m['bottom']:.3f} gland {m['gland']:.3f}, off plane {m['off_plane'] * 1000:.1f} mm")
     if hoses:

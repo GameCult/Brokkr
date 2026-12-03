@@ -36,6 +36,12 @@ Round 4 (massing first, then attachment, then layering), none of it a Brokkr act
       one axis each. Needs: twin seats declared as pairs in the kit (TWIN is a Python table), a ram search that
       reports why no seat pair fits (shoulder and elbow rams found none), loose seats (seat_loose) made attaches.
   foot_blocks                          a layered, splayed foot over a kit foot. Needs: the mass action above.
+  oleo_shin / biped(cfg oleo, foot_fn)  a load strut in a shin: kit parts strut_shin, oleo_piston and oleo_fork on the
+      kit's prismatic joint, its record carrying travel and compliance, and torque links the rig solves; cfg foot_fn
+      seats a feet.py foot where the kit's feet stand. Needs: the three parts in a shipped kit, and a linkage record
+      for the torque links (a scissor: two arms and an apex) beside the ram's.
+  cache_kits                           each checked kit kept for the session. Needs: core.load_kit to keep a kit
+      by its file's modification time.
   silhouette / closeup / field_views, compare.py   masks, joint close-ups and the comparison sheets. Needs: a
       concept outline that is not traced by hand (concepts.json).
 """
@@ -256,6 +262,14 @@ def update():
 
 def _params(params):
     return "; ".join(f"{k}={v:.6g}" for k, v in params.items())
+
+
+def cache_kits():
+    """Keep each checked kit for the session. core.load_kit reads and checks the whole kit file at every call, and
+    every kit action calls it several times. A kit file edited after this is not read again."""
+    import functools
+    if not hasattr(KB.core.load_kit, "cache_info"):
+        KB.core.load_kit = functools.lru_cache(maxsize=None)(KB.core.load_kit)
 
 
 def place(part, name, kit="mech", mat="frame", **params):
@@ -1278,7 +1292,8 @@ def turntable(rig, cam, radius, out_dir, prefix, views=8, size=(1100, 1100), ele
 # --- limbs -------------------------------------------------------------------------------------------------------
 
 SIDE_SOCKETS = {"link": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "thigh": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "shank": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "yoke": {"front": ("front",), "back": ("back",)},
-                "wrist": {"front": ("front",), "back": ("back",)}, "foot": {"front": ("instep",), "back": ("heel",)}, "talon": {"front": ("instep",), "back": ("heel",)}, "trident": {"front": ("instep",), "back": ("heel",)}}
+                "wrist": {"front": ("front",), "back": ("back",)}, "foot": {"front": ("instep",), "back": ("heel",)}, "talon": {"front": ("instep",), "back": ("heel",)}, "trident": {"front": ("instep",), "back": ("heel",)}, "foot_core": {"front": ("instep",), "back": ("heel",)},
+                "strut_shin": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}}
 
 
 def occupied(part, socket):
@@ -1780,7 +1795,9 @@ def biped(cfg):
     a shin and a levelled foot with rams across knee and ankle, then waist slew, chassis and arms as humanoid().
     cfg: pelvis (saddle params), hip_h, links [(length, width, depth) thigh, shin], leg_aims {side: (thigh dir,
     shin dir)} in the world, pin_r, bore, foot (width, length, drop), foot_part, waist_h, chassis, twist, arm,
-    aims, guns. The right leg's knee is re-solved (brokkr_kitbash.reach) so both soles stand on one plane."""
+    aims, guns; foot_fn (a feet.py foot builder: its foot_core seats where the kit foot would, foot_args its keywords);
+    oleo ({side, travel, hertz, damping_ratio}: that leg's shin is an oleo_shin). The right leg's knee is re-solved
+    (brokkr_kitbash.reach; by bisection under an oleo's fork) so both soles stand on one plane."""
     sad = place("saddle", "Pelvis", **cfg["pelvis"])
     r, pin, legs = cfg["pelvis"]["ring_r"], cfg["pin_r"], {}
     (l1, w1, d1), (l2, w2, d2) = cfg["links"]
@@ -1801,34 +1818,101 @@ def biped(cfg):
         else:
             th = attach(place("thigh", f"{tag}.Thigh", length=l1, width=w1, depth=d1, pin_r=pin, ring_r=r), sock, slew, "top")
             aim_roll(th, (0, 0, 1), cfg["leg_aims"][side][0])
-        sh = attach(place("link", f"{tag}.Shin", length=l2, width=w2, depth=d2, pin_r=pin), "tongue", th, "clevis")
+        ol = cfg.get("oleo") if cfg.get("oleo", {}).get("side") == side else None
+        if ol:            # LOAD STRUT: the shin's lower end is an oleo; its fork carries the ankle pin where the link's clevis stood
+            sh, low = oleo_shin(tag, th, (l2, w2, d2), pin, ol)
+        else:
+            sh = low = attach(place("link", f"{tag}.Shin", length=l2, width=w2, depth=d2, pin_r=pin), "tongue", th, "clevis")
         aim_roll(sh, (0, 0, 1), cfg["leg_aims"][side][1])
         if legs:
             want = legs["L"]["sole_z"] + fd + (cfg.get("cross_drop", 0.3) if cfg.get("ankle", "pin") == "cross" else 0.0)
-            bpy.ops.brokkr_kitbash.reach(object_name=sh.name, socket="clevis", height=want, direction_x=0.0, direction_y=0.0, direction_z=1.0)
+            if ol:        # brokkr_kitbash.reach reads a socket of the part it rolls: the fork's clevis is found by search
+                r0, miss = float(sh["kit_roll"]), lambda: sockets(low)["clevis"].translation.z - want
+                lo_r, hi_r = r0 - 25.0, r0 + 25.0
+                reroll(sh, lo_r)
+                sign = miss()
+                for _ in range(30):
+                    mid = 0.5 * (lo_r + hi_r)
+                    reroll(sh, mid)
+                    lo_r, hi_r = (mid, hi_r) if miss() * sign > 0 else (lo_r, mid)
+            else:
+                bpy.ops.brokkr_kitbash.reach(object_name=sh.name, socket="clevis", height=want, direction_x=0.0, direction_y=0.0, direction_z=1.0)
             update()
-            print(f"PLANT {tag}: knee {float(sh['kit_roll']):.1f}, miss {abs(sockets(sh)['clevis'].translation.z - want):.5f}")
-        ft = place(cfg.get("foot_part", "talon"), f"{tag}.Foot", width=fw, length=fl, drop=fd, pin_r=pin)
+            print(f"PLANT {tag}: knee {float(sh['kit_roll']):.1f}, miss {abs(sockets(low)['clevis'].translation.z - want):.5f}")
+        feet_fn = cfg.get("foot_fn")          # a feet.py foot: its foot_core seats where the kit's feet do, its toes hang from it
+        made = feet_fn(f"{tag}.Foot", None, width=fw, length=fl, drop=fd, pin_r=pin, **cfg.get("foot_args", {})) if feet_fn else None
+        ft = made.core if made else place(cfg.get("foot_part", "talon"), f"{tag}.Foot", width=fw, length=fl, drop=fd, pin_r=pin)
         sx, cross = (-1 if side == "L" else 1), None
         if cfg.get("ankle", "pin") == "cross":
-            cross = ankle_cross(tag, sh, ft, cfg.get("cross_drop", 0.3), pin, sx, cfg.get("ankle_drive", "geared") == "geared")
+            cross = ankle_cross(tag, low, ft, cfg.get("cross_drop", 0.3), pin, sx, cfg.get("ankle_drive", "geared") == "geared")
         else:
-            attach(ft, "tongue", sh, "clevis")
+            attach(ft, "tongue", low, "clevis")
             level_foot(ft)
+        if made:
+            made.done()
         update()
         rams = hinge_drive(f"{tag}.Knee", th, sh, cfg["bore"], cfg.get("knee", "ram"), sx)
         if cross is None:
             rams += hinge_drive(f"{tag}.Ankle", sh, ft, 0.7 * cfg["bore"], cfg.get("ankle_drive", "ram"), sx)
-        legs[side] = {"slew": slew, "hip": hip or th, "swivel": swivel, "links": [th, sh], "foot": ft, "cross": cross, "sole_z": (ft.matrix_world @ Vector((0, 0, fd))).z, "rams": rams}
+        legs[side] = {"slew": slew, "hip": hip or th, "swivel": swivel, "links": [th, sh], "foot": ft, "cross": cross, "sole_z": (ft.matrix_world @ Vector((0, 0, fd))).z, "rams": rams,
+                      "feet": made, "oleo": low if ol else None}
     ring = cfg["pelvis"]["top_r"]
     waist = attach(place("slew_ring", "Waist", mat="machine", r=ring, height=cfg["waist_h"], bolts=30, teeth=90), "base", sad, "top")
     core = attach(place("chassis", "Core", ring_r=ring, **cfg["chassis"]), "bottom", waist, "top", cfg.get("twist", 0.0))
     return dict(pelvis=sad, legs=legs, waist=waist, core=core, arms=arms_on(core, cfg))
 
 
+def oleo_shin(tag, thigh, dims, pin, ol):
+    """LOAD STRUT, an aircraft oleo in the shin: kit parts strut_shin (the girder, its lower end a cylinder), oleo_piston
+    (in the cylinder's bore on the kit's prismatic joint) and oleo_fork (bolted under the piston, carrying the ankle pin
+    where a link's clevis would stand at full extension). ol: travel (metres), hertz, damping_ratio, and optionally
+    bore_r, drop (the fork's). The slide's joint record carries the travel as limits [0, travel] (0: closed; it is
+    built fully extended), the mechanism label `oleo` and the compliance block: what the walk solves the settle
+    from. Returns (shin, fork)."""
+    l2, w2, d2 = dims
+    travel = ol["travel"]
+    bore = ol.get("bore_r", 0.2 * min(w2, d2))
+    drop = ol.get("drop", 0.75 * d2)
+    closed = 0.9 * bore                                  # chrome left showing with the strut bottomed
+    sh = attach(place("strut_shin", f"{tag}.Shin", length=l2, width=w2, depth=d2, pin_r=pin, reach=travel + closed + drop, bore_r=bore), "tongue", thigh, "clevis")
+    rod = attach(place("oleo_piston", f"{tag}.Oleo", mat="steel", rod_r=bore, length=closed, inside=min(0.28 * (l2 - travel - closed - drop), 1.9)), "piston", sh, "bore")
+    fork = attach(place("oleo_fork", f"{tag}.OleoFork", mat="machine", width=w2, depth=d2, drop=drop, pin_r=pin, rod_r=bore), "top", rod, "foot")
+    bpy.ops.brokkr_kitbash.joint(object_name=rod.name, record=json.dumps({"limits": [0.0, travel], "mechanism": "oleo", "compliance": {"hertz": ol["hertz"], "damping_ratio": ol["damping_ratio"]}}))
+    bpy.ops.brokkr_kitbash.slide(object_name=rod.name, slide=travel)
+    update()
+    # the torque links: two arms pinned to the gland's lugs and the fork's, meeting at an apex pin ahead of the strut. They
+    # keep the fork from turning in the cylinder, and they fold as it strokes. Each is raw geometry on its own lug, and
+    # the pair is a record (scene["mech_scissors"]) the rig solves: the apex stands where the two arms' lengths meet.
+    G = l2 - (travel + closed + drop)
+    a = Vector((0, 3.2 * bore, G - bore))                              # the upper pin, in the shin's frame
+    b = Vector((0, 0.4 * d2 + 1.6 * bore, 0.3 * drop))                 # the lower pin, in the fork's
+    aw, bw = sh.matrix_world @ a, fork.matrix_world @ b
+    arm = 0.62 * (bw - aw).length
+    out = (sh.matrix_world.to_3x3() @ Vector((0, 1, 0))).normalized()
+    u = (bw - aw).normalized()
+    apex = (aw + bw) / 2 + (out - u * out.dot(u)).normalized() * math.sqrt(arm ** 2 - ((bw - aw).length / 2) ** 2)
+    made = []
+    for key, host, pin, gap in (("TorqueUp", sh, aw, 1.0), ("TorqueLow", fork, bw, 0.62)):
+        inv = host.matrix_world.inverted()
+        p, c = inv @ pin, inv @ apex
+        frame = frame_at(p, c - p, (1, 0, 0))
+        geo = Geo()
+        for sx in (-1, 1):                                               # two side plates (the lower pair inside the upper), a web between them
+            geo.box(frame @ Matrix.Translation((0, sx * 0.62 * gap * bore, 0.5 * arm)), (0.5 * bore, 0.22 * bore, arm + 0.5 * bore))
+        geo.box(frame @ Matrix.Translation((0, 0, 0.5 * arm)), (0.16 * bore, 1.24 * gap * bore, 0.5 * arm))
+        geo.cylinder(frame @ Matrix.Rotation(math.pi / 2, 4, "X"), 0.3 * bore, 1.9 * bore, 16)
+        if key == "TorqueUp":
+            geo.cylinder(frame @ Matrix.Translation((0, 0, arm)) @ Matrix.Rotation(math.pi / 2, 4, "X"), 0.26 * bore, 1.7 * bore, 16)
+        made.append(geo.to_object(f"{tag}.{key}", "hazard", host))               # hazard paint: the links are what shows the stroke
+    rows = json.loads(bpy.context.scene.get("mech_scissors", "[]"))
+    rows.append(dict(name=f"{tag}.Torque", upper=made[0].name, lower=made[1].name, a=[sh.name, list(a)], b=[fork.name, list(b)], out=[sh.name, [0, 1, 0]], arm=arm))
+    bpy.context.scene["mech_scissors"] = json.dumps(rows)
+    return sh, fork
+
+
 # --- joint designs: one axis each, each a helper -------------------------------------------------------------------
 
-TWIN = {sfx: {kind: {"front": tuple(n + sfx for n in v["front"]), "back": tuple(n + sfx for n in v["back"])} for kind, v in SIDE_SOCKETS.items() if kind in ("link", "thigh", "shank", "talon", "foot", "trident")}
+TWIN = {sfx: {kind: {"front": tuple(n + sfx for n in v["front"]), "back": tuple(n + sfx for n in v["back"])} for kind, v in SIDE_SOCKETS.items() if kind in ("link", "thigh", "shank", "talon", "foot", "trident", "foot_core", "strut_shin")}
         for sfx in ("_l", "_r")}
 
 
@@ -2068,7 +2152,7 @@ def joint_points(body):
         s, (th, sh) = side.lower(), leg["links"]
         out[f"hip_{s}"] = th.matrix_world.translation.copy()
         out[f"knee_{s}"] = sockets(th)["clevis"].translation
-        out[f"ankle_{s}"] = sockets(sh)["clevis"].translation
+        out[f"ankle_{s}"] = sockets(body["legs"][side].get("oleo") or sh)["clevis"].translation
     for side, arm in body["arms"].items():
         s = side.lower()
         out[f"shoulder_{s}"] = sockets(arm["yoke"])["clevis"].translation

@@ -30,6 +30,10 @@ M.lay(SK, CFG, hull_top=5.7, depth={"L": (0.34, -0.02), "R": (0.1, -0.12)}, elbo
 FOOT, LINKS = CFG["foot"], CFG["links"]
 print("LAID", {k: (tuple(round(v, 2) for v in val) if isinstance(val, tuple) else val) for k, val in CFG.items() if k in ("foot",)}, [round(l[0], 2) for l in LINKS],
       {k: round(v, 2) for k, v in CFG["pelvis"].items()}, {k: round(v, 2) for k, v in CFG["chassis"].items()}, round(CFG["arm"]["upper"], 2))
+M.cache_kits()
+import feet
+OLEO = dict(side="R", travel=0.2, hertz=1.6, damping_ratio=0.45, drop=0.3)       # the right leg's load strut: the joint record's limits and compliance
+CFG.update(foot_fn=feet.breaker_sections, oleo=OLEO)
 body = M.biped(CFG)
 pel, legs, core, arms = body["pelvis"], body["legs"], body["core"], body["arms"]
 A = dict(thickness=0.07, chamfer=0.028, standoff=0.0, bolt_r=0.018)
@@ -137,21 +141,18 @@ for side, leg in legs.items():
         want(lp, tb[f], k, 0.36)
     want(lp, cuisse["top"], 9, 0.4)
     sp = M.Plates(f"ShinBox{side}", shin, **A)
-    sb = sp.block(F((0, 0.24, 0.36), (0, 0, 1), FRONT), (1.16, 0.84), L2 - 0.3, corner=0.14, top=(1.06, 1.1))
+    cut = (M.local_sockets(shin)["bore"].translation.z - 0.2) - L2 if leg.get("oleo") else 0.0                                  # the strut leg: the box stops above the gland, the piston shows
+    sb = sp.block(F((0, 0.24, 0.36), (0, 0, 1), FRONT), (1.16, 0.84), L2 - 0.3 + cut, corner=0.14, top=(1.06, 1.1))
     for s in (-1, 1):                                                                                                               # the cheeks: they stand behind the rams
-        cheek = sp.block(F((s * 0.47, -0.5, 0.3), (0, 0, 1), FRONT), (0.25, 0.72), L2 - 0.26, corner=0.06, top=(1.0, 1.06))
+        cheek = sp.block(F((s * 0.47, -0.5, 0.3), (0, 0, 1), FRONT), (0.25, 0.72), L2 - 0.26 + cut, corner=0.06, top=(1.0, 1.06))
         want(sp, cheek["+x" if s > 0 else "-x"], 20 + s, 0.4)
     sp.block(F((0, -0.32, 0.12), (0, -1, 0.2), (0, 0, -1)), (0.66, 0.3), 0.3, corner=0.04, top=(0.9, 0.8))                             # the recess's head: the rams' lugs hang under it
     cap = sp.block(F((0, 0.6, 0.02), (0, 1, -0.1), (0, 0, -1)), (0.8, 0.72), 0.22, corner=0.16, top=(0.8, 0.8))
     for k, f in enumerate(("+y", "+x", "-x")):
         want(sp, sb[f], k, 0.42)
     want(sp, cap["top"], 8, 0.36)
-    ft, faces = M.foot_blocks(f"FootBox{side}", leg["foot"], FOOT, **A)
-    want(ft, faces[0], 0, 0.36)
-    for k, face in enumerate(faces[1:]):
-        want(ft, face, 10 + k, 0.36, over=0.5)
-    leg["rams"] = M.recessed_rams(f"Leg{side}", shin, leg["foot"], 0.09, 0.17, 0.36, (0.34, 0.1))
-    leg_plates += [lp, sp, ft]
+    leg["rams"] = M.recessed_rams(f"Leg{side}", shin, leg["foot"], 0.09, 0.17, 0.1 if leg.get("oleo") else 0.36, (0.34, 0.1))     # the strut leg's rams also span its slide: seated higher, they are long enough for both
+    leg_plates += [lp, sp]
 
 if STAGE >= 3:
     for pl, face, seed, cell, kw in clads:

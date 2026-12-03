@@ -1,5 +1,5 @@
 {
- "doc": "A heavy walk, as goals. Lengths: step = the chassis's fitted step; heights in hip heights; lift in leg lengths; sway in stance half-widths; angles in degrees; times in gait cycles (the chassis's period is cadence times its leg's pendulum time). Frequencies of the weight layer are per gait cycle. strut: how the load-path cylinders are loaded: the landing spike in body weights and its decay in seconds.",
+ "doc": "A heavy walk, as goals. Lengths: step = the chassis's fitted step; heights in hip heights; lift in leg lengths; sway in stance half-widths; angles in degrees; times in gait cycles (the chassis's period is cadence times its leg's pendulum time). Frequencies of the weight layer are per gait cycle. toes: the toe roll in degrees (the heel's rise over toes that stay flat) and its lead and the slap (the foot set down flat after the heel strikes) in gait cycles; curl and cock as shares of each toe joint's range below and above rest. strut: how a load strut is loaded: the landing spike in body weights and its decay in seconds; pelvis_share: the share of a strut's compression the pelvis comes down by.",
  "cadence": 0.55,
  "stride_use": 0.8,
  "duty": 0.64,
@@ -9,7 +9,7 @@
  "foot": {
   "lift": 0.09,
   "arc_skew": 0.85,
-  "strike_pitch": 7,
+  "strike_pitch": 9,
   "off_pitch": 12
  },
  "pelvis": {
@@ -41,6 +41,14 @@
  },
  "strut": {
   "spike": 0.9,
-  "spike_time": 0.07
+  "spike_time": 0.07,
+  "pelvis_share": 0.5
+ },
+ "toes": {
+  "roll": 20,
+  "roll_lead": 0.13,
+  "slap": 0.06,
+  "curl": 0.9,
+  "cock": 0.4
  }
 }

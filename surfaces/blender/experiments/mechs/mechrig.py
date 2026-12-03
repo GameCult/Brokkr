@@ -10,7 +10,7 @@ Tools (more than one mech uses each):
                          ram is no DOF (its pins are closed by the loop it drives); a lug, a bolted flange and every
                          loose seat are rigid. Axis: the parent socket's z. Limits: LIMITS by mechanism, since the
                          kit stores none (a knee or an elbow stops at straight, found from the build's geometry).
-  build(root, ...)       the derived rig, in the collection <name>.rig: the armature (Root, one bone per DOF lying
+  build(root, ...)       the derived rig (torque links, `scissors`, get a driven bone per arm as rams do), in the collection <name>.rig: the armature (Root, one bone per DOF lying
                          along its axis, and per ram a barrel bone on its base pin and a rod bone on its far pin),
                          and <name>.mesh, every visible part's evaluated mesh joined and weighted: a rigid part
                          wholly to the bone that carries it, a ram's barrel and rod to their bones, a hose blended
@@ -28,8 +28,9 @@ Tools (more than one mech uses each):
                          pose every frame, here by pose(), in a game by its runtime. bake=True keys them too, which
                          is only for a format that carries nothing but keys (the glTF round trip).
   pose(arm, model, base, q)   sets the driven bones for one pose, unkeyed: the per-frame solve, in Blender.
-  Model.strut_step       a load-path cylinder's compliance: a damped spring under the load its leg carries, stepped
-                         a frame at a time. Its record (struts) carries stiffness, damping and travel.
+  Model.strut_step       a load strut's compliance: an oleo (a gas spring and an orifice) under the load its leg
+                         carries, stepped a frame at a time. The strut is a slide DOF of its own in the leg; its
+                         record (struts) is the kit joint record's: travel (limits), hertz, damping_ratio.
 
 A ram: the barrel bone stands on the base pin and points at the far pin, the rod bone stands on the far pin and
 points back, each turned the shortest way from where its host carries it (about the pin for pin ends, freely for
@@ -46,7 +47,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-FOOT_PARTS = ("foot", "talon", "trident")
+FOOT_PARTS = ("foot", "talon", "trident", "foot_core")
 # degrees about the rest pose, by mechanism. The kit has no limit field: these are this module's, stated per bone.
 LIMITS = {"hip": (-60, 60), "hip yaw": (-35, 35), "knee": (-100, 100), "ankle": (-40, 40), "ankle roll": (-20, 20), "waist": (-110, 110), "shoulder slew": (-100, 100),
           "shoulder hinge": (-45, 45), "arm twist": (-90, 90), "elbow": (-100, 100), "hinge": (-60, 60), "slew": (-90, 90)}
@@ -83,12 +84,19 @@ def dofs(KB, root, declared=()):
             frame = obj.parent.matrix_world @ psock
             part, ppart = obj["kit_part"], obj.parent["kit_part"]
             kind = "hinge" if ptype == "pivot" else "slew" if (ptype == "flange" and ppart == "slew_ring" and obj["kit_parent_socket"] == "top") else \
-                "slide" if (ptype == "flange" and part == "barrel") else None
+                "slide" if (ptype == "slide" or (ptype == "flange" and part == "barrel")) else None
             if kind:
                 d = dict(name=obj.name, object=obj, kind=kind, origin=frame.translation.copy(), axis=frame.col[2].xyz.normalized(), rest_roll=float(obj.get("kit_roll", 0.0)))
-                if kind == "slide":
+                if ptype == "slide":                 # the kit's prismatic joint: its record states travel, label and compliance
+                    value = float(obj.get("kit_slide", 0.0))
+                    d.update(mechanism=str(obj.get("kit_mechanism", "slide")), lo=float(obj["kit_min"]) - value, hi=float(obj["kit_max"]) - value)
+                    if obj.get("kit_compliance"):
+                        d["compliance"] = json.loads(obj["kit_compliance"])
+                elif kind == "slide":
                     length = float(json.loads(obj["kit_params"])["length"])
                     d.update(mechanism="recoil slide", lo=-0.14 * length, hi=0.0)
+                elif kind == "hinge" and "kit_min" in obj and obj.get("kit_mechanism"):      # a pin whose connection states its record (a toe): the kit's limits, about the built roll
+                    d.update(mechanism=str(obj["kit_mechanism"]).replace("_", " "), lo=math.radians(float(obj["kit_min"]) - d["rest_roll"]), hi=math.radians(float(obj["kit_max"]) - d["rest_roll"]))
         if d is not None:
             d.update(parent=parent, side=d.get("side", _side(obj.name)), object=obj)
             out.append(d)
@@ -109,7 +117,7 @@ def dofs(KB, root, declared=()):
             d["mechanism"] = "ankle roll" if sock == "tongue_roll" else "ankle"
         elif part == "cross":
             d["mechanism"] = "ankle"
-        elif part == "link":
+        elif part in ("link", "strut_shin"):
             d["mechanism"] = "knee"
         elif part == "wrist":
             up = out[d["parent"]]["mechanism"] if d["parent"] >= 0 else ""
@@ -238,23 +246,45 @@ class Model:
         return out
 
     def strut_step(self, state, loads, dt):
-        """One frame of every load-path cylinder: `loads` {strut: the load it carries, in body weights}; `state`
-        {strut: [compression, rate]}, kept by the caller between frames. A damped spring: stiffness is one body
-        weight per `settle` metres, damping is `zeta` of critical at `freq`, and the compression stops at 0 and
-        at `travel`. Returns {strut: compression in metres}."""
+        """One frame of every load strut, an aircraft oleo: `loads` {strut: the load it carries, in weights of the
+        mass it carries}; `state` {strut: [compression, rate]}, kept by the caller between frames (strut_rest gives
+        the settled state under a load). From the joint record: `hertz` is the strut's natural frequency about full
+        extension, `damping_ratio` its damping there, `travel` its stroke. The spring is a gas column a little
+        longer than the stroke, compressed polytropically (exponent 1.3), so it stiffens toward the stop and never
+        strikes it; the damping is the orifice's, 1.3 times as heavy on the recoil as on the compression, so it settles
+        without bouncing. Returns {strut: compression in metres}."""
         out = {}
         for st in self.data["struts"]:
             x, v = state.setdefault(st["name"], [0.0, 0.0])
-            w = 2 * math.pi * st["freq"]
-            for _ in range(8):
-                h = dt / 8
-                v += h * (w * w * (loads.get(st["name"], 0.0) * st["settle"] - x) - 2 * st["zeta"] * w * v)
+            w, column = 2 * math.pi * st["hertz"], 1.15 * st["travel"]
+            for _ in range(16):
+                h = dt / 16
+                spring = w * w * column * ((1.0 - x / column) ** -1.3 - 1.0) / 1.3
+                c = 2 * st["damping_ratio"] * w * (1.3 if v < 0 else 1.0)
+                v += h * (9.81 * loads.get(st["name"], 0.0) - spring - c * v)
                 x += h * v
                 if x < 0.0 or x > st["travel"]:
                     x, v = min(max(x, 0.0), st["travel"]), 0.0
             state[st["name"]] = [x, v]
             out[st["name"]] = x
         return out
+
+    def strut_rest(self, loads):
+        """{strut: [compression, 0]}: each strut settled under its load, the state strut_step starts from."""
+        state = {}
+        for st in self.data["struts"]:
+            w, column = 2 * math.pi * st["hertz"], 1.15 * st["travel"]
+            x = column * (1.0 - (1.0 + 1.3 * 9.81 * loads.get(st["name"], 0.0) / (w * w * column)) ** (-1 / 1.3))
+            state[st["name"]] = [min(x, st["travel"]), 0.0]
+        return state
+
+    def apex(self, W, sc):
+        """Where a pair of torque links meets: `arm` from each of its two pins, on the side `out` points to."""
+        a, b, o = self.point(W, sc["a"]), self.point(W, sc["b"]), self.dir(W, sc["out"])
+        u = b - a
+        d = u.length
+        u = u / d
+        return (a + b) / 2 + (o - u * o.dot(u)).normalized() * math.sqrt(max(sc["arm"] ** 2 - (d / 2) ** 2, 0.0))
 
     def driven(self, W):
         """{bone: the world transform of what it carries, from the built pose} for every driven bone: a function
@@ -270,6 +300,15 @@ class Model:
                 carried = W[link].to_3x3()
                 turn = (carried @ d0).rotation_difference(want).to_matrix()
                 out[bone] = Matrix.Translation(p) @ (turn @ carried).to_4x4() @ Matrix.Translation(-p0)
+        if self.data.get("scissors"):
+            W0 = self.fk(Matrix.Identity(4), np.zeros(self.n))
+            for sc in self.data["scissors"]:                     # each arm turns on its pin until it points at the apex
+                c0, c = self.apex(W0, sc), self.apex(W, sc)
+                for bone, key in ((sc["upper_bone"], sc["a"]), (sc["lower_bone"], sc["b"])):
+                    link, p0 = self.points[key]
+                    p, carried = W[link] @ p0, W[link].to_3x3()
+                    turn = (carried @ (c0 - p0).normalized()).rotation_difference((c - p).normalized()).to_matrix()
+                    out[bone] = Matrix.Translation(p) @ (turn @ carried).to_4x4() @ Matrix.Translation(-p0)
         return out
 
 
@@ -389,12 +428,15 @@ def hose_weights(model, ia, ib, pts, s, blend):
     return bones, W, joints
 
 
-def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None, struts=None):
+def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None, scissors=()):
     """Rig the assembly under `root`, deriving, not changing. hoses: (object name prefix, host a, host b, blend):
     curves routed in the world from a to b (hose_weights). declared: extra DOFs (dofs()). points, dirs: {name:
     (object, local position or direction)} carried into the Model on the bone that moves the object.
-    struts: {name: (side, [ram names])}: rams that stand in a leg's load path; each gets a compliance record sized
-    from its rams' stroke. Returns (armature, Model)."""
+    A load strut is not named here: it is any slide whose kit joint record carries a compliance block.
+    scissors: torque links, [{name, upper, lower (objects), a, b ((object, local pin)), out ((object, local
+    direction)), arm}]: two arms of length `arm` pinned at a and b, meeting at an apex on the `out` side; each arm
+    gets a driven bone on its pin that points at the apex (Model.driven).
+    Returns (armature, Model)."""
     scene = bpy.context.scene
     unrig(name)
     bpy.context.view_layer.update()
@@ -410,7 +452,11 @@ def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None, struts=
         depth[i] = depth[d["parent"]] + 1 if d["parent"] >= 0 else 0
     md = dict(name=name, root=list(root_world.translation), points={}, dirs={}, rams=[], hoses=[], driven=[], struts=[],
               dofs=[dict(name=d["name"], parent=d["parent"], kind=d["kind"], mechanism=d["mechanism"], side=d["side"], origin=list(d["origin"]), axis=list(d["axis"]),
-                         lo=d["lo"], hi=d["hi"], depth=depth[i]) for i, d in enumerate(D)])
+                         lo=d["lo"], hi=d["hi"], depth=depth[i], **({"compliance": d["compliance"]} if "compliance" in d else {})) for i, d in enumerate(D)])
+    for d in md["dofs"]:                                                # load struts: every slide whose joint record carries a compliance block
+        if d.get("compliance"):
+            md["struts"].append(dict(name=d["name"], side=d["side"], dof=d["name"], travel=-d["lo"], hertz=d["compliance"]["hertz"], damping_ratio=d["compliance"]["damping_ratio"],
+                                     doc="an oleo: travel is the slide's limits; hertz and damping_ratio are its joint record's compliance block (Model.strut_step)"))
     for key, (obj, local) in (points or {}).items():
         md["points"][key] = (_bone_of(obj, by_object), list(obj.matrix_world @ Vector(local)))
     for key, (obj, local) in (dirs or {}).items():
@@ -438,7 +484,7 @@ def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None, struts=
         span = [j for j in ca + cb if (j in ca) != (j in cb)]         # the joints between the two pins
         bore = json.loads(ram["kit_params"])["bore_r"]
         pin = Vector(md["dirs"][ram.name + ".pin"][1])
-        ball = any(abs(m.axis[j].dot(pin)) < 0.999 for j in span)      # a joint across the pin: the eyes are ball ends
+        ball = any(abs(m.axis[j].dot(pin)) < 0.999 for j in span if md["dofs"][j]["kind"] != "slide" or abs(m.axis[j].dot(pin)) > 0.02)      # a joint across the pin (or a slide along it): the eyes are ball ends
         rest = (pb - pa).length
 
         def reach():
@@ -458,6 +504,8 @@ def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None, struts=
                 break
             drawn *= 0.94
             for j in span:
+                if md["dofs"][j].get("compliance"):                    # a load strut's travel is its record's: the ram is sized to it, never it to the ram
+                    continue
                 md["dofs"][j]["lo"] *= 0.94
                 md["dofs"][j]["hi"] *= 0.94
                 md["dofs"][j]["stopped_by"] = "ram"
@@ -467,12 +515,13 @@ def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None, struts=
                                rest=rest, stroke=(d_min - rest, d_max - rest), spans=[md["dofs"][j]["name"] for j in span], ball_ends=ball, limits_drawn_to=drawn,
                                barrel_bone=ram.name + ".barrel", rod_bone=ram.name + ".rod"))
         ram_objects[ram.name] = md["rams"][-1]
-    for key, (side, names) in (struts or {}).items():                  # load-path cylinders: an eighth of their stroke is theirs to yield
-        mine = [r for r in md["rams"] if r["name"] in names]
-        if mine:
-            travel = 0.125 * min(min(-r["stroke"][0], r["stroke"][1]) for r in mine)
-            md["struts"].append(dict(name=key, side=side, rams=[r["name"] for r in mine], travel=travel, settle=0.5 * travel, freq=1.6, zeta=0.32,
-                                     doc="settle: metres under one body weight (stiffness = weight / settle); zeta of critical damping at freq Hz; travel: the stop"))
+    scissor_bone = {}
+    for sc in scissors:
+        md["points"][sc["name"] + ".a"] = (_bone_of(sc["a"][0], by_object), list(sc["a"][0].matrix_world @ Vector(sc["a"][1])))
+        md["points"][sc["name"] + ".b"] = (_bone_of(sc["b"][0], by_object), list(sc["b"][0].matrix_world @ Vector(sc["b"][1])))
+        md["dirs"][sc["name"] + ".out"] = (_bone_of(sc["out"][0], by_object), list((sc["out"][0].matrix_world.to_3x3() @ Vector(sc["out"][1])).normalized()))
+        md.setdefault("scissors", []).append(dict(name=sc["name"], a=sc["name"] + ".a", b=sc["name"] + ".b", out=sc["name"] + ".out", arm=sc["arm"], upper_bone=sc["name"] + ".upper", lower_bone=sc["name"] + ".lower"))
+        scissor_bone[sc["upper"].name], scissor_bone[sc["lower"].name] = sc["name"] + ".upper", sc["name"] + ".lower"
     # --- the armature: Root, a bone per DOF lying along its axis, two bones per ram ------------------------------------
     data = bpy.data.armatures.new(name + ".rig")
     arm = bpy.data.objects.new(name + ".rig", data)
@@ -495,6 +544,17 @@ def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None, struts=
             eb.parent = data.edit_bones[D[link]["name"]] if link >= 0 else rb
             eb.use_connect = False
             md["driven"].append(dict(name=bone, parent=link, kind="ram", of=r["name"]))
+    for sc in md.get("scissors", []):
+        m0 = Model(md)
+        W0 = m0.fk(Matrix.Identity(4), np.zeros(m0.n))
+        apex = m0.apex(W0, sc)
+        for bone, key in ((sc["upper_bone"], sc["a"]), (sc["lower_bone"], sc["b"])):
+            link, p = md["points"][key]
+            eb = data.edit_bones.new(bone)
+            eb.head, eb.tail = Vector(p), Vector(p) + (apex - Vector(p)).normalized() * 0.2
+            eb.parent = data.edit_bones[D[link]["name"]] if link >= 0 else rb
+            eb.use_connect = False
+            md["driven"].append(dict(name=bone, parent=link, kind="scissor", of=sc["name"]))
     bpy.ops.object.mode_set(mode="OBJECT")
     md["root_rest"] = [list(row) for row in data.bones["Root"].matrix_local]
     for dv in md["driven"]:
@@ -592,6 +652,8 @@ def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None, struts=
                 rows.setdefault(bone_name(ib), [])
                 rows[bone_name(ib)] = rows[bone_name(ib)] + [(i, 1.0) for i, f in enumerate(at_a) if not f]
                 _weigh(copy, rows)
+            elif obj.name in scissor_bone:
+                _weigh(copy, {scissor_bone[obj.name]: None})
             else:
                 _weigh(copy, {bone_name(_bone_of(obj, by_object)): None})
         rig.objects.link(copy)

@@ -27,6 +27,10 @@ CFG = dict(pelvis=dict(span=1.4, ring_r=0.5, top_r=0.55, depth=1.1, height=1.5),
 M.lay(SK, CFG, hull_top=9.25, depth={"L": (0.55, -0.1), "R": (0.15, -0.25)}, elbow_y={"L": 0.1, "R": 0.45}, splay=0.6)
 CFG["foot"] = (CFG["foot"][0], CFG["foot"][1], CFG["foot"][2] - CROSS)
 FOOT, LINKS = CFG["foot"], CFG["links"]
+M.cache_kits()
+import feet
+OLEO = dict(side="R", travel=0.4, hertz=1.2, damping_ratio=0.45, drop=0.42)        # the right leg's load strut: the joint record's limits and compliance
+CFG.update(foot_fn=feet.seraph_caps, foot_args=dict(rams=False), oleo=OLEO)      # no toe ram: the rig has no reader yet for a feet_ram record
 body = M.biped(CFG)
 pel, legs, core, arms = body["pelvis"], body["legs"], body["core"], body["arms"]
 CH = CFG["chassis"]["height"]
@@ -83,10 +87,9 @@ for side, leg in legs.items():
     out = M.local_dir(thigh, (sx, 0, 0)) * 0.2                                                                              # and stands outboard, its inner edge at the bearing: the drum shows between it and the codpiece
     put(f"Thigh{side}", SP.thigh, thigh, M.seat(thigh, (out.x, out.y, 0.12), outboard=-1, side=sx))   # the plate straddles the hip axis, as the hero view has it: 0.9 m of it stands above
     put(f"Knee{side}", SP.knee, thigh, M.seat(thigh, (0, 0, L), outboard=-1, side=sx), full=False)
-    put(f"Shin{side}", SP.shin, shin, M.seat(shin, (0, 0.0, 0.5 * L2 + 0.12), scale=0.92))
+    G = M.local_sockets(shin)["bore"].translation.z + 0.1 if leg.get("oleo") else L2                                        # the strut leg: the plates stop at the gland, so the piston shows
+    put(f"Shin{side}", SP.shin, shin, M.seat(shin, (0, 0.0, 0.5 * G + 0.12 * G / L2), scale=0.92 * G / L2))
     foot = leg["foot"]
-    k = (FOOT[2] + CROSS) / 0.8
-    put(f"Foot{side}", SP.foot, foot, M.seat(foot, (0, 0, -CROSS), outboard=1, side=sx, scale=k))
     leg["rams"] = M.recessed_rams(f"Leg{side}", shin, foot, 0.11, 0.2, 0.5, (0.5, 0.0))
 
 lo, _ = M.bounds()
