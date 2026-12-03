@@ -101,7 +101,23 @@ class CheckTests(unittest.TestCase):
         slab = table["plates"][0]["slab"]
         self.assertEqual((slab["taper"], slab["back"], slab["gap"], slab["up"]), (0.04, 1.0, 0.0, [0.0, 0.0, 1.0]))
         self.assertEqual((table["plates"][0]["sides"], table["plates"][0]["mirror"], table["plates"][0]["clad"]["facets"], table["plates"][0]["clad"]["bolt_r"]), ("one", False, "outer", 0.028))
+        self.assertEqual((table["plates"][0]["clad"]["bolt_mat"], table["plates"][0]["clad"]["bevel"]), ("gunmetal", 0.012))
         self.assertEqual(plate.check(table), table)
+
+    def test_clad_carries_its_bolt_material_and_panel_bevel(self):
+        """Carried and never drawn from: a table that states them builds what one that leaves them out builds."""
+        stated = plate.check(doc(row(slab=SLAB, clad=dict(CLAD, bolt_mat="steel", bevel=0.009))))
+        self.assertEqual((stated["plates"][0]["clad"]["bolt_mat"], stated["plates"][0]["clad"]["bevel"]), ("steel", 0.009))
+        ours, theirs = plate.build(stated)[0], plate.build(doc(row(slab=SLAB, clad=CLAD)))[0]
+        for key in ("solid", "panels", "bolts"):
+            self.assertTrue(np.array_equal(ours[key][0], theirs[key][0]) and ours[key][1] == theirs[key][1], key)
+        for value in (0.0, 0.05):
+            plate.check(doc(row(slab=SLAB, clad=dict(CLAD, bevel=value))))
+        plate.check(doc(row(slab=SLAB, clad=dict(CLAD, bolt_mat="m" * 63))))
+        for bad in (-0.001, 0.0501, "0.01", None, True):
+            self.refused(doc(row(slab=SLAB, clad=dict(CLAD, bevel=bad))), "plates[0].clad.bevel")
+        for bad in ("", "m" * 64, 3, None):
+            self.refused(doc(row(slab=SLAB, clad=dict(CLAD, bolt_mat=bad))), "plates[0].clad.bolt_mat")
 
     def test_schema(self):
         self.refused({"schema": "brokkr.plates.v1", "plates": [row()]}, "document.schema")

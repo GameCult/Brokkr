@@ -937,6 +937,8 @@ first.
 | `split` | a facet over this area is cut in two |
 | `seed` | an integer, or `[right, left]` on a row with `sides: "both"`. There is no default. One integer on a two-sided row makes a mirrored pair; a pair of seeds draws each side on its own solid, also where the two are equal. |
 | `bolt_r` | a bolt's corner radius (default 0.028) |
+| `bolt_mat` | the bolts' material, 1 to 63 characters (default `gunmetal`). Carried: `build` draws nothing from it; `brokkr_kitbash.plates` reads it |
+| `bevel` | the width of the panels' Bevel, 0 to 0.05 (default 0.012). Carried, as the row's `bevel` is |
 
 One `random.Random(seed)` draws, in facet order. A chosen facet over `split` is cut across its longest edge at a
 share drawn from 0.36 to 0.64 of that edge, the two parts `gap` apart; edges within 1e-9 m of the longest tie and
