@@ -1,8 +1,16 @@
-"""Writes kits/mech.v0.json: mech-scale structure for the armor-shell experiment. Run: python gen_kit.py"""
-import json, sys
+"""Writes kits/mech.v0.json: mech-scale structure for the armor-shell experiment. Run: python gen_kit.py
+The kit is written beside this tree's brokkr_kitbash and, when BROKKR_SURFACE names another add-on tree (the main
+worktree a build loads its add-ons from), there too; it is checked by that tree's core.
+
+Joints (brokkr_kitbash joint records: a connection's degree of freedom is its parent socket's type's). `pivot` is
+revolute: a pin. `slew` is revolute: the turning face of a slewing bearing, and the socket of whatever turns on it
+(a yoke's base, a thigh's hip face, a chassis's or spine's bottom). `flange` and `mount` are rigid, so a slew ring's
+base is bolted down and its top turns."""
+import json, os, sys
 from pathlib import Path
 
-SURFACE = Path(__file__).resolve().parents[2]
+HERE_SURFACE = Path(__file__).resolve().parents[2]
+SURFACE = Path(os.environ["BROKKR_SURFACE"]) if os.environ.get("BROKKR_SURFACE") else HERE_SURFACE
 sys.path.insert(0, str(SURFACE))
 
 
@@ -84,7 +92,7 @@ parts.append({
         *clevis("width", "depth", "drop", "pin_r"),
     ],
     "sockets": [
-        S("base", "flange", "2*ring_r", [0, 0, 0], "-z", "+y"), S("clevis", "pivot", "2*pin_r", [0, 0, "drop"], "-x", "+z"),
+        S("base", "slew", "2*ring_r", [0, 0, 0], "-z", "+y"), S("clevis", "pivot", "2*pin_r", [0, 0, "drop"], "-x", "+z"),
         S("front", "mount", "0.7*width", [0, "0.5*depth", "0.15*drop+0.1*ring_r"], "+y", "+z"), S("back", "mount", "0.7*width", [0, "-0.5*depth", "0.15*drop+0.1*ring_r"], "-y", "+z"),
         S("hub_l", "mount", "depth", ["-0.66*width", 0, "drop"], "-x", "+z"), S("hub_r", "mount", "depth", ["0.66*width", 0, "drop"], "+x", "+z"),
     ]})
@@ -102,7 +110,7 @@ parts.append({
         ztube("0.17*r", "0.5*height", "1.5*r", 0, "1.9*height"),
         box(["0.5*r", "0.56*r", "0.4*height"], ["1.38*r", 0, "0.2*height"]),
     ],
-    "sockets": [S("base", "flange", "2*r", [0, 0, 0], "-z", "+y"), S("top", "flange", "2*r", [0, 0, "height"], "+z", "+y")]})
+    "sockets": [S("base", "flange", "2*r", [0, 0, 0], "-z", "+y"), S("top", "slew", "2*r", [0, 0, "height"], "+z", "+y")]})
 
 parts.append({
     "name": "ram", "doc": "Hydraulic cylinder: turned barrel with end caps and gland, a hard line between two port blocks, chromed rod, an eye at each end on a pin along x. `extension` moves the rod eye.",
@@ -197,7 +205,7 @@ parts.append({
         xtube("1.25*side_r", "width", "-0.5*width", 0, "shoulder*height", 48),
         rep(2, ["width-0.1*side_r", 0, 0], xtube("1.5*side_r", "0.1*side_r", "-0.5*width", 0, "shoulder*height", 48)),
     ],
-    "sockets": [S("bottom", "flange", "2*ring_r", [0, 0, 0], "-z", "+y"), S("top", "flange", "2*top_r", [0, 0, "height"], "+z", "+y"),
+    "sockets": [S("bottom", "slew", "2*ring_r", [0, 0, 0], "-z", "+y"), S("top", "flange", "2*top_r", [0, 0, "height"], "+z", "+y"),
                 S("left", "flange", "2*side_r", ["-0.5*width", 0, "shoulder*height"], "-x", "+z"), S("right", "flange", "2*side_r", ["0.5*width", 0, "shoulder*height"], "+x", "+z"),
                 S("front", "mount", "min(width,height)", [0, "0.5*depth", "0.5*height"], "+y", "+z"), S("back", "mount", "min(width,height)", [0, "-0.5*depth", "0.5*height"], "-y", "+z"),
                 S("deck_l", "mount", "0.3*width", ["-0.3*width", 0, "height"], "+z", "+y"), S("deck_r", "mount", "0.3*width", ["0.3*width", 0, "height"], "+z", "+y"),
@@ -205,7 +213,7 @@ parts.append({
 
 parts.append({
     "name": "wrist", "doc": "A tongue on a pin (x) at z=0 carrying a bolted flange at z=drop: the end of an arm, for a weapon or a tool.",
-    "params": [P("ring_r", 0.04, 1.0, 0.15), P("drop", 0.1, 2.0, 0.35), P("width", 0.08, 1.0, 0.3), P("pin_r", 0.015, 0.2, 0.05)],
+    "params": [P("ring_r", 0.04, 1.0, 0.15), P("drop", 0.1, 3.0, 0.35), P("width", 0.08, 1.0, 0.3), P("pin_r", 0.015, 0.2, 0.05)],
     "bevel": "0.02*width",
     "shapes": [
         xtube("1.6*pin_r", "0.6*width", "-0.3*width", 0, 0, 32),
@@ -343,8 +351,23 @@ thigh["name"], thigh["doc"] = "thigh", "A limb girder that swings on a side bear
 thigh["params"].append(P("ring_r", 0.05, 1.0, 0.3, "hip flange bore radius"))
 thigh["shapes"][0] = xtube("1.3*ring_r", "width", "-0.5*width", 0, 0, 48)
 thigh["shapes"].insert(1, rep(2, ["0.94*width", 0, 0], xtube("1.45*ring_r", "0.06*width", "-0.5*width", 0, 0, 48)))
-thigh["sockets"] = [s for s in thigh["sockets"] if s["name"] != "tongue"] + [S("hip_l", "flange", "2*ring_r", ["-0.5*width", 0, 0], "-x", "+z"), S("hip_r", "flange", "2*ring_r", ["0.5*width", 0, 0], "+x", "+z")]
+thigh["sockets"] = [s for s in thigh["sockets"] if s["name"] != "tongue"] + [S("hip_l", "slew", "2*ring_r", ["-0.5*width", 0, 0], "-x", "+z"), S("hip_r", "slew", "2*ring_r", ["0.5*width", 0, 0], "+x", "+z")]
 parts.append(thigh)
+
+parts.append({
+    "name": "spine", "doc": "A torso's structure for a body that is armour masses, not a frame: a column on the waist's slew face up to a cross beam whose two ends are the shoulders' pins, along x, each at its own reach. What hangs on a shoulder pin turns on that one axis.",
+    "params": [P("height", 0.5, 5.0, 2.0, "waist face to the shoulder axis"), P("reach_r", 0.3, 4.0, 1.5, "the right pin face's distance from the middle"), P("reach_l", 0.3, 4.0, 1.5), P("forward", -1.0, 2.0, 0.0, "the shoulder axis's y"),
+               P("ring_r", 0.05, 1.5, 0.5), P("pin_r", 0.015, 0.2, 0.15)],
+    "bevel": "0.01*height",
+    "shapes": [
+        {"shape": "lathe", "segments": 48, "smooth": True, "profile": [["1.2*ring_r", 0], ["1.2*ring_r", "0.06*height"], ["0.7*ring_r", "0.1*height"]]},
+        box(["1.0*ring_r", "1.2*ring_r", "height"], [0, "0.5*forward", "0.5*height"]),
+        xtube("3.2*pin_r", "reach_r+reach_l", "-reach_l", "forward", "height", 32),
+        rep(2, ["reach_r+reach_l-0.3*pin_r", 0, 0], xtube("4.2*pin_r", "0.3*pin_r", "-reach_l", "forward", "height", 32)),
+    ],
+    "sockets": [S("bottom", "slew", "2*ring_r", [0, 0, 0], "-z", "+y"),
+                S("shoulder_r", "pivot", "2*pin_r", ["reach_r", "forward", "height"], "+x", "+z"), S("shoulder_l", "pivot", "2*pin_r", ["-reach_l", "forward", "height"], "-x", "+z"),
+                S("front", "mount", "ring_r", [0, "0.5*forward+0.6*ring_r", "0.5*height"], "+y", "+z"), S("back", "mount", "ring_r", [0, "0.5*forward-0.6*ring_r", "0.5*height"], "-y", "+z")]})
 
 # twin seats: two rams side by side across one hinge, as the concepts' lower legs carry them
 for part in parts:
@@ -392,10 +415,12 @@ trident["shapes"] += [box(["0.26*width", "0.62*length", "0.46*drop"], [0, "0.5*l
 parts.append(trident)
 
 kit = {"schema": "brokkr.kit.v0", "kit": "mech", "doc": "Mech-scale structure for the armor-shell experiment: girders, yokes, slew rings, rams, lugs, feet, hull frames, guns.",
-       "socketTypes": {"flange": {"match": "equal", "doc": "bolted pipe or duct face; size is the bore diameter"}, "mount": {"match": "fits", "doc": "flat seat; size is the free diameter around the socket"}, "pivot": {"match": "equal", "doc": "pin joint on the pin's centre plane; size is the pin diameter"}},
+       "socketTypes": {"flange": {"match": "equal", "doc": "bolted pipe or duct face; size is the bore diameter"}, "mount": {"match": "fits", "doc": "flat seat; size is the free diameter around the socket"}, "pivot": {"match": "equal", "dof": "revolute", "doc": "pin joint on the pin's centre plane; size is the pin diameter; the child turns about the socket's z"},
+                       "slew": {"match": "equal", "dof": "revolute", "doc": "the turning face of a slewing bearing and the face of what turns on it; size is the bore diameter; the child turns about the socket's z"}},
        "parts": parts}
-out = SURFACE / "brokkr_kitbash" / "kits" / "mech.v0.json"
-out.write_text(json.dumps(kit, indent=1), encoding="utf-8")
+for tree in {HERE_SURFACE, SURFACE}:
+    out = tree / "brokkr_kitbash" / "kits" / "mech.v0.json"
+    out.write_text(json.dumps(kit, indent=1), encoding="utf-8")
 
 import importlib.util
 spec = importlib.util.spec_from_file_location("kit_core", SURFACE / "brokkr_kitbash" / "core.py")

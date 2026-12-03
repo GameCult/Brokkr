@@ -13,7 +13,13 @@
   },
   "pivot": {
    "match": "equal",
-   "doc": "pin joint on the pin's centre plane; size is the pin diameter"
+   "dof": "revolute",
+   "doc": "pin joint on the pin's centre plane; size is the pin diameter; the child turns about the socket's z"
+  },
+  "slew": {
+   "match": "equal",
+   "dof": "revolute",
+   "doc": "the turning face of a slewing bearing and the face of what turns on it; size is the bore diameter; the child turns about the socket's z"
   }
  },
  "parts": [
@@ -711,7 +717,7 @@
    "sockets": [
     {
      "name": "base",
-     "type": "flange",
+     "type": "slew",
      "size": "2*ring_r",
      "at": [
       0,
@@ -966,7 +972,7 @@
     },
     {
      "name": "top",
-     "type": "flange",
+     "type": "slew",
      "size": "2*r",
      "at": [
       0,
@@ -2401,7 +2407,7 @@
    "sockets": [
     {
      "name": "bottom",
-     "type": "flange",
+     "type": "slew",
      "size": "2*ring_r",
      "at": [
       0,
@@ -2537,7 +2543,7 @@
      "name": "drop",
      "type": "number",
      "min": 0.1,
-     "max": 2.0,
+     "max": 3.0,
      "default": 0.35,
      "doc": "drop"
     },
@@ -4647,7 +4653,7 @@
     },
     {
      "name": "hip_l",
-     "type": "flange",
+     "type": "slew",
      "size": "2*ring_r",
      "at": [
       "-0.5*width",
@@ -4659,7 +4665,7 @@
     },
     {
      "name": "hip_r",
-     "type": "flange",
+     "type": "slew",
      "size": "2*ring_r",
      "at": [
       "0.5*width",
@@ -4761,6 +4767,202 @@
       "0.27*width",
       "-0.5*depth",
       "0.65*length"
+     ],
+     "z": "-y",
+     "y": "+z"
+    }
+   ]
+  },
+  {
+   "name": "spine",
+   "doc": "A torso's structure for a body that is armour masses, not a frame: a column on the waist's slew face up to a cross beam whose two ends are the shoulders' pins, along x, each at its own reach. What hangs on a shoulder pin turns on that one axis.",
+   "params": [
+    {
+     "name": "height",
+     "type": "number",
+     "min": 0.5,
+     "max": 5.0,
+     "default": 2.0,
+     "doc": "waist face to the shoulder axis"
+    },
+    {
+     "name": "reach_r",
+     "type": "number",
+     "min": 0.3,
+     "max": 4.0,
+     "default": 1.5,
+     "doc": "the right pin face's distance from the middle"
+    },
+    {
+     "name": "reach_l",
+     "type": "number",
+     "min": 0.3,
+     "max": 4.0,
+     "default": 1.5,
+     "doc": "reach_l"
+    },
+    {
+     "name": "forward",
+     "type": "number",
+     "min": -1.0,
+     "max": 2.0,
+     "default": 0.0,
+     "doc": "the shoulder axis's y"
+    },
+    {
+     "name": "ring_r",
+     "type": "number",
+     "min": 0.05,
+     "max": 1.5,
+     "default": 0.5,
+     "doc": "ring_r"
+    },
+    {
+     "name": "pin_r",
+     "type": "number",
+     "min": 0.015,
+     "max": 0.2,
+     "default": 0.15,
+     "doc": "pin_r"
+    }
+   ],
+   "bevel": "0.01*height",
+   "shapes": [
+    {
+     "shape": "lathe",
+     "segments": 48,
+     "smooth": true,
+     "profile": [
+      [
+       "1.2*ring_r",
+       0
+      ],
+      [
+       "1.2*ring_r",
+       "0.06*height"
+      ],
+      [
+       "0.7*ring_r",
+       "0.1*height"
+      ]
+     ]
+    },
+    {
+     "shape": "box",
+     "size": [
+      "1.0*ring_r",
+      "1.2*ring_r",
+      "height"
+     ],
+     "at": [
+      0,
+      "0.5*forward",
+      "0.5*height"
+     ]
+    },
+    {
+     "shape": "tube",
+     "r0": "3.2*pin_r",
+     "r1": "3.2*pin_r",
+     "length": "reach_r+reach_l",
+     "segments": 32,
+     "smooth": true,
+     "rot": [
+      0,
+      90,
+      0
+     ],
+     "at": [
+      "-reach_l",
+      "forward",
+      "height"
+     ]
+    },
+    {
+     "shape": "repeat",
+     "count": 2,
+     "step": [
+      "reach_r+reach_l-0.3*pin_r",
+      0,
+      0
+     ],
+     "of": {
+      "shape": "tube",
+      "r0": "4.2*pin_r",
+      "r1": "4.2*pin_r",
+      "length": "0.3*pin_r",
+      "segments": 32,
+      "smooth": true,
+      "rot": [
+       0,
+       90,
+       0
+      ],
+      "at": [
+       "-reach_l",
+       "forward",
+       "height"
+      ]
+     }
+    }
+   ],
+   "sockets": [
+    {
+     "name": "bottom",
+     "type": "slew",
+     "size": "2*ring_r",
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "z": "-z",
+     "y": "+y"
+    },
+    {
+     "name": "shoulder_r",
+     "type": "pivot",
+     "size": "2*pin_r",
+     "at": [
+      "reach_r",
+      "forward",
+      "height"
+     ],
+     "z": "+x",
+     "y": "+z"
+    },
+    {
+     "name": "shoulder_l",
+     "type": "pivot",
+     "size": "2*pin_r",
+     "at": [
+      "-reach_l",
+      "forward",
+      "height"
+     ],
+     "z": "-x",
+     "y": "+z"
+    },
+    {
+     "name": "front",
+     "type": "mount",
+     "size": "ring_r",
+     "at": [
+      0,
+      "0.5*forward+0.6*ring_r",
+      "0.5*height"
+     ],
+     "z": "+y",
+     "y": "+z"
+    },
+    {
+     "name": "back",
+     "type": "mount",
+     "size": "ring_r",
+     "at": [
+      0,
+      "0.5*forward-0.6*ring_r",
+      "0.5*height"
      ],
      "z": "-y",
      "y": "+z"

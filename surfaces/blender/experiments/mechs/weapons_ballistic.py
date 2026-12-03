@@ -216,3 +216,60 @@ def chimera_autocannon(b, size="M", barrels=2):
     for s in (-1, 1):
         k.prism(side(s * (0.16 + 0.13 * barrels), 0.9, 0.0, s), M.rect(0.9, 0.36, 0.06), 0.05, 0.015)
     return H.mount(b, size, REAR, 0.3, muzzle=Y(3.3))
+
+
+@weapon("Ballistic", "CHIMERA, RIGHT WEAPON ASSEMBLY (120 mm integrated cannon, sheet 34)", "34.webp", (183, 630, 362, 808), view=(-60, 6, 0.9),
+        sweeps=[("hood=False", {"hood": False}), ("reach=8.0", {"reach": 8.0})])
+def chimera_cannon_120(b, size="L", reach=10.8, breech=2.7, hood=True, inboard=-1.15):
+    """CHIMERA sheet 34, RIGHT WEAPON ASSEMBLY inset, the right side view and the hero view. The whole right arm as
+    ONE rigid assembly on a trunnion: there is no elbow and no wrist in it, and it ends in no socket plug. Drawn in
+    true metres at size L (the sheet's 12.8 m figure) with the origin on the trunnion's axis (x) at the bore's line,
+    the bore along +y 0.1 m under the axis; `reach` is pivot to muzzle, `breech` pivot back to the breech's end,
+    `inboard` the x the trunnion's drum runs in to (the shoulder's pin face). A dark receiver the length of the
+    housing; slab plates lapped along its outer side, top and underside; a heavier breech block; the armoured hood
+    over the pivot (the front view's shoulder block); a cradle sleeve with two recuperators; a thick jacket in banded
+    lengths; the tube; a ported brake. b.frames carries "pivot" (z along the axis) and "muzzle"."""
+    k0 = H.SIZES[size]["k"] / H.SIZES["L"]["k"]
+    b.to_host = (Matrix.Identity(4) if b.to_host is None else Matrix(b.to_host)) @ Matrix.Scale(k0, 4)
+    d, k, m = b["gunmetal"], b["khaki"], b["machine"]
+    z = -0.1
+    hl = 3.6                                                    # the receiver's front, before the pivot
+    # the trunnion: a drum through the receiver, a bolted cap outboard
+    d.cylinder(F((0.5 * (inboard + 1.0), 0, 0), (1, 0, 0)), 0.72, 1.0 - inboard, 36)
+    d.lathe(F((0.98, 0, 0), (1, 0, 0)), [(0, 0), (0.86, 0), (0.86, 0.1), (0.7, 0.16), (0.7, 0.24), (0.36, 0.3), (0, 0.3)], 36)
+    m.bolts(F((1.08, 0, 0), (1, 0, 0)), 0.78, 14, 0.04)
+    # the receiver
+    d.prism(F((0, -breech + 0.2, z), (0, 1, 0), (0, 0, 1)), M.rect(1.5, 1.5, 0.18), breech + hl - 0.2, 0.06)
+    k.prism(F((0, -breech, z + 0.05), (0, 1, 0), (0, 0, 1)), M.rect(1.95, 1.9, 0.28), 1.5, 0.08)                         # the breech block
+    d.prism(F((0, -breech - 0.22, z + 0.05), (0, 1, 0), (0, 0, 1)), M.rect(1.3, 1.2, 0.2), 0.3, 0.05)
+    for j, (y0, ln, w, proud) in enumerate(((-1.0, 1.9, 1.5, 0.2), (1.05, 1.5, 1.3, 0.12), (2.6, 0.95, 1.1, 0.07))):     # outer side: three slabs stepping down toward the muzzle
+        k.prism(side(0.74, y0 + ln / 2, z, 1), M.rect(ln - 0.08, w, 0.14), proud, 0.06)
+        k.prism(side(-0.74, y0 + ln / 2, z, -1), M.rect(ln - 0.08, 0.8 * w, 0.12), 0.6 * proud, 0.04)
+    for y0, ln, w in ((-1.05, 1.4, 1.3), (0.9, 1.3, 1.1), (2.3, 1.2, 0.9)):                                              # top
+        k.prism(F((0, y0 + ln / 2, z + 0.74), (0, 0, 1), (0, 1, 0)), M.rect(w, ln - 0.08, 0.12), 0.14, 0.05)
+    for y0, ln in ((-0.6, 1.6), (1.4, 1.8)):                                                                             # underside: a rail and its blocks
+        d.box(T((0, y0 + ln / 2, z - 0.85)), (0.7, ln, 0.22))
+        k.prism(F((0, y0 + ln / 2, z - 0.74), (0, 0, -1), (0, 1, 0)), M.rect(1.1, ln - 0.3, 0.1), 0.12, 0.04)
+    for j in range(5):                                                                                                    # cooling ribs between the side slabs
+        m.box(T((0, 0.97, z + 0.3 - 0.15 * j)), (1.56, 0.1, 0.05))
+    if hood:        # the armoured hood over the pivot: the front view's block on the right shoulder
+        k.hull([(0.9, -1.5, 0.75), (0.9, 0.9, 0.75), (0.7, 1.5, 0.95), (0.6, -1.6, 1.55), (0.6, 0.6, 1.7), (0.45, 1.3, 1.3), (1.05, -0.4, 1.05)], mirror=True)
+        k.prism(F((0, -0.3, 1.66), (0, 0.06, 1), (0, 1, 0)), M.rect(0.8, 1.2, 0.1), 0.1, 0.04)
+        for s in (-1, 1):
+            d.box(T((s * 0.5, 1.2, 0.72)), (0.24, 0.5, 0.3))
+    # the cradle, the jacket, the tube, the brake
+    at = Y(hl - 0.15, 0, z)
+    H.recoil_sleeve(b, at, 0.5, 1.5, 2)
+    jl = 0.42 * (reach - hl)
+    d.lathe(at @ T((0, 0, 1.4)), [(0.3, 0), (0.48, 0.04), (0.48, 0.5 * jl), (0.52, 0.52 * jl), (0.52, 0.6 * jl), (0.44, 0.63 * jl), (0.44, jl - 0.1), (0.36, jl), (0.2, jl)], 48)
+    H.bands(d, at @ T((0, 0, 1.4)), 0.48, [0.2 * jl, 0.38 * jl], 0.12, 0.035)
+    H.rails(d, at @ T((0, 0, 1.4)), 0.44, 0.66 * jl, 0.95 * jl, 6, 0.1, 0.05, 30)
+    tube = hl + 1.2 + jl
+    R = 0.3
+    H.barrel(d, Y(tube, 0, z), [(0, R), (reach - tube - 1.25, R), (reach - tube - 1.2, 0.34), (reach - tube - 1.05, 0.34), (reach - tube - 1.0, R)], 0.19, depth=1.5)
+    H.bands(d, Y(tube, 0, z), R, [0.35 * (reach - tube)], 0.14, 0.03)
+    H.muzzle_brake(d, Y(reach - 1.0, 0, z), 0.4, 1.0, 0.2, "pepperpot", H.pick(size, 6, 8, 8), 2, port=0.07)
+    to_host = Matrix(b.to_host)
+    b.frames = {"pivot": to_host @ F((0, 0, 0), (1, 0, 0)), "muzzle": to_host @ Y(reach, 0, z)}
+    b.size = size
+    return b
