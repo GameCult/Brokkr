@@ -211,6 +211,11 @@ for tag, cam in cams.items():
     report[tag] = {"rms": rms, "residuals": {k: [float(a), float(b)] for k, (a, b) in zip(names, res)}, "projected": {k: [float(c) for c in camsolve.project(cam, [joints[k]])[0]] for k in names}}
     print(f"CAMERA {tag} (kept): {len(names)} marked joints, rms {rms:.1f} px; worst " + ", ".join(f"{k} {math.hypot(*r):.0f}" for k, r in sorted(zip(names, res), key=lambda q: -math.hypot(*q[1]))[:3]), flush=True)
 (OUT / "seraph_skeleton.json").write_text(json.dumps({"world": joints, "views": report, "pose": SF.POSE}, indent=1), encoding="utf-8")
+if os.environ.get("MECH_LINEUP"):          # the lineup card (lineup.py): the hero camera's stance, which is the only one this build stands in
+    import lineup
+    feet = {s: [o for o in (leg["foot"], *leg["foot"].children_recursive) if o.type == "MESH" and not o.hide_render] for s, leg in legs.items()}
+    lineup.run("Seraph", "heavy", feet, feet["L"], roots=[pel], preset="seraph", paint_args={"legibility": 1.4})
+    sys.exit(0)
 rig, cam, centre, radius = M.stage_field(8 if QUICK else int(os.environ.get("MECH_SAMPLES", 48)))
 scene = bpy.context.scene
 W = 1050 if QUICK else 1600

@@ -46,6 +46,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 import mechlib as M
+from paint import mirrored
 
 T = Matrix.Translation
 RX = lambda deg: Matrix.Rotation(math.radians(deg), 4, "X")  # noqa: E731
@@ -784,7 +785,12 @@ FONT = r"C:\Windows\Fonts\bahnschrift.ttf"
 
 def decal(skin, frame, curve, mat="marking", lift=0.0012, grid=0.03):
     """A flat 2D curve (in its own xy, metres, centred) laid on the surface along the frame's -z: filled, cut to a
-    `grid` so it bends over a curve or a crease, each vertex set `lift` off the face. Becomes <shell>.mark.<n>."""
+    `grid` so it bends over a curve or a crease, each vertex set `lift` off the face. Becomes <shell>.mark.<n>.
+    It reads left to right from outside the plate on either side of a mech: where the plate's world matrix and the
+    frame together reverse handedness (paint.mirrored(): a plate instanced at a negative scale, a frame carried
+    through a mirroring to_host or written for the other side), the curve's own x is reversed before it is laid.
+    paint_test.py pins that on a mirrored plate."""
+    reading = -1.0 if mirrored(skin.obj.matrix_world, frame) else 1.0
     holder = bpy.data.objects.new("decal.tmp", curve)
     bpy.context.scene.collection.objects.link(holder)
     M.update()
@@ -803,7 +809,7 @@ def decal(skin, frame, curve, mat="marking", lift=0.0012, grid=0.03):
             bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=normal * (k * grid), plane_no=normal)
             k += 1
     for v in bm.verts:
-        seat = skin.sub(frame, v.co.x - centre.x, v.co.y - centre.y)
+        seat = skin.sub(frame, reading * (v.co.x - centre.x), v.co.y - centre.y)
         v.co = seat.translation + seat.col[2].xyz * lift
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     probe = next(iter(bm.faces))
