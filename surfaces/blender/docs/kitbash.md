@@ -837,9 +837,9 @@ evaluation once for every `ribs` call; iterate planes on the cage before it is c
 
 `brokkr_kitbash/plate.py` owns a hard armour plate's geometry: a convex faceted solid, every facet flat, with
 raised detail panels, a bolt inside each panel corner, and the frames of what stands on it. It is numpy and the
-standard library, as `core.py` and `route.py` are, and it is a library so far: `plate.check(document)` and
-`plate.build(table, side=1)`. No action calls it yet and nothing here makes a Blender object. A plate the concept
-draws curved is a shell (Making a shell); the two do not call each other.
+standard library, as `core.py` and `route.py` are: `plate.check(document)` and `plate.build(table, side=1)`.
+`brokkr_kitbash.plates` (The action, below) writes what `build` returns into the scene and decides none of it. A
+plate the concept draws curved is a shell (Making a shell); the two do not call each other.
 
 A plate table is a data document:
 
@@ -1006,6 +1006,49 @@ The same test builds the three fixtures to one sha256 of every coordinate rounde
 pinned from Starfire (Windows 11, numpy 2.5.4) and Yggdrasil (Debian 13, numpy 2.2.4 on the system LAPACK). The
 two hosts' coordinates differ by up to 2.7e-15 m, so the bytes of `build`'s arrays are equal between runs on one
 host and not between hosts.
+
+### The action
+
+`brokkr_kitbash.plates` writes a table into the scene. It is the one writer of a hard plate's objects.
+
+| field | value |
+| --- | --- |
+| `table` | the `brokkr.plates.v0` document as JSON, 1 to 32000 characters |
+| `host` | the object every plate is parented to, 0 to 63 characters; empty: no parent |
+| `frame` | the table's frame in the world, a JSON array of 4 rows of 4 numbers, at most 1000 characters; empty: the host's world matrix, or the world with no host |
+| `side` | 1, or -1 for the table mirrored across its x = 0 |
+| `prefix` | written before every plate's name: 0 to 32 of a-z A-Z 0-9 _ . |
+
+Per built entry, N = `prefix` + its name:
+
+- A mesh object N: `build`'s solid in the table frame (`mesh.from_pydata`, every face flat), material `mat`. Its
+  parent is `host` under an identity parent inverse and its `matrix_basis` is host world^-1 x `frame`; with no
+  host its world matrix is `frame`. A Kit Bevel of the row's `bevel`, angle 12 degrees. ID properties
+  `plate_kind` = `"hard"` and `kit_plate`: the checked row with `side` and `prefix`, as JSON. `kit_plate` is a
+  record: its presence admits a rebuild and nothing reads it to decide geometry.
+- `N.fit.<clad mat>` holds the panels and `N.fit.<clad bolt_mat>` the bolts: a child mesh per material (one
+  child when the two are the same material), identity basis, made only when its mesh is not empty. A child that
+  holds panels carries a Kit Bevel of `clad.bevel`, angle 20 degrees, one segment.
+- One empty per anchor, a child of N at the anchor's matrix: `N.mark.<id>` with `kit_anchor`
+  `{kind, id, height}`, `N.port.<name>` with `kit_anchor` `{kind, name}` (JSON). A port empty is an end
+  `brokkr_kitbash.hose` takes by name: the hose leaves along its z, out of the face.
+
+An object named N that carries `kit_plate` is rebuilt in place: its mesh is cleared and rewritten, each
+`N.fit.<mat>` child rewritten, made or removed as it is now empty or not, anchors kept by name and moved, and one
+the row no longer names removed. N keeps its identity, its other children, its later material slots and its
+modifiers. A frozen plate or one sharing its mesh is refused, as `shell` refuses. A plate is no kit part:
+`joints` and `report` never list it, and a roll of its host carries it by Blender's parenting. The action
+evaluates nothing.
+
+It refuses before anything is written, object count and names unchanged: a table `check` or `build` refuses (the
+path in the message); a material `bpy.data.materials` lacks, named with its path (`mat`, `clad.mat`,
+`clad.bolt_mat`); a host not found, or scaled, mirrored or sheared; a `frame` that is not a JSON 4x4 of finite
+numbers or not rigid; N, a child's or an anchor's name taken by an object that is not this plate's (N without
+`kit_plate`, or an object that is not N's child); a name made twice in one call; a made name over 63 bytes; a
+host that is one of the call's plates or stands under one; a report over 16000 characters.
+
+The report: `{plates: [{name, rebuilt, corners, facets, panels, bolts, anchors}], host, side}`, `anchors` the
+empties' names.
 
 ## Hoses between sockets
 
@@ -1451,6 +1494,7 @@ under such load (five runs), and reading a 336-face part takes 27 to 37 ms.
 | `brokkr_kitbash.ribs` | `object_name` (the cage), `ribs_name`, `planes` (a JSON array of 1 to 64 `{origin, normal}`, up to 16000 characters), `standoff`, `depth`, `thickness`, `step`, `holes`, `posts`, `post_r`, `bridge`, `clearance`, `longerons` (a JSON array of 0 to 16 `{origin, axis, toward}`, up to 8000 characters), `longeron`, `longeron_w`, `longeron_h`, `longeron_t` | Derives ribs, lightening holes, posts and longerons from the cage as it is cut, as one mesh object under it. Refuses before it writes anything, naming the plane or longeron. Reports `object`, `ribs`, `thickness`, `sections: [{plane, chains, pieces, length, open}]`, `posts`, `holes`, `longerons: [{index, stations}]` (trimmed to a receipt, with `longeronsOmitted`), `faces`, `volume` and `nonManifoldEdges`. |
 | `brokkr_kitbash.shell` | `object_name`, `sheet` (a JSON object `{rings, closed, mirror, creases, rim, flip}`, up to 32000 characters), `thickness`, `offset`, `levels`, `bevel`, `count_folds` | Makes a faceted, hollow armor shell from a loft of rings with crease runs, or rebuilds a shell's cage in place under its cutters and ribs. Refuses before it writes anything, naming the field and index. Reports `object`, `rebuilt`, `rings`, `points`, `cageFaces`, `creases`, `folded` (with `count_folds`, the number of the evaluated wall's inner faces that fold; else null), `corners`, `subdividedFaces`, `facing`, `thickness`, `offset`, `levels` and `children`. |
 | `brokkr_kitbash.hose` | `object_name`, `start`, `end`, `count`, `radius`, `spread`, `clearance`, `bend`, `step`, `sag`, `clamps` (a JSON array of up to 8 `{socket}`), `joint` (empty, or a JSON object `{socket, standoff}`) | Routes a bundle of hoses between two sockets around every other mesh, over clamps and through a pin's axis across its roll range; on a hose's name, rebuilds it in place. Reports `length`, `lengthChange`, `clearance`, `radii`, `sag`, `voxels`, `seed`, `rolls`, `worstRoll`, `faces`, `nonManifoldEdges`. |
+| `brokkr_kitbash.plates` | `table` (a `brokkr.plates.v0` document, JSON), `host`, `frame` (empty, or a JSON 4x4 of rows), `side`, `prefix` | Writes hard plates: each a mesh on its host with `<plate>.fit.<material>` children for panels and bolts and an empty per anchor; a plate it made is rebuilt in place. Reports `plates` (`name`, `rebuilt`, `corners`, `facets`, `panels`, `bolts`, `anchors`), `host`, `side`. |
 
 `params` is `name=value; name=value`; a param left out takes the part's default (`place_part`) or keeps its stored
 value (`set_params`). A value outside its bounds is refused with the bounds in the message.
