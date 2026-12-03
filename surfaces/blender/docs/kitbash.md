@@ -1042,19 +1042,32 @@ staircase prism a line crosses six times.
 made (`ram.solids`, a `RamError` at gate `signed`). Nothing is repaired or guessed. The checks read the mesh as the
 winding number does, by where its faces are and not by how its vertices are numbered.
 
-Open. Vertices within `WELD` (3e-4) of the part's extent of one another along every axis are one vertex
-(`ram.weld`), so a seam of coincident vertices is no hole. A part's faces fall into solids, the faces joined across
-an edge, and every solid is closed: each edge one face runs is run the other way by another. A solid with an edge
-that is not (a boundary edge, or two faces wound against each other) is refused with the count of such edges.
+Open. Vertices no farther apart than `WELD` (3e-4) of the part's extent along every axis are one vertex
+(`ram.weld`), and a chain of such is one, so a seam of coincident vertices is no hole. The tolerance is the same
+wherever the part stands: a pair 0.99 of it apart is joined and a pair 1.01 apart is not. A part's faces fall into
+solids, the faces joined across an edge, and every solid is closed: each edge one face runs is run the other way by
+another. A solid with an edge that is not (a boundary edge, or two faces wound against each other) is refused with
+the count of such edges.
 
-Inside out. Each face is read `NUDGE` (1e-6) of the extent before its centroid, along its normal. Before a face of
-a whole solid the number is 0, or more where another solid covers it. A face is turned where the number there is
-under -0.5: it stands before a region that winds -1. That region is measured, each turned face's area by how far out
-along its normal the number stays under -0.5, and a part whose region holds `THIN` (1.1e-4) of its extent cubed or
-more is refused with the count of turned faces, the first, its solid, the number and the share. A turned-over bar is
-refused beside a whole cube and welded to one, where the volume in all is positive. A hollow mass, its cavity an
-inward shell, has the cavity before those faces, which winds 0, and passes; so does a sliver of two sheets back to
-back.
+Each face is read `NUDGE` (1e-6) of the extent before its centroid, along its normal. Before a face of a whole solid
+the number is 0, or more where another solid covers it. A face is turned where the number there is under -0.5: it
+stands before a region that winds -1. Two things put a face there, and they are refused under two names.
+
+Inside out. A solid with a turned face whose signed volume is negative (the sum of `a . (b x c) / 6` over its
+triangles, summed exactly) is wound inside out, and is refused with the solid, its volume and its turned faces. The
+bound is zero: a cube of side 0.2 turned over beside a 6 m bar and a turned plate 1e-5 thick are refused as a whole
+part turned over is. A hollow mass, its cavity an inward shell, holds a negative volume there too, but the cavity is
+before those faces and winds 0, and it passes; so does a sliver of two sheets back to back. A solid whose every face
+the weld closes up to a point or a line is a seam's leftover with no volume to read.
+
+Crossing. Turned faces where no solid's volume is negative stand where the part's surfaces cut through one another:
+cutters taken out of one solid and never joined, a bevel folded over a corner, a lathe's profile crossing itself, or
+a turned piece welded into a whole one, which the one solid's volume hides. That region is measured, each turned
+face's area by how far out along its normal the number stays under -0.5, and a part whose region holds `THIN`
+(1.1e-4) of its extent cubed or more is refused as crossing itself: the count of turned faces, the first, its solid,
+the number, the share, and where the region lies (the turned faces' centre by area, in the frame the mesh was given
+in, and how far the farthest stands from it). The message never calls such a part inside out: its winding is right
+and its cut is not. A member cannot be seated against it honestly, so it stays refused until its builder is fixed.
 
 Mirrored. A shell may be `(vertices, faces, matrix)`: the object's own mesh and the 4 by 4 that carries it to the
 body's rest frame. `ram.placed` carries the vertices and turns each face back where the matrix mirrors, so a part
@@ -1065,24 +1078,29 @@ The bounds stand on real meshes, and the unit suite holds them there (`tests.tes
 build passes at the corners of its params (316 here; 3,224 over the kits of ten other trees). Of the 1,832 mesh objects the
 mech experiments make (r3, mcr3, seraph, spectre, walker, chimera, paladin, kestrel), 42 are refused and 1,790
 pass, the 115 mirrored ones the same in their own frame and placed. 21 are open: marks, recesses and plates with a
-hole. 21 are wound inside out: 17 lathe and ball bodies; walker's two guns, whose turned barrel is welded into a
-whole solid; and seraph's two Torso.LowerIn plates. `tests/fixtures/ram_meshes.npz` holds those 21 and the parts
-nearest each bound.
+hole. 17 are wound inside out: lathe and ball bodies, the least a solid of -1.4e-3 of the extent cubed (paladin
+Waist.torso). 4 cross themselves with every solid's volume positive: walker's two guns, a box whose bore and cross
+slots were cut and never joined (242 pairs of faces cross), and seraph's two Torso.LowerIn plates, folded at one
+corner by a bevel over a boolean. `tests/fixtures/ram_meshes.npz` holds those 21, three of the open, the parts
+nearest each bound and ten passing parts of each mech drawn at random: 89 that pass, so a change that refuses
+passing parts is seen.
 
 | bound | nearest below | nearest above |
 | --- | --- | --- |
 | `WELD` 3e-4 | a plate's seam closes at 3.7e-5 (seraph Torso.SideBlockR; thirteen more from 7.8e-8 up) | a real hole closes at 2.2e-3 (seraph PauldronR.Outer) |
-| `THIN` 1.1e-4 | 6.7e-5 held and let be (chimera CannonBody.gunmetal, 178 turned faces at a bevel's crossings) | 1.88e-4 held and refused (seraph Torso.LowerInL) |
+| `THIN` 1.1e-4 | 6.7e-5 held and let be (chimera CannonBody.gunmetal, 178 turned faces at a bevel's crossings) | 1.88e-4 held and refused as crossing (seraph Torso.LowerInL) |
 | `NUDGE` 1e-6 | a turned cube's faces are held to 1e-8 and four are lost at 1e-9 | plates 1e-5 apart read as one at 1e-4 |
 
 What it gives up. A part exported open is capped before it is given. Two sheets nearer than `WELD` are one seam to
-the open check, and a hole that narrow is not seen. A region winding -1 that holds under `THIN` is let be: 198 of the
+the open check, and a hole that narrow is not seen. A crossing whose region holds under `THIN` is let be: 198 of the
 1,790 passing mech parts have one, the crossing of a bevel or of a lathe's profile, and there the part reads outside
-in what its author took for inside (the phalanges' 10 of 82 faces, 3e-6 to 3e-5 held). What a region holds is
-measured along its faces' normals, not counted: by 60,000 sampled points the region is 2.4e-4 of the extent cubed in
-Torso.LowerInL, 2.7e-4 in walker's gun (2.2e-3 held), 1.7e-3 in the Ankle root (1.4e-3 held) and 1.2e-5 in
-CannonBody. A solid turned over inside a whole one is a cavity to the winding number and reads so, whatever its
-author meant.
+in what its author took for inside (the phalanges' 10 of 82 faces, 3e-6 to 3e-5 held). `THIN` is on crossings alone:
+a turned piece welded into a whole solid is one solid of positive volume, so it is read as a crossing and one under
+`THIN` passes (a turned plate 1e-4 thick welded to a cube along an edge). What a region holds is measured along its
+faces' normals, not counted: by 60,000 sampled points the region is 2.4e-4 of the extent cubed in Torso.LowerInL,
+2.7e-4 in walker's gun (2.2e-3 held) and 1.2e-5 in CannonBody. A solid turned over inside a whole one is a cavity to
+the winding number and reads so, whatever its author meant. The four crossing parts cannot carry a ram's seat until
+their builders join the gun's cutters and unfold the plate's corner.
 
 With every solid closed the number is whole, so `ram.inside` reads the same at any bound over 0 and up to 1; 0.5 is
 pinned in the unit suite on a test-only open cube, where the number is 0.527 under the hole and 0.473 over it.

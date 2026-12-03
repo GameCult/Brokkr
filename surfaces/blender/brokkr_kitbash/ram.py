@@ -26,6 +26,7 @@ the coupler bar at c's, the ram at a's plus each of `offsets`.
     swept(fit, body, ...)                 points of the swept ram's surface in a body's rest frame
     winding(vertices, triangles, points)  the generalized winding number of a triangle soup about points
     inside(vertices, triangles, points)   whether points are inside it: the number is 0.5 or more
+    weld(vertices, tolerance)             the vertex each vertex is read as: those within the tolerance are one
     solids(part, vertices, faces)         the closed, outward wound solids of a part, or the refusal
     placed(vertices, faces, matrix)       a local mesh carried by a matrix, turned back where it mirrors
     Signed(shells, cap)                   the distance oracle over meshes, signed by the winding number
@@ -83,9 +84,9 @@ GATES = ("assembly", "stroke", "toggle", "arm", "load", "clash")
 SCHEMA, VERSION = "brokkr.ram", 2
 ZONE = ("part", "pin", "radius", "depth")           # a zone of `touch`, as the record writes it
 BAND = 1e-9        # the loop is refused within this of a dead centre of the rocker and coupler
-WELD = 3e-4        # of a part's extent: vertices this near along every axis are one vertex to `solids`
+WELD = 3e-4        # of a part's extent: vertices no farther apart than this along every axis are one vertex to `solids`
 NUDGE = 1e-6       # of a part's extent: how far off a face's centroid its two sides are read
-THIN = 1.1e-4      # of a part's extent cubed: a region winding -1 that holds less is not read as the part turned over
+THIN = 1.1e-4      # of a part's extent cubed: a region winding -1 where no solid's volume is negative is let be when it holds less
 FINE = 64          # in a zone a segment between samples is halved down to spacing / FINE
 
 
@@ -788,20 +789,33 @@ def inside(vertices, triangles, points):
 
 
 def weld(vertices, tolerance):
-    """The vertex each of `vertices` is read as: one index for all that stand within `tolerance` of one another
-    along every axis, and for a chain of such. Each is found by the cell it falls in on eight grids of twice the
-    tolerance, each half a cell off the last along some axes: two points that near share a cell of one."""
+    """The vertex each of `vertices` is read as: one index, the least, for all that stand within `tolerance` of one
+    another along every axis, and for a chain of such. Two vertices are joined where no coordinate of theirs differs
+    by more than the tolerance, and only there, wherever the mesh stands: each vertex is compared with those of its
+    own cell and of the cells about it on one grid of the tolerance, and the grid only finds the pairs."""
     v = np.asarray(vertices, dtype=float).reshape(-1, 3)
     label = np.arange(len(v))
     if not len(v) or not tolerance > 0.0:
         return label
-    cells = [np.unique(np.floor(v / (2.0 * tolerance) + shift).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1) for shift in itertools.product((0.0, 0.5), repeat=3)]
+    cell = np.floor((v - v.min(axis=0)) / (tolerance * (1.0 + 1e-9))).astype(np.int64)      # two within the tolerance are in one cell or in two that touch
+    about = [step for step in itertools.product((-1, 0, 1), repeat=3) if step >= (0, 0, 0)]  # a cell and half the 26 about it: each pair of cells once
+    at = np.unique(np.concatenate([cell + step for step in about]), axis=0, return_inverse=True)[1].reshape(len(about), len(v))
+    order, count = np.argsort(at[0], kind="stable"), np.bincount(at[0], minlength=int(at.max()) + 1)
+    start, first, second = np.cumsum(count) - count, [], []
+    for there in at:
+        n = count[there]
+        i = np.repeat(label, n)
+        j = order[np.repeat(start[there], n) + np.arange(int(n.sum())) - np.repeat(np.cumsum(n) - n, n)]
+        near = (np.abs(v[i] - v[j]) <= tolerance).all(axis=1)
+        first.append(i[near])
+        second.append(j[near])
+    first, second = np.concatenate(first), np.concatenate(second)
     while True:
-        before = label
-        for cell in cells:
-            least = np.full(int(cell.max()) + 1, len(v))
-            np.minimum.at(least, cell, label)
-            label = least[cell]
+        before, least = label, label.copy()
+        low = np.minimum(label[first], label[second])
+        np.minimum.at(least, first, low)
+        np.minimum.at(least, second, low)
+        label = least[least]
         if (label == before).all():
             return label
 
@@ -814,7 +828,7 @@ def _read(part, vertices, faces):
     fan = np.array([(face[0], face[k], face[k + 1]) for face in faces for k in range(1, len(face) - 1)], dtype=int).reshape(-1, 3)
     extent = float(np.linalg.norm(np.ptp(v, axis=0))) if len(v) else 0.0
     one = weld(v, WELD * extent)
-    owner, edges = list(range(len(faces))), {}
+    owner, edges, seam = list(range(len(faces))), {}, np.zeros(len(faces), dtype=bool)
 
     def root(k):
         while owner[k] != k:
@@ -823,6 +837,7 @@ def _read(part, vertices, faces):
 
     for k, face in enumerate(faces):
         face = [int(one[i]) for i in face]
+        seam[k] = len(set(face)) < 3                                                # the weld leaves it a point or a line
         for i, j in zip(face, face[1:] + face[:1]):
             if i != j:
                 there = edges.setdefault((min(i, j), max(i, j)), [k, 0])
@@ -845,12 +860,22 @@ def _read(part, vertices, faces):
     before = winding(v, fan, centre + NUDGE * extent * normal[flat] / size[flat, None])
     turned = np.flatnonzero(before < -0.5)
     if len(turned):
+        mid = v.mean(axis=0)
+        cone = np.einsum("ij,ij->i", v[fan[:, 0]] - mid, np.cross(v[fan[:, 1]] - mid, v[fan[:, 2]] - mid)) / 6.0
+        for n in dict.fromkeys(of[flat[turned]].tolist()):                          # the solids with a turned face, in the order of those faces
+            volume = math.fsum(cone[of[face_of] == n].tolist())
+            if volume < 0.0 and not seam[of == n].all():                            # faces the weld closes up alone hold nothing: their sum is no volume
+                mine = flat[turned[of[flat[turned]] == n]]
+                raise RamError("mesh", "signed", f"part {part!r} is wound inside out: solid {n} of {len(names)} has a volume of {volume / extent ** 3:.3g} of the part's extent cubed, and {len(mine)} of its faces, from face {int(mine[0])}, stand before a region that winds {float(before[turned[of[flat[turned]] == n][0]]):.3g}")
         unit, rungs = normal[flat[turned]] / size[flat[turned], None], NUDGE * 10.0 ** (np.arange(25) / 4.0)      # the nudge to the whole extent, four to a decade
         still = winding(v, fan, (centre[turned][:, None, :] + (rungs[1:] * extent)[None, :, None] * unit[:, None, :]).reshape(-1, 3)).reshape(len(turned), -1) < -0.5
         held = float((0.5 * size[flat[turned]] * rungs[np.cumprod(still, axis=1).sum(axis=1)]).sum()) / extent ** 2
         if held >= THIN:
-            k = int(flat[turned[0]])
-            raise RamError("mesh", "signed", f"part {part!r} is wound inside out: {len(turned)} faces, from face {k} of solid {int(of[k])} of {len(names)}, stand before a region that winds {float(before[turned[0]]):.3g} and holds {held:.3g} of the part's extent cubed")
+            k, area = int(flat[turned[0]]), size[flat[turned]]
+            about = (centre[turned] * area[:, None]).sum(axis=0) / area.sum()
+            reach = float(np.linalg.norm(centre[turned] - about, axis=1).max())
+            raise RamError("mesh", "signed", f"part {part!r} crosses itself: {len(turned)} faces, from face {k} of solid {int(of[k])} of {len(names)}, stand before a region that winds {float(before[turned[0]]):.3g} and holds {held:.3g} of the part's extent cubed, "
+                                             f"about ({about[0]:.4g}, {about[1]:.4g}, {about[2]:.4g}) and within {reach:.3g} of it, and no solid there has a negative volume: its surfaces cut through one another (cutters never joined, a fold), or a turned piece is welded into a whole one")
     return of, fan, flat, before
 
 
@@ -858,19 +883,29 @@ def solids(part, vertices, faces):
     """The solid each face of a part belongs to (faces joined across an edge are one solid), or a RamError where
     the part has no inside to sign. Nothing is repaired.
 
-    Vertices within WELD of the part's extent (its box's diagonal) of one another are read as one, so a seam of
-    coincident vertices is no hole. A solid with an edge no face runs the other way (a boundary edge, or two faces
-    wound against each other across it) is open.
+    Open. Vertices within WELD of the part's extent (its box's diagonal) of one another along every axis are read
+    as one (`weld`), so a seam of coincident vertices is no hole. A solid with an edge no face runs the other way (a
+    boundary edge, or two faces wound against each other across it) is open.
 
     A face is read NUDGE of the extent before its centroid, along its normal. Before a face of a whole solid the
     winding number is 0, or more where another solid covers it. A face is turned where the number there is under
-    -0.5: it stands before a region that winds -1, the inside of a solid wound inside out. That region is measured:
-    each turned face's area by how far out along its normal the number stays under -0.5 (the nudge, then four rungs
-    to a decade up to the extent), summed. A part whose region holds THIN of its extent cubed or more is wound
-    inside out, whether the turned solid stands free or is welded to a whole one. Less is the crossing of a bevel
-    or of a lathe's profile and is let be: there the part reads outside in what its author took for inside. A
-    cavity cut as its own inward shell has the cavity before its faces, which winds 0, and passes; so does a
-    sliver, two sheets back to back, with nothing between them to wind."""
+    -0.5: it stands before a region that winds -1.
+
+    Inside out. A solid with a turned face whose signed volume (the sum of a . (b x c) / 6 over its triangles, summed
+    exactly) is negative is wound inside out, however little it holds: the bound is zero. A solid whose every face
+    the weld closes up to a point or a line is a seam's leftover and has no volume to read. The turned face tells it
+    from a cavity cut as its own inward shell, whose volume is negative too but whose faces have the cavity before
+    them, which winds 0: that passes. So does a sliver, two sheets back to back, with no volume and nothing between
+    the sheets to wind.
+
+    Crossing. Turned faces where no solid's volume is negative stand before a region where the part's surfaces cut
+    through one another: two cutters taken out of one solid and never joined, a bevel folded over a corner, a
+    lathe's profile crossing itself, or a turned piece welded into a whole one, which the volume of the one solid
+    hides. The region is measured: each turned face's area by how far out along its normal the number stays under
+    -0.5 (the nudge, then four rungs to a decade up to the extent), summed. A part whose region holds THIN of its
+    extent cubed or more is refused as crossing itself, with the faces, the region and where it lies (the turned
+    faces' centre by area, in the frame the vertices are given in, and how far the farthest is from it). Less is
+    let be: there the part reads outside in what its author took for inside."""
     return _read(part, vertices, faces)[0]
 
 
@@ -887,8 +922,9 @@ class Signed:
     """The distance oracle over meshes: distance(part, points) is the distance to the part's surface, negative
     where the point is inside the part (its depth), capped at `cap` outside only. shells: part -> [(vertices
     (N, 3), faces)], in the rest frame of the part's body. Every solid of a part (`solids`) is closed and wound
-    counterclockwise seen from outside: a part that is open or wound inside out is refused when the oracle is
-    made, by a RamError that names the part, the solid and the edge count or the turned faces and their region. A
+    counterclockwise seen from outside: a part that is open, wound inside out or crossing itself is refused when
+    the oracle is made, by a RamError that names the part and the solid with its edge count or its negative volume,
+    or the turned faces, their region and where it lies. A
     shell may be (vertices, faces, matrix), a local mesh and the 4 by 4 that carries it to the body's rest frame:
     it is read as `placed` gives it, the faces of a mirrored one (a negative scale) turned back, so a caller hands
     a mirrored object's own mesh and its matrix and never a mesh it carried itself. Inside is where `inside`
