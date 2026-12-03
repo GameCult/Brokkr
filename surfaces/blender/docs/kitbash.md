@@ -1039,20 +1039,56 @@ inside them, 13 inside two bars): each reads inside, as does the overlap of two 
 staircase prism a line crosses six times.
 
 `Signed` checks what the winding number needs before it answers, and refuses a part by its reason when the oracle is
-made (`ram.solids`, a `RamError` at gate `signed`). A part's faces fall into solids, the faces joined across an
-edge. Every solid is closed: each edge one face runs is run the other way by another, and a solid with an edge
-that is not (a boundary edge, or two faces wound against each other) is refused with the count of such edges. Every
-solid is wound counterclockwise seen from outside: one of negative volume is refused with its number, its first
-face and its volume, a turned-over bar beside a whole cube included, whose volume in all is positive. Nothing is
-repaired or guessed. The shipped plates are four closed solids of 84 faces each, and the 12 parts of both R-3 knees
-pass. What it gives up: a part exported open is capped before it is given, a part mirrored by a negative scale has
-its faces turned back, and a cavity cut as its own inward shell is refused with the inside-out solids.
+made (`ram.solids`, a `RamError` at gate `signed`). Nothing is repaired or guessed. The checks read the mesh as the
+winding number does, by where its faces are and not by how its vertices are numbered.
+
+Open. Vertices within `WELD` (3e-4) of the part's extent of one another along every axis are one vertex
+(`ram.weld`), so a seam of coincident vertices is no hole. A part's faces fall into solids, the faces joined across
+an edge, and every solid is closed: each edge one face runs is run the other way by another. A solid with an edge
+that is not (a boundary edge, or two faces wound against each other) is refused with the count of such edges.
+
+Inside out. Each face is read `NUDGE` (1e-6) of the extent before its centroid, along its normal. Before a face of
+a whole solid the number is 0, or more where another solid covers it. A face is turned where the number there is
+under -0.5: it stands before a region that winds -1. That region is measured, each turned face's area by how far out
+along its normal the number stays under -0.5, and a part whose region holds `THIN` (1.1e-4) of its extent cubed or
+more is refused with the count of turned faces, the first, its solid, the number and the share. A turned-over bar is
+refused beside a whole cube and welded to one, where the volume in all is positive. A hollow mass, its cavity an
+inward shell, has the cavity before those faces, which winds 0, and passes; so does a sliver of two sheets back to
+back.
+
+Mirrored. A shell may be `(vertices, faces, matrix)`: the object's own mesh and the 4 by 4 that carries it to the
+body's rest frame. `ram.placed` carries the vertices and turns each face back where the matrix mirrors, so a part
+mirrored by a negative scale reads as its own mesh does. A caller that carries a mirrored mesh itself and keeps the
+winding hands over a part wound inside out.
+
+The bounds stand on real meshes, and the unit suite holds them there (`tests.test_ram.Corpus`). Every part the kits
+build passes at the corners of its params (316 here; 3,224 over the kits of ten other trees). Of the 1,832 mesh objects the
+mech experiments make (r3, mcr3, seraph, spectre, walker, chimera, paladin, kestrel), 42 are refused and 1,790
+pass, the 115 mirrored ones the same in their own frame and placed. 21 are open: marks, recesses and plates with a
+hole. 21 are wound inside out: 17 lathe and ball bodies; walker's two guns, whose turned barrel is welded into a
+whole solid; and seraph's two Torso.LowerIn plates. `tests/fixtures/ram_meshes.npz` holds those 21 and the parts
+nearest each bound.
+
+| bound | nearest below | nearest above |
+| --- | --- | --- |
+| `WELD` 3e-4 | a plate's seam closes at 3.7e-5 (seraph Torso.SideBlockR; thirteen more from 7.8e-8 up) | a real hole closes at 2.2e-3 (seraph PauldronR.Outer) |
+| `THIN` 1.1e-4 | 6.7e-5 held and let be (chimera CannonBody.gunmetal, 178 turned faces at a bevel's crossings) | 1.88e-4 held and refused (seraph Torso.LowerInL) |
+| `NUDGE` 1e-6 | a turned cube's faces are held to 1e-8 and four are lost at 1e-9 | plates 1e-5 apart read as one at 1e-4 |
+
+What it gives up. A part exported open is capped before it is given. Two sheets nearer than `WELD` are one seam to
+the open check, and a hole that narrow is not seen. A region winding -1 that holds under `THIN` is let be: 198 of the
+1,790 passing mech parts have one, the crossing of a bevel or of a lathe's profile, and there the part reads outside
+in what its author took for inside (the phalanges' 10 of 82 faces, 3e-6 to 3e-5 held). What a region holds is
+measured along its faces' normals, not counted: by 60,000 sampled points the region is 2.4e-4 of the extent cubed in
+Torso.LowerInL, 2.7e-4 in walker's gun (2.2e-3 held), 1.7e-3 in the Ankle root (1.4e-3 held) and 1.2e-5 in
+CannonBody. A solid turned over inside a whole one is a cavity to the winding number and reads so, whatever its
+author meant.
 
 With every solid closed the number is whole, so `ram.inside` reads the same at any bound over 0 and up to 1; 0.5 is
 pinned in the unit suite on a test-only open cube, where the number is 0.527 under the hole and 0.473 over it.
 
 Outside, the distance is to the nearest face of all. Inside, the depth is to the nearest exposed face: one whose
-centroid, set 1e-6 of the part's extent off the face along its normal, is not inside the part. A face buried in
+centroid, set `NUDGE` of the part's extent off the face along its normal, is not inside the part. A face buried in
 another of the part's solids is left out, so a pin sunk 0.056 into a slab with a thin sheet buried along it reads
 0.056 and is refused by a zone of depth 0.01. A face that crosses another solid is kept or left whole by where its
 centroid is, not split: left out, the depth by it reads greater than it is, which the gate takes as a refusal;
@@ -1079,7 +1115,8 @@ worlds 34.5 and 38.5 s (two runs) on a quiet machine. With the angles in double 
 47.9 s (three runs). The live result reports the search's seconds as a reading and no check holds it: beside other
 agents' Blenders at full load the same search took 61 to 94 s. With the refusals and
 the exposed faces found as each of its 22 worlds is made it took 66.8 s, run after 59.3 s for the oracle before
-them under that load (one pair); finding the solids of a 336-face part takes 1.6 ms.
+them under that load (one pair). With the vertices welded and every face read before its centroid it took 45 to 81 s
+under such load (five runs), and reading a 336-face part takes 27 to 37 ms.
 
 ## The actions
 

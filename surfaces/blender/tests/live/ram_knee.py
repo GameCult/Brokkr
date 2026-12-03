@@ -12,8 +12,9 @@ without them). <out> is an absolute path; writes <out>.result.json and <out>.r3_
 The oracle is ram.Signed: a point is inside a part where the winding number of the part's faces about it is 0.5 or
 more. tests/fixtures/ram_plates.json holds the rocker plates as Imagination's jointlib builds them, four closed bars
 joined into one mesh, a side's two overlapping, and 29 points inside them: none reads outside. Nor does a point where
-two welded boxes overlap. A part that is open or wound inside out is refused when the oracle is made, and the depth
-is to the part's surface: a face buried in another of the part's solids is not read.
+two welded boxes overlap. A part that is open or wound inside out is refused when the oracle is made, a hollow mass
+and a part mirrored by its matrix are read, and the depth is to the part's surface: a face buried in another of the
+part's solids is not read, and outside the distance is to the nearest face of all.
 
 A clearance verdict is a sign, the gate's own. FLAT follows lodur:ruling:deterministic-bound-margin. The checks run
 inside one try: an uncaught error is a failed check that names its section, and the result file is always written.
@@ -344,22 +345,62 @@ try:
           [int((plates >= 0).sum()), int(both.sum()), int((got != truth).sum())])
 
     # a part with no inside to sign is refused when the oracle is made, by its reason: a cube with its top off, or
-    # two adjacent faces off, is open; a cube turned over, mirrored, or a turned-over bar beside a whole cube (a
-    # positive volume in all) is wound inside out. Every part of both knees made here passed the same two checks
+    # two adjacent faces off, is open; a cube turned over, mirrored with its winding kept, or a turned-over bar beside
+    # a whole cube or welded to one along an edge (a positive volume in all) is wound inside out. What has an inside
+    # is read: a mirrored cube handed as its own mesh and its matrix, and a hollow mass, its cavity an inward shell
+    def one(*meshes):
+        at, faces = {}, []
+        for v, f in meshes:
+            index = [at.setdefault(tuple(float(x) for x in q), len(at)) for q in v]
+            faces += [tuple(index[i] for i in face) for face in f]
+        return np.array(list(at)), faces
+
     turned = [face[::-1] for face in f1]
+    rail = wound((1, 0, -0.2), (1.2, 1, 0))
     said = {}
     for name, made in (("top off", [(v1, [face for face in f1 if face != (1, 5, 7, 3)])]), ("two faces off", [(v1, [face for face in f1 if face not in ((1, 5, 7, 3), (2, 3, 7, 6))])]),
-                       ("turned over", [(v1, turned)]), ("mirrored", [(v1 * (-1, 1, 1), f1)]), ("a turned-over bar beside a cube", [(v1, f1), (v2 + (0, 2, 0), [face[::-1] for face in f2])])):
+                       ("turned over", [(v1, turned)]), ("mirrored", [(v1 * (-1, 1, 1), f1)]), ("a turned-over bar beside a cube", [(v1, f1), (v2 + (0, 2, 0), [face[::-1] for face in f2])]),
+                       ("a turned-over bar welded to a cube", [one((v1, f1), (rail[0], [face[::-1] for face in rail[1]]))])):
         try:
             Signed({"cube": made})
             said[name] = None
         except R.RamError as error:
             said[name] = str(error)
     RES["refusals"] = said
-    want = {"top off": "is open: solid 0 of 1 has 4 edges", "two faces off": "is open: solid 0 of 1 has 6 edges", "turned over": "is wound inside out: solid 0 of 1 (6 faces from face 0) has volume -1",
-            "mirrored": "is wound inside out: solid 0 of 1 (6 faces from face 0) has volume -1", "a turned-over bar beside a cube": "is wound inside out: solid 1 of 2 (6 faces from face 6) has volume -0.5"}
-    check("no-inside-is-refused: an open part is refused by its solid and edge count, an inside-out one by its solid and volume, a turned-over bar beside a whole cube included",
-          all(said[name] is not None and "part 'cube' " + text in said[name] for name, text in want.items()), said)
+    want = {"top off": "is open: solid 0 of 1 has 4 edges", "two faces off": "is open: solid 0 of 1 has 6 edges", "turned over": "is wound inside out: 6 faces, from face 0 of solid 0 of 1, stand before a region that winds -1",
+            "mirrored": "is wound inside out: 6 faces, from face 0 of solid 0 of 1, stand before a region that winds -1", "a turned-over bar beside a cube": "is wound inside out: 6 faces, from face 6 of solid 1 of 2, stand before a region that winds -1",
+            "a turned-over bar welded to a cube": "is wound inside out: 6 faces, from face 6 of solid 0 of 1, stand before a region that winds -1"}
+    check("no-inside-is-refused: an open part is refused by its solid and edge count, an inside-out one by its turned faces and their region, a turned-over bar beside a whole cube or welded to it included",
+          len(one((v1, f1), rail)[0]) == 14 and all(said[name] is not None and "part 'cube' " + text in said[name] for name, text in want.items()), said)
+    hollow = [wound((-1, -1, -1), (1, 1, 1)), (lambda v, f: (v, [face[::-1] for face in f]))(*wound((0.4, 0.4, 0.4), (0.6, 0.6, 0.6)))]
+    at = np.array([(0.5, 0.5, 0.5), (0.0, 0.0, 0.0), (0.5, 0.5, 0.95), (1.2, 0.0, 0.0)])
+    left = np.array([(-0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, 0.5, 0.9)])
+    cavity, mirrored = Signed({"p": hollow})("p", at), Signed({"p": [(v1, f1, np.diag((-1.0, 1.0, 1.0, 1.0)))]})("p", left)
+    RES["readings"]["hollow mass: in the cavity, in the wall by it, under the outer face, outside"] = cavity.tolist()
+    RES["readings"]["mirrored cube by its matrix: inside, across the mirror, under its top"] = mirrored.tolist()
+    check("an-inside-is-read: a cavity reads outside and the wall about it by its depth to the cavity; a cube mirrored by its matrix reads as the cube it is",
+          float(np.abs(cavity - (0.1, -0.4 * math.sqrt(3.0), -0.05, 0.2)).max()) < FLAT and float(np.abs(mirrored - (-0.5, 0.5, -0.1)).max()) < FLAT, [cavity.tolist(), mirrored.tolist()])
+
+    # the exposed faces, where a reading turns on them. Outside, the distance is to the nearest face of all: a slab
+    # with a boss through its middle has its two great faces left out (their centroids are in the boss), and points
+    # off them read 0.05 and 0.02, not the 0.206 and 0.4 to the nearest exposed face. Two plates stacked 1e-5 of the
+    # extent apart are two surfaces: under the lower one's top the depth is 0.02, where a nudge of 1e-4 reads that
+    # face buried in the upper plate and the depth 0.08 to the bottom. A cube turned 0.3, 0.5 and 0.7 radians about
+    # x, y and z has no face along an axis: its six sides are held at 1e-6 and to 1e-8 (the corners' offsets are
+    # single precision), and at 1e-9 four read buried
+    slab = [wound((-1, -1, -0.1), (1, 1, 0.1)), wound((-0.2, -0.2, -0.5), (0.2, 0.2, 0.5))]
+    off = Signed({"p": slab})("p", np.array([(0.8, 0.0, 0.15), (0.6, 0.6, 0.12), (0.0, 0.0, 0.7), (0.5, 0.0, -0.3)]))
+    gap = 1e-5 * math.sqrt(2.0 + 0.2 ** 2)
+    stacked = Signed({"p": [wound((0, 0, 0), (1, 1, 0.1)), wound((0, 0, 0.1 + gap), (1, 1, 0.2 + gap))]})("p", np.array([(0.5, 0.5, 0.08), (0.5, 0.5, 0.12 + gap), (0.5, 0.5, 0.1 + 0.5 * gap)]))
+    (ca, sa), (cb, sb), (cc, sc) = ((math.cos(t), math.sin(t)) for t in (0.3, 0.5, 0.7))
+    spin = np.array([[1, 0, 0], [0, ca, -sa], [0, sa, ca]]) @ np.array([[cb, 0, sb], [0, 1, 0], [-sb, 0, cb]]) @ np.array([[cc, -sc, 0], [sc, cc, 0], [0, 0, 1]])
+    under = 0.9 * np.array([(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)], float)
+    spun = Signed({"p": [(cube_v @ spin.T, cube_f) for cube_v, cube_f in [wound((-1, -1, -1), (1, 1, 1))]]})("p", under @ spin.T)
+    RES["readings"]["slab with a boss through it: off its faces (0.05, 0.02), off the boss's end (0.2), under it (0.2)"] = off.tolist()
+    RES["readings"]["plates stacked 1e-5 of the extent apart: under the lower's top (0.02), over the upper's bottom (0.02), between them"] = stacked.tolist()
+    RES["readings"]["a turned cube: 0.1 under each face"] = spun.tolist()
+    check("exposed-faces-are-read-where-they-are: outside is to the nearest face of all, plates 1e-5 of the extent apart are two surfaces, and a turned cube's six faces are all its surface",
+          float(np.abs(off - (0.05, 0.02, 0.2, 0.2)).max()) < FLAT and float(np.abs(stacked - (-0.02, -0.02, 0.5 * gap)).max()) < FLAT and float(np.abs(spun + 0.1).max()) < FLAT, [off.tolist(), stacked.tolist(), spun.tolist()])
 
     # the depth is to the part's surface, not to a face buried in another of its solids: a cube of half side 1 with a
     # box of side 0.2 buried about (0.5, 0.5, 0.5) reads its own depth by the box and at its centre (the nearest face

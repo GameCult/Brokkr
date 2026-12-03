@@ -543,6 +543,10 @@ WHOLE = 3.8e-4          # a winding number against the count or share a hand val
 SPAN_RAM = 0.848        # the ram's span with its base 0.1 from the rocker's pivot: shipped 0.5390 (about that pivot), the span about the knee's pivot 1.3347, separation 1.57 each side
 
 
+SMALL = (0.05, 0.06)    # the sides of a turned-over cube beside a unit cube that hold 7.5e-5 and 1.9e-4 of the extent cubed: THIN, 1.1e-4, is 1.5 and 1.7 from them
+KIT_VARIANTS = 316      # kit parts built over the corners of their params
+
+
 @unittest.skipIf(np is None, "numpy is not installed")
 class DeepKnee(unittest.TestCase):
     """The R-3 knee over 0..-125 (probes P1 to P3)."""
@@ -1392,21 +1396,96 @@ class Refusals(unittest.TestCase):
             self.assertEqual(caught.exception.gate, "signed", name)
             self.assertIn(f"part 'cube' is open: {solid} has {count} edges no face runs the other way", str(caught.exception), name)
 
-    def test_an_inside_out_solid_is_refused_by_name(self):
-        # a cube with every face turned over, or mirrored with its winding kept, has volume -1. A cube with a bar
-        # of half its volume turned over beside it has a positive volume in all: the bar is refused as its solid
+    def test_a_seam_of_coincident_vertices_is_no_hole(self):
+        # a cube whose every triangle has its own three vertices is closed to the eye and to the winding number, and
+        # is one solid. Its top stood off by a third of WELD of the extent is a seam and closes; by 3.4 times WELD
+        # (past the two cells' width, where no grid joins them) it is a hole of 4 edges on the box and 4 on the lid
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        soup = verts[tris].reshape(-1, 3)
+        self.assertEqual(R.solids("soup", soup, np.arange(36).reshape(-1, 3)).tolist(), [0] * 12)
+        top = np.flatnonzero((verts[tris][:, :, 2] == 1.0).all(axis=1))
+        for gap, closes in ((R.WELD / 3.0, True), (R.WELD * 3.4, False)):
+            lifted = soup.copy()
+            lifted[(3 * top[:, None] + np.arange(3)).ravel(), 2] += gap * math.sqrt(3.0)
+            if closes:
+                self.assertEqual(R.solids("lid", lifted, np.arange(36).reshape(-1, 3)).tolist(), [0] * 12)
+            else:
+                with self.assertRaises(R.RamError) as caught:
+                    R.solids("lid", lifted, np.arange(36).reshape(-1, 3))
+                self.assertIn("part 'lid' is open: solid 0 of 2 has 4 edges no face runs the other way", str(caught.exception))
+        # weld alone: the nearest are one, a chain is one, and nothing is joined at no tolerance
+        row = np.array([(0, 0, 0), (0.5, 0, 0), (9, 0, 0), (9, 0.9, 0), (9, 1.8, 0), (20, 0, 0)], float) * 1e-3
+        self.assertEqual(R.weld(row, 1e-3).tolist(), [0, 0, 2, 2, 2, 5])
+        self.assertEqual(R.weld(row, 0.0).tolist(), [0, 1, 2, 3, 4, 5])
+
+    def test_an_inside_out_solid_is_refused_by_its_region(self):
+        # a cube with every face turned over, or mirrored with its winding kept, winds -1 inside: every face stands
+        # before that region
         verts, tris = block((0, 0, 0), (1, 1, 1))
         for name, v, t in (("turned over", verts, tris[:, ::-1]), ("mirrored", verts * (-1, 1, 1), tris)):
             with self.assertRaises(R.RamError, msg=name) as caught:
                 R.solids("cube", v, t)
-            self.assertIn("part 'cube' is wound inside out: solid 0 of 1 (12 faces from face 0) has volume -1", str(caught.exception), name)
-        bar_v, bar_t = block((2, 0, 0), (3, 1, 0.5))
-        mixed = joined((verts, tris), (bar_v, bar_t[:, ::-1]), False)
-        self.assertAlmostEqual(sum(float(mixed[0][a] @ np.cross(mixed[0][b], mixed[0][c])) / 6.0 for a, b, c in mixed[1]), 0.5, places=12)
+            self.assertEqual(caught.exception.gate, "signed", name)
+            self.assertIn("part 'cube' is wound inside out: 12 faces, from face 0 of solid 0 of 1, stand before a region that winds -1 and holds ", str(caught.exception), name)
+        # a bar turned over is refused beside the cube, welded to it along an edge and welded to it on a face (there
+        # the volume of the one solid is positive: 0.96 and 0.8), and the same bars wound outward pass. On the face
+        # the cube's own face lies on the bar's and stands before the bar with it: 14 faces, the cube's two first
+        for name, bar, weld, said in (("beside", block((2, 0, 0), (3, 1, 0.5)), False, "12 faces, from face 12 of solid 1 of 2"), ("on an edge", block((1, 0, -0.2), (1.2, 1, 0)), True, "12 faces, from face 12 of solid 0 of 1"),
+                                      ("on a face", block((1, 0, 0), (1.2, 1, 1)), True, "14 faces, from face 2 of solid 0 of 1")):
+            with self.assertRaises(R.RamError, msg=name) as caught:
+                R.solids("pair", *joined((verts, tris), (bar[0], bar[1][:, ::-1]), weld))
+            self.assertIn(f"part 'pair' is wound inside out: {said}, stand before a region that winds -1 and holds ", str(caught.exception), name)
+            self.assertEqual(len(R.solids("pair", *joined((verts, tris), bar, weld))), 24, name)
+
+    def test_a_cavity_and_a_sliver_are_not_turned_over(self):
+        # a cube of half side 1 with a cube of half side 0.5 turned over in it is a hollow mass: the winding number
+        # is 0 in the cavity, 1 in the wall and 0 outside, before every face of the inner shell is the cavity, and
+        # the part passes as two solids
+        hollow = joined(block((-1, -1, -1), (1, 1, 1)), (lambda v, t: (v, t[:, ::-1]))(*block((-0.5, -0.5, -0.5), (0.5, 0.5, 0.5))), False)
+        self.assertEqual(R.solids("hollow", *hollow).tolist(), [0] * 12 + [1] * 12)
+        self.assertLess(float(np.abs(R.winding(*hollow, [(0, 0, 0), (0.75, 0, 0), (0, 0.75, 0.75), (1.5, 0, 0)]) - (0, 1, 1, 0)).max()), WHOLE)
+        # a sliver is two sheets back to back, a closed solid of no volume: before either sheet is the outside, and
+        # it passes alone, beside a cube and sharing a corner of one
+        sheet = np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0)], float), np.array([(0, 1, 2), (0, 2, 1)])
+        self.assertEqual(R.solids("sliver", *sheet).tolist(), [0, 0])
+        self.assertEqual(R.solids("beside", *joined(block((2, 0, 0), (3, 1, 1)), sheet, False)).tolist(), [0] * 12 + [1] * 2)
+        self.assertEqual(R.solids("welded", *joined(block((-1, -1, -1), (0, 0, 0)), sheet, True)).tolist(), [0] * 12 + [1] * 2)
+
+    def test_a_turned_region_is_read_by_what_it_holds(self):
+        # THIN, by a cube of side s turned over beside a unit cube (extent about 1.4 + s): its six faces stand before
+        # a region measured by the rungs their normals reach. Side 0.05 holds 7.5e-5 and passes; side 0.06 holds 1.9e-4
+        # and is refused. So a bound of 7.5e-5 or of 1.9e-4 is seen, as near THIN as the mech parts either side of it
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        small = lambda s: joined((verts, tris), (lambda v, t: (v, t[:, ::-1]))(*block((1.2, 0, 0), (1.2 + s, s, s))), False)
+        self.assertEqual(len(R.solids("small", *small(SMALL[0]))), 24)
         with self.assertRaises(R.RamError) as caught:
-            R.solids("pair", *mixed)
-        self.assertIn("part 'pair' is wound inside out: solid 1 of 2 (12 faces from face 12) has volume -0.5", str(caught.exception))
-        self.assertEqual(R.solids("pair", *joined((bar_v, bar_t), (verts, tris), False)).tolist(), [0] * 12 + [1] * 12)
+            R.solids("small", *small(SMALL[1]))
+        self.assertIn("part 'small' is wound inside out: 12 faces, from face 12 of solid 1 of 2, stand before a region that winds -1 and holds ", str(caught.exception))
+        held = float(str(caught.exception).split("holds ")[1].split(" of")[0])
+        self.assertTrue(1.8e-4 < held < 2.0e-4, held)
+        # the nudge, from below: a cube turned over and turned 0.3, 0.5 and 0.7 radians about x, y and z has no face
+        # along an axis. Its sides are held at 1e-6 of the extent and to 1e-8; at 1e-9 they are not and it would pass
+        (ca, sa), (cb, sb), (cc, sc) = ((math.cos(t), math.sin(t)) for t in (0.3, 0.5, 0.7))
+        spin = np.array([[1, 0, 0], [0, ca, -sa], [0, sa, ca]]) @ np.array([[cb, 0, sb], [0, 1, 0], [-sb, 0, cb]]) @ np.array([[cc, -sc, 0], [sc, cc, 0], [0, 0, 1]])
+        with self.assertRaises(R.RamError):
+            R.solids("spun", (verts - 0.5) @ spin.T, tris[:, ::-1])
+
+    def test_a_mirrored_mesh_is_placed_turned_back(self):
+        # a part mirrored by a negative scale is wound as its own mesh is: placed by its matrix the faces are turned
+        # back and it passes; carried with its winding kept it is the mirrored cube above. A matrix that does not
+        # mirror keeps every face, and the vertices are carried either way
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        faces = [tuple(int(i) for i in t) for t in tris]
+        mirror, shift = np.diag((-1.0, 1.0, 1.0, 1.0)), np.eye(4)
+        mirror[:3, 3] = shift[:3, 3] = (3.0, 0.0, 0.5)
+        v, f = R.placed(verts, faces, mirror)
+        self.assertEqual(np.abs(v - (verts * (-1, 1, 1) + (3.0, 0.0, 0.5))).max(), 0.0)
+        self.assertEqual(f, [face[::-1] for face in faces])
+        self.assertEqual(R.solids("left", v, f).tolist(), [0] * 12)
+        with self.assertRaises(R.RamError):
+            R.solids("left", v, faces)
+        v, f = R.placed(verts, faces, shift)
+        self.assertEqual((np.abs(v - (verts + (3.0, 0.0, 0.5))).max(), f), (0.0, faces))
 
     def test_no_blender(self):
         source = (SURFACE / "brokkr_kitbash" / "ram.py").read_text(encoding="utf-8")
@@ -1415,6 +1494,68 @@ class Refusals(unittest.TestCase):
         # the mesh oracle asks for mathutils when one is made: nothing above it does, and this file loaded without it
         self.assertNotIn("mathutils", source.split("\nclass Signed:")[0])
         self.assertEqual(source.count("\nclass Signed:"), 1)
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class Corpus(unittest.TestCase):
+    """The refusals against meshes nobody made for them: every part the kits build, and a sample of the 1,832 mesh
+    objects the mech experiments make (r3, mcr3, seraph, spectre, walker, chimera, paladin, kestrel, as Blender
+    evaluates them, each in its own frame with its world matrix). Of the 1,832, solids refuses 42: 21 open (marks,
+    recesses, plates with a hole) and 21 wound inside out (17 lathe and ball bodies; walker's two guns, whose
+    turned barrel is welded into a whole solid; seraph's two Torso.LowerIn plates). The sample is those 21, the
+    open and the passing parts nearest each bound, and three mirrored parts.
+
+        WELD 3e-4   seams close up to 3.7e-5 of the extent (seraph Torso.SideBlockR; r3 Prow.Upper 2.3e-6, chimera
+                    Pauldron.Band 4.1e-7); the least hole closes at 2.2e-3 (seraph PauldronR.Outer): 8 and 7 apart
+        THIN 1.1e-4 the least region refused holds 1.88e-4 (seraph Torso.LowerInL; by 60,000 sampled points 2.4e-4
+                    of its extent cubed winds -1, as 2.7e-4 of walker's gun does); the greatest let be holds 6.7e-5
+                    (chimera CannonBody.gunmetal, 178 faces at a bevel's crossings, 1.2e-5 sampled): 1.68 each side"""
+
+    def test_every_kit_part_is_accepted(self):
+        # every part of every kit, at its defaults, all params at min, all at max, and each param at min and at max
+        spec = importlib.util.spec_from_file_location("brokkr_kitbash_core_ram", SURFACE / "brokkr_kitbash" / "core.py")
+        core = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = core
+        spec.loader.exec_module(core)
+        built, refused = 0, []
+        for name in core.kit_names():
+            for part_name, part in core.load_kit(name)["parts"].items():
+                params = part["params"]
+                variants = {"default": {}, "min": {p["name"]: p["min"] for p in params}, "max": {p["name"]: p["max"] for p in params}}
+                for p in params:
+                    variants.update({p["name"] + " min": {p["name"]: p["min"]}, p["name"] + " max": {p["name"]: p["max"]}})
+                for variant, given in variants.items():
+                    try:
+                        made = core.build(part, given)
+                    except core.KitError:
+                        continue                                                        # a corner of the params the kit itself refuses
+                    ends = np.cumsum(made.counts)
+                    built += 1
+                    try:
+                        R.solids(f"{name}.{part_name}", made.V, [tuple(int(i) for i in made.faces[a:b]) for a, b in zip(ends - made.counts, ends)])
+                    except R.RamError as error:
+                        refused.append((name, part_name, variant, str(error)))
+        self.assertEqual(refused, [])
+        self.assertEqual(built, KIT_VARIANTS)
+
+    def test_the_mech_sample_reads_as_recorded(self):
+        # each mesh in its own frame, and placed by its world matrix (three are mirrored and pass both ways; r3's
+        # Hand.palm is mirrored and inside out both ways)
+        sample = np.load(SURFACE / "tests" / "fixtures" / "ram_meshes.npz")
+        rows = json.loads(str(sample["rows"]))
+        got = {}
+        for n, row in enumerate(rows):
+            ends = np.cumsum(sample[f"counts{n}"])
+            faces = [tuple(int(i) for i in sample[f"loops{n}"][a:b]) for a, b in zip(ends - sample[f"counts{n}"], ends)]
+            for frame, mesh in (("own", (sample[f"v{n}"], faces)), ("placed", R.placed(sample[f"v{n}"], faces, sample[f"matrix{n}"]))):
+                try:
+                    R.solids(row["name"], *mesh)
+                    got[row["name"], frame] = "pass"
+                except R.RamError as error:
+                    got[row["name"], frame] = "open" if " is open: " in str(error) else "inside out" if " is wound inside out: " in str(error) else str(error)
+        self.assertEqual(got, {(row["name"], frame): row["reads"] for row in rows for frame in ("own", "placed")})
+        reads = [row["reads"] for row in rows]
+        self.assertEqual((reads.count("inside out"), reads.count("open"), reads.count("pass"), sum(row["mirrored"] for row in rows)), (21, 3, 9, 7))
 
 
 if __name__ == "__main__":

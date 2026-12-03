@@ -27,6 +27,7 @@ the coupler bar at c's, the ram at a's plus each of `offsets`.
     winding(vertices, triangles, points)  the generalized winding number of a triangle soup about points
     inside(vertices, triangles, points)   whether points are inside it: the number is 0.5 or more
     solids(part, vertices, faces)         the closed, outward wound solids of a part, or the refusal
+    placed(vertices, faces, matrix)       a local mesh carried by a matrix, turned back where it mirrors
     Signed(shells, cap)                   the distance oracle over meshes, signed by the winding number
 
 Clearance. The record names the mechanism's `parts`, each a piece of one body (part -> the body whose rest frame
@@ -60,6 +61,7 @@ between two points.
 A RamError of a gate (assembly, stroke, toggle, arm, load, clash) names the angle and the pin; one of the record
 or of a call (an unknown kind, a range, a grid over the limit, a version) names the pin or the field it refuses.
 """
+import itertools
 import math
 from dataclasses import dataclass, field, fields, replace
 
@@ -81,6 +83,9 @@ GATES = ("assembly", "stroke", "toggle", "arm", "load", "clash")
 SCHEMA, VERSION = "brokkr.ram", 2
 ZONE = ("part", "pin", "radius", "depth")           # a zone of `touch`, as the record writes it
 BAND = 1e-9        # the loop is refused within this of a dead centre of the rocker and coupler
+WELD = 3e-4        # of a part's extent: vertices this near along every axis are one vertex to `solids`
+NUDGE = 1e-6       # of a part's extent: how far off a face's centroid its two sides are read
+THIN = 1.1e-4      # of a part's extent cubed: a region winding -1 that holds less is not read as the part turned over
 FINE = 64          # in a zone a segment between samples is halved down to spacing / FINE
 
 
@@ -782,12 +787,33 @@ def inside(vertices, triangles, points):
     return winding(vertices, triangles, points) >= 0.5
 
 
-def solids(part, vertices, faces):
-    """The solid each face of a part belongs to (faces joined across an edge are one solid), or a RamError where
-    the part has no inside to sign: a solid with an edge no face runs the other way (a boundary edge, or two faces
-    wound against each other across it) is open, and a closed solid of negative volume is wound inside out.
-    Nothing is repaired. A cavity cut as its own inward shell is such a solid and is refused with the rest."""
+def weld(vertices, tolerance):
+    """The vertex each of `vertices` is read as: one index for all that stand within `tolerance` of one another
+    along every axis, and for a chain of such. Each is found by the cell it falls in on eight grids of twice the
+    tolerance, each half a cell off the last along some axes: two points that near share a cell of one."""
     v = np.asarray(vertices, dtype=float).reshape(-1, 3)
+    label = np.arange(len(v))
+    if not len(v) or not tolerance > 0.0:
+        return label
+    cells = [np.unique(np.floor(v / (2.0 * tolerance) + shift).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1) for shift in itertools.product((0.0, 0.5), repeat=3)]
+    while True:
+        before = label
+        for cell in cells:
+            least = np.full(int(cell.max()) + 1, len(v))
+            np.minimum.at(least, cell, label)
+            label = least[cell]
+        if (label == before).all():
+            return label
+
+
+def _read(part, vertices, faces):
+    """`solids`, and with each face's solid the fan of triangles, the faces of some area and the winding number
+    before each of those: what Signed keeps."""
+    v = np.asarray(vertices, dtype=float).reshape(-1, 3)
+    face_of = np.repeat(np.arange(len(faces)), [len(face) - 2 for face in faces])
+    fan = np.array([(face[0], face[k], face[k + 1]) for face in faces for k in range(1, len(face) - 1)], dtype=int).reshape(-1, 3)
+    extent = float(np.linalg.norm(np.ptp(v, axis=0))) if len(v) else 0.0
+    one = weld(v, WELD * extent)
     owner, edges = list(range(len(faces))), {}
 
     def root(k):
@@ -796,10 +822,12 @@ def solids(part, vertices, faces):
         return k
 
     for k, face in enumerate(faces):
-        for i, j in zip(face, tuple(face[1:]) + tuple(face[:1])):
-            there = edges.setdefault((min(i, j), max(i, j)), [k, 0])
-            there[1] += 1 if i < j else -1
-            owner[root(k)] = root(there[0])
+        face = [int(one[i]) for i in face]
+        for i, j in zip(face, face[1:] + face[:1]):
+            if i != j:
+                there = edges.setdefault((min(i, j), max(i, j)), [k, 0])
+                there[1] += 1 if i < j else -1
+                owner[root(k)] = root(there[0])
     of = np.array([root(k) for k in range(len(faces))], dtype=int)
     names = {r: n for n, r in enumerate(dict.fromkeys(of.tolist()))}                # solids numbered in the order of their first faces
     unmatched = {}
@@ -809,22 +837,64 @@ def solids(part, vertices, faces):
     for n, count in sorted(unmatched.items()):
         raise RamError("mesh", "signed", f"part {part!r} is open: solid {n} of {len(names)} has {count} edge{'s' if count > 1 else ''} no face runs the other way")
     of = np.array([names[r] for r in of.tolist()], dtype=int)
-    fan = np.array([(k, face[0], face[n], face[n + 1]) for k, face in enumerate(faces) for n in range(1, len(face) - 1)], dtype=int).reshape(-1, 4)
-    volume = np.bincount(of[fan[:, 0]], (v[fan[:, 1]] * np.cross(v[fan[:, 2]], v[fan[:, 3]])).sum(axis=1) / 6.0, len(names))
-    for n in np.flatnonzero(volume < 0.0):
-        raise RamError("mesh", "signed", f"part {part!r} is wound inside out: solid {n} of {len(names)} ({int((of == n).sum())} faces from face {int(np.flatnonzero(of == n)[0])}) has volume {volume[n]:.3g}")
-    return of
+    normal = np.zeros((len(faces), 3))
+    np.add.at(normal, face_of, np.cross(v[fan[:, 1]] - v[fan[:, 0]], v[fan[:, 2]] - v[fan[:, 0]]))
+    size = np.linalg.norm(normal, axis=1)
+    flat = np.flatnonzero(size > 0.0)                                               # a face of no area has no side to be read on
+    centre = np.array([v[list(faces[k])].mean(axis=0) for k in flat]).reshape(-1, 3)
+    before = winding(v, fan, centre + NUDGE * extent * normal[flat] / size[flat, None])
+    turned = np.flatnonzero(before < -0.5)
+    if len(turned):
+        unit, rungs = normal[flat[turned]] / size[flat[turned], None], NUDGE * 10.0 ** (np.arange(25) / 4.0)      # the nudge to the whole extent, four to a decade
+        still = winding(v, fan, (centre[turned][:, None, :] + (rungs[1:] * extent)[None, :, None] * unit[:, None, :]).reshape(-1, 3)).reshape(len(turned), -1) < -0.5
+        held = float((0.5 * size[flat[turned]] * rungs[np.cumprod(still, axis=1).sum(axis=1)]).sum()) / extent ** 2
+        if held >= THIN:
+            k = int(flat[turned[0]])
+            raise RamError("mesh", "signed", f"part {part!r} is wound inside out: {len(turned)} faces, from face {k} of solid {int(of[k])} of {len(names)}, stand before a region that winds {float(before[turned[0]]):.3g} and holds {held:.3g} of the part's extent cubed")
+    return of, fan, flat, before
+
+
+def solids(part, vertices, faces):
+    """The solid each face of a part belongs to (faces joined across an edge are one solid), or a RamError where
+    the part has no inside to sign. Nothing is repaired.
+
+    Vertices within WELD of the part's extent (its box's diagonal) of one another are read as one, so a seam of
+    coincident vertices is no hole. A solid with an edge no face runs the other way (a boundary edge, or two faces
+    wound against each other across it) is open.
+
+    A face is read NUDGE of the extent before its centroid, along its normal. Before a face of a whole solid the
+    winding number is 0, or more where another solid covers it. A face is turned where the number there is under
+    -0.5: it stands before a region that winds -1, the inside of a solid wound inside out. That region is measured:
+    each turned face's area by how far out along its normal the number stays under -0.5 (the nudge, then four rungs
+    to a decade up to the extent), summed. A part whose region holds THIN of its extent cubed or more is wound
+    inside out, whether the turned solid stands free or is welded to a whole one. Less is the crossing of a bevel
+    or of a lathe's profile and is let be: there the part reads outside in what its author took for inside. A
+    cavity cut as its own inward shell has the cavity before its faces, which winds 0, and passes; so does a
+    sliver, two sheets back to back, with nothing between them to wind."""
+    return _read(part, vertices, faces)[0]
+
+
+def placed(vertices, faces, matrix):
+    """A local mesh in the frame a 4 by 4 `matrix` carries it to: the vertices carried, and each face turned back
+    where the matrix mirrors (its determinant is negative), so a part mirrored by a negative scale is wound as its
+    own mesh is."""
+    m = np.asarray(matrix, dtype=float).reshape(4, 4)
+    v = np.asarray(vertices, dtype=float).reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
+    return v, [tuple(face)[::-1] if np.linalg.det(m[:3, :3]) < 0.0 else tuple(face) for face in faces]
 
 
 class Signed:
     """The distance oracle over meshes: distance(part, points) is the distance to the part's surface, negative
     where the point is inside the part (its depth), capped at `cap` outside only. shells: part -> [(vertices
     (N, 3), faces)], in the rest frame of the part's body. Every solid of a part (`solids`) is closed and wound
-    counterclockwise seen from outside: a part with an open or an inside-out solid is refused when the oracle is
-    made, by a RamError that names the part, the solid and the edge count or the volume. Inside is where `inside`
+    counterclockwise seen from outside: a part that is open or wound inside out is refused when the oracle is
+    made, by a RamError that names the part, the solid and the edge count or the turned faces and their region. A
+    shell may be (vertices, faces, matrix), a local mesh and the 4 by 4 that carries it to the body's rest frame:
+    it is read as `placed` gives it, the faces of a mirrored one (a negative scale) turned back, so a caller hands
+    a mirrored object's own mesh and its matrix and never a mesh it carried itself. Inside is where `inside`
     says, by the winding number of all the part's faces (a face of more than three corners as a fan): solids that
     overlap, in one mesh or several, welded or not, read inside wherever any is. The depth is to the nearest
-    exposed face: one whose centroid, set 1e-6 of the part's extent off the face along its normal, is not inside
+    exposed face: one whose centroid, set NUDGE of the part's extent off the face along its normal, is not inside
     the part. A face buried in another solid is not the part's surface and is left out. A face that crosses
     another solid is taken whole by where its centroid is: left out, the depth by it reads greater than it is;
     kept, a point by its buried stretch reads shallower than the part's surface is. Outside, the distance is to
@@ -836,20 +906,14 @@ class Signed:
         self.cap, self.asked, self.vector, self.parts = cap, 0, Vector, {}
         for part, made in shells.items():
             verts, faces, at = [], [], 0
-            for v, f in made:
-                v = np.asarray(v, dtype=float).reshape(-1, 3)
+            for v, f, *matrix in made:
+                v, f = placed(v, f, *matrix) if matrix else (np.asarray(v, dtype=float).reshape(-1, 3), f)
                 verts.append(v)
                 faces += [tuple(at + int(i) for i in face) for face in f]
                 at += len(v)
             verts = np.concatenate(verts)
-            solids(part, verts, faces)
-            fan = np.array([(face[0], face[k], face[k + 1]) for face in faces for k in range(1, len(face) - 1)], dtype=int)
-            normal = np.zeros((len(faces), 3))
-            np.add.at(normal, np.repeat(np.arange(len(faces)), [len(face) - 2 for face in faces]), np.cross(verts[fan[:, 1]] - verts[fan[:, 0]], verts[fan[:, 2]] - verts[fan[:, 0]]))
-            size = np.linalg.norm(normal, axis=1)
-            flat = np.flatnonzero(size > 0.0)                                           # a face of no area has no side to be exposed on
-            off = np.array([verts[list(faces[k])].mean(axis=0) for k in flat]) + 1e-6 * np.linalg.norm(np.ptp(verts, axis=0)) * normal[flat] / size[flat, None]
-            exposed = [faces[k] for k in flat[~inside(verts, fan, off)]]
+            _, fan, flat, before = _read(part, verts, faces)
+            exposed = [faces[k] for k in flat[before < 0.5]]
             if not exposed:
                 raise RamError("mesh", "signed", f"part {part!r} has no exposed face")
             self.parts[part] = (BVHTree.FromPolygons(verts.tolist(), faces, epsilon=0.0), BVHTree.FromPolygons(verts.tolist(), exposed, epsilon=0.0), verts, fan)

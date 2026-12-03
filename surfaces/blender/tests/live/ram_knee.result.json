@@ -22,7 +22,17 @@
    "detail": null
   },
   {
-   "name": "no-inside-is-refused: an open part is refused by its solid and edge count, an inside-out one by its solid and volume, a turned-over bar beside a whole cube included",
+   "name": "no-inside-is-refused: an open part is refused by its solid and edge count, an inside-out one by its turned faces and their region, a turned-over bar beside a whole cube or welded to it included",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "an-inside-is-read: a cavity reads outside and the wall about it by its depth to the cavity; a cube mirrored by its matrix reads as the cube it is",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "exposed-faces-are-read-where-they-are: outside is to the nearest face of all, plates 1e-5 of the extent apart are two surfaces, and a turned cube's six faces are all its surface",
    "ok": true,
    "detail": null
   },
@@ -114,11 +124,19 @@
  ],
  "readings": {
   "FLAT": 8.34e-09,
+  "a turned cube: 0.1 under each face": [
+   -0.09999994188547134,
+   -0.09999997913837433,
+   -0.09999998658895493,
+   -0.09999998658895493,
+   -0.10000001639127731,
+   -0.10000001639127731
+  ],
   "bell crank: least margin of a pair with no zone, 251 steps uncapped": 0.0336,
   "bell crank: least margin of a zoned pair, 251 steps uncapped": 0.000118,
   "bell crank: pairs": 60,
   "bell crank: pairs refused with nothing let": 19,
-  "bell crank: seconds, 49 steps capped": 1.34,
+  "bell crank: seconds, 49 steps capped": 1.52,
   "bell crank: zoned pairs": 20,
   "boss through a wall (faces that cross a solid are kept or left whole): in both (the surface is 0.502 off), in the wall (0.583), in the boss (0.2), off it (0.1)": [
    -0.5,
@@ -134,24 +152,47 @@
    0.20000004768371582
   ],
   "four bar: barrel inside the shin's clearance": -0.122,
+  "hollow mass: in the cavity, in the wall by it, under the outer face, outside": [
+   0.09999999403953552,
+   -0.6928203105926514,
+   -0.050000011920928955,
+   0.20000004768371582
+  ],
   "jointlib plates: inside points read outside, of 29": 0,
+  "mirrored cube by its matrix: inside, across the mirror, under its top": [
+   -0.5,
+   0.5,
+   -0.10000002384185791
+  ],
   "moved x: both": -0.0543,
   "moved x: the coupler at x 0.25, inside the horn's 0.23..0.31": -0.02,
   "moved x: the rocker at x 0.25, inside the bracket's 0.13..0.35": -0.0543,
+  "plates stacked 1e-5 of the extent apart: under the lower's top (0.02), over the upper's bottom (0.02), between them": [
+   -0.020000003278255463,
+   -0.019999995827674866,
+   7.137656211853027e-06
+  ],
   "search: candidates": 13824,
   "search: pass the gates before clearance": 78,
   "search: refused on their own parts": 21,
-  "search: seconds": 66.8,
+  "search: seconds": 73.9,
   "search: worlds built": 22,
+  "slab with a boss through it: off its faces (0.05, 0.02), off the boss's end (0.2), under it (0.2)": [
+   0.05000000447034836,
+   0.019999995827674866,
+   0.19999998807907104,
+   0.20000001788139343
+  ],
   "the base clevis's foot inside the thigh": -0.01,
   "welded boxes: points missigned, of 6000 (91 in the overlap)": 0
  },
  "refusals": {
   "top off": "mesh ram: signed: part 'cube' is open: solid 0 of 1 has 4 edges no face runs the other way",
   "two faces off": "mesh ram: signed: part 'cube' is open: solid 0 of 1 has 6 edges no face runs the other way",
-  "turned over": "mesh ram: signed: part 'cube' is wound inside out: solid 0 of 1 (6 faces from face 0) has volume -1",
-  "mirrored": "mesh ram: signed: part 'cube' is wound inside out: solid 0 of 1 (6 faces from face 0) has volume -1",
-  "a turned-over bar beside a cube": "mesh ram: signed: part 'cube' is wound inside out: solid 1 of 2 (6 faces from face 6) has volume -0.5"
+  "turned over": "mesh ram: signed: part 'cube' is wound inside out: 6 faces, from face 0 of solid 0 of 1, stand before a region that winds -1.01 and holds 1.12 of the part's extent cubed",
+  "mirrored": "mesh ram: signed: part 'cube' is wound inside out: 6 faces, from face 0 of solid 0 of 1, stand before a region that winds -1.01 and holds 1.12 of the part's extent cubed",
+  "a turned-over bar beside a cube": "mesh ram: signed: part 'cube' is wound inside out: 6 faces, from face 6 of solid 1 of 2, stand before a region that winds -1 and holds 0.0605 of the part's extent cubed",
+  "a turned-over bar welded to a cube": "mesh ram: signed: part 'cube' is wound inside out: 6 faces, from face 6 of solid 0 of 1, stand before a region that winds -1 and holds 0.0271 of the part's extent cubed"
  },
  "zones": {
   "barrel[0] | parent.seat": {
@@ -525,9 +566,9 @@
   }
  },
  "renders": [
-  "F:/aeth-wt/fable-ramlows/scratch/out/live_h4b.r3_0.png",
-  "F:/aeth-wt/fable-ramlows/scratch/out/live_h4b.r3_62p5.png",
-  "F:/aeth-wt/fable-ramlows/scratch/out/live_h4b.r3_125.png"
+  "F:/aeth-wt/fable-ramlows/scratch/h5/out/live_shipped2/knee.r3_0.png",
+  "F:/aeth-wt/fable-ramlows/scratch/h5/out/live_shipped2/knee.r3_62p5.png",
+  "F:/aeth-wt/fable-ramlows/scratch/h5/out/live_shipped2/knee.r3_125.png"
  ],
  "ok": true
 }
