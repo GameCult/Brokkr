@@ -1470,9 +1470,12 @@ def residual(parent_world, parent_socket: dict, child_world, child_socket: dict,
 
 DOFS = ("revolute", "prismatic")  # what a socket type's dof may state: the child turns about the parent socket's z, or slides along it
 # How far past an end of its limits a joint's value may stand and still be inside them, as a fraction of the larger
-# of 1 and the ends' sizes. A rule: an action's roll and slide are float32 fields and limits are JSON doubles, so a
-# value typed as an end of its own limits stands up to 6e-08 of itself off that end; 1e-06 is 17 of those.
-LIMIT_SLACK = 1e-6
+# of 1 and the ends' sizes. An action's roll and slide are float32 fields and limits are JSON doubles, so a value
+# typed as an end of its own limits stands off that end: shipped worst 1.9e-08 of it (float32(-20.1), which must be
+# inside); the least a test refuses stood 3e-06 off. The geometric mean, separation 12.6 each side. JointRecordTests
+# reads both sides of it at 1.2: a slack of 2e-06 or 2.9e-06 takes the value 2.9e-07 off, one of 1.9e-08 loses the
+# one 2e-07 off.
+LIMIT_SLACK = 2.4e-7
 
 
 def within(value: float, lo: float, hi: float, revolute: bool) -> float | None:
@@ -1575,6 +1578,78 @@ def closure_residual(world_a, socket_a: dict, world_b, socket_b: dict) -> float:
     a = np.asarray(world_a, dtype=np.float64) @ socket_a["matrix"]
     b = np.asarray(world_b, dtype=np.float64) @ socket_b["matrix"]
     return float(max(np.abs(a[:3, 3] - b[:3, 3]).max(), np.abs(a[:3, 2] + b[:3, 2]).max()))
+
+
+HELD = 1e-5  # a connection or a closure holds when its residual is at most this: the add-on's HELD is this one
+# close_loop's three bounds, each read in FollowTests (lodur:ruling:deterministic-bound-margin).
+# Metres of in-plane closure error Newton stops at. Shipped worst error of an accepted solve 4.1e-11; the least
+# error it was still iterating on 2.5e-10; the geometric mean,
+# separation 2.4 each side (read by an instrumented copy over FollowTests' solves).
+FOLLOW_TOLERANCE = 1e-10
+# Newton steps one solve may take. Shipped worst 4 (a driver step of 5 degrees toward a dead centre, and one solve
+# across a 40 degree jump); a rule, four times the worst.
+FOLLOW_ITERATIONS = 16
+# The smaller singular value of the Jacobian with its two columns scaled to unit length (so a linkage's size and the
+# metres-per-degree of a revolute column do not move it): about sin(angle between the columns) / sqrt(2), 0 at a dead
+# centre, where the two unknowns move the closing pin along one line. Shipped least over the solves that are accepted
+# 0.184; the greatest a refused solve reads 0.047 (the four-bar 6.7 degrees from straight); the geometric mean, separation 2.0 each side.
+FOLLOW_SINGULAR = 0.093
+
+
+def close_loop(base_world, joints, closing: dict, target_world, seed) -> tuple[tuple[float, float], int]:
+    """((value 1, value 2), Newton iterations) that close a planar loop of two unknowns. `joints` is two
+    (parent socket, child socket, kind) in series: the first child mated on a socket of the part at base_world, the
+    second on a socket of the first; a value is a revolute joint's roll in degrees or a prismatic one's slide in
+    metres (its other coordinate is 0: a caller with a prismatic joint's stated roll turns the parent socket by it).
+    `closing` is the second child's socket that closes, target_world the 4x4 world frame of the socket it closes on.
+    Newton on the closing origin's error across the target's z, with the analytic Jacobian (a revolute column
+    z x (q - o) pi / 180 for the joint's pin z through o, a prismatic one z), from `seed`: the root found is the one
+    on the seed's assembly branch when the seed is near, so a caller steps its input. Refuses, naming which: pins
+    that are not parallel (each revolute z along the target's z, each prismatic z across it, the closing z opposed
+    to it: the loop is planar); a dead centre (FOLLOW_SINGULAR); no convergence in FOLLOW_ITERATIONS; and a loop
+    that closes in the plane and misses along the pin (closure_residual over HELD)."""
+    base, target = np.asarray(base_world, dtype=np.float64), np.asarray(target_world, dtype=np.float64)
+    (parent_1, child_1, kind_1), (parent_2, child_2, kind_2) = joints
+    n, values = target[:3, 2], np.array([float(seed[0]), float(seed[1])], dtype=np.float64)
+
+    def placed(values):
+        at_1 = base @ parent_1["matrix"]
+        world_1 = base @ (mate(parent_1, child_1, values[0]) if kind_1 == "revolute" else mate(parent_1, child_1, 0.0, values[0]))
+        at_2 = world_1 @ parent_2["matrix"]
+        world_2 = world_1 @ (mate(parent_2, child_2, values[1]) if kind_2 == "revolute" else mate(parent_2, child_2, 0.0, values[1]))
+        return at_1, at_2, world_2 @ closing["matrix"]
+
+    at_1, at_2, end = placed(values)
+    for name, kind, at in ((parent_1["name"], kind_1, at_1), (parent_2["name"], kind_2, at_2)):
+        off = float(np.abs(np.cross(at[:3, 2], n)).max() if kind == "revolute" else abs(at[:3, 2] @ n))
+        if off > HELD:
+            raise KitError(f"the loop is not planar: the {kind} joint on socket {name!r} "
+                           f"{'turns about a pin that is not parallel to' if kind == 'revolute' else 'slides along a line that is not across'} "
+                           f"the pin it closes on (off by {off:.6g})")
+    if float(np.abs(end[:3, 2] + n).max()) > HELD:
+        raise KitError(f"the loop is not planar: closing socket {closing['name']!r} does not face the pin it closes on "
+                       f"(normals off by {float(np.abs(end[:3, 2] + n).max()):.6g})")
+    for iteration in range(FOLLOW_ITERATIONS + 1):
+        at_1, at_2, end = placed(values)
+        error = target[:3, 3] - end[:3, 3]
+        error = error - n * (error @ n)
+        J = np.stack([np.cross(at[:3, 2], end[:3, 3] - at[:3, 3]) * (math.pi / 180.0) if kind == "revolute" else at[:3, 2]
+                      for kind, at in ((kind_1, at_1), (kind_2, at_2))], axis=1)
+        lengths = np.linalg.norm(J, axis=0)
+        singular = 0.0 if lengths.min() < 1e-12 else float(np.linalg.svd(J / lengths, compute_uv=False)[-1])
+        if singular < FOLLOW_SINGULAR:
+            raise KitError(f"the loop is at a dead centre (its two joints move closing socket {closing['name']!r} along one line: "
+                           f"conditioning {singular:.3g}, under {FOLLOW_SINGULAR:g})")
+        if float(np.linalg.norm(error)) <= FOLLOW_TOLERANCE:
+            break
+        if iteration == FOLLOW_ITERATIONS:
+            raise KitError(f"the loop did not close in {FOLLOW_ITERATIONS} steps (closing socket {closing['name']!r} stands "
+                           f"{float(np.linalg.norm(error)):.6g} m off in the plane)")
+        values = values + np.linalg.lstsq(J, error, rcond=None)[0]
+    apart = closure_residual(np.eye(4), {"matrix": end}, np.eye(4), {"matrix": target})
+    if apart > HELD:
+        raise KitError(f"the loop closes in its plane and closing socket {closing['name']!r} misses along the pin by {apart:.6g} m")
+    return (float(values[0]), float(values[1])), iteration
 
 
 EQUAL, SLACK = 0.01, 1e-9  # 'equal' sizes may differ by 1 percent of the larger; SLACK keeps a size at the limit inside it

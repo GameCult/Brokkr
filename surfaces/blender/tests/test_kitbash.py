@@ -1594,6 +1594,161 @@ class JointRecordTests(unittest.TestCase):
         with self.assertRaisesRegex(core.KitError, "it reaches -1.000000 m to 1.000000 m"):
             core.reach_roll(np.eye(4), ident, ident, (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), 1.5, 0.0, (0.0, 90.0))
 
+    def test_limit_slack_sits_between_a_typed_end_and_the_least_refused(self):
+        """joint-records-lows. core.LIMIT_SLACK at the midpoint of its readings (2.4e-07), read 1.2 either side: a
+        slack of 1.9e-08 loses float32(-20.1) and the value 2e-07 off; one of 2e-06 or 2.9e-06 (or the 1e-06 there
+        was) takes the value 2.9e-07 off."""
+        typed = float(np.float32(-20.1))
+        self.assertAlmostEqual(abs(typed + 20.1) / 20.1, 1.9e-8, delta=1e-9)
+        for revolute in (False, True):
+            self.assertEqual(core.within(typed, -20.1, 5.0, revolute), -20.1)
+            self.assertEqual(core.within(-20.1 * (1 + 2.0e-7), -20.1, 5.0, revolute), -20.1)
+            self.assertIsNone(core.within(5.0 + 20.1 * 2.9e-7, -20.1, 5.0, revolute))
+        self.assertIsNone(core.within(-20.1 * (1 + 2.9e-7), -20.1, 5.0, False))
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class FollowTests(unittest.TestCase):
+    """core.close_loop: a driven pair of joints solved from the kit's socket frames and one closure. The four-bar is
+    three mechanical struts, crank (the driver, on a ground pin), rocker and coupler, the coupler's end_b closing on the
+    crank's end_b, against ram.pose's analytic four-bar; the ram is a ram_barrel on a ground pin and a ram_rod in its
+    bore, rod_end closing on the crank's end_b_back. Bounds by lodur:ruling:deterministic-bound-margin; T1 is
+    core.FOLLOW_TOLERANCE at core.HELD."""
+    D0, REST, RAM_REST = 30.0, (-40.0, 70.0), (200.0, 0.1)
+    PHI = 2.8e-7     # degrees between the rocker's roll change and ram.pose's phi. shipped 1.9e-10; least mutant 4.0e-4 (T1); separation 1.4e3 each side
+    SLID = 5.6e-10   # metres between the rod's slide and |pin - base| less the closed length. shipped 5.4e-13; least mutant 5.9e-7 (T1); separation 1.0e3 each side
+    BRANCH = 1e-6    # degrees between one solve across a jump and the stepped answer. shipped 4e-12 (both converge to FOLLOW_TOLERANCE); a rule: the other branch stands tens of degrees off
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("brokkr_kitbash_ram_reference", SURFACE / "brokkr_kitbash" / "ram.py")
+        cls.ram = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = cls.ram
+        spec.loader.exec_module(cls.ram)
+        kit = core.load_kit("mechanical")
+        sockets = lambda name, **params: {s["name"]: s for s in core.build(core.part(kit, name), params).sockets}  # noqa: E731
+        cls.crank, cls.rocker, cls.coupler = sockets("strut", length=0.5), sockets("strut", length=0.9), sockets("strut", length=0.7)
+        cls.barrel, cls.rod = sockets("ram_barrel"), sockets("ram_rod")
+        cls.ground = cls.pin((0.0, 0.0, 0.0))
+        cls.rocker_pin = cls.pin(cls.crank_pin(cls.D0)[:3, 3] - cls.coupler_end(cls.ground, cls.REST)[:3, 3])  # where the loop closes at rest
+        cls.four_bar = [(cls.rocker_pin, cls.rocker["end_a"], "revolute"), (cls.rocker["end_b"], cls.coupler["end_a"], "revolute")]
+        cls.barrel_pin = cls.pin(cls.crank_pin(cls.D0, "end_b_back")[:3, 3] - cls.rod_end(cls.ground, cls.RAM_REST)[:3, 3])
+        cls.ram_loop = [(cls.barrel_pin, cls.barrel["base"], "revolute"), (cls.barrel["bore"], cls.rod["piston"], "prismatic")]
+
+    @staticmethod
+    def pin(origin, z=(0.0, 1.0, 0.0), y=(0.0, 0.0, 1.0)):
+        z, y, frame = np.array(z, dtype=np.float64), np.array(y, dtype=np.float64), np.eye(4)
+        frame[:3, 0], frame[:3, 1], frame[:3, 2], frame[:3, 3] = np.cross(y, z), y, z, origin
+        return {"name": "ground", "type": "pivot", "matrix": frame}
+
+    @classmethod
+    def crank_pin(cls, driver, socket="end_b"):
+        return core.mate(cls.ground, cls.crank["end_a"], driver) @ cls.crank[socket]["matrix"]
+
+    @classmethod
+    def coupler_end(cls, pin, values):
+        return core.mate(pin, cls.rocker["end_a"], values[0]) @ core.mate(cls.rocker["end_b"], cls.coupler["end_a"], values[1]) @ cls.coupler["end_b"]["matrix"]
+
+    @classmethod
+    def rod_end(cls, pin, values):
+        return core.mate(pin, cls.barrel["base"], values[0]) @ core.mate(cls.barrel["bore"], cls.rod["piston"], 0.0, values[1]) @ cls.rod["rod_end"]["matrix"]
+
+    def solve(self, driver, seed):
+        return core.close_loop(np.eye(4), self.four_bar, self.coupler["end_b"], self.crank_pin(driver), seed)
+
+    def conditioning(self, values):
+        """The reading core.FOLLOW_SINGULAR bounds, by this file's own route: the two unit Jacobian columns' smaller singular value."""
+        first = core.mate(self.rocker_pin, self.rocker["end_a"], values[0])
+        q, columns = self.coupler_end(self.rocker_pin, values)[:3, 3], []
+        for at in (self.rocker_pin["matrix"], first @ self.rocker["end_b"]["matrix"]):
+            column = np.cross(at[:3, 2], q - at[:3, 3])
+            columns.append(column / np.linalg.norm(column))
+        return float(np.linalg.svd(np.stack(columns, axis=1), compute_uv=False)[-1])
+
+    def stepped(self, deltas):
+        seed, worst = self.REST, {"phi": 0.0, "iterations": 0, "conditioning": math.inf}
+        rest = (core.mate(self.rocker_pin, self.rocker["end_a"], self.REST[0]) @ self.rocker["end_b"]["matrix"])[:3, 3]
+        four_bar = self.ram.Mechanism("four_bar", pivot=self.ground["matrix"][:3, 3], axis=self.ground["matrix"][:3, 2], lo=-90, hi=130, a=np.array([0.3, 0.0, -0.4]),
+                                      rocker=self.rocker_pin["matrix"][:3, 3], p=rest, c=self.crank_pin(self.D0)[:3, 3], d=rest)
+        for delta in deltas:
+            seed, iterations = self.solve(self.D0 + delta, seed)
+            worst["phi"] = max(worst["phi"], abs(seed[0] - self.REST[0] - math.degrees(self.ram.pose(four_bar, delta).phi[0])))
+            worst["iterations"], worst["conditioning"] = max(worst["iterations"], iterations), min(worst["conditioning"], self.conditioning(seed))
+        return seed, worst
+
+    def test_a_four_bar_loop_matches_ram_pose(self):
+        """loop-matches-ram-pose. 56 driver steps of 5 degrees, +120 and back to -30. Mutant F1 (a revolute Jacobian
+        column's sign flipped: no solve converges). The readings here are the shipped side of core's three bounds:
+        conditioning least 0.184 (at -30), iterations at most 4 (the step to -30)."""
+        _, worst = self.stepped([*np.arange(0.0, 121.0, 5.0), *np.arange(120.0, -31.0, -5.0)])
+        self.assertLess(worst["phi"], self.PHI)
+        self.assertEqual(worst["iterations"], 4)
+        self.assertAlmostEqual(worst["conditioning"], 0.184, delta=0.001)
+        self.assertGreater(worst["conditioning"], 1.2 * core.FOLLOW_SINGULAR)
+
+    def test_a_ram_loop_slides_to_the_pin(self):
+        """loop-matches-ram-pose, a revolute and a prismatic unknown: the slide is the distance from the barrel's base
+        pin to the pin the rod closes on, less that distance closed."""
+        seed, base, worst = self.RAM_REST, self.barrel_pin["matrix"][:3, 3], 0.0
+        closed = float(np.linalg.norm(self.rod_end(self.barrel_pin, (self.RAM_REST[0], 0.0))[:3, 3] - base))
+        for delta in np.arange(0.0, 121.0, 5.0):
+            target = self.crank_pin(self.D0 + delta, "end_b_back")
+            seed, iterations = core.close_loop(np.eye(4), self.ram_loop, self.rod["rod_end"], target, seed)
+            worst = max(worst, abs(seed[1] - (float(np.linalg.norm(target[:3, 3] - base)) - closed)))
+            self.assertLessEqual(iterations, 3)
+        self.assertLess(worst, self.SLID)
+        self.assertGreater(seed[1] - self.RAM_REST[1], 0.2)  # the rod moved
+
+    def test_a_dead_centre_is_refused(self):
+        """loop-refusals. Stepping the crank back, rocker and coupler straighten: the step to -35 stands 6.7 degrees
+        from straight, conditioning 0.047, the refused side of core.FOLLOW_SINGULAR; past it no pose closes the loop."""
+        seed, _ = self.stepped(np.arange(0.0, -31.0, -5.0))
+        self.assertLess(0.047, core.FOLLOW_SINGULAR / 1.2)
+        for delta in (-35.0, -40.0, -60.0):
+            with self.assertRaisesRegex(core.KitError, r"^the loop is at a dead centre \(its two joints move closing socket 'end_b' along one line"):
+                self.solve(self.D0 + delta, seed)
+        near, _ = self.stepped(np.arange(0.0, -34.0, -1.0))  # by single degrees it is accepted to -33, and -34 reads 0.092
+        self.assertAlmostEqual(self.conditioning(near), 0.1212, delta=0.001)
+        with self.assertRaisesRegex(core.KitError, r"conditioning 0\.0919, under 0\.093\)$"):
+            self.solve(self.D0 - 34.0, near)
+
+    def test_a_loop_that_is_not_planar_is_refused(self):
+        """loop-refusals. Mutant F8 (the parallel check dropped). A pin a degree off the closure's, a slide a degree out
+        of the plane, a closing socket facing the wrong way, and a loop that closes in the plane and misses along the pin."""
+        tilted = self.pin(self.rocker_pin["matrix"][:3, 3], z=(math.sin(math.radians(1.0)), math.cos(math.radians(1.0)), 0.0))
+        with self.assertRaisesRegex(core.KitError, r"^the loop is not planar: the revolute joint on socket 'ground' turns about a pin that is not parallel to the pin it closes on \(off by 0\.0174"):
+            core.close_loop(np.eye(4), [(tilted, self.rocker["end_a"], "revolute"), self.four_bar[1]], self.coupler["end_b"], self.crank_pin(self.D0), self.REST)
+        lean = np.eye(4)
+        lean[:3, :3] = core._rotation((1.0, 0.0, 0.0))
+        bore = {**self.barrel["bore"], "matrix": self.barrel["bore"]["matrix"] @ lean}
+        with self.assertRaisesRegex(core.KitError, r"the prismatic joint on socket 'bore' slides along a line that is not across the pin it closes on"):
+            core.close_loop(np.eye(4), [self.ram_loop[0], (bore, self.rod["piston"], "prismatic")], self.rod["rod_end"], self.crank_pin(self.D0, "end_b_back"), self.RAM_REST)
+        with self.assertRaisesRegex(core.KitError, r"closing socket 'end_b_back' does not face the pin it closes on"):
+            core.close_loop(np.eye(4), self.four_bar, self.coupler["end_b_back"], self.crank_pin(self.D0), self.REST)
+        missed = self.crank_pin(self.D0)
+        missed[:3, 3] += 0.001 * missed[:3, 2]
+        with self.assertRaisesRegex(core.KitError, r"^the loop closes in its plane and closing socket 'end_b' misses along the pin by 0\.001 m$"):
+            core.close_loop(np.eye(4), self.four_bar, self.coupler["end_b"], missed, self.REST)
+        self.assertEqual(self.solve(self.D0, self.REST), (self.REST, 0))  # at rest it holds: no step is taken
+
+    def test_stepping_keeps_the_assembly_branch(self):
+        """branch-kept. One solve across a 40 degree jump lands on the stepped answer; one solve from near the toggle
+        (-32) across 49 degrees does not: Newton's first step throws the pair through the dead centre, where it is
+        refused instead of landing on the other branch, and the same jump stepped by 5 arrives. Mutant F2 is the
+        add-on's (pose solving once from the stated value): tests/live/kitbash_follows.py kills it."""
+        stepped, _ = self.stepped(np.arange(0.0, 41.0, 5.0))
+        jumped, iterations = self.solve(self.D0 + 40.0, self.REST)
+        self.assertLess(max(abs(a - b) for a, b in zip(stepped, jumped)), self.BRANCH)
+        self.assertEqual(iterations, 4)
+        toggle, _ = self.stepped(np.arange(0.0, -33.0, -1.0))
+        with self.assertRaisesRegex(core.KitError, "dead centre"):
+            self.solve(self.D0 + 17.0, toggle)
+        seed = toggle
+        for delta in (-27.0, -22.0, -17.0, -12.0, -7.0, -2.0, 3.0, 8.0, 13.0, 17.0):
+            seed, _ = self.solve(self.D0 + delta, seed)
+        direct, _ = self.stepped([17.0])
+        self.assertLess(max(abs(a - b) for a, b in zip(seed, direct)), self.BRANCH)
+
 
 @unittest.skipIf(np is None, "numpy is not installed")
 class StructureTests(unittest.TestCase):
