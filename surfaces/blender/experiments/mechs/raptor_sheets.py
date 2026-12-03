@@ -7,7 +7,7 @@ Reads MECH_OUT/raptor/ (raptor.py's renders per stage); writes under MECH_OUT/co
   raptor_character.png    the same line close up on the nose and canopy, sheet | ours
   raptor_vs_concept.png   hero and side, then front and rear: concept | ours | laid over; then image 43 | ours at its
                           solved camera | laid over, and 43's traced roof and jaw lines against our built edges there
-  raptor_vs_pass2.png     each view: concept | the second pass (3ced828) | this pass
+  raptor_vs_passes.png    each view: concept | the second pass (3ced828) | the third (a9ec759) | this pass
   raptor_balance.png      the standing pose from the side with the centre of mass (uniform density, balance.py) and the
                           feet's contact under it; the same in plan; the masses
   raptor_flowlines.png    the curve and the chines against the hull's built edges at the side camera
@@ -35,6 +35,7 @@ if "side_solved" in cams:
     cams["side"]["px_per_m"] = cams["side"]["f"] / cams["side"]["distance"]
 second = Image.open(Path(os.environ["MECH_CONCEPTS"]) / spec["second"]["sheet"]).convert("RGB")
 PASS2 = Path(os.environ.get("RAPTOR_PASS2", r"F:\aeth-wt\fable-raptor-2\out\raptor"))
+PASS3 = Path(os.environ.get("RAPTOR_PASS3", r"F:\aeth-wt\fable-raptor-3\out\raptor"))
 SIDE = spec["side"]
 HULL = [176, 650, 432, 765]
 FIG = SIDE["ground"] - SIDE["top"]
@@ -155,27 +156,29 @@ W = 1200
 # --- the profile sheet -------------------------------------------------------------------------------------------------
 crop = fitw(view(HULL), W)
 chine = [("green", [tuple(p) for p in SIDE["chine"]])]
-cells = [label(in_box(crop, HULL, lines=curve + chine, width=3), "sheet 38, SIDE view: the character curve (red) and the chine (green) as traced: the two runs the mass is fitted to")]
-names = {"volume": "ours BEFORE plating: ONE sculpted mass, its dorsal run and chine fitted to the traces (red, green)", "plates": "ours AFTER plating: free cages lapped over the mass, the same lines", "full": "ours AFTER plating, in the build: the same curve (red)"}
+cells = [label(in_box(crop, HULL, lines=curve + chine, width=3), "sheet 38, SIDE view: the character curve (red) and the chine (green) as traced: the wedge's dorsal line and the armour's lower edge")]
+names = {"volume": "ours BEFORE plating: the wedge's hard core, sections on the two traces (red, green), the keel under the chine", "plates": "ours AFTER plating: hard slabs, each on its own plane, and the framed canopy; the same lines", "full": "ours AFTER plating, in the build: the same curve (red)"}
 notes = []
 for stage in ("volume", "plates", "full"):
     if (src / f"{stage}_profile.png").exists():
         scores[stage] = v = curve_miss(stage)
         cells.append(label(in_box(fitw(render(f"{stage}_profile.png"), W), HULL, lines=curve + (chine if stage == "volume" else []), width=3), names[stage]))
         notes.append(f"{stage:7s} mean {v['mean_px']:.2f} px ({100 * v['mean_m']:.1f} cm)  p90 {v['p90_px']:.2f}  max {v['max_px']:.2f} px ({100 * v['max_m']:.1f} cm)  over {v['share_scored']:.2f} of the curve")
-low = [label(in_box(crop, HULL, lines=curve + seam_lines(), width=2), "the plate map: each free cage's outline as built on the mass (green) and its creases (yellow)")]
+low = [label(in_box(crop, HULL, lines=curve + seam_lines(), width=2), "the plate map: each hard plate's corners on the wedge (green), one side")]
 segs = []
 if (src / "full_edges_side.json").exists():
     segs = [e["seg"] for e in json.loads((src / "full_edges_side.json").read_text(encoding="utf-8"))]
     low.append(label(in_box(Image.new("RGB", crop.size, (30, 32, 36)), HULL, lines=curve, segs=segs, width=3), "our built plate edges at the side camera (cyan) under the curve (red)"))
     scores["curve_on_built_edges"] = on = fitshell.along([tuple(p) for p in SIDE["curve"]], segs, FIG)
     notes += ["", f"curve on built edges (fitshell.along): on {on['on']:.2f}, run {on['run']:.2f}, off {on['off']:.2f}% H"]
-fitrep = json.loads((src / "raptor_fit.json").read_text(encoding="utf-8")) if (src / "raptor_fit.json").exists() else {}
-scores["trace_fit"] = {k: fitrep.get(k) for k in ("traces", "moved_max_m", "moved_mean_m")}
+hard = json.loads((src / "raptor_hard.json").read_text(encoding="utf-8")) if (src / "raptor_hard.json").exists() else {"hard": {}, "count": {}, "soft": []}
+scores["hard"] = {"solids": len(hard["hard"]), "soft": len(hard["soft"]), **{k: v for k, v in hard["count"].items() if k != "failed"}, "failed": hard["count"].get("failed", [])}
 sc = cams["side"]
-body = ["the traced curve against our silhouette's upper edge,", f"side camera, sheet pixels (1 px = {100 / RF.K:.1f} cm):", ""] + notes + ["", "TRACE FIT (brokkr_reference fit_sheet, tol 5.2 px):"] + [f"  {t['run']:7s} unexplained {t['unexplained_px']:.2f} px, worst {t['worst_px']:.2f} px" for t in fitrep.get("traces", [])] + [
-        f"  cage points moved {100 * fitrep.get('moved_mean_m', 0):.0f} cm mean, {100 * fitrep.get('moved_max_m', 0):.0f} cm max", "  the dorsal run is on the mirror plane: decided.", "  the chine's half-width is the blocking's", "  (one trace, square-on: prior_share 1.0).", "",
-        f"The side camera is SOLVED ({sc.get('model')}): rms {sc.get('rms') or 0:.2f} px", f"over 10 marks, {sc['px_per_m']:.2f} px a metre (set: {RF.K:.2f}).", f"The hull is on the sheet's pixels; the hips stand", f"{RF.BACK} m ahead of the sheet's (image 43).",
+hc = hard["count"]
+body = ["the traced curve against our silhouette's upper edge,", f"side camera, sheet pixels (1 px = {100 / RF.K:.1f} cm):", ""] + notes + ["", "HARD PLATES (raptor_hard.json):", f"  {len(hard['hard'])} hard solids, 0 soft cages",
+        f"  {hc.get('panels', 0)} stepped detail panels, {hc.get('fits', 0)} fittings,", f"  {hc.get('marks', 0)} markings, {hc.get('hoses', 0)} hoses; {len(hc.get('failed', []))} fits failed", "  Each hull plate's corners (station, column) are",
+        "  read off the views by hand; its plane is the", "  least-squares plane through them: my own", "  plane, not a fit to a trace.", "",
+        f"The side camera is SOLVED ({sc.get('model')}): rms {sc.get('rms') or 0:.2f} px", f"over 10 marks, {sc['px_per_m']:.2f} px a metre (set: {RF.K:.2f}).", "The hull is on the sheet's pixels; the hips stand", f"{RF.BACK} m ahead of the sheet's (image 43).",
         "In the full build the dorsal banks and the", "cooling stacks stand on the curve: not scored."]
 low.append(text_panel(body, W, crop.height + 34))
 stack([row(cells[:2]), row(cells[2:]), row(low[:2]), row(low[2:])]).save(dst / "raptor_profile.png")
@@ -223,7 +226,7 @@ rows = []
 for tag in ("hero", "side", "front", "rear", "v43"):
     c = fit(second if tag == "v43" else view(cams[tag]["box"]), 760)
     cells = [label(c, "image 43" if tag == "v43" else f"sheet 38, {tag} view")]
-    for root, name in ((PASS2, "second pass (3ced828)" + (", its view set by eye" if tag == "v43" else "")), (src, "THIS pass")):
+    for root, name in ((PASS2, "second pass (3ced828)" + (", its view set by eye" if tag == "v43" else "")), (PASS3, "third pass (a9ec759)"), (src, "THIS pass (fourth)")):
         if (root / f"full_{tag}.png").exists():
             img = Image.open(root / f"full_{tag}.png").convert("RGBA")
             img = Image.alpha_composite(Image.new("RGBA", img.size, (150, 156, 164, 255)), img).convert("RGB")
@@ -231,7 +234,7 @@ for tag in ("hero", "side", "front", "rear", "v43"):
                 img = img.crop((round(0.2 * img.width), round(0.2 * img.height), round(0.88 * img.width), round(0.88 * img.height)))
             cells.append(label(fit(img, 760), name))
     rows.append(row(cells))
-stack(rows).save(dst / "raptor_vs_pass2.png")
+stack(rows).save(dst / "raptor_vs_passes.png")
 
 # --- balance -------------------------------------------------------------------------------------------------------------
 if (src / "raptor_balance.json").exists() and (src / "full_balance.png").exists():
@@ -312,12 +315,6 @@ for name, box in crops.items():
         o = Image.open(src / f"part_{name}.png").convert("RGB")
         m = round(o.width * 0.2)
         cells.append(label(row([fit(view(box), 460), fit(o.crop((m, m, o.width - m, o.height - m)), 460)], 4), f"{labels[name]}: sheet 38 | ours"))
-cages = json.loads((src / "raptor_cages.json").read_text(encoding="utf-8")) if (src / "raptor_cages.json").exists() else {}
-if cages:
-    hullc = [v for k, v in cages.items() if k.startswith("Torso.")]
-    share = lambda rows: sum(v["creased"] for v in rows) / sum(v["edges"] for v in rows)      # noqa: E731
-    scores["cages"] = {"count": len(cages), "hull": len(hullc), "hull_verts": sum(v["verts"] for v in hullc), "hull_crease_share": round(share(hullc), 3), "all_crease_share": round(share(list(cages.values())), 3),
-                       "poles": {k: v["poles"] for k, v in cages.items() if v["poles"]}, "limbs": {k: {"verts": v["verts"], "share": v["share"]} for k, v in cages.items() if not k.startswith("Torso.")}}
 if cells:
     stack([row(cells[i:i + 2]) for i in range(0, len(cells), 2)]).save(dst / "raptor_components.png")
 (src / "raptor_scores.json").write_text(json.dumps(scores, indent=1), encoding="utf-8")

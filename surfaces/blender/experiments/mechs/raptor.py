@@ -1,21 +1,20 @@
 """RAPTOR: the operator's concept sheet (images/38.webp), its second hero (images/43.webp) and its design prompt,
-built mass first. Third pass.
+fourth pass: hard plates.
 
-The character is the body's side profile: one long curve from the nose's low tip up the canopy, over the back and
-along the raised equipment spine to the tail. raptor_trace.py takes it off the sheet's SIDE view; raptor_solve.py
-solves the cameras (side, hero, image 43) and the hero views' poses; raptor_form.py blocks the hull's cage under the
-curve; raptor_body.hull_mass builds it as ONE sculpted mass and fits its dorsal run and its chine to their traces
-through the solved side camera (brokkr_reference: the trace fit), then laps the plates over it; the legs are
-digitigrade.py's kit chain (hip, knee, hock, ankle), re-posed for each view; balance.py reads the centre of mass
-against the feet in the standing pose.
+The character is the body's side profile: one long line from the nose's low tip up the canopy, over the back and
+along the raised equipment spine to the tail, over a slim wedge. raptor_trace.py takes it off the sheet's SIDE view;
+raptor_solve.py solves the cameras (side, hero, image 43) and the hero views' poses; raptor_form.py holds the wedge's
+sections and its plates; raptor_body builds every plate HARD, by its faces, over a dark core, with an open underbody;
+the legs are digitigrade.py's kit chain (hip, knee, hock, ankle), re-posed for each view; balance.py reads the centre
+of mass against the feet in the standing pose.
 
-RAPTOR_STAGE stops the build early: volume (the fitted mass and the legs' cores alone), plates, full (default).
+RAPTOR_STAGE stops the build early: volume (the wedge's core and the legs' cores alone), plates, full (default).
 MECH_QUICK renders by Workbench. RAPTOR_VIEWS names the views to render (side,front,rear,hero,balance,v43);
 RAPTOR_NO_DETAIL, _NO_EDGES and _NO_PARTS skip the detail pass, the built edges and the components' photographs.
 Writes under MECH_OUT/raptor/: <stage>_<view>.png (each at its camera, the concept's own pixels), <stage>_sil_<view>.png,
 <stage>_profile.png, <stage>_edges_side.json, full_edges_v43.json, <stage>_turn_*.png, part_<name>.png,
-raptor_skeleton.json, raptor_joints.json (the kit's joints reports), raptor_cages.json (the free cages' counts),
-raptor_fit.json (the trace fit), raptor_plates.json (the plates' outlines as built) and raptor_balance.json."""
+raptor_skeleton.json, raptor_joints.json (the kit's joints reports), raptor_hard.json (every hard solid, the
+counts of panels and fittings), raptor_plates.json (the plates' outlines) and raptor_balance.json."""
 import json, math, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -45,30 +44,27 @@ cams = RF.cameras()
 if "side_solved" in cams:
     cams["side"] = dict(cams["side"], **{k: cams["side_solved"][k] for k in ("C", "R", "f", "c", "distance", "model", "rms")})
     cams["side"] = RB.near(cams["side"])          # the solved camera, levelled and drawn in: Blender's lens stops at 5000 mm and the stage's ground hides a camera under it
-mass = RB.hull_mass(P if AT < 1 else RB.CORE, cam=cams["side"])
-(OUT / "raptor_fit.json").write_text(json.dumps(RB.FIT, indent=1), encoding="utf-8")
+core = RB.hull_core(P if AT < 1 else RB.CORE)
 cores = RB.leg_cores(P if AT < 2 else RB.CORE)
 body = None
 if AT >= 1:
-    RB.hull_core()
-    torso = RB.hull_plates() + RB.beak()
+    import surface as S
+    S.materials()
+    torso = RB.hull_plates() + RB.canopy() + RB.beak() + RB.dorsal_spine()
     (OUT / "raptor_plates.json").write_text(json.dumps(RB.PLATES), encoding="utf-8")
-    if AT >= 2 and not os.environ.get("RAPTOR_NO_DETAIL"):
-        RB.detail()
-        print("detail s", round(time.time() - t0, 1), flush=True)
-    print("FROZEN", RB.freeze(torso + [mass]), "hull plates; s", round(time.time() - t0, 1), flush=True)
-    (OUT / "raptor_cages.json").write_text(json.dumps(RB.CAGES, indent=1), encoding="utf-8")
+    print("FROZEN", RB.freeze(torso), "hull objects; s", round(time.time() - t0, 1), flush=True)
 if AT >= 2:
     body = RB.full(cores)
     (OUT / "raptor_joints.json").write_text(json.dumps(RB.JOINTS, indent=1), encoding="utf-8")
-    (OUT / "raptor_cages.json").write_text(json.dumps(RB.CAGES, indent=1), encoding="utf-8")
     for root, rep in RB.JOINTS.items():
         for j in rep.get("joints", []):
             print(f"JOINT {root}: {j.get('part')} {j.get('mechanism')} {j.get('kind')} value {j.get('value'):.1f} limits {j.get('limits')}", flush=True)
-if RB.CAGES:
-    hull = [v for k, v in RB.CAGES.items() if k.startswith("Torso.")]
-    print(f"CAGES: {len(RB.CAGES)} free cages; hull {len(hull)} cages, {sum(v['verts'] for v in hull)} vertices, crease share {sum(v['creased'] for v in hull) / sum(v['edges'] for v in hull):.3f}; "
-          f"all {sum(v['creased'] for v in RB.CAGES.values()) / sum(v['edges'] for v in RB.CAGES.values()):.3f}", flush=True)
+if AT >= 1:
+    kinds = {name: RF.KINDS.get(name.rstrip("LR"), "hard") for name in RB.HARD}
+    (OUT / "raptor_hard.json").write_text(json.dumps({"hard": RB.HARD, "kinds": kinds, "count": RB.COUNT, "soft": [k for k, v in kinds.items() if v != "hard"]}, indent=1), encoding="utf-8")
+    print(f"HARD: {len(RB.HARD)} hard solids, {RB.COUNT['panels']} detail panels, {RB.COUNT['fits']} fittings, {RB.COUNT['marks']} markings, {RB.COUNT['hoses']} hoses; soft plates: 0", flush=True)
+    for f in RB.COUNT["failed"]:
+        print("  FIT FAILED", f, flush=True)
 M.update()
 M.reskin({"frame": "gunmetal", "machine": "gunmetal", "structure": "gunmetal", "olive": "khaki"})
 lo, hi = M.bounds()
@@ -95,9 +91,12 @@ if body is not None:
 (OUT / "raptor_skeleton.json").write_text(json.dumps({"world": {p: {k: list(v) for k, v in RF.joints(p).items()} for p in RF.POSES}, "views": report}, indent=1), encoding="utf-8")
 if not QUICK:
     import paint
-    paint.apply("breaker")
+    paint.apply("mcr3", glass="faceted", legibility=1.7)          # the 27 is read at figure scale: the marking lifted out of the grime
 rig, cam, centre, radius = M.stage_field(8 if QUICK else int(os.environ.get("MECH_SAMPLES", 48)))
 scene = bpy.context.scene
+GROUND = bpy.data.objects.get("Ground")
+M.material("ground_flat", (0.17, 0.165, 0.155), 0.0, 0.92)
+MUD = GROUND.data.materials[0] if GROUND else None
 
 
 def pose(tag):
@@ -121,6 +120,8 @@ VIEWS = [v for v in os.environ.get("RAPTOR_VIEWS", "side,front,rear,hero,balance
 HULL_BOX = [176, 650, 432, 765]
 for tag in VIEWS:
     pose(tag)
+    if GROUND:          # a square-on camera 400 m off sees the mud's noise edge on, as stripes: those views stand on plain ground
+        GROUND.data.materials[0] = bpy.data.materials["ground_flat"] if tag in ("side", "balance", "front", "rear") else MUD
     if tag not in cams:
         continue
     cam.data.clip_start = max(0.1, cams[tag]["distance"] - 40.0)
@@ -142,6 +143,8 @@ for tag in VIEWS:
             print("edges s", round(time.time() - t0, 1), flush=True)
 pose("side")
 cam.data.clip_start = 0.1
+if GROUND:
+    GROUND.data.materials[0] = MUD
 if STAGE == "full" and not os.environ.get("RAPTOR_NO_PARTS"):
     for name, (target, spanned, az, el) in RB.COMPONENTS.items():
         M.closeup(rig, cam, Vector(target), spanned, az, el, OUT / f"part_{name}.png", size=(600, 600) if QUICK else (760, 760))

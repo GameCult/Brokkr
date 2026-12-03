@@ -1,16 +1,17 @@
-"""RAPTOR as numbers: the side view's scale, the traced profile, the hull's cage blocked under it (one mirrored free
-cage, fitted to the trace by brokkr_reference in raptor_body.hull_mass), the plates' map in the cage's coordinates,
+"""RAPTOR as numbers: the side view's scale, the traced profile, the hull's wedge under it (sections; hard
+plates in the wedge's own coordinates),
 the digitigrade skeleton and its poses (digitigrade.py). Plain Python and numpy; no Blender.
 
 World: x to the mech's right, y forward, z up, metres at the sheet's 6.8 m, origin on the ground under the hips.
 The hull keeps its own coordinates (yh, z): the sheet's side view, yh = 0 on the trace's hip column; OFF stands it
 in the world, SHIFT back.
 
-Third pass (sheet 38 the turnaround, image 43 the second hero):
-  hull     ONE sculpted mass: a mirrored free cage of 12 six-point sections between a nose and a tail vertex, creased
-           down the dorsal line and along one chine a side, nothing else. Its section is the FRONT view's: a narrow
-           deck (1.1 m), flanks flaring to the chine low on the side (2.14 m), the underside tucked to a keel. The
-           second pass read the shoulder pods as hull (2.7 m) and stood a ten-sided box under the curve.
+Fourth pass (sheet 38 the turnaround, image 43 the second hero):
+  hull     a slim faceted WEDGE of hard plates over a dark core (section, surf, hull_plates): a deck, a flank that
+           leans in to it, an upright jaw band down to the chine and a lip tucked under it. The armour ends at the
+           lip; below it the hull is an open keel with its machinery. The third pass built one soft mass down to the
+           belly's traced line and it read as a pod with a deep round belly: that trace is the bottom of the lasers
+           and the machinery, not of the armour.
   hips     the hip is where the far leg's thigh runs up to under the chine (sheet (338, 716), 4.67 m), and the legs'
            planes stand 2.8 m apart (FRONT view), outside the hull's 2.14 m: the thigh's housing stands under the
            chine's overhang, clear of the tucked underside. Nothing spreads the hips.
@@ -55,39 +56,34 @@ chine = lambda yh: float(np.interp(yh, *_CHINE))          # noqa: E731  the chin
 NOSE = tuple(float(v) for v in SHEET.world(BOOK["side"]["curve"][0]))
 TAIL = tuple(float(v) for v in SHEET.world(BOOK["side"]["curve"][-1]))
 
-# The hull's sections, nose to tail: (station yh, half-widths of the deck edge, the shoulder, the chine, the bilge).
-# FRONT view: deck 32 px (1.1 m), chine 61 px (2.14 m) at v 705, the underside back in to 1.1 m. REAR view: the spine
-# 40 px. The bilge is tucked under the chine all the way: at the hips' station it stands 0.5 m inside the thighs.
-STATIONS = [(5.45, 0.10, 0.20, 0.24, 0.13), (5.0, 0.20, 0.42, 0.50, 0.26), (4.4, 0.34, 0.66, 0.78, 0.40), (3.6, 0.48, 0.88, 1.00, 0.52), (2.8, 0.55, 0.98, 1.07, 0.56), (2.0, 0.57, 1.00, 1.07, 0.56),
-            (1.2, 0.56, 0.96, 1.02, 0.52), (0.5, 0.50, 0.84, 0.90, 0.46), (-0.1, 0.38, 0.56, 0.60, 0.36), (-0.7, 0.32, 0.46, 0.50, 0.30), (-1.5, 0.28, 0.40, 0.43, 0.26), (-2.2, 0.22, 0.30, 0.32, 0.20)]
-PER = 6                                # a section's points: dorsal, deck edge, shoulder, chine, bilge, keel
-RIDGE, CROWN, FS, FB = 0.05, 0.08, 0.52, 0.34
+# --- the hull: a slim faceted wedge of hard plates over a dark core ------------------------------------------------------
+# A section, nose to tail: (station yh, half-widths of the deck edge, the belt, the chine, the lip). FRONT view: deck
+# 1.2 m, chine 2.14 m at v 705. The armour ends at the lip, 0.16 m under the chine: nothing is plated below it. Under
+# the lip the hull is the open keel and its machinery (raptor_body.underbody), down to the belly's traced line.
+STATIONS = [(5.45, 0.14, 0.27, 0.25, 0.14), (5.0, 0.24, 0.50, 0.49, 0.30), (4.4, 0.38, 0.77, 0.76, 0.48), (3.6, 0.52, 0.99, 0.98, 0.62), (2.8, 0.60, 1.08, 1.07, 0.66), (2.0, 0.62, 1.08, 1.07, 0.66),
+            (1.2, 0.60, 1.03, 1.02, 0.62), (0.5, 0.54, 0.91, 0.90, 0.56), (-0.1, 0.42, 0.62, 0.60, 0.42), (-0.7, 0.36, 0.50, 0.48, 0.34), (-1.5, 0.32, 0.43, 0.41, 0.30), (-2.3, 0.26, 0.34, 0.32, 0.24)]
+COLS = 5                               # a section's points: ridge, deck edge, belt, chine, lip (column t = 0..4)
+CROWN, LIP = 0.07, 0.16
 
 
-def ring(row):
-    """One section's six cage points (x, yh, z), dorsal to keel. The dorsal point stands RIDGE over the trace (the
-    cage stands outside its limit curve) and the deck's edge CROWN under it: the raised dorsal line."""
-    yh, wd, ws, wc, wb = row
-    zt, zb = top(yh), bot(yh)
-    zc = min(max(chine(yh), zb + 0.3 * (zt - zb)), zt - 0.3 * (zt - zb))
-    return [(0.0, yh, zt + RIDGE), (wd, yh, zt - CROWN), (ws, yh, zc + FS * (zt - zc)), (wc, yh, zc), (wb, yh, zb + FB * (zc - zb)), (0.0, yh, zb - 0.03)]
+def section(yh):
+    """The hull's section at station yh: five points (x, yh, z), ridge to lip. Widths run straight between the
+    stations (the wedge's facets); heights are the traced dorsal line and chine. The belt is the upper edge of the
+    jaw band: the flank above it leans in to the deck, the band below it stands upright."""
+    ys = [r[0] for r in STATIONS]
+    yq = min(max(yh, ys[-1]), ys[0])
+    w = [float(np.interp(-yq, [-y for y in ys], [r[k] for r in STATIONS])) for k in (1, 2, 3, 4)]
+    zt, zc = top(yh), chine(yh)
+    belt = zc + min(0.42, 0.46 * (zt - zc))
+    return [(0.0, yh, zt), (w[0], yh, zt - CROWN), (w[1], yh, belt), (w[2], yh, zc), (w[3], yh, zc - LIP)]
 
 
-def hull_cage():
-    """The hull's mass as a mirrored free cage, authored on the right: {"verts", "faces" (wound outward), "creases",
-    "dorsal", "chine" (the two hard runs, nose to tail, by vertex)}. Vertex 0 is the nose's tip, the last the
-    tail's; ring i, point j is 1 + 6 i + j. 74 vertices."""
-    R = len(STATIONS)
-    verts = [(0.0, NOSE[0], NOSE[1])] + [p for row in STATIONS for p in ring(row)] + [(0.0, TAIL[0], TAIL[1] - 0.04)]
-    at = lambda i, j: 1 + PER * i + j                     # noqa: E731
-    N, T = 0, len(verts) - 1
-    faces = [(N, at(0, j), at(0, j + 1)) for j in range(PER - 1)]
-    faces += [(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)) for i in range(R - 1) for j in range(PER - 1)]
-    faces += [(at(R - 1, j), T, at(R - 1, j + 1)) for j in range(PER - 1)]
-    run = lambda j: [N] + [at(i, j) for i in range(R)] + [T]          # noqa: E731
-    dorsal, ch = run(0), run(3)
-    creases = [(a, b, 1.0) for r in (dorsal, ch) for a, b in zip(r, r[1:])]
-    return {"verts": verts, "faces": faces, "creases": creases, "dorsal": dorsal, "chine": ch}
+def surf(yh, t):
+    """(x, yh, z) on the wedge at station yh, column t (0 ridge, 1 deck edge, 2 belt, 3 chine, 4 lip)."""
+    s = section(yh)
+    j = min(int(math.floor(t)), COLS - 2)
+    f = t - j
+    return tuple(a + f * (b - a) for a, b in zip(s[j], s[j + 1]))
 
 
 def cameras():
@@ -102,60 +98,68 @@ def cameras():
     return out
 
 
-# --- the hull's plates: free cages on the mass's surface --------------------------------------------------------------
-Y_CANOPY = 3.55                        # hull station of the canopy's brow hoop
-GLASS, FRAME = 0.035, 0.1            # lifts: the glazing lies on the mass; its frame stands over it
+# --- the hull's plates: every one HARD (mech-lessons-2026-12-03) --------------------------------------------------------
+Y_CANOPY = 3.5                         # hull station of the canopy's brow hoop
+P1, P2, DARK = "khaki", "olive_light", "gunmetal"
 
 
-def P(name, rows, cols, crease=(), mat="khaki", thick=0.06, mirror=False, sided=False):
-    return {"name": name, "rows": rows, "cols": cols, "crease": tuple(crease), "mat": mat, "thick": thick, "mirror": mirror, "sided": sided}
+def H(name, outline, lift=0.06, thick=0.10, mat=P1, clad=True, split=0.9, fit=(), gap=0.025, back=0.94):
+    """A hard plate on the wedge: `outline` [(yh, t)] its corners in the wedge's own coordinates, counter-clockwise or
+    not; built as a slab whose outer face is the plane through them, standing `lift` off the wedge, `thick` deep,
+    drawn in `gap` on every edge so a seam shows; `clad` panels its face, splitting it where it is over `split` m2;
+    `fit` is what stands on it: ("num", text, height), ("bolts", spacing), ("handle", u, v, length), ("eye", u, v),
+    ("louvres", u, v, w, h, n[, roll]), ("port", u, v, r), in the face's own metres from its middle (u aft to fore, v up)."""
+    return {"name": name, "outline": outline, "lift": lift, "thick": thick, "mat": mat, "clad": clad, "split": split, "fit": tuple(fit), "gap": gap, "back": back}
 
 
 def hull_plates():
-    """The hull's armour and glazing: each plate a FREE cage, a grid of rows (station yh, lift, rake: metres of
-    station per column) by columns t on the fitted mass's surface (raptor_body.surf), where t is 0 on the dorsal
-    line, 1 the deck's edge, 2 the shoulder, 3 the chine, 4 the bilge, 5 the keel.
+    """The wedge's armour, one side (all are built a side): hero views of sheet 38 and image 43, the SIDE view for
+    the stations. Every plate is hard: both concepts draw the hull as flat facets with straight, chamfered edges,
+    lapped and stepped; nothing on it curves but the dorsal line's sweep, which the facets' stations carry.
 
-    The concepts' armour is flat facets lapped over a swept body, so most plates are FOUR vertices: one facet,
-    pinned at its corners, standing off the mass's curve by its own lift; the mass's sweep is carried by where the
-    facets stand, not by bending them. A plate has a third column, creased, only where it wraps the chine or the
-    dorsal line. Rows run aft to fore; the rear edge is lifted over the front edge of the plate behind.
-
-    The cockpit is the whole front: glazing over the crown (GlassTop) and down each flank to above the chine
-    (GlassA, GlassF; these follow the mass's curve, three rows), under a Brow hoop, a Bar and a Pillar a side, over a Sill rail; the NoseCap is the beak,
-    faceted. The Jaw is the long strake that carries the chine from under the canopy to the beak. Behind: Cheek
-    (upper, and the lower that carries the number), Shoulder standing proud over the hip (upper, and the lower
-    round the chine), Flank; the Deck in two either side of the dorsal ridge and a Collar hoop; Bilge and Keel
-    under, the keel open under the chest for the lasers. The boom: three lapped hoods and a tail keel."""
+    Fore to aft: the Jaw band, three thick slabs from the beak back along the chine under the canopy (sheet 38's
+    hero: the heavy strake under the glass); the Collar, a proud hoop behind the canopy; the Cheek, the five-sided
+    plate that carries the number; a Gill of upright louvres between Cheek and Shoulder (sheet 38's hero); the Shoulder, standing proudest, over
+    the hip; decks either side of the dorsal spine; the belt band under them in short plates; three lapped hoods
+    down the boom; the Lip under the chine, tucked in, in short dark plates."""
     c = Y_CANOPY
-    hoop = dict(crease=[0, 1, 2], mirror=True)
     return [
-        P("GlassTop", [(c + 0.05, GLASS, 0), (4.05, GLASS, 0), (4.6, GLASS, 0), (5.2, GLASS, 0)], [0, 1], mat="glass", thick=0.04, mirror=True),
-        P("GlassA", [(c + 0.05, GLASS, 0), (4.0, GLASS, 0), (4.45, GLASS, 0)], [1, 1.5, 2, 2.7], mat="glass", thick=0.04, sided=True),
-        P("GlassF", [(4.45, GLASS, 0), (4.85, GLASS, 0), (5.2, GLASS, 0)], [1, 1.5, 2, 2.7], mat="glass", thick=0.04, sided=True),
-        P("Brow", [(c - 0.18, 0.15, 0), (c + 0.13, 0.12, 0)], [0, 1, 2, 2.9], **hoop),
-        P("Bar", [(4.38, FRAME, 0), (4.52, FRAME, 0)], [0, 1, 2, 2.72], thick=0.05, **hoop),
-        P("Pillar", [(c + 0.1, FRAME, 0), (4.45, FRAME, 0), (5.22, FRAME, 0)], [0.86, 1.0, 1.14], crease=[1], thick=0.05, sided=True),
-        P("Sill", [(c - 0.02, 0.10, 0), (4.45, 0.10, 0), (5.24, 0.09, 0)], [2.62, 2.84], thick=0.06, sided=True),
-        P("NoseCap", [(5.14, 0.12, 0), (5.45, 0.08, 0), (5.7, 0.05, 0)], [0, 1, 2, 3, 3.7], crease=[0, 1, 2, 3], mirror=True),
-        P("Jaw", [(3.15, 0.13, 0), (4.3, 0.11, 0), (5.2, 0.08, 0)], [2.78, 3, 3.34], crease=[1], thick=0.07, sided=True),
-        P("Chin", [(3.8, 0.07, 0), (4.5, 0.06, 0), (5.18, 0.05, 0)], [3.4, 4.3, 5], sided=True, mat="gunmetal"),
-        P("CheekU", [(2.3, 0.14, -0.35), (c - 0.12, 0.09, 0)], [1.14, 2.06], thick=0.07, sided=True),
-        P("CheekL", [(2.15, 0.12, -0.35), (c - 0.14, 0.08, 0)], [1.98, 2.97], thick=0.07, sided=True),
-        P("ShoulderU", [(0.7, 0.24, -0.4), (2.45, 0.19, -0.4)], [1.08, 2.08], thick=0.08, mat="olive_light", sided=True),
-        P("ShoulderL", [(0.85, 0.22, -0.4), (2.4, 0.17, -0.4)], [1.98, 3, 3.14], crease=[1], thick=0.08, mat="olive_light", sided=True),
-        P("Flank", [(0.08, 0.11, 0), (0.95, 0.07, -0.2)], [1.2, 2, 3], crease=[1], sided=True),
-        P("DeckA", [(1.95, 0.14, 0), (c - 0.1, 0.08, 0)], [0, 1, 1.2], crease=[0, 1], mirror=True),
-        P("DeckB", [(0.3, 0.14, 0), (2.12, 0.07, 0)], [0, 1, 1.2], crease=[0, 1], mirror=True),
-        P("Collar", [(2.98, 0.22, 0), (c - 0.26, 0.19, 0)], [0, 1, 2, 2.6], thick=0.07, mat="olive_light", **hoop),
-        P("BilgeA", [(2.05, 0.09, 0), (3.4, 0.04, 0)], [3.14, 4, 4.6], crease=[1], sided=True, mat="gunmetal"),
-        P("BilgeB", [(0.2, 0.09, 0), (2.15, 0.04, 0)], [3.2, 4, 4.6], crease=[1], sided=True, mat="gunmetal"),
-        P("Keel", [(0.2, 0.07, 0), (2.0, 0.03, 0)], [4.64, 5], crease=[1], mirror=True, mat="gunmetal"),
-        P("Hood1", [(-0.75, 0.15, 0), (0.36, 0.07, 0)], [0, 1, 2, 3, 3.5], crease=[0, 1, 3], thick=0.07, mirror=True),
-        P("Hood2", [(-1.6, 0.13, 0), (-0.62, 0.06, 0)], [0, 1, 2, 3, 3.5], crease=[0, 1, 3], thick=0.07, mirror=True),
-        P("Hood3", [(-2.36, 0.10, 0), (-1.48, 0.05, 0)], [0, 1, 2, 3, 3.5], crease=[0, 1, 3], thick=0.07, mirror=True),
-        P("TailKeel", [(-2.3, 0.06, 0), (-0.3, 0.05, 0)], [3.6, 4.3, 5], crease=[1], mirror=True, mat="gunmetal"),
+        H("Jaw1", [(5.5, 2), (5.5, 3), (4.75, 3), (4.75, 2)], 0.10, 0.14, split=9, fit=[("bolts", 0.22)]),
+        H("Jaw2", [(4.72, 1.96), (4.72, 3), (3.95, 3), (3.95, 1.9)], 0.13, 0.16, P2, fit=[("bolts", 0.24), ("handle", 0.0, 0.02, 0.3)]),
+        H("Jaw3", [(3.92, 1.9), (3.92, 3), (3.05, 3), (3.25, 2)], 0.10, 0.14, fit=[("bolts", 0.24), ("port", -0.05, 0.0, 0.09)]),
+        H("JawLip1", [(5.4, 3), (5.4, 4), (4.5, 4), (4.5, 3)], 0.04, 0.08, DARK, clad=False),
+        H("JawLip2", [(4.46, 3), (4.46, 4), (3.4, 4), (3.4, 3)], 0.05, 0.08, P1, split=9),
+        H("CollarU", [(c, 0.12), (c, 1), (c - 0.36, 1), (c - 0.42, 0.12)], 0.17, 0.16, P2, split=9, fit=[("bolts", 0.2)]),
+        H("CollarF", [(c, 1), (c, 2), (c - 0.2, 2), (c - 0.36, 1)], 0.16, 0.16, P2, split=9, fit=[("bolts", 0.2)]),
+        H("Cheek", [(3.08, 1.04), (3.24, 1.96), (2.5, 1.96), (2.32, 1.7), (2.32, 1.04)], 0.11, 0.13, clad=False, fit=[("num", "27", 0.5), ("bolts", 0.26)]),
+        H("CheekDeck", [(3.04, 0.12), (3.04, 0.98), (2.0, 0.98), (2.0, 0.12)], 0.07, 0.10, fit=[("handle", 0.2, 0.0, 0.34), ("eye", -0.3, 0.1)]),
+        H("Gill", [(2.28, 1.04), (2.28, 1.96), (1.98, 1.96), (1.98, 1.04)], 0.05, 0.09, DARK, clad=False, fit=[("louvres", 0.0, 0.0, 0.56, 0.2, 4, 90.0)]),
+        H("Shoulder", [(1.94, 1.04), (1.94, 2.0), (0.62, 2.0), (0.42, 1.04)], 0.2, 0.16, P2, split=0.7, fit=[("bolts", 0.24), ("eye", 0.3, 0.2)]),
+        H("ShoulderDeck", [(1.96, 0.12), (1.96, 0.98), (0.44, 0.98), (0.44, 0.12)], 0.09, 0.10, split=0.6, fit=[("handle", -0.4, 0.0, 0.34)]),
+        H("Belt1", [(3.0, 2.04), (3.02, 3), (2.36, 3), (2.36, 2.04)], 0.07, 0.11, fit=[("port", 0.0, 0.0, 0.08)]),
+        H("Belt2", [(2.33, 2.04), (2.33, 3), (1.5, 3), (1.5, 2.04)], 0.11, 0.12, P2, split=9, fit=[("bolts", 0.22)]),
+        H("Belt3", [(1.47, 2.04), (1.47, 3), (0.78, 3), (0.62, 2.04)], 0.08, 0.11, fit=[("louvres", 0.0, 0.0, 0.42, 0.2, 4)], clad=False),
+        H("Lip1", [(3.36, 3), (3.36, 4), (2.4, 4), (2.4, 3)], 0.03, 0.08, DARK, clad=False),
+        H("Lip2", [(2.36, 3), (2.36, 4), (1.3, 4), (1.3, 3)], 0.05, 0.08, P1, split=9),
+        H("Lip3", [(1.26, 3), (1.26, 4), (0.5, 4), (0.5, 3)], 0.03, 0.08, DARK, clad=False),
+        H("Hood1D", [(0.4, 0.12), (0.4, 1), (-0.66, 1), (-0.66, 0.12)], 0.14, 0.11, split=9, fit=[("bolts", 0.22)]),
+        H("Hood1F", [(0.56, 1.04), (0.74, 3), (-0.1, 3), (-0.66, 3), (-0.66, 1.04)], 0.13, 0.12, split=0.5, fit=[("bolts", 0.24)]),
+        H("Hood2D", [(-0.6, 0.12), (-0.6, 1), (-1.5, 1), (-1.5, 0.12)], 0.10, 0.10, P2, split=9),
+        H("Hood2F", [(-0.62, 1.04), (-0.62, 3), (-1.5, 3), (-1.5, 1.04)], 0.09, 0.11, P2, fit=[("louvres", 0.0, 0.0, 0.4, 0.2, 4)], clad=False),
+        H("Hood3D", [(-1.46, 0.12), (-1.46, 1), (-2.3, 1), (-2.3, 0.12)], 0.06, 0.09, split=9, fit=[("bolts", 0.2)]),
+        H("Hood3F", [(-1.46, 1.04), (-1.46, 3), (-2.3, 3), (-2.3, 1.04)], 0.05, 0.10, split=9, fit=[("bolts", 0.22)]),
+        H("HoodLip", [(0.4, 3), (0.4, 4), (-2.2, 4), (-2.2, 3)], 0.03, 0.07, DARK, clad=False),
     ]
+
+
+# The canopy (RECESSED COCKPIT inset; both heroes): the whole front of the wedge above the jaw band. Its lattice's
+# nodes are (station, column): hoops at the stations, rails down the ridge, the deck edge and the belt, and a
+# diagonal across each flank pane, as the inset draws its triangulated panes.
+CANOPY_Y = [Y_CANOPY, 4.0, 4.5, 4.95, 5.36]
+CANOPY_T = [0.0, 1.0, 2.0]
+KINDS = {f"Torso.{p['name']}": "hard" for p in hull_plates()}
+KINDS.update({"Torso.core": "hard", "Torso.Beak": "hard", "Torso.Canopy.glass": "hard", "Torso.Canopy.frame": "hard", "Torso.Roof": "hard", "Torso.Spine": "hard", "Thigh.house": "hard", "Thigh.shield": "hard",
+              "Shin.house": "hard", "Shin.shield": "hard", "Cannon.house": "hard", "Cannon.shield": "hard", "Pauldron": "hard", "Pack": "hard"})        # nothing on this mech is soft: the round forms are turned machinery
 
 
 # --- the skeleton -----------------------------------------------------------------------------------------------------
@@ -175,7 +179,7 @@ def _pose(marks, weights=(1.0, 1.0, 40.0)):
 
 
 _FIT = {side: _pose(MARKS[side]) for side in ("L", "R")}
-STAND_Y = -0.45                        # the standing pose's ankles, metres ahead of the hips: under the centre of mass (balance.py; raptor_balance.json)
+STAND_Y = -0.75                        # the standing pose's ankles, metres ahead of the hips: under the centre of mass (balance.py; raptor_balance.json)
 _STAND = _pose({"knee": (STAND_Y + 0.5, 3.36), "hock": (STAND_Y - 0.83, 2.37), "ankle": (STAND_Y, ANKLE_Z)})
 POSES = {"side": {"L": _FIT["L"][0], "R": _FIT["R"][0]}, "hero": {"L": _FIT["R"][0], "R": _FIT["L"][0]}, "stand": {"L": _STAND[0], "R": _STAND[0]}}
 _path = HERE / "raptor_cameras.json"
@@ -212,5 +216,5 @@ if __name__ == "__main__":
         print(f"LEG {side}: marked links", [round(v, 2) for v in DG.lengths(MARKS[side])], "fit angles", [round(v, 1) for v in _FIT[side][0]], "misses m (knee, hock, ankle)", [round(v, 2) for v in _FIT[side][1]])
     print("STAND angles", [round(v, 1) for v in _STAND[0]], "misses", [round(v, 2) for v in _STAND[1]])
     for row in STATIONS:
-        print("RING", row[0], [tuple(round(v, 2) for v in (p[0], p[2])) for p in ring(row)])
-    print("cage", len(hull_cage()["verts"]), "verts")
+        print("SECTION", row[0], [tuple(round(v, 2) for v in (p[0], p[2])) for p in section(row[0])])
+    print(len(hull_plates()), "hull plates a side")
