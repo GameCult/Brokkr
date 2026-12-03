@@ -49,7 +49,7 @@
    }
   },
   {
-   "name": "fit_shell returns a sheet with every trace explained within 5 px, and a row for each of the 12 moved points",
+   "name": "fit_shell returns a sheet with every trace explained within 5.2 px, and a row for each of the 12 moved points",
    "ok": true,
    "detail": {
     "traces": [
@@ -58,19 +58,19 @@
       "worst_px": 0.021
      },
      {
-      "unexplained_px": 0.058,
+      "unexplained_px": 0.054,
       "worst_px": 0.082
      },
      {
-      "unexplained_px": 0.053,
+      "unexplained_px": 0.052,
       "worst_px": 0.071
      },
      {
-      "unexplained_px": 0.037,
+      "unexplained_px": 0.036,
       "worst_px": 0.055
      }
     ],
-    "seconds": 0.138,
+    "seconds": 0.176,
     "chars": 2066
    }
   },
@@ -123,7 +123,7 @@
   {
    "name": "a trace doubled back over itself is refused, naming the trace and the span no built run draws",
    "ok": true,
-   "detail": "Error: traces[1] is not explained: 239 px of the trace, between 124 and 461 px along it, lie more than 5 px from the run as built (12.1 px at the 90th of a hundred, 5% of the trace left out at each end; up to 15.7 px). Nothing is returned as a fit. The trace draws something this run does not build (an overdrawn or doubled stroke, another edge, a bend the cage has too few points for): redraw it, or give the run more points. A very unsteady hand reads the same as a slight overdraw: if the trace is one clean stroke, ask again with tol over this reading. Nothing changed."
+   "detail": "Error: traces[1] is not explained: 235 px of the trace, between 126 and 461 px along it, lie more than 5.2 px from the run as built (11.6 px at the 90th of a hundred; up to 15.7 px). Nothing is returned as a fit. The trace draws something this run does not build (an overdrawn or doubled stroke, another edge, a bend the cage has too few points for): redraw it, or give the run more points. A very unsteady hand reads the same as a slight overdraw: if the trace is one clean stroke, ask again with tol over this reading. Nothing changed."
   },
   {
    "name": "an unknown camera is refused naming the trace",
@@ -162,7 +162,7 @@
      }
     ],
     "prior_share": 0.06,
-    "seconds": 0.022
+    "seconds": 0.027
    }
   },
   {
