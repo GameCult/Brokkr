@@ -3774,7 +3774,7 @@
    }
   },
   "marks": {
-   "_doc": "Pass 2: marks past the joints, for the hero and rear three-quarter cameras and the arrays' two-view lift. brow.r/l: the brow's lip, its outer front corners; sole.r/l: the middle of each foot's footprint on the ground; battery.r/l: the middle of each battery's cell face; housings in the rear elevation: the centre of each housing's blob (the rear shows no ir housing: it hides behind the lidar's). The rear three-quarter's soles are left unmarked: its feet stand in shadow and ground clutter. Pass 3: rear3q battery marks re-marked on the cell faces' centres (pass 2's battery.l at 612,183 sat on the dorsal module's crown between the two batteries, which is the 96 to 102 px miss of follow-up stag-rear3q-batteries); hero_horizon: the far ground's edge behind the legs (the vehicles' and treeline's feet), v 660. n37.r/l (hero): the centre of the 37 on each breast shell: the torso's turn, which the shoulder pins under the shells do not give.",
+   "_doc": "Pass 2: marks past the joints, for the hero and rear three-quarter cameras and the arrays' two-view lift. brow.r/l: the brow's lip, its outer front corners; sole.r/l: the middle of each foot's footprint on the ground; battery.r/l: the middle of each battery's cell face; housings in the rear elevation: the centre of each housing's blob (the rear shows no ir housing: it hides behind the lidar's). The rear three-quarter's soles are left unmarked: its feet stand in shadow and ground clutter. Pass 3: rear3q battery marks re-marked on the cell faces' centres (pass 2's battery.l at 612,183 sat on the dorsal module's crown between the two batteries, which is the 96 to 102 px miss of follow-up stag-rear3q-batteries); hero_horizon: the far ground's edge behind the legs (the vehicles' and treeline's feet), v 660. n37.r/l (hero): the centre of the 37 on each breast shell: the torso's turn, which the shoulder pins under the shells do not give. Pass 4: rear3q_horizon, the far ground's edge behind the legs (the vehicles' and the trees' feet), v 645: without it the rear three-quarter's posed solve stood its eye 6 m up.",
    "hero": {
     "brow.r": [
      214,
@@ -3853,7 +3853,8 @@
      829.0
     ]
    },
-   "hero_horizon": 660
+   "hero_horizon": 660,
+   "rear3q_horizon": 645
   },
   "array_hero": {
    "_doc": "Pass 3: the two arrays' trees in the hero view, marked on a 5x grid: root (the pylon's foot on the breast), node (the trunk's top, where the spars part); a spar a housing: from (where it leaves the trunk, the node or its parent spar), base (where it enters the housing's underside), centre (the housing's face). stag_hero.py arrays lifts them through the posed hero camera onto the arrays' frontal plane.",

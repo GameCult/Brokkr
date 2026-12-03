@@ -854,7 +854,7 @@ def numeral(skin, frame, text="03", height=0.2, mat="marking", font=FONT, spacin
 
 
 def emblem(skin, frame, kind="wings", height=0.3, mat="marking"):
-    """UNIT MARK (SERAPH, 30.webp: "wings", the Union Defense Systems blade between swept wings from the sheet's
+    """UNIT MARK (PALADIN, 27.webp: "triangle", the hollow triangle, point down; SERAPH, 30.webp: "wings", the Union Defense Systems blade between swept wings from the sheet's
     margin; "roundel", the ringed swoosh on the pauldron's front shield; BREAKER, 24.webp and R-3: "shield", an
     emblem shield with a chevron). Painted, bent with the plate."""
     s = height
@@ -869,6 +869,14 @@ def emblem(skin, frame, kind="wings", height=0.3, mat="marking"):
         inner = [(0.43 * math.cos(2 * math.pi * k / 40), 0.43 * math.sin(2 * math.pi * k / 40)) for k in range(40)][::-1]
         swoosh = [(-0.3, -0.16), (-0.1, -0.3), (0.14, -0.26), (0.3, -0.08), (0.34, 0.16), (0.22, 0.02), (0.06, -0.08), (-0.1, -0.08), (-0.2, 0.02), (-0.24, 0.2), (-0.1, 0.32), (-0.3, 0.26), (-0.36, 0.06)]
         loops = [outer, inner, swoosh]
+    elif kind == "triangle":          # PALADIN, 27.webp: the hollow triangle, point down, on the thigh's shield and the calf block
+        outer = [(-0.5, 0.42), (0.5, 0.42), (0.0, -0.5)]
+        loops = [outer, [(0.72 * x, 0.72 * (y - 0.11) + 0.11) for x, y in outer][::-1]]
+    elif kind == "stag":              # STAG, 37.webp: the stag's head and antlers on the thigh shields and the dorsal cover, one outline
+        half = [(0.0, -0.5), (0.07, -0.4), (0.11, -0.08), (0.3, -0.02), (0.31, 0.03), (0.15, 0.06), (0.11, 0.11), (0.2, 0.2), (0.33, 0.26),
+                (0.45, 0.2), (0.49, 0.24), (0.38, 0.33), (0.45, 0.47), (0.41, 0.5), (0.33, 0.38), (0.25, 0.48), (0.21, 0.46), (0.27, 0.34),
+                (0.17, 0.27), (0.07, 0.17), (0.0, 0.16)]
+        loops = [half + [(-x, y) for x, y in reversed(half[1:-1])]]
     else:
         heater = [(-0.4, 0.5), (0.4, 0.5), (0.4, 0.05), (0.26, -0.28), (0, -0.5), (-0.26, -0.28), (-0.4, 0.05)]
         loops = [heater, [(0.86 * x, 0.86 * y + 0.01) for x, y in heater][::-1], [(-0.24, 0.2), (0, -0.02), (0.24, 0.2), (0.24, 0.02), (0, -0.2), (-0.24, 0.02)]]

@@ -36,7 +36,8 @@ HEIGHT = SK["height"]
 LEG = {"pin_r": 0.11, "links": [(0.42, 0.5), (0.36, 0.42), (0.32, 0.38)], "yoke": (0.42, 0.62, 0.66),
        "limits": [("hip_pitch", 70.0, 45.0), ("knee_pitch", 60.0, 50.0), ("hock_pitch", 50.0, 60.0)],
        "foot": dict(width=1.25, length=1.85, drop=0.0, pin_r=0.11)}
-LEG["foot"]["drop"] = J["ankle_r"][2]
+ANKLE_CROSS = (0.12, 0.42)       # pass 4: the ankle's cross (pitch pin above, roll pin under it): drop, width
+LEG["foot"]["drop"] = J["ankle_r"][2] - ANKLE_CROSS[0]
 
 # the torso, in its frame (the waist pin): a narrow waist under a broad chest
 TORSO = {
@@ -60,8 +61,7 @@ TORSO = {
 # the brow, its cap, the keel and the chin as flat facets meeting at chamfers (the "curved shells" of the prompt are
 # faceted at figure scale: the 37 shells' outer shoulders turn in two chamfers, not a roll), so each is a hard solid
 # written by its bounding faces (massing.corners, Bastion pass 2's method), detail plates stepped on its large facets.
-# Soft cages stay where the concept truly curves: the flanks wrapping the ribs into the waist, the dorsal cover, the
-# thigh shields, the upper arms' shells.
+# Soft cages stay where the concept truly curves: the flanks wrapping the ribs into the waist, the dorsal cover.
 KINDS = {
     "Breast": "hard",       # the 37 shells: front face, its top and bottom chamfers, outer side and two shoulder chamfers, crown, inner cheek
     "Brow": "hard",         # the head's wide faceted wedge, its lip overhanging the recessed visor
@@ -70,10 +70,8 @@ KINDS = {
     "Keel": "hard",         # the sternum's pentagon, pointing down between the shells, its centre ridge proud
     "Flank": "soft",        # the lower chest under each breast shell: curved ribs into the waist
     "Dorsal.cover": "soft", # the equipment module's rear cover: a shallow curve
-    "Shield": "soft",       # the thigh shields: ovoid, one crease down the outer front
-    "Plate": "hard",        # shin, metatarsus and forearm plates: a ridge and flat faces
-    "Shell": "soft",        # the upper arms' shells
 }
+# the limbs' plates, every one hard: stag_limbs.KINDS (pass 4)
 
 # The hard hull, in the torso's frame, the right side (x >= 0; mirrored). A plate is {"faces": [(point, outward
 # normal)]} (its corners are where three faces meet inside the rest) or {"points": [...], "mirror": True} (one solid
@@ -81,11 +79,17 @@ KINDS = {
 # hand (about 0.05 m); depths where only one view shows a face are planes of my choosing.
 HULL = {
     # the 37 shell: a broad front face turned a little outboard, its top edge chamfered back to the crown, the outer
-    # shoulder rounded by two chamfers into the outer side, the underside cut up in a V toward the waist
-    "Breast": {"faces": [((0.95, 1.1, 1.25), (0.34, 1.0, 0.04)), ((0.95, 0.0, 1.76), (0.0, 0.0, 1.0)), ((0.95, 0.98, 1.64), (0.0, 0.75, 0.66)),
-                         ((1.58, 0.0, 1.25), (1.0, 0.0, 0.06)), ((1.48, 0.9, 1.25), (0.78, 0.62, 0.0)), ((1.54, 0.0, 1.62), (0.62, 0.0, 0.78)),
-                         ((1.4, 0.0, 1.72), (0.28, 0.0, 0.96)), ((0.52, 0.0, 1.25), (-1.0, 0.08, -0.3)), ((0.95, 0.0, 0.78), (0.0, 0.0, -1.0)),
-                         ((1.42, 0.0, 0.92), (0.62, 0.0, -0.78)), ((0.95, 1.0, 0.86), (0.0, 0.62, -0.78)), ((0.95, -0.56, 1.25), (0.0, -1.0, 0.0))],
+    # shoulder rounded by two chamfers into the outer side, the underside cut up in a V toward the waist. Pass 4: the
+    # hero draws each shell wider than pass 3 built it (1.06 m, a box beside the head) and turned further outboard,
+    # its front face about 30 degrees round (pass 3: 19), its underside cut up in a V both ways. The outer side stays
+    # (the elevations' 2.8 m across); the shell grows inward to the head's cheek (1.22 m across), forward 0.1 m, its
+    # crown 0.04 m (the arrays' roots stand on it, pass 3's, kept). A first cut also took it 0.28 m lower: the hero at
+    # its posed camera drew it a third taller than the sheet, and it went back.
+    "Breast": {"faces": [((0.95, 1.2, 1.25), (0.58, 1.0, 0.04)), ((0.95, 0.0, 1.8), (0.0, 0.0, 1.0)), ((0.95, 1.08, 1.7), (0.0, 0.75, 0.66)),
+                         ((1.58, 0.0, 1.25), (1.0, 0.0, 0.06)), ((1.5, 0.85, 1.25), (0.9, 0.44, 0.0)), ((1.55, 0.0, 1.68), (0.62, 0.0, 0.78)),
+                         ((1.4, 0.0, 1.77), (0.28, 0.0, 0.96)), ((0.36, 0.0, 1.25), (-1.0, 0.08, -0.3)), ((0.95, 0.0, 0.76), (0.0, 0.0, -1.0)),
+                         ((1.42, 0.0, 0.98), (0.7, 0.0, -0.72)), ((0.95, 1.1, 0.88), (0.0, 0.62, -0.78)), ((0.5, 1.0, 0.9), (-0.45, 0.4, -0.8)),
+                         ((0.95, -0.56, 1.25), (0.0, -1.0, 0.0))],
                "bevel": 0.035, "clad": True},
     # the head: a wide flattened wedge, its lip a front face 0.22 m deep forward over the visor (the hero's camera is
     # under the head: a lip that is only an edge reads as a dark underside), the crown ridged, its back low over the
@@ -102,13 +106,14 @@ HULL = {
                         (0.0, 1.06, 1.18), (0.32, 0.96, 1.18), (0.0, 0.7, 1.42), (0.44, 0.7, 1.42), (0.0, 0.7, 1.18), (0.34, 0.7, 1.18)],
              "mirror": True, "bevel": 0.025, "clad": False},
     # the sternum: a pentagon pointing down between the shells, under the cockpit's dark recess, its centre ridge proud
-    "Keel": {"points": [(0.0, 1.2, 1.1), (0.32, 1.12, 1.1), (0.34, 1.06, 0.84), (0.0, 0.94, 0.42), (0.14, 0.93, 0.54),
-                        (0.0, 1.26, 0.86), (0.0, 0.75, 1.1), (0.34, 0.75, 1.1), (0.34, 0.75, 0.84), (0.0, 0.7, 0.42)],
+    # (pass 4: 0.92 m across and down to 0.3, the hero's big centre plate; pass 3 built it 0.68 across)
+    "Keel": {"points": [(0.0, 1.24, 1.14), (0.44, 1.14, 1.14), (0.46, 1.08, 0.84), (0.0, 0.94, 0.3), (0.18, 0.93, 0.44),
+                        (0.0, 1.3, 0.86), (0.0, 0.75, 1.14), (0.46, 0.75, 1.14), (0.46, 0.75, 0.84), (0.0, 0.7, 0.3)],
              "mirror": True, "bevel": 0.03, "clad": True},
-    "Keel.ridge": {"points": [(0.0, 1.29, 1.05), (0.08, 1.26, 1.05), (0.0, 1.31, 0.86), (0.07, 1.28, 0.86), (0.0, 1.03, 0.5),
-                              (0.0, 1.12, 1.05), (0.08, 1.12, 1.05), (0.0, 0.95, 0.5)], "mirror": True, "bevel": 0.015, "clad": False},
+    "Keel.ridge": {"points": [(0.0, 1.33, 1.08), (0.09, 1.3, 1.08), (0.0, 1.35, 0.86), (0.08, 1.32, 0.86), (0.0, 1.03, 0.38),
+                              (0.0, 1.14, 1.08), (0.09, 1.14, 1.08), (0.0, 0.95, 0.38)], "mirror": True, "bevel": 0.015, "clad": False},
 }
-NUMERAL = {"at": (0.98, 1.1, 1.28), "height": 0.34}     # the 37 on each breast's front face, centred (the hero: x 215 and 350)
+NUMERAL = {"at": (0.95, 1.2, 1.2), "height": 0.4}     # the 37 on each breast's front face, centred (the hero: x 215 and 350)
 
 # The sensor arrays, pass 3: measured off the hero through its posed camera (stag_hero.py arrays; stag_arrays.json:
 # the two sides averaged, on the frontal plane through the roots, from each side's marked root). Pass 2's arrays were

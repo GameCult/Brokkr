@@ -9,10 +9,12 @@ Order of the build, the mass-first method (mech-pass2-common) with the character
             cockpit, the dorsal equipment module
   full      the missile batteries on the upper rear torso, angled up and out; the short arms (the laser emitter
             built into the right forearm, the manipulator on the left wrist); the digitigrade legs (legplan.py: hip,
-            knee, hock and ankle pins, each a kit joint) and the articulated toes (feet.stag_claws)
+            knee, hock pins and a two-axis ankle, each a kit joint) and the articulated toes (feet.stag_claws);
+            pass 4: every limb plated by stag_limbs.py (hard plates by their faces, hardplate.py)
 The legs are built first all the same: the torso stands on their waist ring.
 
-STAG_STAGE stops early (arrays, volume, plates, full: default). MECH_QUICK renders by Workbench. STAG_PAINT names the
+STAG_POSE: stance (default; the rear, side and inset views, turns, cages), hero or rear3q (stag_hero.py's pose solved
+with that view's camera; both soles on the ground, asserted). STAG_STAGE stops early (arrays, volume, plates, full: default). MECH_QUICK renders by Workbench. STAG_PAINT names the
 paint.apply preset (default mcr3). Writes under MECH_OUT/stag/: <stage>_<view>.png at the solved cameras (hero,
 rear3q, rear, side, and inset once stag_cameras.py has solved it from stag_points.json), <stage>_sil_<view>.png,
 <stage>_arrays_<view>.png (the arrays alone), <stage>_edges_hero.json, stag_skeleton.json, stag_points.json,
@@ -36,6 +38,7 @@ import mechlib as M
 import sensor_arrays as SA
 import stag_body as SB
 import stag_form as SF
+import stag_limbs as SL
 
 t0 = time.time()
 M.setup()
@@ -48,11 +51,12 @@ QUICK = bool(os.environ.get("MECH_QUICK"))
 OUT = Path(os.environ["MECH_OUT"]) / "stag"
 assert OUT.is_absolute()
 OUT.mkdir(parents=True, exist_ok=True)
-POSE = os.environ.get("STAG_POSE", "stance")         # stance: the elevations' (rear, side, rear3q, turns); hero: stag_hero.py's solved pose
-assert POSE in ("stance", "hero")
-HERO = SF.cameras()["hero"]["solved"] if POSE == "hero" else None
-J = {k: tuple(v) for k, v in HERO["joints"].items()} if HERO else SF.J
-R_TORSO = Matrix(HERO["torso"]["R"]).to_4x4() if HERO else Matrix.Identity(4)
+POSE = os.environ.get("STAG_POSE", "stance")         # stance: the elevations' (rear, side, inset, turns); hero, rear3q: stag_hero.py's solved pose for that view
+assert POSE in ("stance", "hero", "rear3q")
+SOLVED = SF.cameras()[POSE]["solved"] if POSE != "stance" else None
+J = {k: tuple(v) for k, v in SOLVED["joints"].items()} if SOLVED else SF.J
+R_TORSO = Matrix(SOLVED["torso"]["R"]).to_4x4() if SOLVED else Matrix.Identity(4)
+SUFFIX = "" if POSE == "stance" else f"_{POSE}"
 REPORT = {"pose": POSE, "legs": [], "arms": [], "arrays": [], "cages": {}, "frozen": 0}
 
 
@@ -80,20 +84,18 @@ for tag, s in (("L", -1), ("R", 1)):
     cant = math.degrees(math.atan(s * (J[f"ankle_{k}"][0] - J[f"hip_{k}"][0]) / (J[f"hip_{k}"][2] - J[f"ankle_{k}"][2])))   # each leg's own splay: the hero's differ
     leg = legplan.Leg(f"Leg{tag}", pel, (J[f"hip_{k}"][0], J[f"hip_{k}"][1], 0.0), [J[f"knee_{k}"], J[f"hock_{k}"], J[f"ankle_{k}"]], SF.LEG["links"], SF.LEG["limits"],
                       pin_r=SF.LEG["pin_r"], yoke=SF.LEG["yoke"], cant=cant, side=s)
-    leg.foot(feet.stag_claws, f"Foot{tag}", **SF.LEG["foot"])
+    leg.foot(feet.stag_claws, f"Foot{tag}", roll=(20.0, 20.0), cross=SF.ANKLE_CROSS, **SF.LEG["foot"])
     leg.feet.done()
     legs[tag] = leg
     th, sh, mt = leg.parts
-    SB.thigh_shield(th, leg.lengths[0], s, f"Thigh{tag}")
-    SB.knee(sh, s, f"Knee{tag}", r=0.34, width=0.62)
-    SB.knee(mt, s, f"Hock{tag}", r=0.27, width=0.52)
+    SB.knee(sh, s, f"Knee{tag}", r=0.32, width=0.52)
+    SB.knee(mt, s, f"Hock{tag}", r=0.26, width=0.44)
     SB.knee(th, s, f"Hip{tag}", r=0.32, width=0.7)
-    SB.shin_plate(sh, leg.lengths[1], s, f"Shin{tag}", front=0.3, width=0.26)
-    SB.shin_plate(mt, leg.lengths[2], s, f"Meta{tag}", front=0.28, width=0.22)
+    SL.dress("Thigh", th, leg.lengths[0], s, seed=11)
+    SL.dress("Shin", sh, leg.lengths[1], s, seed=12)
+    SL.dress("Meta", mt, leg.lengths[2], s, seed=13)
     SB.lower_rams(mt, leg.lengths[2], s, f"Meta{tag}")
-    SB.limb_block(th, 0.2, 0.88 * leg.lengths[0], 0.62, 0.66, f"Thigh{tag}")
-    SB.limb_block(sh, 0.18, 0.86 * leg.lengths[1], 0.5, 0.5, f"Shin{tag}", taper=0.8)
-    SB.limb_block(mt, 0.2, 0.8 * leg.lengths[2], 0.42, 0.4, f"Meta{tag}", taper=0.9)
+    SL.hoses(tag, s, th, sh)
     REPORT["legs"].append(leg.report())
     print("LEG", tag, json.dumps(leg.report()["lengths"]), "miss", leg.report()["miss"], flush=True)
 hb = M.Build("HipBeam", pel, Matrix.Identity(4))
@@ -101,10 +103,28 @@ hb[SB.CORE].prism(T((0, 0, 0.42)), M.rect(2.0, 0.78, 0.14), 0.22, 0.05)
 hb[SB.PLATE].hull([(x, y, z) for x in (-0.36, 0.36) for y, z in ((0.5, 0.3), (0.42, -0.5), (0.3, 0.3))] + [(0, 0.5, -0.62)])        # the cod plate
 hb.done()
 waist = M.attach(M.place("slew_ring", "Waist", mat="machine", r=0.36, height=WAIST_H, bolts=24, teeth=80), "base", pel, "top")
-lo, _ = M.bounds()
-pel.location.z -= lo.z          # the soles on the ground: the toes' pads stand a little under the foot's drop
+
+def sole_z(prefix):
+    """The lowest vertex of a foot's evaluated meshes, world: exact, where a tilted part's bounding box corners hang
+    below its geometry (pass 3 grounded the build on bounding boxes)."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    low = 1e9
+    for o in bpy.context.scene.objects:
+        if o.type == "MESH" and o.name.startswith(prefix):
+            ev = o.evaluated_get(dg)
+            mw = ev.matrix_world
+            low = min([low] + [(mw @ v.co).z for v in ev.data.vertices])
+    return low
+
+
 M.update()
-print("SOLES were at", round(lo.z, 3), "; the build stands", round(-lo.z, 3), "m higher than stag_form's skeleton", flush=True)
+soles = {tag: sole_z(f"Foot{tag}") for tag in ("L", "R")}
+pel.location.z -= min(soles.values())          # the soles on the ground: the toes' pads stand a little under the foot's drop
+M.update()
+soles = {tag: round(sole_z(f"Foot{tag}"), 4) for tag in ("L", "R")}
+REPORT["soles"] = soles
+assert all(abs(v) < 0.01 for v in soles.values()), f"a foot is off the ground: {soles}"      # contact, the pose's hard constraint (stag_hero.hock_for)
+print("SOLES on the ground", soles, flush=True)
 TORSO = bpy.data.objects.new("Torso", None)
 bpy.context.scene.collection.objects.link(TORSO)
 TORSO.matrix_world = Matrix.Translation(M.sockets(waist)["top"].translation) @ R_TORSO      # the hero's torso turns on the waist pin
@@ -135,13 +155,13 @@ if AT >= 2:
     SB.cockpit(TORSO)
     SB.lower_chest(TORSO)
     # markings through surface (decals that read on mirrored plates): the 37 on each breast's front face (massing.Face
-    # on the hard plate), the unit number on the dorsal module's cover
+    # on the hard plate), the stag's head on the dorsal module's cover
     SB.numerals(TORSO)
     import surface as S
     y1 = SF.TORSO["dorsal"]["y"][1]
     skin = S.Skin("Dorsal.cover.shell")
     z0, z1 = SF.TORSO["dorsal"]["z"]
-    S.numeral(skin, skin.at((0.0, y1 - 1.0, z1 - 0.5), (0, 1, 0)), "37", 0.26)
+    S.emblem(skin, skin.at((0.0, y1 - 1.0, z1 - 0.62), (0, 1, 0)), "stag", 0.62)          # the rear three-quarter's stag's head
     skin.commit()
     freeze_all()
 
@@ -158,11 +178,10 @@ if AT >= 3:
                           [("shoulder_pitch", 60.0, 80.0), ("elbow_pitch", 75.0, 25.0)], pin_r=0.07, yoke=(0.28, 0.4, 0.4), cant=alean, side=s)
         upper, fore = arm.parts
         SB.shoulder(TORSO, s)
-        SB.upper_arm(upper, arm.lengths[0], s, f"UpperArm{tag}")
+        SL.dress("UpperArm", upper, arm.lengths[0], s, seed=21)
         SB.knee(fore, s, f"Elbow{tag}", r=0.22, width=0.44)
-        SB.limb_block(upper, 0.12, 0.85 * arm.lengths[0], 0.36, 0.36, f"UpperArm{tag}")
         if s < 0:
-            SB.limb_block(fore, 0.15, 0.85 * arm.lengths[1], 0.38, 0.38, f"Forearm{tag}", taper=0.9)
+            SL.dress("Forearm", fore, arm.lengths[1], s, seed=22)
         if s > 0:
             SB.laser(fore, arm.lengths[1], s)
         else:
@@ -172,7 +191,6 @@ if AT >= 3:
             r = float(wr["kit_roll"])
             arm.records.append(legplan.record(wr, r - 50, r + 50, "wrist_pitch"))
             SB.manipulator(wr, s)
-            SB.shin_plate(fore, arm.lengths[1], s, f"Forearm{tag}", front=0.24, width=0.2)
         REPORT["arms"].append(arm.report())
     freeze_all()
 
@@ -185,14 +203,14 @@ for tag, s in (("r", 1), ("l", -1)):
     points[f"sole.{tag}"] = list(SF.design_points()[f"sole.{tag}"])          # the footprint's middle: the ankle 0.25 m forward, on the ground
     if tag in SB.BATTERY_FACES:
         points[f"battery.{tag}"] = [round(float(c), 4) for c in tw @ SB.BATTERY_FACES[tag]]
-(OUT / ("stag_points.json" if POSE == "stance" else "stag_points_hero.json")).write_text(json.dumps(points, indent=1), encoding="utf-8")
+(OUT / f"stag_points{SUFFIX}.json").write_text(json.dumps(points, indent=1), encoding="utf-8")
 REPORT["kinds"] = SF.KINDS
 REPORT["hard"] = SB.HARD
 lo, hi = M.bounds()
 print("HEIGHT", round(hi.z - lo.z, 2), "LOW", round(lo.z, 2), "WIDTH", round(hi.x - lo.x, 2), "DEPTH", round(hi.y - lo.y, 2), "stage", STAGE, "build s", round(time.time() - t0, 1), flush=True)
 REPORT["cages"] = CK.CAGES
 REPORT["bounds"] = {"lo": [round(c, 3) for c in lo], "hi": [round(c, 3) for c in hi]}
-(OUT / ("stag_report.json" if POSE == "stance" else "stag_report_hero.json")).write_text(json.dumps(REPORT, indent=1, default=str), encoding="utf-8")
+(OUT / f"stag_report{SUFFIX}.json").write_text(json.dumps(REPORT, indent=1, default=str), encoding="utf-8")
 
 # --- the built skeleton against the marks ---------------------------------------------------------------------------
 built = {}
@@ -203,7 +221,7 @@ for tag, leg in legs.items():
         built[f"{name}_{k}"] = M.sockets(seg)["clevis"].translation
 built["waist"] = TORSO.matrix_world.translation
 skel = {k: [round(float(c), 4) for c in v] for k, v in built.items()}
-(OUT / ("stag_skeleton.json" if POSE == "stance" else "stag_skeleton_hero.json")).write_text(json.dumps({"built": skel, "design": {k: list(v) for k, v in J.items()}}, indent=1), encoding="utf-8")
+(OUT / f"stag_skeleton{SUFFIX}.json").write_text(json.dumps({"built": skel, "design": {k: list(v) for k, v in J.items()}}, indent=1), encoding="utf-8")
 print("SKELETON miss", {k: round((Vector(v) - Vector(J[k])).length, 3) for k, v in skel.items() if k in J}, flush=True)
 
 # --- views ---------------------------------------------------------------------------------------------------------
@@ -212,6 +230,11 @@ cams = SF.cameras()
 rig, cam, centre, radius = M.stage_field(8 if QUICK else int(os.environ.get("MECH_SAMPLES", 48)))
 ground = lo.z
 paint.apply(os.environ.get("STAG_PAINT", "mcr3"), ground=ground)
+visor = paint.glass("paint_glass_visor", "visor_amber")        # the recessed cockpit's lit amber visor
+for o in bpy.context.scene.objects:
+    for slot in getattr(o, "material_slots", []):
+        if slot.material and slot.material.name == "visor":
+            slot.material = visor
 scene = bpy.context.scene
 W = 1000 if QUICK else 1500
 ARRAYS = lambda name: name.startswith(("ArrayR", "ArrayL"))   # noqa: E731
@@ -225,7 +248,7 @@ def view(tag, stem, width, box=None):
         M.shot(rig, cam, radius, 0, 0, OUT / f"{stem}.png", (width, width), solved=cams[tag], box=box)
 
 
-VIEWS = ("hero",) if POSE == "hero" else ("rear3q", "rear", "side", "inset")
+VIEWS = (POSE,) if SOLVED else ("rear", "side", "inset")
 for tag in [t for t in VIEWS if t in cams]:
     if tag in ("hero", "rear3q"):
         M.silhouette(rig, cam, radius, 0, 0, OUT / f"{STAGE}_sil_{tag}.png", (cams[tag]["box"][2] - cams[tag]["box"][0], 0), solved=cams[tag])

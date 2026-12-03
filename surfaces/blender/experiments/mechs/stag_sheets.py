@@ -10,10 +10,10 @@ numpy; brokkr_reference.core for the flow score.
     stag_sensor_arrays.png the SENSOR ARRAY DETAIL inset beside our left array at the inset's solved camera
     stag_components.png    the turns, the free cages over their shells, the feet and arms cropped from the turns
     stag_torso.png         the hero's torso: the concept's crop beside ours at the posed hero camera
-    stag_vs_passes.png     passes 1 and 2 (PASS1, PASS2: their out/stag) beside pass 3 and the concept: hero,
+    stag_vs_passes.png     passes 1 to 3 (PASS1, PASS2, PASS3: their out/stag) beside pass 4 and the concept: hero,
                            rear three-quarter, the arrays alone, the rear elevation
-The hero renders are the posed build's (STAG_POSE=hero: stag_points_hero.json, stag_skeleton_hero.json); the rest
-are the stance build's.
+The hero and rear three-quarter renders are the posed builds' (STAG_POSE=hero, rear3q: stag_points_<view>.json,
+stag_skeleton_<view>.json); the rest are the stance build's.
 """
 import importlib.util
 import json
@@ -106,11 +106,11 @@ def text_panel(lines, w, h):
 
 
 def built_points(tag):
-    suffix = "_hero" if tag == "hero" else ""
+    suffix = f"_{tag}" if tag in ("hero", "rear3q") else ""
     built = json.loads((R / f"stag_skeleton{suffix}.json").read_text(encoding="utf-8"))["built"]
     built.update(json.loads((R / f"stag_points{suffix}.json").read_text(encoding="utf-8")))
-    if tag == "hero":       # the posed points the build does not write (n37, soles' middles) from the solve's own
-        built.update({k: v for k, v in CAMS["hero"]["solved"]["joints"].items() if k not in built})
+    if suffix:              # the posed points the build does not write (n37, soles' middles) from the solve's own
+        built.update({k: v for k, v in CAMS[tag]["solved"]["joints"].items() if k not in built})
     return built
 
 
@@ -139,11 +139,12 @@ def camera_sheet():
         rms = float(np.sqrt(np.mean(np.square(res)))) if res else 0.0
         lines.append(f"{tag}: model {cam['model']}, lens {cam['lens']:.0f} mm, solve rms {cam['rms']:.1f} px, built joints rms {rms:.1f} px ({len(res)})")
         rows.append(label(im, f"{tag}: rms {rms:.1f} px"))
-    h = CAMS["hero"]
-    lines.append(f"hero solved with the pose (stag_hero.py): {', '.join(f'{k} {v:.1f}' for k, v in h['solved']['pose'].items())}")
-    lines.append(f"hero eye {h['C'][2]:.2f} m, {h['distance']:.1f} m off, azimuth {h['azimuth']:.0f} (held; the marks leave it open), horizon v {h['horizon']:.0f} (marked {C['marks']['hero_horizon']}); "
-                 f"the stance unposed: {h['solved']['stance_rms']:.1f} px")
-    sheet = stack([row(rows, 700), text_panel(lines, 1400, 130)])
+    for tag in ("hero", "rear3q"):
+        h = CAMS[tag]
+        lines.append(f"{tag} solved with the pose (stag_hero.py): " + ", ".join(f"{k} {v:.1f}" for k, v in h["solved"]["pose"].items()))
+        lines.append(f"{tag} eye {h['C'][2]:.2f} m, {h['distance']:.1f} m off, azimuth {h['azimuth']:.0f} (held; the marks leave it open), horizon v {h['horizon']:.0f} "
+                     f"(marked {C['marks'][tag + '_horizon']}); both soles on the ground (the hock solved for contact)")
+    sheet = stack([row(rows, 700), text_panel(lines, 1800, 150)])
     sheet.save(CMP / "stag_camera.png")
     return lines
 
@@ -253,7 +254,8 @@ def torso_sheet():
 
 
 def passes_sheet():
-    olds = [("pass 1", Path(os.environ.get("PASS1", "F:/aeth-wt/fable-stag/out/stag"))), ("pass 2", Path(os.environ.get("PASS2", "F:/aeth-wt/fable-stag-2/out/stag")))]
+    olds = [("pass 1", Path(os.environ.get("PASS1", "F:/aeth-wt/fable-stag/out/stag"))), ("pass 2", Path(os.environ.get("PASS2", "F:/aeth-wt/fable-stag-2/out/stag"))),
+            ("pass 3", Path(os.environ.get("PASS3", "F:/aeth-wt/fable-stag-3/out/stag")))]
 
     def old(root, stem):
         q = root / f"{stem}.png"
@@ -273,7 +275,7 @@ def passes_sheet():
             a = old(root, f"full_{stem}")
             ims += [label(a, name)] if a is not None else []
         b = render(f"{STAGE}_{stem}")
-        ims += [label(b, "pass 3")] if b is not None else []
+        ims += [label(b, "pass 4")] if b is not None else []
         rows.append(row(ims, h))
     stack(rows).save(CMP / "stag_vs_passes.png")
 

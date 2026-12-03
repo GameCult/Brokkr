@@ -128,13 +128,31 @@ class Leg:
             self.records.append(record(seg, roll - below, roll + above, mechanism))
         self.miss = [(M.sockets(seg)["clevis"].translation - Vector(p)).length for seg, p in zip(self.parts, pins)]
 
-    def foot(self, fn, name, mechanism="ankle_pitch", below=30.0, above=25.0, pitch=0.0, **kw):
+    def foot(self, fn, name, mechanism="ankle_pitch", below=30.0, above=25.0, pitch=0.0, roll=None, cross=(0.12, 0.42), **kw):
         """A feet.py foot on the last segment's clevis, levelled (its sole down, `pitch` nose down), with the
-        ankle's record. Returns the Foot."""
-        foot = fn(name, shin=self.parts[-1], socket="clevis", **kw)
-        foot.level(pitch)
-        roll = float(foot.core["kit_roll"])
-        self.records.append(record(foot.core, roll - below, roll + above, mechanism))
+        ankle's record. With `roll` (degrees (below, above)), a two-axis ankle: a kit cross on the clevis (the pitch
+        pin, `cross` its drop and width) and the foot's core on the cross's clevis by its tongue_roll pin, each with
+        its record. A leg splayed at the hip tilts the pitch pin; the roll pin is what lays the sole flat (pass 4:
+        STAG's hero, a foot rolled with its abducted leg stood one sole 0.11 m over the other). The foot's drop is
+        then the skeleton's ankle height less the cross's drop. Returns the Foot."""
+        bpy, M, _, Vector = _bpy()
+        if roll is None:
+            foot = fn(name, shin=self.parts[-1], socket="clevis", **kw)
+            foot.level(pitch)
+            r = float(foot.core["kit_roll"])
+            self.records.append(record(foot.core, r - below, r + above, mechanism))
+        else:
+            drop, width = cross
+            cr = M.attach(M.place("cross", f"{self.tag}.Ankle", mat="machine", drop=drop, width=width, pin_r=kw.get("pin_r", 0.1)), "tongue", self.parts[-1], "clevis")
+            foot = fn(name, shin=None, **kw)
+            M.attach(foot.core, "tongue_roll", cr, "clevis")
+            M.aim_roll(cr, (0, 0, 1), Vector((0, 0, -1)))             # the cross hangs plumb as near as the pitch pin lets
+            M.aim_roll(foot.core, (0, 0, 1), Vector((0, 0, -1)))      # the roll pin takes what the tilted pitch pin leaves
+            r = float(cr["kit_roll"])
+            self.records.append(record(cr, r - below, r + above, mechanism))
+            r = float(foot.core["kit_roll"])
+            self.records.append(record(foot.core, r - roll[0], r + roll[1], "ankle_roll"))
+            self.ankle = cr
         self.feet = foot
         return foot
 

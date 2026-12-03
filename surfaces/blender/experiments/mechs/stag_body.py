@@ -7,8 +7,9 @@ Mass first (mech-pass2-common): torso_mass is one closed solid, the chest's weig
 silhouettes before any plate; it stays as the dark core. Pass 3: the upper torso's armour is hard plates written by
 their faces (hull(): massing.hard on stag_form.HULL, Bastion pass 2's method), detail panels stepped and bolted on
 their large facets: the 37 shells, the keel and its ridge, the brow over the recessed cockpit, its cap, the chin.
-Free cages (cagekit, brokkr_kitbash.shell) stay where the concept curves: the flanks, the dorsal module's cover, the
-thigh shields, the upper arms' shells; and the hard limb plates with every edge creased.
+Free cages (cagekit, brokkr_kitbash.shell) stay where the concept curves: the flanks and the dorsal module's cover.
+Pass 4: the limbs' armour is stag_limbs.py's (hard plates by their faces); here only the joints' drums, the lower
+legs' bare rams, the shoulder, the hand and the laser.
 """
 import math
 
@@ -146,18 +147,22 @@ def numerals(frame):
 
 
 def cockpit(frame):
-    """COCKPIT inset ("RECESSED COCKPIT"): deep under the brow, a dark well between the breast shells, the amber
-    canopy a long slit set back 0.3 m behind the brow's lip in a framed visor; the chin plate under it is hull()'s."""
-    if "amber_canopy" not in M.MATS:
-        M.material("amber_canopy", (0.05, 0.025, 0.0), 0.2, 0.12, emission=((1.0, 0.42, 0.0), 1.2), coat=1.0)
+    """COCKPIT inset ("RECESSED COCKPIT") and the hero: deep under the brow, a dark well between the breast shells, the
+    amber visor a wide band set back under the brow's lip in a framed recess, sloped to face forward and down so a
+    viewer below the head sees it under the lip; it glows (paint.GLASS "visor_amber", stag.py). Pass 3's visor was a
+    slit 0.085 m tall under an unlit canopy material, and barely showed at figure scale."""
+    if "visor" not in M.MATS:          # the Workbench preview's stand-in: stag.py paints it a MechGlass before a render
+        M.material("visor", (0.06, 0.025, 0.002), 0.0, 0.15, emission=((1.0, 0.42, 0.06), 2.2))
     by = 1.5
     b = M.Build("Cockpit", frame, Matrix.Identity(4))
     d = b[CORE]
-    d.hull([(s * x, y, z) for s in (-1, 1) for x, y, z in ((0.5, 0.4, 1.3), (0.5, 0.4, 1.7), (0.46, by - 0.24, 1.5), (0.46, by - 0.2, 1.68))])
-    y = by - 0.3
-    b["amber_canopy"].hull([(s * x, yy, z) for s in (-1, 1) for x, yy, z in ((0.44, y, 1.58), (0.44, y + 0.02, 1.665), (0.4, y + 0.06, 1.62))])
+    d.hull([(s * x, y, z) for s in (-1, 1) for x, y, z in ((0.62, 0.4, 1.36), (0.62, 0.4, 1.72), (0.6, by - 0.36, 1.4), (0.6, by - 0.2, 1.7))])
+    v = b["visor"]
+    v.hull([(s * x, y, z) for s in (-1, 1) for x, y, z in ((0.5, 1.33, 1.43), (0.56, 1.25, 1.64), (0.5, 1.29, 1.43), (0.56, 1.21, 1.64))])
     for s in (-1, 1):
-        b[PLATE].box(T((s * 0.24, y + 0.06, 1.62)), (0.03, 0.05, 0.1))                        # the canopy's frame posts
+        b[PLATE].box(T((s * 0.2, 1.31, 1.535)) @ Matrix.Rotation(math.radians(-25), 4, "X"), (0.035, 0.04, 0.24))         # the visor's frame posts
+        b[PLATE].hull([(s * x, y, z) for x, y, z in ((0.54, 1.36, 1.42), (0.62, 1.36, 1.42), (0.6, 1.26, 1.66), (0.66, 1.26, 1.66),
+                                                     (0.54, 1.2, 1.42), (0.62, 1.2, 1.42), (0.6, 1.1, 1.66), (0.66, 1.1, 1.66))])  # the recess's cheeks
     return b.done(bevel=0.01)
 
 
@@ -258,32 +263,6 @@ def pylon_seats(frame):
 
 # --- limbs: dress on kit links -----------------------------------------------------------------------------------
 
-def limb_frame(link, origin_z, side, outboard=1):
-    """mechlib.seat on a link: a component drawn upright (x its outboard side for a right part, y front, z up) at
-    `origin_z` along the link. Mirrored for the left side."""
-    return M.seat(link, (0, 0, origin_z), outboard=outboard, side=side)
-
-
-def thigh_shield(link, length, side, tag):
-    """Hero view: the thigh's big shield, a long oval shell over its front and outer side, widest at mid-thigh,
-    its outer front corner a crease down its length. Free cage 4 x 4."""
-    cols = [(-0.26, 0.38), (0.1, 0.46), (0.42, 0.26), (0.46, -0.3)]
-    rows = CK.rect_rows([(0.5 * length, 0.72, -0.08), (0.2 * length, 0.95, 0.02), (-0.2 * length, 0.92, 0.01), (-0.5 * length + 0.08, 0.64, -0.1)], cols)
-    sheet = CK.grid(rows, crease_cols=[(2, 0.8)])
-    sheet["rim"] = 1.0
-    b = M.Build(f"{tag}.Shield", link, limb_frame(link, 0.5 * length, side))
-    return [CK.shell(f"{tag}.Shield", sheet, b, PLATE, thickness=0.07, levels=2, bevel=0.015, inside=(0.0, 0.0, 0.0))]
-
-
-def shin_plate(link, length, side, tag, front=0.34, width=0.3):
-    """Hero view, hard: a front plate down a lower leg link, ridged. Free cage 3 x 3, every edge a facet."""
-    cols = [(-width, front - 0.12), (0.0, front), (width, front - 0.12)]
-    rows = CK.rect_rows([(0.42 * length, 0.9, 0.0), (0.0, 1.0, 0.03), (-0.42 * length, 0.8, -0.02)], cols)
-    sheet = hard(CK.grid(rows))                     # stag_form.KINDS["Plate"]: a ridge and two flat faces
-    b = M.Build(f"{tag}.Plate", link, limb_frame(link, 0.5 * length, side))
-    return [CK.shell(f"{tag}.Plate", sheet, b, PLATE, thickness=0.05, levels=2, bevel=0.012, inside=(0.0, 0.0, 0.0))]
-
-
 def knee(link, side, tag, r=0.36, width=0.7):
     """A joint's drum on a link's tongue pin, capped both sides, and a cap plate over its front."""
     b = M.Build(f"{tag}.Drum", link, Matrix.Identity(4))
@@ -300,20 +279,11 @@ def lower_rams(link, length, side, tag):
     fr = M.local_dir(link, (0, 1, 0))
     back = -1 if fr.y > 0 else 1
     for x in (-0.12, 0.12):
-        b[CORE].cylinder(F((x, back * 0.26, 0.35 * length), (0, 0, 1)), 0.07, 0.5 * length, 16)
-        b["steel"].rod((x, back * 0.26, 0.6 * length), (x, back * 0.26, 0.9 * length), 0.035, 12)
-        b[CORE].box(T((x, back * 0.2, 0.08 * length)), (0.1, 0.16, 0.12))
+        b[CORE].cylinder(F((x, back * 0.34, 0.35 * length), (0, 0, 1)), 0.075, 0.5 * length, 16)
+        b["steel"].rod((x, back * 0.34, 0.6 * length), (x, back * 0.34, 0.9 * length), 0.038, 12)
+        b[CORE].box(T((x, back * 0.28, 0.08 * length)), (0.1, 0.2, 0.12))
+        b[CORE].box(T((x, back * 0.3, 0.92 * length)), (0.1, 0.16, 0.1))
     return b.done()
-
-
-def upper_arm(link, length, side, tag):
-    """Hero view: the short upper arm's shell over its front and outer side. Free cage 3 x 3."""
-    cols = [(-0.2, 0.26), (0.18, 0.28), (0.3, -0.12)]
-    rows = CK.rect_rows([(0.38 * length, 1.0, 0.0), (0.0, 1.08, 0.02), (-0.34 * length, 0.86, -0.02)], cols)
-    sheet = CK.grid(rows, crease_cols=[(1, 0.7)])
-    sheet["rim"] = 1.0
-    b = M.Build(f"{tag}.Shell", link, limb_frame(link, 0.5 * length, side))
-    return [CK.shell(f"{tag}.Shell", sheet, b, PLATE, thickness=0.05, levels=2, bevel=0.012, inside=(0.0, 0.0, 0.0))]
 
 
 def shoulder(frame, side):
@@ -360,16 +330,3 @@ def laser(fore, length, side):
     build = M.Build("Laser", fore, m)
     weapons_energy.stag_laser(build, size="M", length=length / 0.8 * 0.9)
     return build.done()
-
-
-def limb_block(link, z0, z1, w, d, tag, mat="olive", taper=0.85):
-    """Hero view: the armoured bulk round a limb link, a chamfered octagonal block from z0 to z1 along it (the
-    link's frame), narrowing by `taper` toward z1: what reads as the leg's mass under the shields and plates."""
-    b = M.Build(f"{tag}.Block", link, Matrix.Identity(4))
-    pts = []
-    for z, k in ((z0, 1.0), (z1, taper)):
-        a, c = 0.5 * w * k, 0.5 * d * k
-        q = 0.3 * min(a, c)
-        pts += [(sx * a, sy * (c - q), z) for sx in (-1, 1) for sy in (-1, 1)] + [(sx * (a - q), sy * c, z) for sx in (-1, 1) for sy in (-1, 1)]
-    b[mat].hull(pts)
-    return b.done(bevel=0.02)

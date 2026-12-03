@@ -22,7 +22,8 @@ material(name, role="armour", preset="seraph", **overrides)
 glass(name, preset="smoked", **overrides)
                    one MechGlass material. GLASS: smoked (a near-black canopy pane: RAPTOR, 38.webp), amber (a
                    dark amber dome: WYVERN, 35.webp), faceted (smoked, broken into panes by a dark lattice),
-                   lens (a coated blue optic), lens_amber (a laser's or lamp's warm optic).
+                   lens (a coated blue optic), lens_amber (a laser's or lamp's warm optic), visor_amber (an amber
+                   visor lit from inside: STAG, 37.webp; Glow adds Glow Color to the emission).
 shield(objects=None, lights=None)
                    light-links the glass out of the stage's area lights; only a glass with Reflect over 0 needs it.
 mirrored(*matrices)
@@ -324,6 +325,8 @@ GLASS_INPUTS = {
     "Dirt": ("NodeSocketFloat", 1.0),
     "Dirt Color": ("NodeSocketColor", (0.03, 0.028, 0.023, 1.0)),
     "Scale": ("NodeSocketFloat", 1.0),
+    "Glow": ("NodeSocketFloat", 0.0),                                    # a lit display or cockpit behind the pane: Glow Color added to the emission, strongest square on
+    "Glow Color": ("NodeSocketColor", (1.0, 0.42, 0.06, 1.0)),
 }
 GLASS_OUTPUTS = {"Color": "NodeSocketColor", "Roughness": "NodeSocketFloat", "Specular": "NodeSocketFloat", "Normal": "NodeSocketVector", "Emission": "NodeSocketColor"}
 _LENS = {"roughness": 0.02, "interior": 1.0, "dirt": 0.5}
@@ -337,6 +340,9 @@ GLASS = {
     # a coated optic: a blue-violet depth, a cold reflection (WYVERN's projector and helmet sensor; RAPTOR's emitters).
     "lens": {**_LENS, "tint": (0.004, 0.005, 0.012), "interior_color": (0.0015, 0.005, 0.022), "sky_color": (0.3, 0.45, 0.95), "sky": 1.2},
     "lens_amber": {**_LENS, "tint": (0.012, 0.005, 0.002), "interior_color": (0.02, 0.0055, 0.0008), "sky_color": (0.95, 0.6, 0.3), "sky": 1.2},
+    # STAG, 37.webp, RECESSED COCKPIT: the amber visor under the brow, lit from inside, its glow reading in the brow's shadow.
+    # Glow 2.2 rendered the visor a flat pale-orange slab at figure scale (pass 4's first hero); 0.7 keeps it amber glass.
+    "visor_amber": {"tint": (0.012, 0.004, 0.0005), "interior": 1.0, "interior_color": (0.06, 0.018, 0.002), "glow": 0.7, "glow_color": (1.0, 0.36, 0.03), "sky": 1.0},
 }
 
 
@@ -421,7 +427,8 @@ def glass_group():
     tree.links.new(n.math("ADD", G["Roughness"], n.math("MAXIMUM", n.math("MULTIPLY", dirt, 0.55), n.math("MULTIPLY", bar, 0.5)), clamp=True), gout.inputs["Roughness"])
     tree.links.new(n.mul(G["Reflect"], 0.5, n.math("SUBTRACT", 1.0, n.math("MULTIPLY", dirt, 0.6))), gout.inputs["Specular"])
     tree.links.new(normal, gout.inputs["Normal"])
-    tree.links.new(painted, gout.inputs["Emission"])
+    glow = n.vec("SCALE", G["Glow Color"], scale=n.mul(G["Glow"], n.math("ADD", 0.45, n.math("MULTIPLY", square, 0.55)), n.math("SUBTRACT", 1.0, n.math("MULTIPLY", dirt, 0.5))))
+    tree.links.new(n.vec("ADD", painted, glow), gout.inputs["Emission"])
     return tree
 
 

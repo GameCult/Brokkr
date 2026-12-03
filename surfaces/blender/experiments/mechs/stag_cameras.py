@@ -1,11 +1,11 @@
 """STAG's cameras but the hero's (images/37.webp). Plain Python and numpy; brokkr_reference.core solves and projects.
 
-The rear and side elevations are solved square from the joints (about 1 px). The rear three-quarter is solved on
-the joints and the batteries' cell faces (pass 3: re-marked on the faces, follow-up stag-rear3q-batteries). The hero
-camera is stag_hero.py's, solved together with the body's pose; this script leaves it as it stands. The inset is
-solved from the built housings once a build has written them.
+The rear and side elevations are solved square from the joints (about 1 px). The hero and rear three-quarter cameras
+are stag_hero.py's, each solved together with the body's pose (pass 4 moved the rear three-quarter there: the stance
+build could not pose its turned torso, follow-up stag-rear3q-torso-turn); this script leaves them as they stand. The
+inset is solved from the built housings once a build has written them.
 
-  python stag_cameras.py           solves rear, side, rear3q and inset, writes them into stag_cameras.json
+  python stag_cameras.py           solves rear, side and inset, writes them into stag_cameras.json
 
 World points: stag_form.J (the skeleton, from the rear and side elevations) and the built points stag.py writes
 (MECH_OUT/stag/stag_points.json: brow.*, sole.*, battery.*, <side>.<kind>); before a build, stag_form's design
@@ -31,9 +31,8 @@ spec.loader.exec_module(core)
 C = json.loads((HERE / "concepts.json").read_text(encoding="utf-8"))["stag"]
 VIEWS = C["skeleton"]["views"]
 MARKS = C["marks"]
-MODELS = {"rear": "square", "side": "square", "rear3q": "rolled"}
-# The rear three-quarter's lens is held at what its joints alone solve to (pass 1: 51 mm).
-LENS = {"rear3q": 51.0}
+MODELS = {"rear": "square", "side": "square"}
+LENS = {}
 OUT = Path(os.environ["MECH_OUT"]) / "stag" if os.environ.get("MECH_OUT") else None
 
 

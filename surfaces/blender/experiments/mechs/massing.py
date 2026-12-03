@@ -27,6 +27,9 @@ Hard plates (a plate whose silhouette the concept draws faceted: mech-lessons-20
   corners(planes)                           the corners of the convex solid a set of faces bounds: every three
                                             faces' meeting point that lies inside all the others. Authoring a
                                             plate by its faces is what keeps every facet flat.
+  slab_points(at, normal, outline, thick)   a hard plate as a thick slab: an outline drawn on its outer face (the
+                                            plane through `at` facing `normal`), the face's rim chamfered by `taper`
+  section_points(sections)                  a housing's corners from chamfered sections down a limb
   hard(name, points, host, ...)             a faceted solid on those corners (or any points): flat faces, every
                                             edge chamfered by a bevel; obj["plate_kind"] = "hard"
   panel(geo, polygon, ...)                  a raised inner panel on a flat polygon: inset, lifted, chamfered
@@ -406,6 +409,47 @@ def corners(planes, tol=1e-6):
     if len(out) < 4:
         raise ValueError(f"massing.corners: {len(planes)} faces bound no solid ({len(out)} corners)")
     return out
+
+
+def plane_basis(normal, up=(0, 0, 1), right=None):
+    """(a, b, n): unit axes of the plane facing `normal`: b the in-plane part of `up`, a across it, turned to the
+    side `right` points to where one is given (so an outline's +a is a named direction on either side of a mech)."""
+    n = Vector(normal).normalized()
+    b = Vector(up) - n * n.dot(Vector(up))
+    if b.length < 1e-6:
+        raise ValueError("massing.plane_basis: up lies along the normal")
+    b.normalize()
+    a = b.cross(n)
+    if right is not None and a.dot(Vector(right)) < 0:
+        a = -a
+    return a, b, n
+
+
+def slab_points(at, normal, outline, thick, taper=0.04, up=(0, 0, 1), right=None, back=1.0):
+    """The corners of a hard plate authored as a slab: `outline` [(a, b)] is its outer face, drawn on the plane
+    through `at` facing `normal` (plane_basis); the face's rim is chamfered `taper` wide and deep; the back face
+    stands `thick` behind, its outline scaled by `back` about the middle (under 1: a plate undercut to its seat)."""
+    a, b, n = plane_basis(normal, up, right)
+    at = Vector(at)
+    flat = [Vector((x, y)) for x, y in outline]
+    area = 0.5 * sum(flat[i].x * flat[(i + 1) % len(flat)].y - flat[(i + 1) % len(flat)].x * flat[i].y for i in range(len(flat)))
+    ring = flat if area > 0 else flat[::-1]
+    inner = M._inset(ring, taper) if taper else ring
+    out = [at + a * p.x + b * p.y for p in inner]
+    if taper:
+        out += [at + a * p.x + b * p.y - n * taper for p in ring]
+    out += [at + a * p.x * back + b * p.y * back - n * thick for p in ring]
+    return out
+
+
+def ring8(w, y0, y1, c):
+    """A chamfered rectangle's eight corners: w across x, from y0 to y1."""
+    return [(-w / 2 + c, y0), (w / 2 - c, y0), (w / 2, y0 + c), (w / 2, y1 - c), (w / 2 - c, y1), (-w / 2 + c, y1), (-w / 2, y1 - c), (-w / 2, y0 + c)]
+
+
+def section_points(sections):
+    """A housing's corners from its sections down a limb: [(z, width, y0, y1, chamfer)]."""
+    return [(x, y, z) for z, w, y0, y1, c in sections for x, y in ring8(w, y0, y1, c)]
 
 
 def hard(name, points, host=None, mat="olive", mirror=False, bevel=0.03, sx=1):

@@ -1,5 +1,5 @@
-"""STAG's hero camera, solved together with the body's pose (pass 3; follow-up stag-hero-pose-solve). Plain Python and
-numpy; no Blender.
+"""STAG's posed cameras: the hero's and, from pass 4, the rear three-quarter's (follow-up stag-rear3q-torso-turn), each
+solved together with the body's pose (pass 3; follow-up stag-hero-pose-solve). Plain Python and numpy; no Blender.
 
 Pass 2 solved the hero camera on the elevations' stance and missed by 24 to 28 px rms, every leg joint pulled the
 same way: the hero does not stand as the elevations do. Its right leg strides out and forward, the torso turns on
@@ -12,15 +12,19 @@ scanned and the marked horizon chooses) and the pose, about the elevations' stan
           it runs to either bound, 20 degrees back or 12 forward at 1 px apart, and the arrays measured off it
           move 0.6 m with it; the marks do not decide it)
   pelvis  a drop (the stance's legs straightened or bent under it)
-  legs    a side: hip abduction (about the front axis), hip flexion, knee and hock bends (about the pin axes)
+  legs    a side: hip abduction (about the front axis), hip flexion and the knee bend (about the pin axes); the
+          hock's bend is not free: it is solved in closed form so the ankle stands at the stance's height (pass 4).
+          Pass 3 held the soles to the ground by a 60 px a metre penalty, and the marks pulled the right ankle 0.17 m
+          up: the hero's right foot floated 0.2 m over the ground. Contact is now a hard constraint of the pose.
   arms    a side: shoulder flexion and abduction, elbow bend
-fitted to the hero's 19 marks (15 joints, the brow's lip corners, the soles) and the horizon by brokkr_reference's
-Levenberg-Marquardt, with the soles held to the ground and weak priors (0.4 px a degree) holding each angle near
-the stance where the marks do not move it.
+fitted to a view's marks (the hero's 19: 15 joints, the brow's lip corners, the soles, the 37s, and its horizon; the
+rear three-quarter's 14 joints and its two batteries' cell faces) by brokkr_reference's Levenberg-Marquardt, with
+weak priors (0.4 px a degree) holding each angle near the stance where the marks do not move it.
 
   python stag_hero.py arrays   the arrays measured off the hero through the solved camera and pose (arrays())
-  python stag_hero.py     prints the lens scan, writes the hero camera into stag_cameras.json with "solved": the
-                          pose, the posed joints ("joints", world), the torso's frame, residuals
+  python stag_hero.py [view]   view hero (default) or rear3q: prints the lens scan, writes that camera into
+                               stag_cameras.json with "solved": the pose, the posed joints ("joints", world), the
+                               torso's frame, residuals. stag_cameras.py no longer solves the rear three-quarter.
 """
 import importlib.util
 import json
@@ -42,19 +46,53 @@ sys.modules["reference_core"] = RC
 _spec.loader.exec_module(RC)
 
 C = json.loads((HERE / "concepts.json").read_text(encoding="utf-8"))["stag"]
-HERO = C["skeleton"]["views"]["hero"]
-BOX = HERO["box"]
-MARKS = dict(HERO["joints"])
-MARKS.update({k: v for k, v in C["marks"]["hero"].items() if not k.startswith("_")})
-HZ = C["marks"]["hero_horizon"]
-NAMES = list(MARKS)
 J0 = {k: np.asarray(v, float) for k, v in SF.J.items()}
 D0 = {k: np.asarray(v, float) for k, v in SF.design_points().items()}
 WAIST = J0["waist"]
 POSE = ("torso_yaw", "torso_pitch", "drop",
-        "hip_abd_r", "hip_flex_r", "knee_r", "hock_r", "hip_abd_l", "hip_flex_l", "knee_l", "hock_l",
+        "hip_abd_r", "hip_flex_r", "knee_r", "hip_abd_l", "hip_flex_l", "knee_l",
         "sh_flex_r", "sh_abd_r", "elbow_r", "sh_flex_l", "sh_abd_l", "elbow_l")
 ANGLES = [k for k in POSE if k != "drop"]
+BATTERY = (1.0, -1.3, 2.05)      # each battery's cell face, the torso's frame (stag_form.design_points; stag_body.batteries builds it there)
+
+
+class View:
+    """A view's marks, frame and holds: the hero's or the rear three-quarter's."""
+
+    def __init__(self, tag):
+        v = C["skeleton"]["views"][tag]
+        self.tag, self.box = tag, v["box"]
+        self.marks = dict(v["joints"])
+        self.marks.update({k: m for k, m in C["marks"].get(tag, {}).items() if not k.startswith("_")})
+        self.names = list(self.marks)
+        self.horizon = C["marks"].get(f"{tag}_horizon")
+
+
+VIEW = View("hero")
+BOX, MARKS, NAMES, HZ = VIEW.box, VIEW.marks, VIEW.names, VIEW.horizon
+
+
+def use(tag):
+    """Point the solve at a view."""
+    global VIEW, BOX, MARKS, NAMES, HZ
+    VIEW = View(tag)
+    BOX, MARKS, NAMES, HZ = VIEW.box, VIEW.marks, VIEW.names, VIEW.horizon
+
+
+def hock_for(hip, Rl, knee, hock2, ankle_k, target_z):
+    """The hock bend (radians) that sets the ankle at target_z: ankle = hip + Rl (hock2 + Rx(t) (ankle_k - hock2));
+    its height is A cos t + B sin t + const, solved in closed form, the root nearest the stance's (0). Where no bend
+    reaches, the nearest one."""
+    v = ankle_k - hock2
+    r = Rl[2]
+    A, B = r[1] * v[1] + r[2] * v[2], r[2] * v[1] - r[1] * v[2]
+    D = target_z - hip[2] - r @ hock2 - r[0] * v[0]
+    R = math.hypot(A, B)
+    phi = math.atan2(B, A)
+    c = max(-1.0, min(1.0, D / R)) if R > 1e-9 else 1.0
+    roots = [phi + math.acos(c), phi - math.acos(c)]
+    roots = [(t + math.pi) % (2 * math.pi) - math.pi for t in roots]
+    return min(roots, key=abs)
 
 
 def rx(t):
@@ -91,10 +129,11 @@ def posed(q):
         knee, hock, ankle = (J0[f"{n}_{tag}"] - J0[f"hip_{tag}"] for n in ("knee", "hock", "ankle"))
         Rk = rx(p[f"knee_{tag}"])
         hock2 = knee + Rk @ (hock - knee)
-        ankle2 = knee + Rk @ (ankle - knee)
-        Rh = rx(p[f"hock_{tag}"])
-        ankle2 = hock2 + Rh @ (ankle2 - hock2)
+        ankle_k = knee + Rk @ (ankle - knee)
         Rl = ry(-s * p[f"hip_abd_{tag}"]) @ rx(p[f"hip_flex_{tag}"])
+        h = hock_for(hip, Rl, knee, hock2, ankle_k, J0[f"ankle_{tag}"][2])
+        W[f"_hock_{tag}"] = np.array([math.degrees(h), 0.0, 0.0])
+        ankle2 = hock2 + rx(h) @ (ankle_k - hock2)
         W[f"hip_{tag}"] = hip
         W[f"knee_{tag}"], W[f"hock_{tag}"], W[f"ankle_{tag}"] = (hip + Rl @ v for v in (knee, hock2, ankle2))
         a = W[f"ankle_{tag}"]
@@ -108,6 +147,7 @@ def posed(q):
         W[f"elbow_{tag}"], W[f"wrist_{tag}"] = (w + Rt @ (sh + Ra @ v) for v in (el, wr))
         W[f"brow.{tag}"] = w + Rt @ (D0[f"brow.{tag}"] - WAIST)
         W[f"n37.{tag}"] = w + Rt @ np.array([s * NUMERAL[0], NUMERAL[1], NUMERAL[2]])
+        W[f"battery.{tag}"] = w + Rt @ (np.array([s * BATTERY[0], BATTERY[1], WAIST[2] + BATTERY[2]]) - WAIST)
     return W, Rt, w
 
 
@@ -124,11 +164,12 @@ def horizon_v(cam):
     return float(RC.project(cam, [np.asarray(cam["C"], float) + 1e7 * flat])[0][1])
 
 
-NUMERAL = (0.98, 1.09, 1.28)     # the 37 on each breast shell's front face, the torso's frame (stag_form.NUMERAL on HULL["Breast"]'s front)
+NUMERAL = (0.95, 1.19, 1.2)      # the 37 on each breast shell's front face, the torso's frame (stag_form.NUMERAL on HULL["Breast"]'s front)
 PRIOR = 0.4      # px a degree: how hard an angle the marks do not move is held at the stance
 NC = 7
 LEVEL = 3.0     # px a degree: the hero's verticals (the mast at u 65, the treeline at u 715) stand vertical, so the camera is held level and
                 # unrolled, and the low horizon is a shifted frame (the principal point's v), not a camera pitched up
+GROUND = 3000.0  # px a metre: where no hock bend sets an ankle on the ground, the pose that cannot reach is pushed out hard (main() asserts contact)
 BALANCE = 25.0  # px a metre: the waist over the middle of the two ankles, front to back
 
 
@@ -137,69 +178,83 @@ def residual(x, lens):
     W, _, _ = posed(x[NC:])
     r = (RC.project(cam, [W[k] for k in NAMES]) - np.array([MARKS[k] for k in NAMES])).ravel()
     p = dict(zip(POSE, x[NC:]))
-    ground = [60.0 * (W[f"ankle_{t}"][2] - J0[f"ankle_{t}"][2]) for t in ("r", "l")]       # 60 px a metre: the soles stay on the ground
+    ground = [GROUND * (W[f"ankle_{t}"][2] - J0[f"ankle_{t}"][2]) for t in ("r", "l")]       # zero wherever a hock bend reaches (hock_for); else the miss, steeply
     prior = [PRIOR * p[k] for k in ANGLES]
     level = [LEVEL * math.degrees(x[2]), LEVEL * x[4], BALANCE * (W["waist"][1] - 0.5 * (W["ankle_r"][1] + W["ankle_l"][1]) - (WAIST[1] - J0["ankle_r"][1]))]
-    return np.concatenate([r, [0.5 * (horizon_v(cam) - HZ)], ground, prior, level])
+    horizon = [0.5 * (horizon_v(cam) - HZ)] if HZ is not None else []
+    return np.concatenate([r, horizon, ground, prior, level])
 
 
-LO = [-80, 3, -0.8, 0.3, -15, -80, -100] + [-60, -1e-9, -0.5] + [-15, -40, -40, -40] * 2 + [-60, -30, -60] * 2
-HI = [80, 60, 0.8, 8.0, 15, 80, 400] + [60, 1e-9, 1.0] + [35, 40, 40, 40] * 2 + [80, 50, 80] * 2
+LO = [-180, 3, -0.8, 0.3, -15, -80, -100] + [-60, -1e-9, -0.5] + [-15, -40, -40] * 2 + [-60, -30, -60] * 2
+HI = [180, 60, 0.8, 8.0, 15, 80, 400] + [60, 1e-9, 1.0] + [35, 40, 60] * 2 + [80, 50, 80] * 2
 
 
-# The camera's azimuth about the pelvis is not decided by the marks: held anywhere from -12 to -40 degrees the solve
-# moves under a pixel (15.8 to 16.8 px at 55 mm), the legs' pose and the waist's turn taking it up, and the torso is
-# seen 6 to 7 degrees off frontal throughout. Held at -25: the legs then stand three-quarter on, as the hero's feet and
-# thighs draw them (the near foot large and outboard), for 0.4 px over the least.
-AZIMUTH = -25.0
+# The hero camera's azimuth about the pelvis is not decided by the marks: held anywhere from -12 to -40 degrees the
+# solve moves under a pixel, the legs' pose and the waist's turn taking it up. Held at -25: the legs then stand
+# three-quarter on, as the hero's feet and thighs draw them (the near foot large and outboard). The rear
+# three-quarter's likewise: its marks fix the torso's facing, seen 165 to 168 degrees round from its front, and leave
+# the legs' azimuth free (held at 135, 145, 155 and 165 degrees the solve reads 20.7, 20.0, 19.6 and 19.4 px at 55 mm,
+# the waist's turn taking up the difference: -30, -21, -12, -3 degrees). Held at 140: the legs stand three-quarter on,
+# the near (left) thigh's outer face and both feet side-on as the view draws them, the torso turned on the waist
+# to show its back square, the batteries both in view.
+AZIMUTH = {"hero": [-25.0], "rear3q": [140.0]}
+HOLD = {"hero": True, "rear3q": True}
 
 
-def solve(lens, azimuth=AZIMUTH):
+def solve(lens):
     best = None
-    lo, hi = list(LO), list(HI)
-    lo[0], hi[0] = azimuth, azimuth + 1e-9
-    for yaw in (-30, -10, 10):
-        for tp in (-5, 8):
-            x0 = [azimuth, 14 * lens / 35, 0.0, 1.5, 0, 0, 250] + [yaw, 0 * tp, 0] + [0] * 8 + [0] * 6
-            x, _ = RC.lm(lambda v: residual(v, lens), x0, lo, hi, rounds=500)
-            r = residual(x, lens)[:2 * len(NAMES)].reshape(-1, 2)
-            rms = float(np.sqrt((r ** 2).sum(1).mean()))
-            if best is None or rms < best[0]:
-                best = (rms, x, r)
+    for azimuth in AZIMUTH[VIEW.tag]:
+        lo, hi = list(LO), list(HI)
+        if HOLD[VIEW.tag]:
+            lo[0], hi[0] = azimuth, azimuth + 1e-9
+        else:
+            lo[0], hi[0] = 90.0, 180.0
+        for yaw in (-30, -10, 10):
+            for tp in (-5, 8):
+                x0 = [azimuth, 14 * lens / 35, 0.0, 1.5, 0, 0, 250 if VIEW.tag == "hero" else 0] + [yaw, 0 * tp, 0] + [0] * 6 + [0] * 6
+                x, _ = RC.lm(lambda v: residual(v, lens), x0, lo, hi, rounds=500)
+                r = residual(x, lens)[:2 * len(NAMES)].reshape(-1, 2)
+                rms = float(np.sqrt((r ** 2).sum(1).mean()))
+                if best is None or rms < best[0]:
+                    best = (rms, x, r)
     return best
 
 
 def describe(rms, x, lens):
     cam = cam_of(x[:NC], lens)
     p = dict(zip(POSE, x[NC:]))
-    return (f"lens {lens}: rms {rms:.1f} px; azimuth {x[0]:.1f}, {x[1]:.1f} m off, pitch {math.degrees(x[2]):.1f}, eye {x[3]:.2f} m, roll {x[4]:.1f}, "
-            f"centre v {cam['c'][1]:.0f}, horizon v {horizon_v(cam):.0f} (marked {HZ}); " + ", ".join(f"{k} {v:.1f}" for k, v in p.items()))
+    W, _, _ = posed(x[NC:])
+    hz = f"horizon v {horizon_v(cam):.0f} (marked {HZ}); " if HZ is not None else ""
+    return (f"{VIEW.tag} lens {lens}: rms {rms:.1f} px; azimuth {x[0]:.1f}, {x[1]:.1f} m off, pitch {math.degrees(x[2]):.1f}, eye {x[3]:.2f} m, roll {x[4]:.1f}, "
+            f"centre v {cam['c'][1]:.0f}, {hz}" + ", ".join(f"{k} {v:.1f}" for k, v in p.items())
+            + f", hock_r {W['_hock_r'][0]:.1f}, hock_l {W['_hock_l'][0]:.1f}; ankles z {W['ankle_r'][2]:.3f} {W['ankle_l'][2]:.3f}")
 
 
-def main():
+def main(tag="hero"):
+    use(tag)
     scan = {}
     for lens in (35, 42, 55, 70):
         rms, x, r = solve(lens)
         scan[lens] = (rms, x, r)
         print(describe(rms, x, lens), flush=True)
-    stance = RC.lm(lambda v: residual(np.concatenate([v, np.zeros(len(POSE))]), 35)[: 2 * len(NAMES) + 1], [-15, 14, 0.0, 1.5, 0, 0, 250], LO[:NC], HI[:NC], rounds=400)[0]
-    rs = residual(np.concatenate([stance, np.zeros(len(POSE))]), 35)[:2 * len(NAMES)].reshape(-1, 2)
-    print(f"the stance unposed, lens 35: rms {float(np.sqrt((rs ** 2).sum(1).mean())):.1f} px", flush=True)
     best = min(v[0] for v in scan.values())
     lens = min(k for k in scan if scan[k][0] <= best + 1.0)      # the shortest lens within 1 px of the best: past it a longer lens buys under a pixel
     rms, x, r = scan[lens]
     cam = cam_of(x[:NC], lens)
     W, Rt, w = posed(x[NC:])
-    cam.update(azimuth=float(x[0]), distance=float(x[1]), lens=float(lens), unit=1024, rms=rms, elevation=math.degrees(x[2]), roll=float(x[4]), horizon=horizon_v(cam),
-               model="posed", marks=NAMES, residuals={n: [float(a), float(b)] for n, (a, b) in zip(NAMES, r)},
-               solved={"pose": {k: float(v) for k, v in zip(POSE, x[NC:])}, "joints": {k: [float(c) for c in v] for k, v in W.items()},
-                       "torso": {"R": Rt.tolist(), "waist": [float(c) for c in w]}, "stance_rms": float(np.sqrt((rs ** 2).sum(1).mean())),
-                       "scan": {str(k): v[0] for k, v in scan.items()}})
+    pose = {k: float(v) for k, v in zip(POSE, x[NC:])}
+    pose.update(hock_r=float(W.pop("_hock_r")[0]), hock_l=float(W.pop("_hock_l")[0]))
+    miss = {t: float(W[f"ankle_{t}"][2] - J0[f"ankle_{t}"][2]) for t in ("r", "l")}
+    assert all(abs(v) < 0.005 for v in miss.values()), f"the soles leave the ground: {miss}"
+    cam.update(azimuth=float(x[0]), distance=float(x[1]), lens=float(lens), unit=1024, rms=rms, elevation=math.degrees(x[2]), roll=float(x[4]),
+               horizon=horizon_v(cam) if HZ is not None else None, model="posed", marks=NAMES, residuals={n: [float(a), float(b)] for n, (a, b) in zip(NAMES, r)},
+               solved={"pose": pose, "joints": {k: [float(c) for c in v] for k, v in W.items()},
+                       "torso": {"R": Rt.tolist(), "waist": [float(c) for c in w]}, "scan": {str(k): v[0] for k, v in scan.items()}})
     path = HERE / "stag_cameras.json"
     cams = json.loads(path.read_text(encoding="utf-8"))
-    cams["hero"] = json.loads(json.dumps(cam, default=float))
+    cams[tag] = json.loads(json.dumps(cam, default=float))
     path.write_text(json.dumps(cams, indent=1), encoding="utf-8")
-    print("HERO-SOLVED", describe(rms, x, lens), flush=True)
+    print("SOLVED", describe(rms, x, lens), flush=True)
     print("worst", sorted(((n, round(math.hypot(*v))) for n, v in cam["residuals"].items()), key=lambda q: -q[1])[:6])
 
 
@@ -254,4 +309,4 @@ def arrays():
 
 
 if __name__ == "__main__":
-    arrays() if sys.argv[1:] == ["arrays"] else main()
+    arrays() if sys.argv[1:] == ["arrays"] else main(sys.argv[1] if sys.argv[1:] else "hero")
