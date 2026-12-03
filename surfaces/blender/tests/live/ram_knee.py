@@ -12,8 +12,8 @@ without them). <out> is an absolute path; writes <out>.result.json and <out>.r3_
 The oracle is ram.Signed: a point is inside a part where the winding number of the part's faces about it is 0.5 or
 more. tests/fixtures/ram_plates.json holds the rocker plates as Imagination's jointlib builds them, four closed bars
 joined into one mesh, a side's two overlapping, and 29 points inside them: none reads outside. Nor does a point where
-two welded boxes overlap. A part that is open or wound inside out is refused when the oracle is made, a hollow mass
-and a part mirrored by its matrix are read, and the depth is to the part's surface: a face buried in another of the
+two welded boxes overlap. A part that is open, wound inside out or crossing itself is refused when the oracle is made, a
+hollow mass and a part mirrored by its matrix are read, and the depth is to the part's surface: a face buried in another of the
 part's solids is not read, and outside the distance is to the nearest face of all.
 
 A clearance verdict is a sign, the gate's own. FLAT follows lodur:ruling:deterministic-bound-margin. The checks run
@@ -345,9 +345,9 @@ try:
           [int((plates >= 0).sum()), int(both.sum()), int((got != truth).sum())])
 
     # a part with no inside to sign is refused when the oracle is made, by its reason: a cube with its top off, or
-    # two adjacent faces off, is open; a cube turned over, mirrored with its winding kept, or a turned-over bar beside
-    # a whole cube or welded to one along an edge (a positive volume in all) is wound inside out. What has an inside
-    # is read: a mirrored cube handed as its own mesh and its matrix, and a hollow mass, its cavity an inward shell
+    # two adjacent faces off, is open; a cube turned over or mirrored with its winding kept, or a turned-over bar beside
+    # a whole cube, is a solid of negative volume and wound inside out; the bar welded to the cube along an edge (one
+    # solid, a positive volume in all) crosses itself, and is told where. What has an inside is read: a mirrored cube handed as its own mesh and its matrix, and a hollow mass, its cavity an inward shell
     def one(*meshes):
         at, faces = {}, []
         for v, f in meshes:
@@ -367,11 +367,13 @@ try:
         except R.RamError as error:
             said[name] = str(error)
     RES["refusals"] = said
-    want = {"top off": "is open: solid 0 of 1 has 4 edges", "two faces off": "is open: solid 0 of 1 has 6 edges", "turned over": "is wound inside out: 6 faces, from face 0 of solid 0 of 1, stand before a region that winds -1",
-            "mirrored": "is wound inside out: 6 faces, from face 0 of solid 0 of 1, stand before a region that winds -1", "a turned-over bar beside a cube": "is wound inside out: 6 faces, from face 6 of solid 1 of 2, stand before a region that winds -1",
-            "a turned-over bar welded to a cube": "is wound inside out: 6 faces, from face 6 of solid 0 of 1, stand before a region that winds -1"}
-    check("no-inside-is-refused: an open part is refused by its solid and edge count, an inside-out one by its turned faces and their region, a turned-over bar beside a whole cube or welded to it included",
-          len(one((v1, f1), rail)[0]) == 14 and all(said[name] is not None and "part 'cube' " + text in said[name] for name, text in want.items()), said)
+    want = {"top off": "is open: solid 0 of 1 has 4 edges", "two faces off": "is open: solid 0 of 1 has 6 edges", "turned over": "is wound inside out: solid 0 of 1 has a volume of -0.192 of the part's extent cubed, and 6 of its faces, from face 0, stand before a region that winds -1",
+            "mirrored": "is wound inside out: solid 0 of 1 has a volume of -0.192 of the part's extent cubed, and 6 of its faces, from face 0, stand before a region that winds -1",
+            "a turned-over bar beside a cube": "is wound inside out: solid 1 of 2 has a volume of -0.0133 of the part's extent cubed, and 6 of its faces, from face 6, stand before a region that winds -1",
+            "a turned-over bar welded to a cube": "crosses itself: 6 faces, from face 6 of solid 0 of 1, stand before a region that winds -1"}
+    check("no-inside-is-refused: an open part is refused by its solid and edge count, an inside-out one by its solid's negative volume, and a turned-over bar welded to a whole cube as crossing itself about (1.1, 0.5, -0.1), never as inside out",
+          len(one((v1, f1), rail)[0]) == 14 and all(said[name] is not None and "part 'cube' " + text in said[name] for name, text in want.items())
+          and "about (1.1, 0.5, -0.1) and within 0.5 of it" in said["a turned-over bar welded to a cube"] and "inside out" not in said["a turned-over bar welded to a cube"], said)
     hollow = [wound((-1, -1, -1), (1, 1, 1)), (lambda v, f: (v, [face[::-1] for face in f]))(*wound((0.4, 0.4, 0.4), (0.6, 0.6, 0.6)))]
     at = np.array([(0.5, 0.5, 0.5), (0.0, 0.0, 0.0), (0.5, 0.5, 0.95), (1.2, 0.0, 0.0)])
     left = np.array([(-0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, 0.5, 0.9)])
