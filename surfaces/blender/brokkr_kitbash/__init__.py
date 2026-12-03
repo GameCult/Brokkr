@@ -70,7 +70,9 @@ a pointer to the driver. A follower's kit_roll or kit_slide is then derived: by 
 for the closing part of a loop and its parent, by solving the two so the closure holds (core.close_loop, over the
 kit's socket frames at stored params: no pin is stored). pose() derives every follower of a driver in the driver's
 own action (driven) and write_connections writes them with it, all or none; roll, aim, reach and slide on a follower
-are refused. A follower has one driver and a driver is never a follower. No Blender driver or constraint is made.
+are refused. A follower has one driver and a driver is never a follower; follow refuses a loop whose two ends
+depend on any joint that is not its driver, a follower of its driver or held by limits of one value, so one driver's
+pose is all a loop's value is a function of. No Blender driver or constraint is made.
 """
 bl_info = {"name": "Brokkr Kitbash", "author": "GameCult", "version": (0, 1, 0), "blender": (5, 3, 0),
            "category": "Object", "description": "Parametric machine parts from kits, with socket frames; agent-callable through Brokkr."}
@@ -822,13 +824,15 @@ def bounded(report: dict, advice: str) -> dict:
     return report
 
 
-def fitted(report: dict, key: str, rows: list) -> list:
+def fitted(report: dict, key: str, rows: list, beside=None) -> list:
     """The rows of one list of a report that fit what a receipt carries beside the rest of the report, in order; those
     left off the end are counted in report[key + 'Omitted']. The one rule that trims a report's rows to a receipt:
-    the scene keeps what the rows would have said."""
+    the scene keeps what the rows would have said. `beside(row)` is what a caller adds to the report for a row it
+    keeps (joints: its id in `unlimited`), counted with the row."""
     kept, size = [], len(json.dumps(report, separators=(",", ":"))) + 2 * len(key) + 24
     for row in rows:
-        size += len(json.dumps(row, separators=(",", ":"))) + 1
+        extra = None if beside is None else beside(row)
+        size += sum(len(json.dumps(value, separators=(",", ":"))) + 1 for value in (row, extra) if value is not None)
         if size > REPORT_LIMIT:
             report[key + "Omitted"] = len(rows) - len(kept)
             break
@@ -1205,38 +1209,36 @@ class BROKKR_KITBASH_OT_joints(PolishOperator):
 
     @kit_work
     def work(self, context):
-        root, kits, rows, rigid_count = mesh_object(self.object_name), {}, [], 0
+        root, kits, entries = mesh_object(self.object_name), {}, []
         built_part(root, kits)
-        frame = np.linalg.inv(np.array(root.matrix_world, dtype=np.float64))
-        todo = [(root, None)]
-        while todo:  # depth first, children by name: a joint's parent joint is the nearest DOF connection above it, and rigid connections fold into it
-            child, above = todo.pop()
+        todo = [root]
+        while todo:  # depth first, children by name: the order core.joint_rows reads a joint's parent joint in
+            child = todo.pop()
             if child != root or link(child) is not None and child.parent is not None and PART in child.parent:  # the root's own joint comes first, parent null
                 part, built = built_part(child, kits)
                 stated = link(child)
                 parent_socket, _ = mated(child.parent, *built_part(child.parent, kits), child, part, built, stated)
                 kind = dof(child.parent, parent_socket)
-                if kind is None:
-                    rigid_count += child != root
-                else:
-                    record, value = joint_record(child), stated[2] if kind == "revolute" else stated[3]
-                    at = frame @ np.array(child.parent.matrix_world, dtype=np.float64) @ parent_socket["matrix"]
-                    limits, follows = record["limits"] and [round(v, 6) for v in record["limits"]], record["follows"]
-                    rows.append({"id": child.name, "parent": above, "part": part["name"], "socket": f"{child.parent.name}:{stated[1]}", "kind": kind,
-                                 "axis": [round(float(v), 6) for v in at[:3, 2]], "origin": [round(float(v), 6) for v in at[:3, 3]], "value": round(value, 6),
-                                 "limits": limits, "min": limits and round(record["limits"][0] - value, 6), "max": limits and round(record["limits"][1] - value, 6),
-                                 "mechanism": record["mechanism"], "compliance": record["compliance"],
-                                 "driven": follows and {"by": follows["driver"] and follows["driver"].name, "kind": follows["kind"], "k": follows["k"], "offset": follows["offset"]}})
-                    above = child.name
-            todo += [(below, above) for below in sorted(attached(child), key=lambda o: o.name, reverse=True)]
+                if kind is not None or child != root:
+                    record = joint_record(child)
+                    follows = record["follows"]
+                    entries.append((child.name, child.parent.name, part["name"], parent_socket, np.array(child.parent.matrix_world, dtype=np.float64), kind,
+                                    stated[2] if kind == "revolute" else stated[3], record,
+                                    follows and {"by": follows["driver"] and follows["driver"].name, "kind": follows["kind"], "k": follows["k"], "offset": follows["offset"]}))
+            todo += sorted(attached(child), key=lambda o: o.name, reverse=True)
+        rows, rigid_count = core.joint_rows(np.array(root.matrix_world, dtype=np.float64), entries)
+        ids = [row["id"] for row in rows]
         report = {"schema": "brokkr.joints", "version": 2, "root": root.name, "frame": "the root object's: Blender axes (+Z up), metres", "rigid": rigid_count,
-                  "unlimited": [row["id"] for row in rows if row["limits"] is None and row["driven"] is None], "next": "x" * 63}
+                  "unlimited": [], "next": max(ids, key=lambda name: len(json.dumps(name)), default=None)}
         if self.after:
-            ids = [row["id"] for row in rows]
             if self.after not in ids:
                 raise Refused(f"after {self.after!r} is not the id of a joint under {root.name!r}: it is the `next` of the report before, or empty.")
             rows = rows[ids.index(self.after) + 1:]
-        report["joints"] = fitted(report, "joints", rows)
+
+        def unlimited(row):
+            return row["id"] if row["limits"] is None and row["driven"] is None else None
+        report["joints"] = fitted(report, "joints", rows, unlimited)  # a row and its id in `unlimited` are kept or left together: the list pages with the rows
+        report["unlimited"] = [row["id"] for row in report["joints"] if unlimited(row) is not None]
         report["next"] = report["joints"][-1]["id"] if "jointsOmitted" in report and report["joints"] else None
         return report
 
@@ -1317,6 +1319,25 @@ class BROKKR_KITBASH_OT_follow(PolishOperator):
             if moves(ends[0]) == moves(ends[1]):
                 raise Refused(f"the loop's two ends, {ends[0].name!r} (the base) and {ends[1].name!r} (closed on), {'both move' if moves(ends[0]) else 'neither moves'} with "
                               f"{driver.name!r}: exactly one of them is the driver, follows it, or hangs from one that does; nothing changed.")
+            chains = [[], []]  # each end and what it hangs from, up to the root
+            for found, o in zip(chains, ends):
+                while o is not None:
+                    found.append(o)
+                    o = o.parent
+            others = {}  # {a part whose pose moves one end against the other, and is not the driver: why}, from the joints under the ends' nearest common part
+            for o in (o for found in chains for o in found if not (o in chains[0] and o in chains[1])):
+                its, limits = joint_record(o)["follows"], joint_record(o)["limits"]
+                if connection_kind(o)[0] is None or o == driver or its is not None and its["driver"] in (None, driver):
+                    continue
+                if its is not None:
+                    others.setdefault(its["driver"], f"{o.name!r} follows it")
+                elif limits is None or limits[0] < limits[1]:  # limits of one value hold a joint still: a pin with no travel
+                    others.setdefault(o, "it follows nothing and its joint has travel, so it is posed by hand")
+            if others:
+                raise Refused(f"the loop's two ends, {ends[0].name!r} (the base) and {ends[1].name!r} (closed on), depend on more than one driver: {driver.name!r} and "
+                              f"{', '.join(f'{o.name!r} ({why})' for o, why in sorted(others.items(), key=lambda item: item[0].name))}. A follower takes its value from "
+                              "one driver, and a pose of another would open the loop: let every joint between the two ends be the driver, follow it, or be held by "
+                              "limits of one value; nothing changed.")
         follows = {"driver": driver, "kind": given["kind"], "k": float(given["k"]) if ratio else None, "offset": float(given["offset"]) if ratio else None}
         entries, moved = driven(driver, driver_sockets, driver_stated, driver_stated[2], driver_stated[3], None, {o: follows for o in pair})
         write_connections(entries)

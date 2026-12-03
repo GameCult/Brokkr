@@ -17,6 +17,16 @@
    "detail": null
   },
   {
+   "name": "a loop whose base hangs from the part it closes on stands closed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a loop whose two ends both move with the driver (F7, the other half)",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "refused, scene unchanged: a loop follower that states no closure",
    "ok": true,
    "detail": null
@@ -197,6 +207,26 @@
    "detail": null
   },
   {
+   "name": "a ram on a second crank stands closed on the rocker",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a loop whose ends depend on two drivers: its base is its own driver and the part it closes on follows another",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: and with the crank as the driver: the ram's base hangs from the second crank, which is posed by hand",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the refused ram is detached, and the rocker's pin is free again",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "a ram on its own ground pin closes on the rocker and follows the crank: the end it closes on follows the driver",
    "ok": true,
    "detail": null
@@ -218,6 +248,16 @@
   },
   {
    "name": "the torque link's rest pose is found: two arms from the barrel's pin to the lug on the rod",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a loop that closes on a part hung from the driver by a free pin: the lug's roll is a second input (the probe of finding torque-link-lug-is-a-free-dof)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "limits of one value hold the lug on the rod: a pin with no travel",
    "ok": true,
    "detail": null
   },
@@ -247,6 +287,21 @@
    "detail": null
   },
   {
+   "name": "refused, scene unchanged: a roll of the held lug: no pose opens the torque link",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the torque link has one degree of freedom: the rod's slide is its one row with travel that nothing drives, the lug has none, the arms are driven, and no row is unlimited",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a joint both ends of a loop hang from is not one the loop depends on: the barrel hung on a free hinge, the arms follow the rod again",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "joints is version 2: a driven row names what drives it (F6), and unlimited lists the rows that are not driven and state no limits",
    "ok": true,
    "detail": null
@@ -272,7 +327,7 @@
    "detail": null
   },
   {
-   "name": "a tree of 80 joints is two reports: the first counts what it omits and names the last id it carries as next, and after it the second carries the rest",
+   "name": "a tree of 264 unlimited joints with long names, whose ids alone are over a receipt, is many reports and none over a receipt: each carries rows, the ids of its own rows as unlimited, a count of what it omits and the last id it carries as next, and after it the next carries on",
    "ok": true,
    "detail": null
   },
@@ -331,6 +386,7 @@
  "readings": {
   "closed": 6.4e-07,
   "jump": 49.0,
+  "longest receipt": 16000.0,
   "ram closed at 110": 2.9e-07,
   "ram closed at 45": 5.3e-07,
   "ram closed at 60": 2.8e-07,
@@ -338,7 +394,7 @@
   "ram solved at 45": 0.0,
   "ram solved at 60": 0.0,
   "ratio": 0.0,
-  "rows in one receipt": 62.0,
+  "rows in the first receipt": 33.0,
   "slid": 1e-07,
   "solved": 3.3e-05
  },

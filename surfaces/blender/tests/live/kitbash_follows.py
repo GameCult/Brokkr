@@ -12,10 +12,13 @@ inside one try: an uncaught error is a failed check that names the check before 
 The scene, every strut 0.09 wide so its pins take a ram's: a four-bar (Crank on the root Ground, Rocker on the root
 Base, Coupler closing on the crank); a ram (A_Barrel on the root Pad, A_Rod in its bore, closing on the rocker), named
 to sort before the four-bar it waits on; ratio followers of the crank (Cap, Pinion, and X_Rod's slide in X_Barrel); a
-torque link (T_Rod sliding in the root T_Barrel, T_Upper and T_Lower closing on T_Lug, a strut pinned on the rod's
-rod_end_back: a strut's two pins face one way, so two arms from the barrel's pin cannot face the rod's own); Idle
-and Tip for the refusals; a chain of 80 struts for a joints report over a receipt. Bounds follow
-lodur:ruling:deterministic-bound-margin, both readings beside each; the result file carries the readings.
+torque link (T_Rod sliding in the root T_Barrel, T_Upper and T_Lower closing on T_Lug, a strut on the rod's
+rod_end_back held at 90 degrees by limits of that one value: a strut's two pins face one way, so two arms from the
+barrel's pin cannot face the rod's own, and the kit has no rigid lug); a second crank (Crank2 on the root Ground2)
+whose ram closes on the rocker, and a loop hung from its own driver (K3, B3, Rk3, Cp3 on the root G3), for the
+one-driver refusals; Idle and Tip for the refusals; a tree of 264 struts with 62-character names for a joints
+report over several receipts. Bounds follow lodur:ruling:deterministic-bound-margin, both readings beside each; the
+result file carries the readings.
 """
 import importlib.util
 import json
@@ -207,6 +210,8 @@ try:
         return core.close_loop(world(base), four_bar, socket(coupler, "end_b"), crank_pin(roll), seed)
 
     # --- parts for the refusals ---------------------------------------------------------------------------------------------
+    far = np.eye(4)
+    far[:3, 3] = [0.0, -8.0, 0.0]
     place("Idle", "strut", W), place("Tip", "strut", W), place("Loose", "strut", W)
     attach("Idle", "end_a", "Ground", "end_b", 15.0)
     attach("Tip", "end_a", "Idle", "end_b", 0.0)
@@ -216,6 +221,24 @@ try:
     loop = '{"driver": "Crank", "kind": "loop"}'
     refused("a loop whose two ends both stand still when the driver moves (F7)", "brokkr_kitbash.follow", {"object_name": "Coupler", "record": '{"driver": "Idle", "kind": "loop"}'},
             "'Base' (the base) and 'Crank' (closed on), neither moves with 'Idle'")
+    place("G3", "strut", W + "length=0.8", far @ far @ far @ turn)
+    k3, b3, rk3, cp3 = place("K3", "strut", W + "length=0.5"), place("B3", "strut", W + "length=0.8"), place("Rk3", "strut", W + "length=0.9"), place("Cp3", "strut", W + "length=0.7")
+    attach("K3", "end_a", "G3", "end_a", 10.0)
+    attach("B3", "end_a", "K3", "end_a_back", 0.0)
+    hung = None
+    for guess in ((g0, g1) for g0 in range(-180, 180, 45) for g1 in range(-180, 180, 45)):  # a pose at which a rocker and coupler on B3 close on K3
+        try:
+            hung, _ = core.close_loop(world(b3), [(socket(b3, "end_b"), socket(rk3, "end_a"), "revolute"), (socket(rk3, "end_b_back"), socket(cp3, "end_a"), "revolute")],
+                                      socket(cp3, "end_b"), frame(k3, "end_b"), (float(guess[0]), float(guess[1])))
+            break
+        except core.KitError:
+            continue
+    attach("Rk3", "end_a", "B3", "end_b", core._wrapped(hung[0]) if hung else 0.0)
+    attach("Cp3", "end_a", "Rk3", "end_b_back", core._wrapped(hung[1]) if hung else 0.0)
+    receipt, report = send("brokkr_kitbash.close", object_name="Cp3", socket="end_b", other_name="K3", other_socket="end_b")
+    check("a loop whose base hangs from the part it closes on stands closed", hung is not None and receipt["status"] == "accepted" and report["closure"]["holds"] is True, [hung, receipt["message"]])
+    refused("a loop whose two ends both move with the driver (F7, the other half)", "brokkr_kitbash.follow", {"object_name": "Cp3", "record": '{"driver": "K3", "kind": "loop"}'},
+            "'B3' (the base) and 'K3' (closed on), both move with 'K3'")
     refused("a loop follower that states no closure", "brokkr_kitbash.follow", {"object_name": "Rocker", "record": loop}, "'Rocker' states no closure that holds")
     refused("a follower on a rigid connection", "brokkr_kitbash.follow", {"object_name": "Brk", "record": '{"driver": "Crank", "kind": "ratio", "k": 1, "offset": 0}'},
             "socket type 'mount' states no dof")
@@ -331,8 +354,29 @@ try:
     seed = stepped(solve_four_bar, seed, 120.0, D0, 5.0)
     a_barrel, a_rod = place("A_Barrel", "ram_barrel"), place("A_Rod", "ram_rod")
 
-    def rod_end(pad_world, values):
-        return pad_world @ core.mate(socket(ground, "end_a"), socket(a_barrel, "base"), values[0]) @ core.mate(socket(a_barrel, "bore"), socket(a_rod, "piston"), 0.0, values[1]) @ socket(a_rod, "rod_end")["matrix"]
+    def rod_end(pad_world, values, pin=None):
+        return (pad_world @ core.mate(pin or socket(ground, "end_a"), socket(a_barrel, "base"), values[0]) @ core.mate(socket(a_barrel, "bore"), socket(a_rod, "piston"), 0.0, values[1])
+                @ socket(a_rod, "rod_end")["matrix"])
+
+    # one driver: a ram on a second crank closes on the rocker, which follows the first (the probe of finding second-driver-loop-opens)
+    place("S_Barrel", "ram_barrel"), place("S_Rod", "ram_rod")
+    crank2 = place("Crank2", "strut", W + "length=0.4")
+    shift = np.eye(4)
+    shift[:3, 3] = frame(rocker, "end_b_back")[:3, 3] - rod_end(turn, RAM_REST, socket(crank2, "end_b"))[:3, 3]
+    place("Ground2", "strut", W + "length=0.8", shift @ turn @ np.linalg.inv(core.mate(socket(ground, "end_a"), socket(crank2, "end_a"), 20.0)))
+    attach("Crank2", "end_a", "Ground2", "end_a", 20.0)
+    attach("S_Barrel", "base", "Crank2", "end_b", RAM_REST[0])
+    attach("S_Rod", "piston", "S_Barrel", "bore", 0.0)
+    send("brokkr_kitbash.slide", object_name="S_Rod", slide=RAM_REST[1])
+    receipt, report = send("brokkr_kitbash.close", object_name="S_Rod", socket="rod_end", other_name="Rocker", other_socket="end_b_back")
+    check("a ram on a second crank stands closed on the rocker", receipt["status"] == "accepted" and report["closure"]["holds"] is True, [receipt["message"], report and report["closure"]])
+    refused("a loop whose ends depend on two drivers: its base is its own driver and the part it closes on follows another", "brokkr_kitbash.follow",
+            {"object_name": "S_Rod", "record": '{"driver": "Crank2", "kind": "loop"}'},
+            "'Crank2' (the base) and 'Rocker' (closed on), depend on more than one driver: 'Crank2' and 'Crank' ('Rocker' follows it)", "A follower takes its value from one driver")
+    refused("and with the crank as the driver: the ram's base hangs from the second crank, which is posed by hand", "brokkr_kitbash.follow", {"object_name": "S_Rod", "record": loop},
+            "depend on more than one driver: 'Crank' and 'Crank2' (it follows nothing and its joint has travel, so it is posed by hand)")
+    receipt, _ = send("brokkr_kitbash.detach", object_name="S_Rod")
+    check("the refused ram is detached, and the rocker's pin is free again", receipt["status"] == "accepted" and "kit_close" not in bpy.data.objects["S_Rod"], receipt["message"])
 
     shift = np.eye(4)
     shift[:3, 3] = frame(rocker, "end_b_back")[:3, 3] - rod_end(turn, RAM_REST)[:3, 3]
@@ -363,8 +407,6 @@ try:
               and [row for row in report["closures"] if not row["holds"]] == [], [receipt["message"], R["readings"], a_barrel["kit_roll"], a_rod["kit_slide"], ram_seed])
 
     # --- a torque link: a slide drives two arms ---------------------------------------------------------------------------------
-    far = np.eye(4)
-    far[:3, 3] = [0.0, -8.0, 0.0]
     t_barrel, t_rod = place("T_Barrel", "ram_barrel", "", far @ turn), place("T_Rod", "ram_rod")
     t_upper, t_lower, t_lug = place("T_Upper", "strut", W + "length=0.5"), place("T_Lower", "strut", W + "length=0.5"), place("T_Lug", "strut", W + "length=0.3")
     attach("T_Rod", "piston", "T_Barrel", "bore", 0.0)
@@ -392,6 +434,11 @@ try:
     attach("T_Upper", "end_a", "T_Barrel", "base_back", arms[0])
     attach("T_Lower", "end_a", "T_Upper", "end_b", arms[1])
     send("brokkr_kitbash.close", object_name="T_Lower", socket="end_b", other_name="T_Lug", other_socket="end_b")
+    refused("a loop that closes on a part hung from the driver by a free pin: the lug's roll is a second input (the probe of finding torque-link-lug-is-a-free-dof)", "brokkr_kitbash.follow",
+            {"object_name": "T_Lower", "record": '{"driver": "T_Rod", "kind": "loop"}'},
+            "'T_Barrel' (the base) and 'T_Lug' (closed on), depend on more than one driver: 'T_Rod' and 'T_Lug' (it follows nothing and its joint has travel, so it is posed by hand)")
+    receipt, report = send("brokkr_kitbash.joint", object_name="T_Lug", record='{"limits": [90, 90], "mechanism": "lug"}')
+    check("limits of one value hold the lug on the rod: a pin with no travel", receipt["status"] == "accepted" and report["connection"]["limits"] == [90.0, 90.0], receipt["message"])
     receipt, report = send("brokkr_kitbash.follow", object_name="T_Lower", record='{"driver": "T_Rod", "kind": "loop"}')
     check("the arms follow the rod's slide as a loop: its base is the barrel, above the driver, and it closes on a part that hangs from the driver",
           receipt["status"] == "accepted" and [f["part"] for f in report["followers"]] == ["T_Upper", "T_Lower"], [receipt["message"], report and report.get("followers")])
@@ -404,6 +451,20 @@ try:
               and max(reading("solved", turned(t_upper["kit_roll"], arms[0])), reading("solved", turned(t_lower["kit_roll"], arms[1]))) < SOLVED
               and report["closures"][0]["holds"] is True, [receipt["message"], R["readings"], t_upper["kit_roll"], t_lower["kit_roll"], arms])
     refused("a slide outside the driver's limits", "brokkr_kitbash.slide", {"object_name": "T_Rod", "slide": 0.4}, "its slide 0.4 is outside the joint's limits 0 to 0.3")
+    refused("a roll of the held lug: no pose opens the torque link", "brokkr_kitbash.roll", {"object_name": "T_Lug", "roll": 100.0}, "'T_Lug' on 'T_Rod': its roll 100 is outside the joint's limits 90 to 90")
+    receipt, joints = send("brokkr_kitbash.joints", object_name="T_Barrel")
+    check("the torque link has one degree of freedom: the rod's slide is its one row with travel that nothing drives, the lug has none, the arms are driven, and no row is unlimited",
+          receipt["status"] == "accepted" and [(row["id"], row["kind"], row["driven"] and row["driven"]["by"], row["min"], row["max"]) for row in joints["joints"]] == [
+              ("T_Rod", "prismatic", None, -0.11, 0.19), ("T_Lug", "revolute", None, 0.0, 0.0), ("T_Upper", "revolute", "T_Rod", None, None), ("T_Lower", "revolute", "T_Rod", None, None)]
+          and joints["unlimited"] == [] and reading("closed", apart(t_lower, "end_b", t_lug, "end_b")) < CLOSED, [receipt["message"], joints])
+    place("T_Mount", "strut", W, far @ far @ far @ far @ turn)
+    hinged = attach("T_Barrel", "base", "T_Mount", "end_a", 25.0)
+    receipt, report = send("brokkr_kitbash.follow", object_name="T_Lower", record="null")
+    cleared = receipt["status"] == "accepted" and report["cleared"] == ["T_Upper", "T_Lower"]
+    receipt, report = send("brokkr_kitbash.follow", object_name="T_Lower", record='{"driver": "T_Rod", "kind": "loop"}')
+    check("a joint both ends of a loop hang from is not one the loop depends on: the barrel hung on a free hinge, the arms follow the rod again",
+          hinged and cleared and receipt["status"] == "accepted" and [f["part"] for f in report["followers"]] == ["T_Upper", "T_Lower"]
+          and reading("closed", apart(t_lower, "end_b", t_lug, "end_b")) < CLOSED, [hinged, cleared, receipt["message"]])
 
     # --- joints, version 2 ----------------------------------------------------------------------------------------------------------
     receipt, joints = send("brokkr_kitbash.joints", object_name="Ground")
@@ -422,20 +483,31 @@ try:
           and joints["joints"][0]["compliance"] == {"damping_ratio": 0.6, "hertz": 3.0} and joints["rigid"] == 0, joints)
     receipt, joints = send("brokkr_kitbash.joints", object_name="Ground", after="Idle")
     check("after carries the rows after an id (F12)", receipt["status"] == "accepted" and [row["id"] for row in joints["joints"]] == ["Tip", "Pinion", "X_Barrel", "X_Rod"]
-          and joints["joints"][0]["parent"] == "Idle" and joints["unlimited"] == ["Idle", "Tip", "Pinion", "X_Barrel"], joints)
+          and joints["joints"][0]["parent"] == "Idle" and joints["unlimited"] == ["Tip", "Pinion", "X_Barrel"], joints)
     refused("after an id that is no row's", "brokkr_kitbash.joints", {"object_name": "Ground", "after": "Base"}, "after 'Base' is not the id of a joint under 'Ground'")
-    place("L00", "strut", W + "length=0.3", far @ far @ turn)
-    for index in range(1, 81):
-        place(f"L{index:02d}", "strut", W + "length=0.3")
-        attach(f"L{index:02d}", "end_a", f"L{index - 1:02d}", "end_b", 7.0)
-    receipt, first = send("brokkr_kitbash.joints", object_name="L00")
-    carried = [row["id"] for row in (first or {}).get("joints", [])]
-    receipt, second = send("brokkr_kitbash.joints", object_name="L00", after=(first or {}).get("next") or "")
-    R["readings"]["rows in one receipt"] = len(carried)
-    check("a tree of 80 joints is two reports: the first counts what it omits and names the last id it carries as next, and after it the second carries the rest",
-          receipt["status"] == "accepted" and 0 < len(carried) < 80 and first["jointsOmitted"] == 80 - len(carried) and first["next"] == carried[-1]
-          and carried + [row["id"] for row in second["joints"]] == [f"L{index:02d}" for index in range(1, 81)] and second["next"] is None and "jointsOmitted" not in second
-          and len(first["unlimited"]) == 80, [receipt["message"], len(carried), first and first.get("next"), second and [row["id"] for row in second["joints"]][:3]])
+    long = [f"Actuator_joint_name_that_is_long_but_legal_in_blender_{index:04d}_x" for index in range(265)]  # 62 characters, of the 63 Blender takes
+    place(long[0], "strut", W + "length=0.3", far @ far @ turn)
+    place(long[1], "strut", W + "length=0.3")
+    attach(long[1], "end_a", long[0], "end_a", 7.0)
+    for chain, on in enumerate(("end_a", "end_a_back", "end_b", "end_b_back")):  # four chains of 66 on the root's four pins: 264 joints, none limited
+        for index in range(max(2, chain * 66 + 1), chain * 66 + 67):  # copies of the one attached by the actions, each stating its own connection: the report reads what is stated
+            copy = bpy.data.objects[long[1]].copy()
+            copy.name, copy.parent = long[index], bpy.data.objects[long[0] if index == chain * 66 + 1 else long[index - 1]]
+            copy["kit_parent_socket"] = on if index == chain * 66 + 1 else "end_b"
+            bpy.context.scene.collection.objects.link(copy)
+    pages, after = [], ""
+    for _ in range(2):  # the first two reports; each costs a pass over the 264 parts
+        receipt, page = send("brokkr_kitbash.joints", object_name=long[0], after=after)
+        pages.append((receipt["status"], len(receipt.get("hostResult") or ""), page or {}))
+        after = (page or {}).get("next") or ""
+    carried = [[row["id"] for row in page.get("joints", [])] for _, _, page in pages]
+    R["readings"]["rows in the first receipt"], R["readings"]["longest receipt"] = len(carried[0]), max(size for _, size, _ in pages)
+    check("a tree of 264 unlimited joints with long names, whose ids alone are over a receipt, is many reports and none over a receipt: each carries rows, the ids of its own "
+          "rows as unlimited, a count of what it omits and the last id it carries as next, and after it the next carries on",
+          all(status == "accepted" and size <= 16000 and page.get("joints") and page["unlimited"] == ids and page["next"] == ids[-1] for (status, size, page), ids in zip(pages, carried))
+          and sum(len(json.dumps(name)) + 1 for name in long[1:]) > 16000 and [name for ids in carried for name in ids] == long[1:len(carried[0]) + len(carried[1]) + 1]
+          and [page["jointsOmitted"] for _, _, page in pages] == [264 - len(carried[0]), 264 - len(carried[0]) - len(carried[1])],
+          [[(status, size, len(ids), page.get("jointsOmitted"), page.get("next")) for (status, size, page), ids in zip(pages, carried)]])
 
     # --- the joint-records Lows -------------------------------------------------------------------------------------------------
     send("brokkr_kitbash.joint", object_name="Idle", record='{"limits": [0, 30]}')
