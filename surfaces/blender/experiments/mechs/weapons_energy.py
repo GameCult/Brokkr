@@ -167,3 +167,35 @@ def paladin_energy_emitter(b, size="M", coils=4, fins=14):
     H.ring(d, mouth, [(r - 0.08, 0), (r + 0.12, 0), (r + 0.12, 0.12), (r + 0.06, 0.18), (r - 0.04, 0.18), (r - 0.08, 0.1)], 40)
     H.lens(b, mouth @ T((0, 0, -0.16)), 0.17, glass=amber(), steps=2, depth=0.08)
     return H.mount(b, size, REAR, 0.3, muzzle=mouth @ T((0, 0, 0.18)))
+
+
+ABOVE = lambda y, z: F((0, y, z), (0, 0, 1), (0, 1, 0))  # noqa: E731  a mount over the weapon
+
+
+@weapon("Energy", "RAPTOR, DUAL LASER EMITTERS (independent traverse, armored apertures)", "38.webp", (745, 168, 1024, 338), view=(-24, -6, 0.84),
+        sweeps=[("rings=4", {"rings": 4}), ("brow=0.0", {"brow": 0.0}), ("vanes=8", {"vanes": 8})])
+def raptor_laser_emitter(b, size="M", rings=3, brow=0.16, vanes=4):
+    """RAPTOR, DUAL LASER EMITTERS inset: one of the pair. A squat armoured socket, a box with clipped corners whose
+    front is a thick square collar round a recessed circular aperture; in the aperture a bezel of `rings` steps
+    down to an amber emitter with `vanes` cross vanes before it; a `brow` plate overhangs the collar; a dark
+    capacitor block behind and a cable gland each side. It hangs from its mount: above, on the traverse bearing."""
+    H.begin(b, size)
+    k, d = b["khaki"], b["gunmetal"]
+    w, h, depth, r = 0.86, 0.8, 0.9, 0.27
+    solid, cut = M.Geo(), M.Geo()
+    solid.prism(Y(-0.5 * depth), M.rect(w, h, 0.13), depth, 0.04)
+    solid.prism(Y(0.5 * depth - 0.02), M.rect(w + 0.08, h + 0.06, 0.16), 0.14, 0.035)       # the collar
+    cut.cylinder(Y(0.5 * depth), r + 0.07, 0.5, 40)
+    H.drilled(k, solid, cut)
+    H.lens(b, Y(0.5 * depth - 0.06), r, glass=amber(), steps=rings, depth=0.2)
+    for i in range(vanes):
+        d.box(Y(0.5 * depth - 0.12) @ RZ(180.0 * i / vanes), (2 * r * 0.96, 0.014, 0.05))
+    if brow:
+        k.prism(T((0, 0.5 * depth - 0.1, 0.5 * h + 0.03)), M.rect(w + 0.14, 0.5 * depth + brow, 0.08), 0.06, 0.02)
+        k.box(T((0, 0.5 * depth + 0.5 * brow, 0.5 * h)) @ RX(-22), (w + 0.1, brow, 0.05))
+    d.prism(Y(-0.5 * depth - 0.3), M.rect(0.6 * w, 0.62 * h, 0.08), 0.32, 0.03)
+    H.heat_fins(d, F((0, -0.5 * depth - 0.14, -0.31 * h), (0, 0, -1), (1, 0, 0)), 0.5 * w, 0.24, 5, 0.05)
+    for s in (-1, 1):
+        d.lathe(F((s * 0.5 * w, -0.1, 0), (s, 0, 0), (0, 0, 1)), [(0.1, 0), (0.1, 0.05), (0.07, 0.08), (0.07, 0.13), (0, 0.13)], 20)
+        H.bolt_grid(b["machine"], F((s * (0.5 * w), 0.2, 0), (s, 0, 0), (0, 0, 1)), 0.3, 0.5 * h, 2, 2, 0.02)
+    return H.mount(b, size, ABOVE(-0.05, 0.5 * h + 0.3), 0.3, muzzle=Y(0.5 * depth + 0.12))

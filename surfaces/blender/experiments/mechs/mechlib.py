@@ -38,6 +38,9 @@ Round 4 (massing first, then attachment, then layering), none of it a Brokkr act
   silhouette / closeup / field_views, compare.py   masks, joint close-ups and the comparison sheets. Needs: a
       concept outline that is not traced by hand (concepts.json).
 
+  cache_kits                           each checked kit kept for the session. Needs: core.load_kit to keep a kit
+      by its file's modification time (it checks the whole file at every call of every action).
+
 Round 8:
 
   canted_hip / lay(cant=True)          the legs' splay: the hip's slew ring on a wedge, its axis tipped by the lean of
@@ -97,6 +100,15 @@ def setup():
     import brokkr_kitbash
     KB = brokkr_kitbash
     materials()
+
+
+def cache_kits():
+    """Keep each checked kit for the session. core.load_kit reads and checks the whole kit file at every call, and
+    every kit action calls it several times: 183 calls and 23 of the 27 seconds of one 13-part foot. A kit file
+    edited after this is not read again."""
+    import functools
+    if not hasattr(KB.core.load_kit, "cache_info"):
+        KB.core.load_kit = functools.lru_cache(maxsize=None)(KB.core.load_kit)
 
 
 def material(name, color, metallic=0.0, rough=0.5, emission=None, coat=0.0):
@@ -1282,7 +1294,7 @@ def turntable(rig, cam, radius, out_dir, prefix, views=8, size=(1100, 1100), ele
 # --- limbs -------------------------------------------------------------------------------------------------------
 
 SIDE_SOCKETS = {"link": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "thigh": {"front": ("front_a", "front_b"), "back": ("back_a", "back_b")}, "yoke": {"front": ("front",), "back": ("back",)},
-                "wrist": {"front": ("front",), "back": ("back",)}, "foot": {"front": ("instep",), "back": ("heel",)}, "talon": {"front": ("instep",), "back": ("heel",)}, "trident": {"front": ("instep",), "back": ("heel",)}}
+                "wrist": {"front": ("front",), "back": ("back",)}, "foot": {"front": ("instep",), "back": ("heel",)}, "talon": {"front": ("instep",), "back": ("heel",)}, "trident": {"front": ("instep",), "back": ("heel",)}, "foot_core": {"front": ("instep",), "back": ("heel",)}}
 
 
 def occupied(part, socket):
@@ -1848,7 +1860,7 @@ def canted_hip(tag, saddle, sock, slew, r, cant, sx):
 
 # --- joint designs: one axis each, each a helper -------------------------------------------------------------------
 
-TWIN = {sfx: {kind: {"front": tuple(n + sfx for n in v["front"]), "back": tuple(n + sfx for n in v["back"])} for kind, v in SIDE_SOCKETS.items() if kind in ("link", "thigh", "talon", "foot", "trident")}
+TWIN = {sfx: {kind: {"front": tuple(n + sfx for n in v["front"]), "back": tuple(n + sfx for n in v["back"])} for kind, v in SIDE_SOCKETS.items() if kind in ("link", "thigh", "talon", "foot", "trident", "foot_core")}
         for sfx in ("_l", "_r")}
 
 

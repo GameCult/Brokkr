@@ -177,3 +177,45 @@ def mcr3_ammo_box(b, size="M", cells=None, wing=True):
         d.box(hinge @ T((-0.02, -0.06, 0)), (0.1, 0.1, 0.8 * h))
         b["stencil"].prism(hinge @ T((-0.34, 0.092, 0.12)) @ Y(0.0), [(0.14, 0.14), (-0.14, 0.14), (0.0, -0.14)], 0.004, 0.0)
     return H.mount(b, size, F((0.1, -depth - 0.3, 0), (0, -1, 0), (0, 0, 1)), 0.3)
+
+
+@weapon("Launcher", "RAPTOR, DORSAL MISSILE BATTERY (two banks, individually armored cells)", "38.webp", (745, 340, 1024, 490), view=(-30, 10, 0.84),
+        sweeps=GRIDS + [("elevation=0", {"elevation": 0}), ("lids=True", {"lids": True})])
+def raptor_missile_bank(b, size="M", cols=None, rows=None, elevation=10.0, lids=False, depth=1.25):
+    """RAPTOR, DORSAL MISSILE BATTERY inset: one bank. A low rack of `cols` x `rows` launch cells, each cell its own
+    armoured box with clipped corners and a deep rim round one tube, the cells stood a finger apart on a tray so the
+    bank's face is a grid of separate collars; a side cheek plate each end and a slab over the back. The bank is
+    `depth` long and raised `elevation` degrees on a low cradle (the prompt's low profile: the cradle is 0.2 m). `lids` shuts a
+    hinged lid over the top row, drawn 70 degrees open. Mount: below, on the spine."""
+    H.begin(b, size)
+    cols, rows = cols or pick(size, 3, 4, 5), rows or pick(size, 1, 2, 2)
+    k, d = b["khaki"], b["gunmetal"]
+    p, r = 0.36, 0.115
+    w, h = cols * p, rows * p
+    tilt = T((0, -0.5 * depth, -0.5 * h)) @ RX(elevation) @ T((0, 0.5 * depth, 0.5 * h))
+    for c in range(cols):
+        for q in range(rows):
+            x, z = (c - 0.5 * (cols - 1)) * p, (q - 0.5 * (rows - 1)) * p
+            at = tilt @ T((x, 0, z))
+            solid, cut = M.Geo(), M.Geo()
+            solid.prism(at @ Y(-0.5 * depth), M.rect(p - 0.035, p - 0.035, 0.07), depth, 0.03)
+            cut.cylinder(at @ Y(0.5 * depth - 0.2), r, 0.6, 28)
+            H.drilled(k, solid, cut)
+            d.lathe(at @ Y(0.5 * depth - 0.42), [(r, 0), (r, 0.02), (0, 0.02)], 24)
+            if "warhead_grey" not in M.MATS:
+                M.material("warhead", (0.16, 0.05, 0.03), 0.1, 0.45, coat=0.3)
+                M.material("warhead_grey", (0.2, 0.2, 0.2), 0.2, 0.4)
+            b["warhead_grey"].lathe(at @ Y(0.5 * depth - 0.4), [(0.8 * r, 0), (0.7 * r, 0.08), (0.4 * r, 0.14), (0, 0.16)], 20)
+            H.ring(b["machine"], at @ Y(0.5 * depth), [(r, -0.02), (r, 0.012), (r + 0.02, 0.02), (r + 0.035, 0.012), (r + 0.035, -0.02)], 28)
+    d.box(tilt @ T((0, -0.02, 0)), (w - 0.06, depth - 0.2, h - 0.06))                                   # the tray the cells stand in
+    for s in (-1, 1):
+        k.prism(tilt @ side(s * 0.5 * w, -0.08, 0, s), M.rect(0.78 * depth, h + 0.04, 0.08), 0.05, 0.02)
+        H.bolt_grid(b["machine"], tilt @ side(s * (0.5 * w + 0.05), -0.08, 0, s), 0.6 * depth, 0.6 * h, 3, 2, 0.018)
+    k.prism(tilt @ Y(-0.5 * depth - 0.1), M.rect(w + 0.02, h + 0.02, 0.09), 0.12, 0.03)
+    if lids:
+        H.hinged_cover(b, tilt @ T((0, 0.5 * depth + 0.01, 0.5 * h)) @ HINGE, w, 0.5 * h, 0.04, 70.0)
+    d.prism(T((0, -0.1, -0.5 * h - 0.2)), M.rect(0.7 * w, 0.8 * depth, 0.06), 0.2, 0.03)                 # the cradle
+    for s in (-1, 1):
+        d.hull([(s * 0.3 * w, 0.3 * depth, -0.5 * h - 0.02), (s * 0.3 * w, 0.42 * depth, -0.5 * h + 0.16), (s * 0.3 * w, 0.1 * depth, -0.5 * h - 0.02),
+                (s * (0.3 * w - 0.06), 0.3 * depth, -0.5 * h - 0.02), (s * (0.3 * w - 0.06), 0.42 * depth, -0.5 * h + 0.16), (s * (0.3 * w - 0.06), 0.1 * depth, -0.5 * h - 0.02)])
+    return H.mount(b, size, BELOW(-0.1, -0.5 * h - 0.4), 0.22, muzzle=tilt @ Y(0.5 * depth))
