@@ -135,7 +135,8 @@ def deck_shells(tree, host):
                 verts.append(list(p))
         faces = grid_cage(verts, 4, 4)
         corners = [(0, 1.0), (3, 1.0), (12, 1.0), (15, 1.0)]
-        out.append(shell(f"Deck{'L' if s < 0 else 'R'}", verts, faces, host, (0, -0.6, 1.4), corners=corners, thickness=0.08))
+        creases = [(2, 6, 0.7), (6, 10, 0.7), (10, 14, 0.7)]
+        out.append(shell(f"Deck{'L' if s < 0 else 'R'}", verts, faces, host, (0, -0.6, 1.4), corners=corners, creases=creases, thickness=0.08))
     return out
 
 
@@ -164,11 +165,11 @@ def cockpit(tree, host):
     """Sheet 39's centre pod and its deeply recessed cockpit (40 COCKPIT (RECESSED) for the glazing's frame): a
     6 x 4 free cage hood with the window's cell left open, the glass set 0.22 m behind the opening, a frame bar."""
     xs = [-0.74, -0.56, -0.3, 0.3, 0.56, 0.74]
-    rows = [(1.15, 2.72, 0.0), (2.2, 2.56, 0.0), (2.9, 2.08, 0.0), (3.38, 1.62, 0.0)]
+    rows = [(1.15, 2.72, 0.0), (2.2, 2.56, 0.0), (2.9, 2.08, 0.0), (3.3, 1.78, 0.0)]
     verts = []
     for y, z, _ in rows:
         for x in xs:
-            dz = -0.38 if abs(x) > 0.7 else (-0.08 if abs(x) > 0.5 else 0.0)
+            dz = -0.3 if abs(x) > 0.7 else (-0.06 if abs(x) > 0.5 else 0.0)
             verts.append([x, y + (0.08 if abs(x) < 0.4 and y > 3 else 0.0), z + dz])
     faces = grid_cage(verts, 6, 4, hole={(1, 2)})
     creases = [(1, 7, 0.6), (7, 13, 0.6), (13, 19, 0.6), (4, 10, 0.6), (10, 16, 0.6), (16, 22, 0.6)]
@@ -179,12 +180,13 @@ def cockpit(tree, host):
     n = (c - a).cross(Vector((1, 0, 0))).normalized()
     if n.z < 0:
         n = -n
-    mid = (a + c) / 2 - n * 0.22
+    mid = (a + c) / 2 - n * 0.12
     up = (a - c).normalized()
     fr = F(mid, n, up)
     b["glass"].prism(fr, M.rect(0.62, (a - c).length * 0.86, 0.06), 0.05, 0.0)
     b[CORE].prism(fr @ T((0, 0, -0.18)), M.rect(0.8, (a - c).length + 0.1, 0.05), 0.18, 0.0)
-    b["machine"].box(fr @ T((0, 0, 0.06)), (0.05, (a - c).length * 0.86, 0.05))
+    for x in (-0.17, 0.17):
+        b["machine"].box(fr @ T((x, 0, 0.06)), (0.04, (a - c).length * 0.86, 0.05))
     return [cowl] + b.done()
 
 
@@ -195,23 +197,25 @@ def laser_pods(tree, host):
     out = []
     for s in (-1, 1):
         lx, ly, lz = MF.LASERS[0 if s < 0 else 1]
-        xs = [0.66, 0.84, 1.3, 1.62]
-        ys = [1.0, 2.0, 2.78]
+        xs = [0.6, 0.78, 1.38, 1.6]
+        ys = [1.0, 2.1, 3.12]
         verts = []
         for y in ys:
             for k, x in enumerate(xs):
-                top = 2.5 - 0.22 * (y - 1.0) - (0.4 if k in (0, 3) else 0.0)
+                top = (2.52 - 0.08 * (y - 1.0)) if k in (1, 2) else 1.52
                 verts.append([s * x, y, top])
         faces = grid_cage(verts, 4, 3)
-        out.append(shell(f"Pod{'L' if s < 0 else 'R'}.hood", verts, faces, host, (s * 1.1, 1.6, 1.5), thickness=0.09))
+        creases = [(1, 5, 0.85), (5, 9, 0.85), (2, 6, 0.85), (6, 10, 0.85)]
+        out.append(shell(f"Pod{'L' if s < 0 else 'R'}.hood", verts, faces, host, (s * 1.1, 1.6, 1.2), thickness=0.1, creases=creases,
+                         corners=[(0, 1.0), (3, 1.0), (8, 1.0), (11, 1.0)]))
         # the face: outer ring of 8 round the opening of 4
         o, i = [], []
         for k in range(8):
             a = math.radians(45 * k + 22.5)
-            o.append([lx + s * 0.0 + 0.48 * math.cos(a), ly + 0.1 - 0.06 * math.sin(a), lz + 0.42 * math.sin(a)])
+            o.append([lx + 0.44 * math.cos(a), ly + 0.2, lz + 0.42 * math.sin(a)])
         for k in range(4):
             a = math.radians(90 * k + 45)
-            i.append([lx + 0.28 * math.cos(a), ly - 0.02, lz + 0.28 * math.sin(a)])
+            i.append([lx + 0.3 * math.cos(a), ly - 0.2, lz + 0.3 * math.sin(a)])
         verts = o + i
         faces = []
         for k in range(4):
@@ -219,7 +223,8 @@ def laser_pods(tree, host):
             i0, i1 = 8 + k, 8 + (k + 1) % 4
             faces.append([a0, a1, i0])
             faces.append([a1, a2, i1, i0])
-        out.append(shell(f"Pod{'L' if s < 0 else 'R'}.face", verts, faces, host, (lx, ly - 1.0, lz), thickness=0.1, levels=2))
+        out.append(shell(f"Pod{'L' if s < 0 else 'R'}.face", verts, faces, host, (lx, ly - 1.0, lz), thickness=0.1, levels=2,
+                         corners=[(k, 1.0) for k in range(8)], creases=[(8 + k, 8 + (k + 1) % 4, 0.8) for k in range(4)]))
     return out
 
 

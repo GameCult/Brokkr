@@ -110,7 +110,10 @@ for view, mk in MF.MARKS.items():
         continue
     con = sheet(mk["sheet"])
     a = label(con.crop(mk["box"]), f"sheet {mk['sheet'][:2]} {view[:-2]}")
-    b = label(Image.open(r).convert("RGB"), f"build, solved camera")
+    ri = Image.open(r).convert("RGBA")
+    bg = Image.new("RGBA", ri.size, (70, 72, 76, 255))
+    bg.alpha_composite(ri)
+    b = label(bg.convert("RGB"), "build, solved camera")
     c = label(outline(con, Image.open(s), mk["box"]), "build's outline on the sheet") if s.exists() else None
     pairs.append(row([a, b] + ([c] if c else []), 700 if view == "hero39" else 420))
 if pairs:

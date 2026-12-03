@@ -125,14 +125,14 @@ if AT >= 1:
     cv = lambda link: (-MB.inner_y(link),)  # noqa: E731
     tw = lambda w: (-(0.62 * w + 0.17), 0.62 * w + 0.17)  # noqa: E731
     asks = [
-        ("TailJ0", s1, 0.08, [(0.0, sy * y, z) for sy in (-1, 1) for y in (0.5, 0.7, 0.9, 1.1) for z in (drop - 0.15, drop - 0.3)], BP.child_seats(d1, (0.4, 0.55, 0.7, 0.85), sides=cv(s1)), tw(w1)),
+        ("TailJ0", s1, 0.08, [(0.0, sy * y, z) for sy in (-1, 1) for y in (0.5, 0.7, 0.9, 1.1) for z in (drop - 0.15, drop - 0.3)], BP.child_seats(d1, (0.4, 0.55, 0.7, 0.85), sides=(MB.inner_y(s1),)), (-0.84, 0.84)),
         ("TailJ1", s2, 0.07, BP.parent_seats(L1, d1, sides=cv(s1)), BP.child_seats(d2, sides=cv(s2)), tw(w2)),
         ("TailJ2", s3, 0.06, BP.parent_seats(L2, d2, sides=cv(s2)), BP.child_seats(d3, sides=cv(s3)), tw(w3)),
-        ("TailElev", el, 0.045, BP.parent_seats(L3, d3), BP.child_seats(0.5, (0.35, 0.45, 0.55)), (0.0,)),
+        ("TailElev", el, 0.045, BP.parent_seats(L3, d3), BP.child_seats(0.5, (0.45, 0.6, 0.75), angles=(60, 75, 90, 105)), (-0.72, 0.72)),
     ]
     for name, child, bore, sa, sb, offs in asks:
         avoid = {"parent": ("parent", dress_of(child.parent)), "child": ("child", dress_of(child) + ([o for o in launcher_objs] if child is el else []))}
-        RAMS.append(BP.hinge_ram(name, child, bore, sa, sb, avoid, offsets=offs, min_arm=1.2 * bore))
+        RAMS.append(BP.hinge_ram(name, child, bore, sa, sb, avoid, offsets=offs, min_arm=1.1 * bore))
     BP.draw_rams(RAMS)
     print("TAIL s", round(time.time() - t0, 1), "rams", [bool(r) for r in RAMS], flush=True)
 
@@ -144,7 +144,7 @@ if AT >= 2:
     for k, socket in enumerate(("hip_fl", "hip_fr", "hip_bl", "hip_br")):
         BP.part(f"corner {socket}", MB.corner_housing, hullf, socket, MF.FRAME["rf" if k < 2 else "rb"], k < 2)
     for x, y, z in MF.LASERS:
-        lz = M.Build(f"Laser{'L' if x < 0 else 'R'}", hullf, hullf.matrix_world.inverted() @ T((x, y - 0.95, z)))
+        lz = M.Build(f"Laser{'L' if x < 0 else 'R'}", hullf, hullf.matrix_world.inverted() @ T((x, y - 1.25, z)))
         weapons_energy.manticore_laser(lz, "M", length=1.05)
         BP.part(f"laser {x:+.1f}", lz.done)
 
@@ -222,7 +222,7 @@ def joints_world():
     return {k: [float(c) for c in p] for k, p in J.items()}
 
 
-def solve_fixed(world, pixels, box, model, lenses=(60, 80, 100, 130, 170, 220)):
+def solve_fixed(world, pixels, box, model, lenses=(24, 30, 35, 42, 50, 60, 80, 100, 130, 170, 220)):
     """camsolve's fit at a series of fixed lenses (36 mm across the box): the small orthographic-looking views of
     sheet 40 run the free focal length off to infinity. The best lens wins; the result has solve()'s keys that
     the renders read."""
@@ -257,7 +257,7 @@ for view, mk in MF.MARKS.items():
     if len(names) < 6:
         continue
     model = "auto" if view == "hero39" else "upright"
-    solve_names = [k for k in names if not (view == "hero39" and k in TAIL_MARKS)]   # 39 draws a bigger tail than 40's geometry: its camera is solved on the body
+    solve_names = [k for k in names if not (view == "hero39" and (k in TAIL_MARKS or k.startswith("foot")))]   # 39 draws a bigger tail and a wider stance than 40's geometry: its camera is solved on the body
     try:
         cam = camsolve.solve({k: J[k] for k in solve_names}, {k: mk["joints"][k] for k in solve_names}, mk["box"], model=model)
     except (OverflowError, ValueError) as e:
@@ -282,7 +282,16 @@ for view, solved in CAMS.items():
     if QUICK:
         M.preview(rig, cam, solved, OUT / f"{STAGE}_{view}.png", W)
     else:
+        far = view != "hero39"          # 40's small views solve to a far, long-lens camera at the ground's height: the stage is left out
+        under = [o for o in scene.objects if o.get("stage") and not o.hide_render] if far else []
+        for o in under:
+            o.hide_render = True
+        if far:
+            scene.render.film_transparent, scene.render.image_settings.color_mode = True, "RGBA"
         M.shot(rig, cam, radius, 0, 0, OUT / f"{STAGE}_{view}.png", (W, W), solved=solved)
+        for o in under:
+            o.hide_render = False
+        scene.render.film_transparent, scene.render.image_settings.color_mode = False, "RGB"
 if AT >= 1 and not os.environ.get("MANTICORE_NO_TAILSHEET"):
     for pose_name, angles in MF.TAIL_POSES.items():
         tail_pose(angles)
