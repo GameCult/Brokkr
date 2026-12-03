@@ -215,10 +215,10 @@ class BROKKR_REFERENCE_OT_fit_shell(PolishOperator):
     only where the built runs explain every trace; nothing is written"""
     bl_idname = "brokkr_reference.fit_shell"
     bl_label = "Fit Shell To Traces"
-    object_name: bpy.props.StringProperty(name="Object", maxlen=63, description="A loft shell made by brokkr_kitbash.shell, unscaled; its place in the world is the sheet's frame")
-    traces: bpy.props.StringProperty(name="Traces", maxlen=12000, description="A JSON array of {camera, box, run: {ring|column, from, to}, side, line: [[u, v], ...]}")
+    object_name: bpy.props.StringProperty(name="Object", maxlen=63, description="A shell made by brokkr_kitbash.shell, unscaled; its place in the world is the sheet's frame")
+    traces: bpy.props.StringProperty(name="Traces", maxlen=12000, description="A JSON array of {camera, box, run: {ring|column, from, to} on a loft or {verts: [v, ...]} on a free cage, side, line: [[u, v], ...]}")
     share: bpy.props.FloatProperty(name="Share", default=0.1, min=0.0009, max=10.0, description="A move of this share of the sheet's diagonal from the sheet as it stands costs what one pixel of miss does")
-    tol: bpy.props.FloatProperty(name="Tolerance", default=3.0, min=0.09, max=100.0, description="Pixels: every point of every trace must lie this near its built run, or the fit is refused")
+    tol: bpy.props.FloatProperty(name="Tolerance", default=core.TOL, min=0.09, max=100.0, description="Pixels: nine tenths of every trace, its ends apart, must lie this near its built run, or the fit is refused")
 
     # the action table states share from 0.001 and tol from 0.1: a float property rounds those up, so its bounds stand just under
     def work(self, context):

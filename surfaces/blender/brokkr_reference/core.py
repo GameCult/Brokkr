@@ -452,6 +452,9 @@ def along(line, segments, height, near=0.01, turn=20.0, cap=0.05):
 LEVELS = 2  # crease_run applied this many times gives the samples of a built run the fit draws: 4k - 3 for k cage points
 HARD = 1.0 - 1e-9  # a crease weight from here up is hard: the edge stays sharp at every level, which is what crease_run builds
 ROUNDS = 60
+TRIM = 0.05  # of a trace's length, left out at each end where a trace is asked whether its run explains it: a hand trace's tip is where two traces cannot agree
+PART = 90  # the percentile of the rest of the trace's distances from its built run that fit_runs reads against tol
+TOL = 5.0  # pixels. tests/test_reference.py FitTests states the sets TRIM, PART and TOL were read from, and what they do not separate
 RESULT_LIMIT = 16000  # characters of a host result Brokkr copies into a receipt before it truncates (brokkr_bridge's HOST_RESULT_LIMIT; this package imports nothing from Brokkr)
 
 
@@ -525,7 +528,7 @@ def _hard_runs(cage, runs):
                                         "more hard edges meet, or on the rim")
 
 
-def fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol=3.0):
+def fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol=TOL):
     """Move a cage's points until its hard runs, as built and as cameras draw them, lie on their traces.
 
     views      [(camera record, frame)]: the frame is the 4 x 4 that carries the cage to the world
@@ -537,21 +540,24 @@ def fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol=3.0):
     mirror_of  per vertex, the authored vertex it mirrors across x = 0, or itself: a mirrored half is the same
                parameters seen again, x negated
     share      the prior: a move of share x diag from the cage as given costs what one pixel of miss does
-    tol        pixels: every point of every trace must lie this near its built run as drawn
+    tol        pixels: of each trace less TRIM of its length at each end, PART in a hundred must lie this near its
+               built run as drawn
 
     The residual per run is the pixel distance from each built point (crease_run LEVELS times, drawn through the
     run's view) to the trace, and the run's two ends against the trace's; no point of the trace is matched to a
     point of the run beyond that. Gauss-Newton with Levenberg-Marquardt damping on the analytic Jacobian. Returns
-    (V, report): the cage's vertices as fitted and {"traces": [{"miss_px": rms of the built points off the trace,
-    "unexplained_px": the trace's furthest point from the built run}], "points": [{"vertex", "moved_m",
-    "m_per_px", "prior_share"}], "rounds"}. m_per_px is how far the point slides along its sight line (the worst
-    of the views that trace it) per pixel of error in the traces, sqrt(r' S r) with S the point's block of the
-    inverse of J'J, prior included (Triggs et al. 2000, sections 9 and 10); prior_share is that over share x
-    diag: near 1 the traces say nothing about the point's depth and it stands where it was blocked.
+    (V, report): the cage's vertices as fitted and {"traces": [{"unexplained_px": the reading tol is asked of,
+    "worst_px": the whole trace's furthest point from the built run}], "points": [{"vertex", "moved_m", "m_per_px",
+    "prior_share"}], "rounds"}. m_per_px is how far the point slides in depth across its run per pixel of error in
+    the traces: along the part of its sight line that stands across the run's tangent there (the worst of the
+    traces that draw it), sqrt(r' S r) with S the point's block of the inverse of J'J, prior included (Triggs et
+    al. 2000, sections 9 and 10). A point's slide along its own run is left out: the traces do not decide it and it
+    does not move the built run. prior_share is m_per_px over share x diag: near 1 the traces say nothing about
+    the point's depth and it stands where it was blocked.
 
     Raises ReferenceFitError for a run it cannot model (_hard_runs), and when a trace is not explained: the error
-    names the trace and the span of it that lies further than tol from the built run, and carries the rows as
-    .traces. Nothing is returned as a fit then."""
+    names the trace, its reading and the span of it that lies further than tol from the built run, and carries the
+    rows as .traces. Nothing is returned as a fit then."""
     V0, movable, mirror_of = np.array(cage.V, float), np.asarray(movable, bool), np.asarray(mirror_of, int)
     mirrored = mirror_of != np.arange(len(V0))
     if (movable & mirrored[:, None]).any() or not movable.any():
@@ -626,12 +632,16 @@ def fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol=3.0):
         length = np.linalg.norm(np.diff(line, axis=0), axis=1).sum()
         dense = resampled(line, int(min(max(length, len(line)), 4000)) + 1)  # a point each pixel along it
         off = _off(dense, u)
-        traces.append({"miss_px": round(float(np.sqrt(np.mean(dist ** 2))), 3), "unexplained_px": round(float(off.max()), 3)})
-        if off.max() > tol and refused is None:
-            out = np.flatnonzero(off > tol) * length / (len(dense) - 1)
+        ends = int(TRIM * len(dense))
+        reading = float(np.percentile(off[ends:len(dense) - ends], PART))
+        traces.append({"unexplained_px": round(reading, 3), "worst_px": round(float(off.max()), 3)})
+        if reading > tol and refused is None:
+            out = (ends + np.flatnonzero(off[ends:len(dense) - ends] > tol)) * length / (len(dense) - 1)
             refused = (f"{name} is not explained: {len(out) * length / (len(dense) - 1):.0f} px of the trace, between {out[0]:.0f} and {out[-1]:.0f} px along it, lie "
-                       f"more than {tol:g} px from the run as built, up to {off.max():.1f} px. Nothing is returned as a fit. The trace draws something this run "
-                       "does not build (an overdrawn or doubled stroke, another edge, a bend the cage has too few points for): redraw it, or give the run more points")
+                       f"more than {tol:g} px from the run as built ({reading:.1f} px at the {PART}th of a hundred, {TRIM:.0%} of the trace left out at each end; up to "
+                       f"{off.max():.1f} px). Nothing is returned as a fit. The trace draws something this run does not build (an overdrawn or doubled stroke, another "
+                       "edge, a bend the cage has too few points for): redraw it, or give the run more points. A very unsteady hand reads the same as a slight "
+                       "overdraw: if the trace is one clean stroke, ask again with tol over this reading")
     if refused is not None:
         error = ReferenceFitError(refused)
         error.traces = traces
@@ -645,36 +655,37 @@ def fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol=3.0):
         block[np.ix_(held, held)] = S[np.ix_(cols[held], cols[held])]
         worst = 0.0
         for _, (cam, frame), _, _, source, sign, _ in prepared:
+            run = V[source] * sign
             for m in np.flatnonzero(source == a):
-                sight = V[a] * sign[m] - (np.linalg.inv(np.asarray(frame, float)) @ np.r_[np.asarray(cam["C"], float), 1.0])[:3]
-                sight = sight / np.linalg.norm(sight) * sign[m]  # the sight line of the mirrored point, said in the authored point's coordinates
-                worst = max(worst, float(np.sqrt(sight @ block @ sight)))
+                sight = run[m] - (np.linalg.inv(np.asarray(frame, float)) @ np.r_[np.asarray(cam["C"], float), 1.0])[:3]
+                along = run[min(m + 1, len(run) - 1)] - run[max(m - 1, 0)]
+                sight = sight - (sight @ along) / (along @ along) * along
+                if np.linalg.norm(sight) > 1e-9:  # a run seen end on has no depth across itself
+                    sight = sight / np.linalg.norm(sight) * sign[m]  # said in the authored point's coordinates
+                    worst = max(worst, float(np.sqrt(sight @ block @ sight)))
         points.append({"vertex": int(a), "moved_m": float(np.linalg.norm(V[a] - V0[a])), "m_per_px": worst, "prior_share": worst * prior})
     return V, {"traces": traces, "points": points, "rounds": rounds}
 
 
-def fit_sheet(document, cage, frame, traces, cams, share=0.1, tol=3.0):
+def fit_sheet(document, cage, frame, traces, cams, share=0.1, tol=TOL):
     """fit_runs for a shell's sheet. `document` is the sheet as brokkr_kitbash.shell takes it and `cage` what
     brokkr_kitbash.core.sheet parses it to; `frame` carries the shell to the world. `traces` is a list of
-    {"run": {"ring": i, "from": a, "to": b} or {"column": j, "from": a, "to": b}, "side": 1 or -1, "line":
-    [[u, v], ...]} (authored indices, as the sheet's creases name runs; side -1 is the mirrored half of a mirrored
-    sheet; the line is drawn from `from` to `to`), and `cams` the camera record of each. The points of the traced
-    runs move, a mirrored sheet's point 0 only in its plane. Returns {"sheet": the document with those points
-    moved, "traces": [{"miss_px", "unexplained_px"}], "points": [{"ring", "point", "moved_m", "m_per_px",
+    {"run", "side": 1 or -1, "line": [[u, v], ...]} and `cams` the camera record of each. A loft's run is {"ring":
+    i, "from": a, "to": b} or {"column": j, "from": a, "to": b}, a free cage's {"verts": [v, ...]}: authored
+    indices, as the sheet's creases name runs. Side -1 is the mirrored half of a mirrored sheet (cage.mirror_of);
+    the line is drawn from the run's first point to its last. The points of the traced runs move, one on the
+    mirror plane only in it. Returns {"sheet": the document with those points moved, "traces": [{"unexplained_px",
+    "worst_px"}], "points": [{"ring", "point" (a loft) or "vertex" (a free cage), "moved_m", "m_per_px",
     "prior_share"}]}; refuses, before fitting, a result that would pass RESULT_LIMIT characters."""
     mirror, closed = document.get("mirror", False) is True, bool(document.get("closed", False))
-    R, N = cage.rings, cage.points
-    if R is None:
-        raise ReferenceFitError("the sheet is a free cage: fit_sheet names runs by ring and column, which a loft has and a free cage does not. "
-                                "core.fit_runs takes any cage's vertex chains")
-    C = (N + 1) // 2 if mirror else N
+    R, N, mirror_of = cage.rings, cage.points, np.asarray(cage.mirror_of)
+    loft, authored = R is not None, np.flatnonzero(mirror_of == np.arange(len(mirror_of)))
+    twin = np.arange(len(mirror_of))  # an authored vertex's reflection: itself on the mirror plane
+    twin[mirror_of[mirror_of != twin]] = np.flatnonzero(mirror_of != twin)
+    C = ((N + 1) // 2 if mirror else N) if loft else None
     if not isinstance(traces, list) or not traces:
         raise ReferenceFitError("traces must be an array of one or more {camera, box, run, side, line}")
-    mirror_of = np.arange(R * N)
-    if mirror:
-        for i in range(R):
-            mirror_of[i * N + C - 1 - np.arange(1, C)] = i * N + C - 1 + np.arange(1, C)
-    movable, runs = np.zeros((R * N, 3), bool), []
+    movable, runs = np.zeros((len(mirror_of), 3), bool), []
     for k, trace in enumerate(traces):
         where = f"traces[{k}]"
         if not isinstance(trace, dict) or not isinstance(trace.get("run"), dict):
@@ -684,31 +695,40 @@ def fit_sheet(document, cage, frame, traces, cams, share=0.1, tol=3.0):
         run, side = trace["run"], trace.get("side", 1)
         if side not in (1, -1) or (side == -1 and not mirror):
             raise ReferenceFitError(f"{where}.side must be 1, or -1 for the mirrored half of a mirrored sheet, not {side!r}")
-        ring = "ring" in run
-        if ring == ("column" in run) or set(run) != {"ring" if ring else "column", "from", "to"}:
-            raise ReferenceFitError(f"{where}.run must be {{ring, from, to}} or {{column, from, to}}")
-        across, most = (R, C if closed else C - 1) if ring else (C, R - 1)
-        numbers_ = [run["ring" if ring else "column"], run["from"], run["to"]]
-        if any(isinstance(v, bool) or not isinstance(v, int) for v in numbers_) or not (0 <= numbers_[0] < across and 0 <= numbers_[1] < numbers_[2] <= most):
-            raise ReferenceFitError(f"{where}.run must name a {'ring under ' + str(R) if ring else 'column under ' + str(C)} and from under to, to at most {most}")
-        fixed, first, last = numbers_
-        authored = [(fixed, j % C) if ring else (j, fixed) for j in range(first, last + 1)]
-        chain = [i * N + ((C - 1 + side * j) if mirror else j) for i, j in authored]
-        for i, j in authored:
-            movable[i * N + (C - 1 + j if mirror else j)] = (not (mirror and j == 0), True, True)
-        runs.append({"name": where, "chain": chain, "view": k, "line": trace.get("line")})
-    moved = [(int(v) // N, int(v) % N - (C - 1 if mirror else 0)) for v in np.flatnonzero(movable.any(1))]
+        if loft:
+            ring = "ring" in run
+            if ring == ("column" in run) or set(run) != {"ring" if ring else "column", "from", "to"}:
+                raise ReferenceFitError(f"{where}.run must be {{ring, from, to}} or {{column, from, to}}: the sheet is a loft")
+            across, most = (R, C if closed else C - 1) if ring else (C, R - 1)
+            numbers_ = [run["ring" if ring else "column"], run["from"], run["to"]]
+            if any(isinstance(v, bool) or not isinstance(v, int) for v in numbers_) or not (0 <= numbers_[0] < across and 0 <= numbers_[1] < numbers_[2] <= most):
+                raise ReferenceFitError(f"{where}.run must name a {'ring under ' + str(R) if ring else 'column under ' + str(C)} and from under to, to at most {most}")
+            fixed, first, last = numbers_
+            chain = [i * N + (C - 1 if mirror else 0) + j for i, j in ((fixed, j % C) if ring else (j, fixed) for j in range(first, last + 1))]
+        else:
+            chain = run.get("verts")
+            if set(run) != {"verts"} or not isinstance(chain, list) or any(isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < len(authored) for v in chain):
+                raise ReferenceFitError(f"{where}.run must be {{verts: [v, ...]}}, authored vertices under {len(authored)} in the run's order: the sheet is a free cage")
+        for v in chain:
+            movable[v] = (twin[v] != v or not mirror, True, True)
+        runs.append({"name": where, "chain": chain if side == 1 else [int(twin[v]) for v in chain], "view": k, "line": trace.get("line")})
+    moved = [int(v) for v in np.flatnonzero(movable.any(1))]
     size = len(json.dumps(document, separators=(",", ":"))) + 36 * len(moved) + 45 * len(traces) + 95 * len(moved) + 40
     if size > RESULT_LIMIT:
         raise ReferenceFitError(f"the fitted sheet and its report would be about {size} characters, over the {RESULT_LIMIT} a receipt carries: nothing was fitted. "
                                 "Fit fewer runs at a time, or a sparser sheet")
     V0 = np.array(cage.V, float)
     V, report = fit_runs([(cam, frame) for cam in cams], cage, runs, movable, mirror_of, share, float(np.linalg.norm(np.ptp(V0, axis=0))), tol)
-    out = copy.deepcopy(document)
-    for i, j in moved:
-        out["rings"][i][j] = [round(float(x), 6) + 0.0 for x in V[i * N + (C - 1 + j if mirror else j)]]
-    return {"sheet": out, "traces": report["traces"], "points": [{"ring": i, "point": j, "moved_m": round(row["moved_m"], 4), "m_per_px": round(row["m_per_px"], 4),
-                                                                   "prior_share": round(row["prior_share"], 3)} for (i, j), row in zip(moved, report["points"])]}
+    out, points = copy.deepcopy(document), []
+    for v, row in zip(moved, report["points"]):
+        place = {"ring": v // N, "point": v % N - (C - 1 if mirror else 0)} if loft else {"vertex": v}
+        point = [round(float(x), 6) + 0.0 for x in V[v]]
+        if loft:
+            out["rings"][place["ring"]][place["point"]] = point
+        else:
+            out["verts"][v] = point
+        points.append({**place, "moved_m": round(row["moved_m"], 4), "m_per_px": round(row["m_per_px"], 4), "prior_share": round(row["prior_share"], 3)})
+    return {"sheet": out, "traces": report["traces"], "points": points}
 
 
 # --- fields ----------------------------------------------------------------------------------------------------------
