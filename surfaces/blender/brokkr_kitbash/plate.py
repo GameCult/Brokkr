@@ -212,6 +212,8 @@ def _check_clad(clad: Any, row: dict, path: str) -> dict:
             raise PlateError(f"{path}.seed: a pair of seeds is for a row with sides \"both\"")
         if len(seed) != 2 or not all(whole(v) for v in seed):
             raise PlateError(f"{path}.seed: wants an integer or [right, left]")
+        if seed[0] == seed[1]:
+            raise PlateError(f"{path}.seed: an equal pair draws two different layouts; write one seed for a mirrored pair")
         seed = list(seed)
     elif not whole(seed):
         raise PlateError(f"{path}.seed: wants an integer or [right, left]")
@@ -337,18 +339,35 @@ def plane_basis(normal, up=(0.0, 0.0, 1.0), right=None, path: str = "plane"):
 
 
 def inset2d(ring, c: float) -> np.ndarray:
-    """A convex counter-clockwise outline moved in by c on every edge; a sharp corner moves at most c / MITER."""
+    """A convex counter-clockwise outline moved in by c on every edge; a sharp corner moves at most c / MITER. An
+    edge the move leaves running backwards (or no longer than TIE) is dropped, the shortest first, and its two
+    neighbours meet where their own lines moved in by c cross. Empty, shape (0, 2), when nothing is left: under
+    three edges, or two neighbours that never meet."""
     ring = np.asarray(ring, dtype=np.float64)
+    count = len(ring)
+    ways = [(ring[(k + 1) % count] - ring[k]) / np.linalg.norm(ring[(k + 1) % count] - ring[k]) for k in range(count)]
+    lefts = [np.array([-e[1], e[0]]) for e in ways]
     out = np.empty_like(ring)
-    for i in range(len(ring)):
-        p0, p1, p2 = ring[i - 1], ring[i], ring[(i + 1) % len(ring)]
-        e0, e1 = (p1 - p0) / np.linalg.norm(p1 - p0), (p2 - p1) / np.linalg.norm(p2 - p1)
-        n0, n1 = np.array([-e0[1], e0[0]]), np.array([-e1[1], e1[0]])
-        miter = n0 + n1
+    for i in range(count):
+        n0 = lefts[i - 1]
+        miter = n0 + lefts[i]
         length = np.linalg.norm(miter)
         miter = miter / length if length > 0 else n0
-        out[i] = p1 + miter * (c / max(float(miter @ n0), MITER))
-    return out
+        out[i] = ring[i] + miter * (c / max(float(miter @ n0), MITER))
+    live, pts = list(range(count)), list(out)                 # pts[i] starts edge live[i]
+    while True:
+        m = len(live)
+        runs = [float((pts[(i + 1) % m] - pts[i]) @ ways[live[i]]) for i in range(m)]
+        i = min(range(m), key=runs.__getitem__)
+        if runs[i] > TIE:
+            return out if m == count else np.array(pts)
+        a, b = live[i - 1], live[(i + 1) % m]
+        cross = ways[a][0] * ways[b][1] - ways[a][1] * ways[b][0]
+        if m <= 3 or abs(cross) < 1e-12:
+            return np.zeros((0, 2))
+        start = ring[b] + lefts[b] * c - ring[a] - lefts[a] * c
+        pts[(i + 1) % m] = ring[a] + lefts[a] * c + ways[a] * ((start[0] * ways[b][1] - start[1] * ways[b][0]) / cross)
+        del pts[i], live[i]
 
 
 def slab_points(origin, a, b, n, outline, thick: float, taper: float, back: float, gap: float) -> np.ndarray:
@@ -666,10 +685,12 @@ def clip(poly: list[np.ndarray], point: np.ndarray, normal: np.ndarray) -> list[
 
 
 def prism(mesh: _Mesh, origin, x, y, z, outline: np.ndarray, depth: float, chamfer: float) -> None:
-    """A block on a counter-clockwise outline, drawn depth along z, its far rim chamfered."""
+    """A block on a counter-clockwise outline, drawn depth along z, its far rim chamfered; the rim is the outline
+    itself where the chamfer leaves it fewer corners."""
     c = min(chamfer, 0.45 * depth)
-    rings = [(outline, 0.0), (outline, depth - c), (inset2d(outline, c) if c > 1e-6 else outline, depth)]
     n = len(outline)
+    rim = inset2d(outline, c) if c > 1e-6 else outline
+    rings = [(outline, 0.0), (outline, depth - c), (rim if len(rim) == n else outline, depth)]
     verts = [origin + x * q[0] + y * q[1] + z * h for ring, h in rings for q in ring]
     faces = [list(reversed(range(n))), [2 * n + k for k in range(n)]]
     for low in (0, n):
@@ -688,7 +709,9 @@ def hex_bolt(mesh: _Mesh, origin, x, y, z, r: float, depth: float) -> None:
 
 def panel(panels: _Mesh, bolts: _Mesh, polygon: list[np.ndarray], out: np.ndarray, lift: float, inset: float, bolt_r: float) -> bool:
     """A raised panel on a flat convex polygon: the polygon moved in inset on every edge, standing lift over it from
-    SINK below, its far rim chamfered; a bolt inside each of its corners. False for a polygon too small for one."""
+    SINK below, its far rim chamfered; a bolt inside each of its corners, 3.2 bolt_r in, none where that leaves no
+    ring, and bolts whose centres stand under 2 bolt_r apart made one at their middle. False for a polygon too small
+    for a panel, or one the inset leaves nothing of."""
     pts = np.array(polygon)
     centre = pts.mean(axis=0)
     normal = np.cross(pts - centre, np.roll(pts, -1, axis=0) - centre).sum(axis=0)
@@ -703,7 +726,17 @@ def panel(panels: _Mesh, bolts: _Mesh, polygon: list[np.ndarray], out: np.ndarra
     if _area2(inner) < PANEL_MIN[0] * _area2(flat) or _area2(inner) < PANEL_MIN[1]:
         return False
     prism(panels, centre - normal * SINK, x, y, normal, inner, lift + SINK, CHAMFER)
-    for q in inset2d(inner, 3.2 * bolt_r):
+    heads = list(inset2d(inner, 3.2 * bolt_r))
+    k = 0
+    while k < len(heads) > 1:                                 # neighbours in ring order, the first pair first
+        after = (k + 1) % len(heads)
+        if np.linalg.norm(heads[after] - heads[k]) < 2 * bolt_r:
+            heads[k] = (heads[k] + heads[after]) / 2
+            del heads[after]
+            k = 0
+        else:
+            k += 1
+    for q in heads:
         hex_bolt(bolts, centre + x * q[0] + y * q[1] + normal * (lift + 0.3 * bolt_r), x, y, normal, bolt_r, 0.6 * bolt_r)
     return True
 
