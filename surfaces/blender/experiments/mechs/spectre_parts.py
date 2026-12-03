@@ -1,11 +1,13 @@
 """Parts of SPECTRE (concept sheet 31, images/31.webp: hero view, rear view, right side view; insets COCKPIT / OPTICS,
-LEFT ARM WEAPON, RIGHT SHOULDER, LEG ASSEMBLY, FOOT DETAIL), second pass. Runs inside Blender beside mechlib.
+LEFT ARM WEAPON, RIGHT SHOULDER, LEG ASSEMBLY, FOOT DETAIL), third pass. Runs inside Blender beside mechlib.
 
-The sculpted plates are free cages (spectre_cages.py: roof, cheek, flank, the two pods, the thigh's leaf, the shank,
-the knee cap, the hock shield), made by brokkr_kitbash.shell and fitted by brokkr_reference.fit_shell (spectre_fit.py).
-The hull is built mass first: a dark closed core under the plates (hull_core), the cockpit's wells carved from it
-(visor), then the plates. Every limb is a kit chain (splayleg.py; the waist and the guns' pins here), and every part
-below is carried by the kit part it belongs to, so the build re-poses for each view of the sheet.
+Every plate is a cage of spectre_cages.py built by brokkr_kitbash.shell, HARD or SOFT as spectre_cages.KINDS says: the
+hull's roof, cheeks, jaw and flanks, the pods and the shank's and shin's boxes are hard (faceted, level 1); the
+thigh's leaf, the knee cap and the hock shield are soft free cages (the leaf and the pod fitted by
+brokkr_reference.fit_shell, spectre_fit.py). The hull is built mass first: a dark closed core under the plates
+(hull_core), the cockpit's wells carved from it (visor), then the plates. Every limb is a kit chain (splayleg.py; the
+waist and the guns' pins in spectre.py), and every part below is carried by the kit part it belongs to, so the build
+re-poses for each view of the sheet.
 
 Frames. Hull parts: the hull's frame (the side view's: x right, y forward, z up, metres from the ground); spectre.py
 builds them at the hero's pitch and hands them to the waist link. Leg parts: the frame of the kit link that carries
@@ -19,12 +21,13 @@ Tools here, used by more than one part:
   pivot(b, at, r, w)                    a lateral hinge: a dark drum, a stepped bolted cap on each end
   slab(g, quad, t, ...)                 a raised armour plate over four corners, its rim chamfered
   cable(g, a, b, r, sag)                a hanging hose between two points
-  strut(name, a, b, bore, host)         a ram between two world points at the pose as it stands (rams())
+  seat_rams(body, limits)               the leg's rams through ram core (bodyplan.hinge_ram); draw_rams at each pose
 
 Parts: hull_core, visor, hull_plates, tail, hump, guts, pelvis, waist_column, pods, hanger, hip_housing, shin_link,
-shank_beam, leg_dress, rams, detail.
+rack_tail, shank_beam, thigh_back, leg_dress, seat_rams, draw_rams, detail.
 """
 import math
+import os
 
 import bmesh
 import bpy
@@ -48,8 +51,10 @@ P = "khaki"
 def cage(name, key, host=None, to_host=None, thickness=0.08, levels=2, bevel=0.01, mat=P):
     """A free cage of spectre_cages (key) as a shell on a host, in the cage's own frame carried by to_host."""
     spec = CG.CAGES[key]()
+    if spec.get("hard"):
+        levels = 1          # a hard cage is its own facets at any level: one is enough, and its wall folds latest
     obj = M.shell_action(name, CG.sheet(spec), M.Build(name, host, to_host), mat, thickness=thickness, levels=levels, bevel=bevel)
-    CAGES[name] = dict(CG.counts(spec), cage=key, built=M.CAGES.get(name))
+    CAGES[name] = dict(CG.counts(spec), cage=key, kind=CG.KINDS.get(key, ("soft", ""))[0], built=M.CAGES.get(name))
     return obj
 
 
@@ -95,25 +100,25 @@ def cable(g, a, b, r=0.04, sag=0.3, n=8):
 # --- the hull: mass, wells, plates ---------------------------------------------------------------------------------------
 
 def hull_core(frame, mat="gunmetal", name="Hull.core", shrink=0.14):
-    """Sheet 31, the hull as one closed mass: a wedge under a slab roof that falls from the tail to a point over the
-    visor, widest on its chine, tucked under to a narrow belly. It is drawn inside the plates' own lines as they
-    stand fitted (spectre_cages.hull_lines), `shrink` inside them: under the plates the dark core; with shrink 0 the
-    volume the silhouettes are checked against."""
+    """Sheet 31, the hull as one closed mass: a wedge under a pitched roof that falls from the tail to a point over
+    the visor, a deck beside the roof, widest on its chine, tucked under to a narrow belly. It is drawn inside the
+    plates' own lines (spectre_cages.hull_lines), `shrink` inside them: under the plates the dark core; with
+    shrink 0 the volume the silhouettes are checked against."""
     lines = CG.hull_lines()
-    ys = [s["y"] for s in SS.HULL[:5]] + [SS.HULL[5]["y"] - 0.15]
+    ys = [-1.9, -0.8, 1.0, 1.8, 2.57, 3.05, 3.3]
     rings = []
     for y in ys:
-        ridge, edge, chine, belly = (CG._edge(lines[k], y) for k in ("ridge", "edge", "chine", "belly"))
-        edge[0] = min(edge[0], 0.62)
+        ridge, edge, deck, chine, belly = (CG._edge(lines[k], y) for k in ("ridge", "edge", "deck", "chine", "belly"))
         zc = 0.5 * (ridge[2] + belly[2])
-        pts = [(-belly[0], belly[2]), (-chine[0], chine[2]), (-edge[0], edge[2]), (0.0, ridge[2]), (edge[0], edge[2]), (chine[0], chine[2]), (belly[0], belly[2])]
+        half = [(belly[0], belly[2]), (chine[0], chine[2]), (deck[0], deck[2]), (edge[0], edge[2])]
+        pts = [(-x, z) for x, z in half] + [(0.0, ridge[2])] + [(x, z) for x, z in reversed(half)]
         ring = []
         for x, z in pts:
             v = Vector((x, z - zc))
             v = v * max(0.0, 1.0 - shrink / max(v.length, 1e-6))
             ring.append(Vector((v.x, y, zc + v.y)))
         rings.append(ring)
-    n = 7
+    n = 9
     pts = [p for r in rings for p in r]
     faces = [[n * a + i, n * a + (i + 1) % n, n * (a + 1) + (i + 1) % n, n * (a + 1) + i] for a in range(len(rings) - 1) for i in range(n)]
     faces += [list(range(n)), [n * (len(rings) - 1) + i for i in range(n)]]
@@ -127,59 +132,69 @@ def hull_core(frame, mat="gunmetal", name="Hull.core", shrink=0.14):
 
 
 def _visor_line(t):
-    """(brow point, lip point) on the right side at share t of the aperture, y0 to the beak: the roof plate's edge
-    and the cheek's upper lip as the cages stand."""
-    roof, cheek = CG.CAGES["roof"]()["verts"], CG.CAGES["cheek"]()["verts"]
-    brow = [roof[i] for i in (10, 11, 12, 13, 14)]
-    lip = [cheek[i] for i in (0, 1, 2)]
-    y0, y1 = lip[0][1] + 0.06, lip[2][1] - 0.02
-    y = y0 + (y1 - y0) * t
-    return Vector(CG._edge(brow, y)), Vector(CG._edge(lip, y))
+    """(brow point, sill point) on the right side at share t of the slit, from its rear end (A over S) to the stem
+    (T over F): the roof's lip and the jaw's sill, both straight (spectre_skel.HULLPTS)."""
+    H = SS.H
+    return Vector(H["A"]).lerp(Vector(H["T"]), t), Vector(H["S"]).lerp(Vector(H["F"]), t)
 
 
-def visor(frame, b, inset=0.14, mullions=(0.36, 0.7)):
-    """Sheet 31, COCKPIT / OPTICS ('deeply recessed cockpit with armored optical aperture') and the hero: a glazed
-    aperture each side of the beak, the whole gap between the roof plate's edge (the brow, which overhangs it) and
-    the cheek's upper lip: 0.3 m high at its rear end, 1.2 m long, closing to the beak. A well is carved from the
-    core behind it; set `inset` back in the well a glass pane in a dark frame, a sill and a head rail, two mullions,
-    a jamb at the rear end with the lamp the inset shows there. Returns the wells' cutters; draws on b (hull frame)."""
+def visor(frame, b, inset=0.13, mullions=(0.45,), nose=0.84):
+    """Sheet 31, COCKPIT / OPTICS ('deeply recessed cockpit with armored optical aperture') and the hero: a SLIT each
+    side of the beak under the roof's lip, 0.27 m high at the stem and closing to 0.14 m at its rear end, 1.1 m
+    long. A well is carved from the core behind it; set `inset` back in the well a dark glass pane between a head
+    rail and a sill rail, one mullion, a jamb at the rear end, and a lamp at each end of the slit (the hero shows
+    both). The slit stops at share `nose` of the lip: ahead of it the stem is a solid armoured nose block from the
+    brow's tip down to the sill, as the hero draws the beak's front. Returns the wells' cutters; draws on b (hull
+    frame)."""
     cutters = []
+    H = SS.H
+    lip = Vector(H["T"]) - Vector(H["A"])
+    out = Vector((-lip.y, lip.x, 0.0)).normalized()          # out of the slit, level, square to the lip in plan
+    if out.x < 0:
+        out = -out
+    inward = -out
     for s in (-1, 1):
         side = lambda p: Vector((s * p.x, p.y, p.z))  # noqa: E731
-        n = 8
-        tops, lips = zip(*[_visor_line(k / n) for k in range(n + 1)])
-        inward = Vector((-1.0, 0.0, -0.12)).normalized()
+        n = 6
+        tops, lips = zip(*[_visor_line(nose * k / n) for k in range(n + 1)])
         well = M.Geo()
-        well.hull([side(p + Vector((0.2, 0, 0.03))) for p in (tops[0], tops[-1])] + [side(p + Vector((0.2, 0, -0.03))) for p in (lips[0], lips[-1])]
-                  + [side(p + inward * 0.5 + Vector((0, 0, 0.05))) for p in (tops[0], tops[-1])] + [side(p + inward * 0.5 + Vector((0, 0, -0.05))) for p in (lips[0], lips[-1])])
+        well.hull([side(p + out * 0.25 + Vector((0, 0, 0.0))) for p in (tops[0], tops[-1])] + [side(p + out * 0.25) for p in (lips[0], lips[-1])]
+                  + [side(p + inward * 0.5 + Vector((0, 0, 0.03))) for p in (tops[0], tops[-1])] + [side(p + inward * 0.5 + Vector((0, 0, -0.06))) for p in (lips[0], lips[-1])])
         cutters.append(MS._cutter(f"Visor.cut.{'L' if s < 0 else 'R'}", well.bm, frame))
-        pane_t = [p + inward * inset for p in tops]
-        pane_l = [p + inward * (inset - 0.04) for p in lips]
+        pane_t = [p + inward * inset + Vector((0, 0, -0.02)) for p in tops]
+        pane_l = [p + inward * (inset - 0.03) + Vector((0, 0, 0.02)) for p in lips]
         for k in range(n):
             b["glass"].hull([side(p) for p in (pane_t[k], pane_t[k + 1], pane_l[k], pane_l[k + 1])] + [side(p + inward * 0.025) for p in (pane_t[k], pane_t[k + 1], pane_l[k], pane_l[k + 1])])
         g = b["gunmetal"]
-        rail = [(-0.03, -0.025), (0.03, -0.025), (0.03, 0.025), (-0.03, 0.025)]
-        g.sweep([side(p + inward * (inset - 0.03)) for p in pane_t], rail, Vector((0, 0, 1)))
-        g.sweep([side(p + inward * (inset - 0.07)) for p in pane_l], rail, Vector((0, 0, 1)))
+        rail = [(-0.02, -0.02), (0.02, -0.02), (0.02, 0.02), (-0.02, 0.02)]
+        g.sweep([side(p + inward * (inset - 0.02) + Vector((0, 0, -0.03))) for p in tops], rail, Vector((0, 0, 1)))
+        g.sweep([side(p + inward * (inset - 0.05) + Vector((0, 0, 0.02))) for p in lips], rail, Vector((0, 0, 1)))
+        # the sill: the jaw's lip turned in level to the pane, so the slit has a floor
+        b[P].hull([side(p) for p in (lips[0], lips[-1])] + [side(p + inward * (inset + 0.03)) for p in (lips[0], lips[-1])] + [side(p + Vector((0, 0, -0.05))) for p in (lips[0], lips[-1])]
+                  + [side(p + inward * (inset + 0.03) + Vector((0, 0, -0.05))) for p in (lips[0], lips[-1])])
         for t in mullions:
             a, c = _visor_line(t)
-            g.rod(side(a + inward * (inset - 0.03)), side(c + inward * (inset - 0.07)), 0.022, 6)
+            g.rod(side(a + inward * (inset - 0.02)), side(c + inward * (inset - 0.04)), 0.016, 6)
         a, c = _visor_line(0.0)
-        g.hull([side(p) for p in (a + inward * 0.02, c + inward * 0.02, a + inward * (inset + 0.04), c + inward * (inset + 0.02))] + [side(p + Vector((0, 0.07, 0))) for p in (a + inward * 0.02, c + inward * 0.02, a + inward * (inset + 0.04), c + inward * (inset + 0.02))])
-        mid = a.lerp(c, 0.5) + inward * 0.03 + Vector((0, 0.035, 0))
-        b["lamp"].box(T(side(mid + Vector((0.0, 0.0, 0.0)))), (0.05, 0.09, 0.1))
-        # the sill: the cheek's lip turned in to the pane, so the aperture has a floor and the wall's thickness shows
-        for k in range(n):
-            b[P].hull([side(p) for p in (lips[k], lips[k + 1], pane_l[k] + Vector((0, 0, -0.02)), pane_l[k + 1] + Vector((0, 0, -0.02)))] + [side(p + Vector((0, 0, -0.05))) for p in (lips[k], lips[k + 1], pane_l[k], pane_l[k + 1])])
+        g.hull([side(p + inward * d + Vector((0, e, 0))) for p in (a, c) for d in (0.0, inset + 0.06) for e in (0.0, 0.06)])
+        for t, r in ((0.07, 0.05), (nose - 0.07, 0.04)):
+            a, c = _visor_line(t)
+            b["lamp"].cylinder(F(side(a.lerp(c, 0.45) + inward * (inset - 0.05)), side(out) if s > 0 else Vector((-out.x, out.y, 0))), r, 0.04, 12)
+    a, c = _visor_line(nose)
+    block = [Vector(H["T"]) + Vector((0, 0.0, -0.02)), Vector(H["F"]) + Vector((0, 0.03, 0.0))]
+    for sx in (-1, 1):
+        block += [Vector((sx * q.x, q.y, q.z)) for q in (a + Vector((0, 0, -0.02)), c, a + inward * 0.3, c + inward * 0.3)]
+    b[P].hull(block)
     return cutters
 
 
 def hull_plates(frame):
-    """Sheet 31, the hull's armour: roof, cheek and flank, each a free cage mirrored about the hull's middle. The
-    roof's edge over the aperture is the brow. Walls are 0.05 to 0.07 m: at 0.09 the cheek's wall folded on itself
-    beside the chine (16 inner faces). Returns the shells."""
-    return [cage("Hull.Roof", "roof", None, frame, thickness=0.06, bevel=0.012), cage("Hull.Cheek", "cheek", None, frame, thickness=0.035, bevel=0.0),
-            cage("Hull.Flank", "flank", None, frame, thickness=0.07, bevel=0.012)]
+    """Sheet 31, the hull's armour, all HARD (spectre_cages.KINDS): the roof (its lip over the slit is the brow), the
+    jaw under the slit, the flank with its vent deck, and a cheek slab a side, thicker and proud of them, its rim
+    chamfered wide so its raked front edge reads as the bolted band the hero draws. Returns the shells."""
+    return [cage("Hull.Roof", "roof", None, frame, thickness=0.1, bevel=0.016), cage("Hull.Jaw", "jaw", None, frame, thickness=0.06, bevel=0.012),
+            cage("Hull.Flank", "flank", None, frame, thickness=0.05, bevel=0.01),
+            cage("Hull.CheekR", "cheek", None, frame, thickness=0.11, bevel=0.035), cage("Hull.CheekL", "cheek", None, frame @ MIRX, thickness=0.11, bevel=0.035)]
 
 
 def tail(b):
@@ -187,8 +202,8 @@ def tail(b):
     belly (panels up its rear face), a louvred block each side of it, and a low sensor box on the roof's rear edge.
     Hull frame."""
     import hardpoint as H
-    s = SS.HULL[0]
-    y, zb, zc, zr = s["y"], s["belly"][1], s["chine"][1], s["ridge"]
+    y, _, chine, belly = SS.AFT[-1]
+    zb, zc, zr = belly[1], chine[1], SS.HULL[0]["ridge"]
     d, k = b["gunmetal"], b[P]
     x0, y0, y1, z0, z1 = 0.52, y - 0.42, y + 0.25, zb - 0.75, zr + 0.04
     d.box(T((0, (y0 + y1) / 2, (z0 + z1) / 2)), (2 * x0 - 0.08, y1 - y0 - 0.06, z1 - z0 - 0.06))
@@ -225,7 +240,7 @@ def guts(b):
     """Sheet 31, hero view, under the beak: the dark machinery the hull hangs over. A faceted keel block, a cross
     drum with ring bands, two blocks at the chin, hoses in loops between the chin and the keel. Hull frame."""
     d, m, r = b["gunmetal"], b["machine"], b["rubber"]
-    zb = SS.HULL[1]["belly"][1] + 0.25
+    zb = SS.AFT[1][3][1] + 0.25
     d.hull([(0.62, -0.2, zb + 0.05), (0.6, 2.3, zb + 0.1), (0.4, 0.0, zb - 0.55), (0.34, 1.9, zb - 0.28), (0.3, 2.75, zb + 0.02)], mirror=True)
     ax = F((0, 1.15, zb - 0.32), (1, 0, 0), (0, 0, 1))
     d.cylinder(ax, 0.27, 1.5, 24)
@@ -256,7 +271,7 @@ def waist_column(b):
     """Sheet 31, hero and rear views: the ribbed column from the waist's pin up into the hull's belly. Hull frame
     (it pitches with the hull about the pin at its foot)."""
     d, m = b["gunmetal"], b["machine"]
-    wz, top = SS.LAYOUT["waist"][2], SS.HULL[1]["belly"][1] + 0.3
+    wz, top = SS.LAYOUT["waist"][2], SS.AFT[1][3][1] + 0.3
     d.cylinder(T((0, 0, (wz + top) / 2)), 0.4, top - wz, 32)
     for j in range(4):
         m.lathe(T((0, 0, wz + 0.12 + j * 0.2)), [(0.4, 0), (0.47, 0), (0.47, 0.09), (0.4, 0.09)], 32)
@@ -284,13 +299,35 @@ def pods(frame):
     return right, left
 
 
-def hanger(b, sx, drop):
-    """Sheet 31, rear view: the shoulder's housing hanging from the pod's hood down to the gun's pin: two cheek
-    plates either side of the pin's hub and a cross block. Frame: origin on the pin's end, z up, x lateral."""
+def rack_tail(b):
+    """Sheet 31, rear view: the rack's back end, a box standing above its pod's roof with the launch tubes' blast
+    ports in its rear face (the rear view draws six, in two rows). It stands on the pod the HERO gives the rack (the
+    mech's left; the rear view draws it on the other shoulder: spectre_skel's header). Hull frame."""
+    pod = SS.LAYOUT["pod"]
     d, k = b["gunmetal"], b[P]
-    for s in (-1, 1):
-        d.hull([(s * 0.34 + e, dy, dz) for e in (-0.05, 0.05) for dy, dz in ((-0.4, drop), (0.4, drop), (-0.24, -0.22), (0.24, -0.22))])
-    d.box(T((0, 0, drop - 0.08)), (0.9, 0.9, 0.18))
+    x, y0, y1, z0, z1 = -(pod["x"] + 0.03), pod["y0"] + 0.12, pod["y0"] + 0.95, pod["top"] - 0.12, pod["top"] + 0.42
+    k.prism(F((x, (y0 + y1) / 2, z0), (0, 0, 1), (0, 1, 0)), M.rect(0.96, y1 - y0, 0.06), z1 - z0, 0.04)
+    d.box(T((x, y0 - 0.005, (z0 + z1) / 2 + 0.03)), (0.8, 0.03, 0.4))
+    for i in range(3):
+        for j in range(2):
+            at = F((x + (i - 1) * 0.25, y0 - 0.02, z0 + 0.17 + j * 0.2), (0, -1, 0), (0, 0, 1))
+            b["machine"].lathe(at, [(0.085, 0), (0.085, 0.03), (0.06, 0.03), (0.06, 0.0)], 16)
+            b["rubber"].cylinder(at @ T((0, 0, 0.004)), 0.058, 0.01, 12)
+    return b
+
+
+def hanger(b, sx, drop, stub=0.6):
+    """Sheet 31, rear view and hero: the shoulder's housing hanging from the pod's hood down to the gun's pin. The
+    pin is a stub axle `stub` long running inboard from the gun, and the housing closes round it: an armoured box
+    inboard of the gun from the hood down past the pin, a cheek plate outboard, a cross block under the hood, and
+    the pin's bolted disc on the outer end. Nothing of the axle shows. Frame: origin on the pin's outer end (the
+    gun's middle), z up, x lateral."""
+    d, k = b["gunmetal"], b[P]
+    x0, x1 = -sx * 0.3, -sx * (stub + 0.3)                    # the box: from beside the gun's cradle to past the stub's inner end
+    k.hull([(x, y * (1.0 if z > -0.2 else 0.7), z) for x in (x0, x1) for y in (-0.42, 0.42) for z in (drop, -0.2, -0.4)])
+    slab(k, [(x0 * 0.98, -0.3, drop - 0.25), (x0 * 0.98, 0.3, drop - 0.25), (x0 * 0.98, 0.26, -0.12), (x0 * 0.98, -0.26, -0.12)], 0.05, 0.03, 0.0, out=(sx, 0, 0))
+    d.hull([(sx * 0.34 + e, dy, dz) for e in (-0.05, 0.05) for dy, dz in ((-0.4, drop), (0.4, drop), (-0.24, -0.22), (0.24, -0.22))])
+    d.box(T((-sx * 0.3, 0, drop - 0.08)), (0.8, 0.8, 0.18))
     slab(k, [(sx * 0.42, -0.36, drop - 0.2), (sx * 0.42, 0.36, drop - 0.2), (sx * 0.42, 0.22, -0.1), (sx * 0.42, -0.22, -0.1)], 0.06, 0.03, 0.0, out=(sx, 0, 0))
     pivot(b, F((0, 0, 0), (1, 0, 0), (0, 0, 1)), 0.3, 0.6)
     return b
@@ -314,24 +351,32 @@ def hip_housing(b, drop=0.3):
 
 
 def shin_link(b, L=1.53):
-    """Sheet 31, side view and LEG ASSEMBLY: the short link from the knee back to the hock: a cross tube and a
-    narrow cover plate along its upper side over the kit link's bars. Frame: the shin link's."""
-    g, k = b["gunmetal"], b[P]
+    """Sheet 31, side view and LEG ASSEMBLY: under the shin's cover plates (spectre_cages.shin), a cross tube and a
+    dark liner box the plates stand on. Frame: the shin link's."""
+    g = b["gunmetal"]
     g.cylinder(F((0, 0, L / 2), (1, 0, 0), (0, 0, 1)), 0.11, 0.6, 12)
-    slab(k, [(-0.27, -0.2, 0.3), (0.27, -0.2, 0.3), (0.23, -0.2, L - 0.3), (-0.23, -0.2, L - 0.3)], 0.07, 0.03, out=(0, -1, 0))
-    slab(k, [(0.27, -0.16, 0.36), (0.27, 0.16, 0.36), (0.27, 0.14, L - 0.5), (0.27, -0.14, L - 0.5)], 0.05, 0.03, out=(1, 0, 0))
+    g.box(T((0, -0.13, L / 2)), (0.66, 0.34, L - 0.9))      # kept to the link's upper side: the knee's ram runs along the lower (ram core met it there)
     return b
 
 
 def shank_beam(b, L=1.84):
-    """Sheet 31, hero and side views: under the shank's plate, a dark ribbed beam down the cannon link's back and
-    the heel lugs the hock's rams end on. Frame: the cannon link's."""
+    """Sheet 31, hero and side views: inside the shank's box of plates, a dark liner, and down the cannon link's
+    back a shallow ribbed beam, kept shallow so the hock's two rams run clear behind it (ram core met a deeper one;
+    the rams' own brackets replace the second pass's heel lugs). Frame: the cannon link's."""
     g, m = b["gunmetal"], b["machine"]
-    g.box(T((0, -0.12, L / 2)), (0.36, 0.3, L - 0.3))
+    g.box(T((0, -0.08, L / 2)), (0.36, 0.2, L - 0.3))
+    g.box(T((0, 0.14, 0.92)), (0.74, 0.5, 1.4))            # the liner the box of plates stands on
     for j in range(4):
-        m.box(T((0, -0.28, 0.4 + j * 0.32)), (0.4, 0.05, 0.08))
-    for s in (-1, 1):
-        g.hull([(s * 0.2 + e, -0.2, L - 0.5) for e in (-0.03, 0.03)] + [(s * 0.2 + e, -0.48, L - 0.3) for e in (-0.03, 0.03)] + [(s * 0.2 + e, -0.2, L - 0.12) for e in (-0.03, 0.03)])
+        m.box(T((0, -0.19, 0.4 + j * 0.32)), (0.3, 0.04, 0.08))
+    return b
+
+
+def thigh_back(b, L=1.73):
+    """Sheet 31, rear view: the thigh's rear, which the leaf does not reach: a stepped pair of flat plates down the
+    link's back (the rear view draws the thighs plated, not bare). Frame: the thigh link's."""
+    k = b[P]
+    slab(k, [(-0.3, -0.33, 0.25), (0.3, -0.33, 0.25), (0.28, -0.33, 0.95), (-0.28, -0.33, 0.95)], 0.07, 0.03, out=(0, -1, 0))
+    slab(k, [(-0.26, -0.33, 1.0), (0.26, -0.33, 1.0), (0.22, -0.33, L - 0.38), (-0.22, -0.33, L - 0.38)], 0.05, 0.03, out=(0, -1, 0))
     return b
 
 
@@ -342,58 +387,121 @@ def leg_dress(tag, leg, mirror):
     D = SS.DIMS
     to = MIRX if mirror else None
     out = [cage(f"{tag}.Leaf", "thigh", leg["thigh"], to, thickness=0.09, bevel=0.014), cage(f"{tag}.KneeCap", "knee_cap", leg["thigh"], to, thickness=0.1, bevel=0.012),
-           cage(f"{tag}.HockShield", "hock_shield", leg["shin"], to, thickness=0.08, bevel=0.012), cage(f"{tag}.Shank", "shank", leg["cannon"], to, thickness=0.08, bevel=0.012)]
+           cage(f"{tag}.HockShield", "hock_shield", leg["shin"], to, thickness=0.08, bevel=0.012), cage(f"{tag}.Shank", "shank", leg["cannon"], to, thickness=0.07, bevel=0.016),
+           cage(f"{tag}.ShinBox", "shin", leg["shin"], to, thickness=0.07, bevel=0.016)]
+    on_link(f"{tag}.ThighBack", leg["thigh"], thigh_back, mirror, L=D["thigh"])
     on_link(f"{tag}.HipHousing", leg["hip"], hip_housing, mirror)
     lateral = lambda z: F((0, 0, z), (1, 0, 0), (0, 0, 1))  # noqa: E731
     on_link(f"{tag}.KneePin", leg["thigh"], pivot, mirror, at=lateral(D["thigh"]), r=0.36, w=0.92)
-    on_link(f"{tag}.HockPin", leg["shin"], pivot, mirror, at=lateral(D["shin"]), r=0.3, w=0.84)
+    on_link(f"{tag}.HockPin", leg["shin"], pivot, mirror, at=lateral(D["shin"]), r=0.26, w=0.84)
     on_link(f"{tag}.AnklePin", leg["cannon"], pivot, mirror, at=lateral(D["cannon"]), r=0.26, w=0.78)
     on_link(f"{tag}.ShinLink", leg["shin"], shin_link, mirror, L=D["shin"])
     on_link(f"{tag}.ShankBeam", leg["cannon"], shank_beam, mirror, L=D["cannon"])
     return out
 
 
-RAMS = []
+class LegRam:
+    def __init__(self, entry, name, asked):
+        self.entry, self.name, self.asked = entry, name, asked
+
+    def report(self):
+        e = self.entry
+        if e is None:
+            return {"name": self.name, "found": False, "bore": self.asked}
+        return {"name": self.name, "found": True, "bore": round(e.ram.bore, 4), "record": e.child.get(f"ram_{e.name}"), "length": getattr(e, "length", None), "extension": getattr(e, "extension", None)}
 
 
-def strut(name, a, b, bore, host):
-    """A ram from a to b (world points) as the pose stands: barrel on a, rod to b, an eye on each end. Parented to
-    `host` where it stands. Not a fitted mechanism: the seats are given, nothing checks its stroke or clearance."""
-    a, b = Vector(a), Vector(b)
-    u = (b - a).normalized()
-    L = (b - a).length
-    g, s = M.Geo(), M.Geo()
-    at = F(a, u, (1, 0.02, 0.01))
-    g.lathe(at, [(0, 0.5 * bore), (1.1 * bore, 0.5 * bore), (1.1 * bore, 0.58 * L), (1.25 * bore, 0.58 * L), (1.25 * bore, 0.64 * L), (0.6 * bore, 0.66 * L), (0, 0.66 * L)], 20)
-    s.lathe(at, [(0, 0.6 * L), (0.5 * bore, 0.6 * L), (0.5 * bore, L - 0.6 * bore), (0, L - 0.6 * bore)], 14)
-    for p in (a, b):
-        g.cylinder(F(p, (1, 0, 0), u), 0.95 * bore, 1.6 * bore, 16)
-    made = [g.to_object(f"{name}.barrel", "machine", None, 38.0), s.to_object(f"{name}.rod", "steel", None, 38.0)]
-    inv = host.matrix_world.inverted()
-    for o in made:
-        world = o.matrix_world.copy()
-        o.parent, o.matrix_parent_inverse = host, inv
-        o.matrix_world = world
-    RAMS.extend(made)
-    return made
-
-
-def rams(body):
-    """Sheet 31, LEG ASSEMBLY ('articulated knee joint, hydraulic actuators') and the hero: the leg's rams drawn at
-    the pose as it stands, last pose's removed: one behind the knee from the thigh's back to the shin link, a pair
-    behind the shank from the hock's side to the cannon link's heel lugs (the hero shows them right of the near
-    shank)."""
-    for o in RAMS:
-        bpy.data.objects.remove(o, do_unlink=True)
-    RAMS.clear()
-    M.update()
+def seat_rams(body, limits):
+    """Sheet 31, LEG ASSEMBLY ('articulated knee joint, hydraulic actuators') and the hero: the leg's rams, seated by
+    ram core's search (brokkr_kitbash/ram.py through bodyplan.hinge_ram): one behind the knee from the thigh's back
+    to the shin link, a pair behind the shank from the shin link to the cannon link (the hero shows them right of
+    the near shank). Each is sized and seated so that its barrel and rod clear the links and their dress over the
+    joint's whole recorded range (`limits`: {object name: (mechanism, lo, hi)}), and its mechanism record is kept on
+    the driven link. A ram that finds no seat is reported and not drawn. Returns [LegRam]."""
+    import bodyplan as BP
     D = SS.DIMS
-    for side, leg in body["legs"].items():
-        th, sh, cn = leg["thigh"].matrix_world, leg["shin"].matrix_world, leg["cannon"].matrix_world
-        strut(f"Leg{side}.KneeRam", th @ Vector((0, -0.42, 0.55 * D["thigh"])), sh @ Vector((0, -0.3, 0.45 * D["shin"])), 0.075, leg["thigh"])
-        for s in (-1, 1):
-            strut(f"Leg{side}.HockRam{'ab'[s > 0]}", sh @ Vector((s * 0.2, -0.36, D["shin"] - 0.3)), cn @ Vector((s * 0.2, -0.46, D["cannon"] - 0.3)), 0.06, leg["shin"])
+    out = []
     M.update()
+
+    def dress(link):
+        return [link] + [o for o in bpy.data.objects if o.parent is link and o.type == "MESH" and not o.get("kit_part") and not o.name.endswith((".rod", ".barrel", ".eyes"))]
+
+    for side, leg in body["legs"].items():
+        for key in ("shin", "cannon"):
+            obj = leg[key]
+            _, lo, hi = limits[obj.name]
+            rest = float(obj["kit_roll"])
+            obj["bp_range"] = [lo - rest, hi - rest, 1.0, rest]
+        th, sh_, cn = leg["thigh"], leg["shin"], leg["cannon"]
+        grid = lambda L, ys, zs: [(0.0, y, L * z) for y in ys for z in zs]  # noqa: E731  seats on brackets proud of a link's face
+        ys = (0.4, 0.5, 0.62)
+        # Both seats stand on the same face of their links: a ram from one face to the other passes through the joint (every
+        # such seat pair clashed with the links). The grids are the pairs that pass ram core's stroke, toggle and arm gates
+        # for these ranges (work/ramlab.py scanned them without clearance).
+        # In the links' own plane every pair that passes those gates runs through a link (the legs stand folded 77 to 131
+        # degrees at the knee): the knee's ram stands beside the links on the inboard side, the hock's pair outside the
+        # shank's box, where the hero draws them.
+        inboard = -0.43 if side == "L" else 0.43
+        asks = [(f"Leg{side}.Knee", sh_, th, 0.075, (0.15, 0.25, 0.35, 0.5), (0.55, 0.7, 0.85), (inboard,)),
+                (f"Leg{side}.Hock", cn, sh_, 0.06, (0.15, 0.25, 0.4, 0.65, 0.85), (0.15, 0.55, 0.75, 0.85), (-0.56, 0.56))]
+        for name, child, parent, bore, za, zb, offsets in asks:
+            entry = None
+            avoid = {o.name: (body_, [o]) for body_, link in (("parent", parent), ("child", child)) for o in dress(link)}     # a part an object: a clash names what it met
+            if os.environ.get("SPECTRE_RAMDEBUG"):
+                _ram_debug(BP, name, child, parent, bore, za, zb, offsets, avoid, grid, ys, D)
+                continue
+            for face in (-1, 1):
+                sa, sb = grid(parent["kit_length"] if "kit_length" in parent else D[parent.name.split(".")[1].lower()], [face * y for y in ys], za), grid(D[child.name.split(".")[1].lower()], [face * y for y in ys + (0.75,)], zb)
+                entry = BP.hinge_ram(name, child, bore, sa, sb, avoid, offsets=offsets, scales=(1.0, 0.8))
+                if entry:
+                    break
+            out.append(LegRam(entry, name, bore))
+    print(f"RAMS: {sum(1 for r in out if r.entry)} of {len(out)} seated by ram core", flush=True)
+    return out
+
+
+def _ram_debug(BP, name, child, parent, bore, za, zb, offsets, avoid, grid, ys, D):
+    """Why each face's best seat pairs fail: the gate, the angle and the object met."""
+    from dataclasses import replace
+    import numpy as np
+    ram = BP.ramcore()
+    pivot, axis, rest0 = BP.hinge(child)
+    lo, hi = BP.limits(child)
+    M.update()
+    wp, wc = parent.matrix_world.inverted(), rest0 @ child.matrix_world.inverted()
+    shells = {part: BP.closed_shells(objs, wp if body_ == "parent" else wc) for part, (body_, objs) in avoid.items()}
+    parts = {part: body_ for part, (body_, _) in avoid.items()}
+    body = ram.Ram(bore)
+    oracle = ram.Signed(shells, cap=body.reach())
+    for face in (-1, 1):
+        sa, sb = grid(D[parent.name.split(".")[1].lower()], [face * y for y in ys], za), grid(D[child.name.split(".")[1].lower()], [face * y for y in ys + (0.75,)], zb)
+        passed = []
+        for seat in ram.candidates("direct", {"pivot": list(pivot), "axis": list(axis), "lo": lo, "hi": hi, "offsets": offsets}, {"a": [list(p) for p in sa], "b": [list(rest0 @ Vector(p)) for p in sb]}):
+            try:
+                m = ram.Mechanism("direct", list(pivot), list(axis), lo, hi, offsets=offsets, **seat)
+                f = ram._fit(m, body, 13, clear=False)
+            except ram.RamError:
+                continue
+            if f.ok:
+                passed.append((f.arm_min, m))
+        passed.sort(key=lambda e: -e[0])
+        met = {}
+        for arm, m in passed[:40]:
+            r = min(3.0 * body.bore, 0.45 * float(np.linalg.norm(m.b - m.a)))
+            touch = {member: [(p, "a" if b_ == "parent" else "b", r, 0.0) for p, b_ in parts.items()] for member in ("barrel", "rod")}
+            f2 = ram._fit(replace(m, parts=parts, touch=touch), body, 13, oracle, None)
+            for w in f2.why:
+                key = w[3].split("part ")[-1]
+                met[key] = met.get(key, 0) + 1
+            if f2.ok:
+                print("RAMDEBUG", name, face, "OK", np.round(m.a, 2).tolist(), np.round(m.b, 2).tolist(), flush=True)
+        print("RAMDEBUG", name, "face", face, len(passed), "pass the gates; of the best 40, met:", met, flush=True)
+
+
+def draw_rams(rams):
+    """Each seated ram drawn from its record at the pose as it stands (bodyplan.draw_ram)."""
+    import bodyplan as BP
+    BP.draw_rams([r.entry for r in rams])
 
 
 # --- the detail pass ---------------------------------------------------------------------------------------------------------
@@ -445,22 +553,25 @@ def detail(legs=("LegL", "LegR")):
              ("brow bolts", lambda s: S.bolt_row(s, S.along(s, "rim", spacing=0.22, offset=0.07, margin=0.15, near=(-0.55, 2.7, 6.5)), r=0.016)),
              ("brow bolts", lambda s: S.bolt_row(s, S.along(s, "rim", spacing=0.22, offset=0.07, margin=0.15, near=(0.55, 2.7, 6.5)), r=0.016))]
     on("Hull.Roof", roof)
-    cheek = []
+    jaw = []
     for sx in (-1, 1):
-        out = (-sx, 0, 0)
-        cheek += [line((sx * 3, 2.78, 6.05), (sx * 3, 2.74, 6.3), out),
-                  ("gills", lambda s, sx=sx, out=out: S.vent_slots(s, S.along(s, ("line", (sx * 3, 2.34, 6.3), (sx * 3, 2.62, 6.22), out), count=3, turn=90), 0.14, 0.028)),
-                  ("port", lambda s, sx=sx, out=out: S.access_port(s, s.at((sx * 3, 2.95, 6.14), out), 0.055)),
-                  ("lip bolts", lambda s, sx=sx: S.bolt_row(s, S.along(s, "rim", spacing=0.2, offset=0.06, margin=0.1, near=(sx * 0.5, 2.9, 6.2)), r=0.014))]
-    on("Hull.Cheek", cheek)
+        jaw += [("sill bolts", lambda s, sx=sx: S.bolt_row(s, S.along(s, "rim", spacing=0.2, offset=0.06, margin=0.1, near=(sx * 0.3, 2.95, 6.22)), r=0.014)),
+                ("port", lambda s, sx=sx: S.access_port(s, s.at((sx * 0.25, 3.3, 9), down), 0.05))]
+    on("Hull.Jaw", jaw)
+    for name in ("Hull.CheekR", "Hull.CheekL"):
+        # a cheek's cage is written for the right side; the left is its mirror, and its rays are given in the cage's own frame
+        wall = (-1, -0.45, -0.4)                                  # against the slab's own normal
+        ray = lambda y, z: (4.5165 - 0.45 * y - 0.4 * z + 2.0, y + 0.9, z + 0.8)  # noqa: E731  the ray's start for the plane's point at (y, z)
+        on(name, [("front bolts", lambda s: S.bolt_row(s, S.along(s, "rim", spacing=0.15, offset=0.07, margin=0.08, near=(0.72, 2.9, 6.25)), r=0.016)),
+                  line(ray(2.78, 6.02), ray(2.62, 6.44), wall), line(ray(2.08, 6.02), ray(1.95, 6.68), wall),
+                  ("port", lambda s: S.access_port(s, s.at(ray(2.5, 6.2), wall), 0.05)),
+                  ("number", lambda s: S.numeral(s, s.at(ray(1.72, 6.5), wall), "A", 0.2, "marking")),
+                  ("dings", lambda s: S.edge_dings(s, "rim", count=8, seed=21)),
+                  ("scratches", lambda s: S.scratches(s, s.at(ray(2.35, 6.3), wall), (0.5, 0.3), 9, seed=7))])
     flank = []
     for sx in (-1, 1):
-        out = (-sx, 0, 0)
-        flank += [("wall vents", lambda s, sx=sx, out=out: S.vent_slots(s, S.along(s, ("line", (sx * 3, 1.3, 7.05), (sx * 3, 2.0, 6.78), out), count=3), 0.2, 0.05)),
-                  ("wall port", lambda s, sx=sx, out=out: S.sensor_window(s, s.at((sx * 3, 1.05, 7.12), out), (0.26, 0.09))),
-                  line((sx * 3, 1.6, 6.2), (sx * 3, 1.56, 6.75), out),
-                  ("shoulder bolts", lambda s, sx=sx: S.bolt_row(s, S.along(s, "crease", spacing=0.24, offset=-0.07, margin=0.1, near=(sx * 0.8, 1.7, 6.75)), r=0.015)),
-                  ("number", lambda s, sx=sx, out=out: S.numeral(s, s.at((sx * 3, 1.85, 6.42), out), "A", 0.2, "marking"))]
+        flank += [("deck vents", lambda s, sx=sx: S.vent_slots(s, S.along(s, ("line", (sx * 0.84, 1.7, 9), (sx * 0.98, 1.15, 9), down), count=3, turn=90), 0.22, 0.05)),
+                  ("deck port", lambda s, sx=sx: S.sensor_window(s, s.at((sx * 0.8, 2.05, 9), down, up=(0, 1, 0)), (0.2, 0.08)))]
     on("Hull.Flank", flank)
     for name, sx in (("PodR.shell", 1), ("PodL.shell", -1)):
         # a pod's cage is written for the right side; the left is its mirror, and its rays are given in the cage's own frame

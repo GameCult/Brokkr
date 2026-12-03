@@ -1,10 +1,13 @@
 """SPECTRE's sculpted plates as free cages (docs/kitbash.md, "A free cage"): the fewest vertices that hold each form,
-creases only where the form breaks. Plain Python: the documents brokkr_kitbash.shell takes, the blocking (by eye,
+creases only where the form breaks; and, third pass, the plates the concept draws hard-faceted as faceted() cages
+(KINDS says which plate is which kind and why). Plain Python: the documents brokkr_kitbash.shell takes, the blocking (by eye,
 from spectre_skel's numbers) and, over it, the vertices brokkr_reference.fit_shell moved (spectre_fits.json, written
 by spectre_fit.py and read here: the fit is persisted, never run again by the build).
 
 Ruling aetheria-release:ruling:minimal-cages-learned-from-operator.
 
+  faceted(spec)          a cage made hard: every edge creased, every vertex a corner
+  KINDS                  plate -> (hard | soft, why): decided before building
   sheet(spec)            a cage spec {verts, faces, creases, corners, mirror, rim} as a shell document: faces wound
                          outward from spec["inside"], poles counted on the cage as built and declared
   counts(spec)           {"authored", "verts", "faces", "edges", "creased", "share", "rim", "poles"}: the report's
@@ -131,35 +134,94 @@ def cage(fn):
 CAGES = {}
 
 
-def _at(y):
-    """The hull's station at y, between its stations: brow, chine, belly as (half width, z), and the ridge."""
-    H = SS.HULL
-    for a, b in zip(H, H[1:]):
-        if a["y"] <= y <= b["y"]:
-            t = (y - a["y"]) / (b["y"] - a["y"])
-            mix = lambda k: tuple(a[k][i] + (b[k][i] - a[k][i]) * t for i in range(2))  # noqa: E731
-            return {"y": y, "ridge": a["ridge"] + (b["ridge"] - a["ridge"]) * t, "brow": mix("brow"), "chine": mix("chine"), "belly": mix("belly")}
-    raise ValueError(y)
+def faceted(spec):
+    """A cage made HARD: every edge creased 1, every vertex a corner, so the subdivided surface is the cage's own
+    flat facets and each edge the concept draws is an edge of the build. For plates the concept draws faceted."""
+    n, faces = built(dict(spec, mirror=False))
+    edges, _, _ = _edges(n, faces)
+    return dict(spec, creases=[(a, b, 1.0) for a, b in sorted(edges)], corners=[(i, 1.0) for i in range(len(spec["verts"]))], rim=1, hard=True)
 
 
-# --- the hull ---------------------------------------------------------------------------------------------------------------
+# Which kind each plate is, decided before building (third pass). HARD: built faceted(), levels 1, every facet edge an
+# edge. SOFT: a minimal subdivision cage, creased only where the form breaks.
+KINDS = {
+    "roof": ("hard", "the hero's roof is flat lit facets meeting on a ridge; its edge over the visor is a straight sharp lip"),
+    "cheek": ("hard", "one flat slab, proud of the jaw, its thick front edge chamfered and bolted (hero, COCKPIT inset)"),
+    "jaw": ("hard", "a wedge under the slit: a flat upper face to a sharp chine, a flat underside"),
+    "flank": ("hard", "the vent deck beside the roof and the flat side under it; mostly behind the pods"),
+    "pod_prow": ("hard", "a boxed six-sided housing drawn in to a faceted prow (side view, hero)"),
+    "pod_rack": ("hard", "the same housing behind the rack"),
+    "shank": ("hard", "a three-sided box of flat plates round the shank (hero, side view)"),
+    "shin": ("hard", "flat cover plates over the short link (LEG ASSEMBLY)"),
+    "thigh": ("soft", "the leaf: the side view draws a rounded teardrop, the hero a face curving round the thigh's front"),
+    "knee_cap": ("soft", "a rounded stepped cap (LEG ASSEMBLY)"),
+    "hock_shield": ("soft", "a shallow cone about the pin's boss (LEG ASSEMBLY)"),
+}
+
+
+# --- the hull (hard) ----------------------------------------------------------------------------------------------------------
+
+def _h(*names):
+    return [list(SS.H[n]) for n in names]
+
 
 @cage
 def roof():
-    """Sheet 31, hero and side views: the roof, one plate from the tail to the beak. Flat-topped over the tail (the
-    rear view's metre-wide spine), its two shoulders closing onto one ridge at station 2 (a triangle ends the crease
-    pair there; the one pole stands on it), then a pitched roof whose ridge falls to the tip over the visor. Its
-    lower edge forward of the pods is the brow, the character line. 15 vertices authored."""
-    H, B = SS.HULL, SS.BEAK
-    R = [[0.0, s["y"], s["ridge"]] for s in H]                            # 0..5
-    S = [[0.42, H[i]["y"], H[i]["ridge"] - 0.03] for i in (0, 1)]          # 6, 7
-    W = [[s["brow"][0], s["y"], s["brow"][1]] for s in H]                  # 8..13
-    T = [[0.0, B["tip"][0], B["tip"][1]]]                                  # 14
-    verts = _fitted("roof", R + S + W + T)
-    faces = [[0, 6, 7, 1], [6, 8, 9, 7], [1, 7, 2], [7, 9, 10, 2], [2, 10, 11, 3], [3, 11, 12, 4], [4, 12, 13, 5], [5, 13, 14]]
-    RUNS["roof"] = {"ridge": [2, 3, 4, 5, 14], "brow": [10, 11, 12, 13, 14]}
-    return {"verts": verts, "faces": faces, "creases": [(2, 3, 1.0), (3, 4, 1.0), (4, 5, 1.0), (5, 14, 1.0), (6, 7, 1.0), (7, 2, 1.0)], "mirror": True, "rim": 1, "corners": [(10, 1.0), (14, 1.0)],
-            "inside": lambda c: (0.0, c[1], c[2] - 2.0)}
+    """Sheet 31, hero and side views: the roof, one HARD plate from the tail to the beak, two flat halves on a ridge.
+    The ridge has a knee (R1) over the visor's rear end, forward of which the brow facet (T, R1, A) falls steeply to
+    the tip. Its edge T to A is the lip over the slit: the brow, the character line. 11 vertices authored, all
+    lifted off the hero (spectre_skel.HULLPTS)."""
+    verts = _h("T", "R1", "R2", "R3", "R4", "R5", "A", "B", "C", "D", "E")
+    faces = [[0, 6, 1], [1, 6, 7, 2], [2, 7, 8, 3], [3, 8, 9, 4], [4, 9, 10, 5]]
+    RUNS["roof"] = {"ridge": [2, 1, 0], "brow": [8, 7, 6, 0]}
+    return faceted({"verts": verts, "faces": faces, "creases": [], "mirror": True, "inside": lambda c: (0.0, c[1], c[2] - 2.0)})
+
+
+@cage
+def cheek():
+    """Sheet 31, hero, side view and COCKPIT / OPTICS: the cheek, one flat HARD slab a side, standing proud of the
+    jaw and the flank: its upper edge the shoulder line (A, U, V, W), its lower the chine (N, P, Q), its front edge
+    raked forward from the visor's rear end down to the chine. 7 vertices, in one plane; the right side's."""
+    verts = _h("A", "U", "V", "N", "P", "Q", "Q2")
+    k = 0.05 / (1 + 0.45 ** 2 + 0.4 ** 2) ** 0.5       # proud of the plane along its normal (1, 0.45, 0.4)
+    verts = [[v[0] + k, v[1] + 0.45 * k, v[2] + 0.4 * k] for v in verts]
+    faces = [[0, 3, 4, 1], [1, 4, 5, 2], [2, 5, 6]]
+    RUNS["cheek"] = {"shoulder": [2, 1, 0], "chine": [5, 4, 3], "front": [0, 3]}
+    return faceted({"verts": verts, "faces": faces, "creases": [], "inside": lambda c: (0.0, c[1], c[2])})
+
+
+@cage
+def jaw():
+    """Sheet 31, hero and COCKPIT / OPTICS: the jaw, one HARD mirrored plate under the slit: a flat upper face from
+    the sill (F, S) down to the chine, pointed at J ahead of the brow's tip; a flat underside to the chin K; and
+    aft of N the tuck under the cheek's chine to the belly. 10 vertices."""
+    F, S, J, K = _h("F", "S", "J", "K")
+    N, P, Q, Q2 = _h("N", "P", "Q", "Q2")
+    inb = lambda p, d, dz: [p[0] - d, p[1], p[2] + dz]  # noqa: E731
+    verts = [F, S, J, inb(N, 0.03, 0.0), K, inb(N, 0.16, -0.24), inb(P, 0.04, 0.0), inb(P, 0.2, -0.22), inb(Q, 0.04, 0.0), inb(Q, 0.22, -0.24), inb(Q2, 0.1, 0.0), inb(Q2, 0.4, -0.2),
+             [0.74, 2.3, 6.4]]
+    faces = [[0, 2, 3], [0, 3, 1], [2, 4, 5, 3], [3, 5, 7, 6], [6, 7, 9, 8], [8, 9, 11, 10], [1, 3, 6, 12]]
+    RUNS["jaw"] = {"sill": [0, 1], "chine": [3, 2]}
+    return faceted({"verts": verts, "faces": faces, "creases": [], "mirror": True, "inside": lambda c: (0.0, c[1] - 0.5, 6.25)})
+
+
+@cage
+def flank():
+    """Sheet 31, hero, side and rear views: the hull's sides aft of the visor, one HARD mirrored plate: the vent deck
+    (the hero's row of vents: a shelf a step under the roof's edge, widening aft from nothing at A), the flat side
+    under the shoulder line and the tuck to the belly. Under the cheek's slab it stands 0.05 m inside it. 19
+    vertices; aft of the beak the pods and guns stand over it (spectre_skel.AFT)."""
+    A, B, C, D, E, U = _h("A", "B", "C", "D", "E", "U")
+    step = lambda p: [p[0] + 0.02, p[1], p[2] - 0.06]  # noqa: E731
+    rows = [[step(B), U, [1.2, 1.8, 6.05], [0.85, 1.8, 5.78]]]
+    for y, deck, chine, belly in SS.AFT:
+        edge = {1.0: C, -0.8: D, -1.9: E}[y]
+        rows.append([step(edge), [deck[0], y, deck[1]], [chine[0], y, chine[1]], [belly[0], y, belly[1]]])
+    verts = [p for r in rows for p in r] + [[A[0] - 0.02, A[1], A[2] - 0.03], [0.9, 2.6, 6.0], [0.6, 2.6, 5.74]]
+    faces = [[4 * k + i, 4 * (k + 1) + i, 4 * (k + 1) + i + 1, 4 * k + i + 1] for k in range(3) for i in range(3)]
+    faces += [[16, 0, 1], [16, 1, 2, 17], [17, 2, 3, 18]]
+    RUNS["flank"] = {"shoulder": [5, 1, 16]}
+    return faceted({"verts": verts, "faces": faces, "creases": [], "mirror": True, "inside": lambda c: (0.0, c[1], 6.5)})
 
 
 def _edge(line, y, dx=0.0, dz=0.0):
@@ -170,44 +232,6 @@ def _edge(line, y, dx=0.0, dz=0.0):
             return [a[0] + (b[0] - a[0]) * t + dx, y, a[2] + (b[2] - a[2]) * t + dz]
     end = line[0] if y < line[0][1] else line[-1]
     return [end[0] + dx, y, end[2] + dz]
-
-
-@cage
-def cheek():
-    """Sheet 31, hero, side view and COCKPIT / OPTICS: the beak's cheeks, one mirrored plate joined on the jaw. The
-    chine is its one crease, runs to the jaw's point and is what the fit moves; the upper lip is then laid under the
-    roof's edge as that was fitted, VISOR drop below it at the aperture's rear end and 0.16 m at the beak (the
-    aperture is the gap between them), and the tuck under the chine follows the chine. 11 vertices authored."""
-    V, B = SS.VISOR, SS.BEAK
-    st = [_at(V["y0"]), _at(SS.HULL[4]["y"]), _at(SS.HULL[5]["y"])]
-    C = [[s["chine"][0], s["y"], s["chine"][1]] for s in st]                      # 3..5
-    J = [[0.0, B["jaw"][0], B["jaw"][1]], [0.0, B["chin"][0], B["chin"][1]]]      # 9 jaw, 10 chin
-    verts = _fitted("cheek", [[0, 0, 0]] * 3 + C + [[0, 0, 0]] * 3 + J)
-    C, jaw = [list(v) for v in verts[3:6]], list(verts[9])
-    edge = [roof()["verts"][i] for i in (10, 11, 12, 13, 14)]
-    U = [_edge(edge, p[1], 0.04, -drop) for p, drop in zip(C, (V["drop"], 0.24, 0.16))]   # 0..2
-    U[2][0] = max(U[2][0], 0.16)
-    L = [[0.72 * p[0], p[1], p[2] - 0.22] for p in C]                             # 6..8
-    verts = U + C + L + [jaw, [0.0, jaw[1] - 0.14, jaw[2] - 0.2]]
-    faces = [[0, 3, 4, 1], [1, 4, 5, 2], [2, 5, 9], [3, 6, 7, 4], [4, 7, 8, 5], [5, 8, 10, 9]]
-    RUNS["cheek"] = {"chine": [3, 4, 5, 9], "lip": [0, 1, 2, 9]}
-    return {"verts": verts, "faces": faces, "creases": [(3, 4, 1.0), (4, 5, 1.0), (5, 9, 1.0)], "mirror": True, "rim": 1, "inside": lambda c: (0.0, c[1] - 0.6, 6.4)}
-
-
-@cage
-def flank():
-    """Sheet 31, hero, side and rear views: the hull's sides behind the visor: the wall band under the roof's edge
-    (the hero's row of vents), the shoulder line, the steep cheek under it and the tuck to the belly. Creased on the
-    shoulder line, and on the chine only forward of the pods, where it shows. 16 vertices authored, two islands."""
-    st = [_at(y) for y, _ in SS.WALL]
-    W = [[s["brow"][0] - 0.05, s["y"], s["brow"][1] - 0.04] for s in st]                         # 0..3
-    U = [[s["brow"][0] + 0.12, s["y"], s["brow"][1] - drop] for s, (_, drop) in zip(st, SS.WALL)]  # 4..7
-    C = [[s["chine"][0], s["y"], s["chine"][1]] for s in st]                                      # 8..11
-    L = [[s["belly"][0], s["y"], s["belly"][1]] for s in st]                                      # 12..15
-    verts = _fitted("flank", W + U + C + L)
-    faces = [[4 * k + i, 4 * (k + 1) + i, 4 * (k + 1) + i + 1, 4 * k + i + 1] for k in range(3) for i in range(3)]
-    RUNS["flank"] = {"shoulder": [4, 5, 6, 7]}
-    return {"verts": verts, "faces": faces, "creases": [(4, 5, 1.0), (5, 6, 1.0), (6, 7, 1.0), (10, 11, 1.0)], "mirror": True, "rim": 1, "inside": lambda c: (0.0, c[1], 6.6)}
 
 
 # --- the pods ----------------------------------------------------------------------------------------------------------------
@@ -250,7 +274,7 @@ def pod_prow():
     sized to the REAR view, 1.6 m wide and 1.7 m deep at its hooded outer wall, 3 m long in the side view, drawn in
     to a faceted prow. Its four outer edges are creased (it is a boxed, faceted housing; the two edges against the
     hull are left soft), and the rear face's outer rim. 24 vertices."""
-    spec = _pod(True)
+    spec = faceted(_pod(True))         # HARD, third pass: every edge creased (the second left the two edges against the hull soft)
     spec["verts"] = _fitted("pod_prow", spec["verts"])
     RUNS["pod_prow"] = {"rear_top": [1, 2], "rear_wall": [2, 3], "rear_hood": [3, 4], "top": [1, 7, 13], "prow": [13, 19]}
     return spec
@@ -263,7 +287,7 @@ def pod_rack():
     spec = _pod(False)
     rear = pod_prow()["verts"][:12]                 # the two pods are one shell behind the rack: the fit of one is the other's
     spec["verts"] = [list(v) for v in rear] + spec["verts"][12:]
-    return spec
+    return faceted(spec)
 
 
 # --- the legs (left leg's frame: x outboard) ----------------------------------------------------------------------------------
@@ -286,15 +310,28 @@ def thigh():
 
 @cage
 def shank():
-    """Sheet 31, hero and side views: the shank's shin plate from under the hock to the ankle, wrapped round the
-    front. The outboard corner is creased its length; the inboard one only on the upper bay, and dies out toward
-    the ankle. 12 vertices."""
-    rows = [(0.22, 1.0), (0.9, 0.96), (1.62, 0.76)]
-    col = [(0.36, -0.06), (0.33, 0.42), (-0.3, 0.44), (-0.35, -0.04)]
-    verts = _fitted("shank", [[x * k, y * k if y > 0 else y, z] for z, k in rows for x, y in col], flip_x=True)
+    """Sheet 31, hero and side views: the shank's armour from under the hock to the ankle, HARD: a three-sided box
+    of flat plates, 0.86 m across and 0.8 m deep at the hock, drawn in to the ankle, open at the back where the
+    beam and the rams run. The second pass's was a 0.7 m shin plate over a bare link, slender and dark from every
+    side but the front. 12 vertices."""
+    rows = [(0.16, 1.0), (0.95, 0.96), (1.68, 0.78)]
+    col = [(0.45, -0.36), (0.42, 0.46), (-0.42, 0.46), (-0.45, -0.36)]
+    verts = [[x * k, y * k if y > 0 else y, z] for z, k in rows for x, y in col]
     faces = [[4 * i + j, 4 * i + j + 1, 4 * (i + 1) + j + 1, 4 * (i + 1) + j] for i in range(2) for j in range(3)]
     RUNS["shank"] = {"corner": [1, 5, 9], "side": [0, 4, 8]}
-    return {"verts": verts, "faces": faces, "creases": [(1, 5, 1.0), (5, 9, 1.0), (2, 6, 1.0)], "rim": 1, "inside": lambda c: (0.0, 0.0, c[2])}
+    return faceted({"verts": verts, "faces": faces, "creases": [], "inside": lambda c: (0.0, 0.0, c[2])})
+
+
+@cage
+def shin():
+    """Sheet 31, side view and LEG ASSEMBLY: the short link from the knee back to the hock, HARD: a three-sided box
+    of flat cover plates over its upper side and both flanks, between the two pins' discs. 8 vertices. Shin link's
+    frame."""
+    L = SS.DIMS["shin"]
+    col = [(0.41, 0.3), (0.38, -0.36), (-0.38, -0.36), (-0.41, 0.3)]
+    verts = [[x, y, z] for z in (0.42, L - 0.4) for x, y in col]
+    faces = [[j, j + 1, 4 + j + 1, 4 + j] for j in range(3)]
+    return faceted({"verts": verts, "faces": faces, "creases": [], "inside": lambda c: (0.0, 0.0, c[2])})
 
 
 @cage
@@ -322,11 +359,13 @@ def hock_shield():
 
 
 def hull_lines():
-    """The hull's long lines as the cages stand (fitted), right side, tail to beak, each a polyline of [x, y, z]:
-    ridge, edge (the roof's), chine, belly. The core is drawn inside them."""
-    r, f, k = roof()["verts"], flank()["verts"], cheek()["verts"]
-    return {"ridge": [r[i] for i in (0, 1, 2, 3, 4, 5, 14)], "edge": [r[i] for i in (8, 9, 10, 11, 12, 13, 14)],
-            "chine": [f[i] for i in (8, 9, 10, 11)] + [k[i] for i in (4, 5, 9)], "belly": [f[i] for i in (12, 13, 14, 15)] + [k[i] for i in (7, 8, 10)]}
+    """The hull's long lines, right side, tail to beak, each a polyline of [x, y, z]: ridge, edge (the roof's), deck
+    (the shoulder line), chine, belly. The core is drawn inside them."""
+    aft = list(reversed(SS.AFT))
+    return {"ridge": _h("R5", "R4", "R3", "R2", "R1", "T"), "edge": _h("E", "D", "C", "B", "A") + [[0.25, 3.05, 6.38]],
+            "deck": [[d[0], y, d[1]] for y, d, _, _ in aft] + _h("V", "U", "A") + [[0.22, 3.05, 6.2]],
+            "chine": [[c[0], y, c[1]] for y, _, c, _ in aft] + [[1.25, 1.8, 6.05]] + _h("Q", "P") + [[0.6, 3.2, 6.0], [0.05, 3.55, 5.96]],    # forward of P inside the jaw's face, not out on the cheek's point N
+            "belly": [[b[0], y, b[1]] for y, _, _, b in aft] + [[0.85, 1.8, 5.78], [0.88, 2.23, 5.78], [0.74, 2.68, 5.7], [0.5, 3.2, 5.78], [0.08, 3.4, 5.78]]}
 
 
 def runs(name):

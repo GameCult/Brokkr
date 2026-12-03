@@ -5,7 +5,8 @@ Plain Python (numpy, brokkr_reference.core, splayleg); no Blender.
 The sheet: a hero view (the mech from in front and to its own left, a low eye), a rear view (guns hanging: another
 pose), a right side view, five insets.
 
-Two places where the sheet disagrees with itself, and the reading built (second pass):
+Two places where the sheet disagrees with itself, and the reading built (second pass; the rack's side looked at again
+in the third, below):
 
   the rack's side   The hero draws the missile rack and the drum gun on the mech's own LEFT and the long
                     electromagnetic gun on its RIGHT. The side view, captioned RIGHT SIDE VIEW, also shows the long
@@ -14,6 +15,15 @@ Two places where the sheet disagrees with itself, and the reading built (second 
                     camera mark, flow line and trace this build is fitted to was taken off the hero; and following
                     the captions would mirror the one view the build is judged in. Given up: the rear view's render
                     shows the rack on the other shoulder than the sheet's rear view, and the captions read crossed.
+                    Third pass, asked to reconcile the rear view: the evidence was counted again and stands. For the
+                    hero's side: the hero (rack and drum gun on the mech's left, long gun on its right) and the side
+                    view, which is captioned RIGHT and is drawn from the right (the nose points to the picture's right)
+                    and shows the long boxy gun and a pod with no rack. For the other: the rear view and two inset
+                    captions. No one build shows the rack on both: the hero's side is kept, and what the rear view
+                    adds is built on that side: the rack's back end standing above its pod's roof with blast ports
+                    (spectre_parts.rack_tail). The sheets compare the rear render with the sheet's rear view MIRRORED
+                    as well as drawn, so pod meets pod and rack meets rack. Given up: a reader who holds the rear view
+                    as drawn sees the rack on the wrong shoulder. Admitted as a question for the desk.
   the height        The text says 4.8 m. The hero stands soldiers at the feet, at the feet's depth, a fifth of the
                     figure's height (1.8 m against about 8.2 m), and the side view parks a truck behind it that the
                     hull overtops by half. Built: 8.2 m. Two independent cues in two views agree; the cockpit
@@ -25,13 +35,14 @@ Two places where the sheet disagrees with itself, and the reading built (second 
 
   world    x to the mech's right, y forward, z up, metres; the ground is z = 0; the hip axis is over y = 0
   LAYOUT   the layout, read off the side view (heights, fore and aft) and the rear view (widths)
-  HULL     the hull's stations, tail to beak (hull frame: the side view's; spectre.py pitches it about the waist)
+  HULLPTS  the hull's corners, lifted off the hero through its camera (third pass); AFT the stations behind the beak
+  lift(pixel, view, x=|y=|z=) / hull_check()   a pixel carried onto a plane of the hull's frame; the lifted points' misses
   DIMS     the leg's links (splayleg.chain); POSES {view: {side: (pitch, abduct, knee, hock)}}, GUNS {view: {side: pitch}}
   legs(view) / points(view)   the joints and the marked points in the world, in a view's pose
   MARKS    where each view draws them, the sheet's pixels
   cameras()  brokkr_reference.core.solve per view
   FLOW     the concept's long lines traced on the hero view; "brow" is the character line
-  TRACES   the plate edges traced for brokkr_reference.fit_shell (spectre_fit.py), by plate and run
+  TRACES   the soft plates' edges traced for brokkr_reference.fit_shell (spectre_fit.py), by plate and run
   python spectre_skel.py <out dir>   prints the cameras, writes spectre_cameras.json
 """
 import json
@@ -59,22 +70,37 @@ BOXES = {"hero": [0, 0, 756, 706], "rear": [760, 0, 1024, 355], "side": [760, 35
 FIGURE = {"hero": (690, 15), "rear": (328, 25), "side": (671, 376)}      # (ground, top) rows of each view: the figure's height in pixels
 
 HEIGHT = 8.2
-# The hull, hull frame, tail to beak: y; the ridge's z (on x = 0); the roof slab's edge (half width, z), which from
-# station 3 forward is the brow over the visor; the chine (half width, z), the cheek's lower edge; the belly (half
-# width, z). The profile is the side view's, read at the hull's own pitch (PITCH): the roof is a SLAB, 1.3 m wide
-# and crowned 0.15 m (the side elevation shows 0.2 m of its edge, not a pitched roof's wall), from the tail's top
-# down to a point over the visor; under its edge the cheek stands steep (the hero's large lit facet) to the chine.
-HULL = [dict(y=-1.9, ridge=7.95, brow=(0.62, 7.8), chine=(1.25, 6.9), belly=(0.9, 6.05)),
-        dict(y=-0.8, ridge=7.8, brow=(0.64, 7.65), chine=(1.3, 6.8), belly=(1.0, 5.95)),
-        dict(y=1.2, ridge=7.56, brow=(0.66, 7.4), chine=(1.2, 6.5), belly=(0.9, 6.1)),
-        dict(y=2.1, ridge=7.08, brow=(0.62, 6.93), chine=(1.02, 6.2), belly=(0.75, 5.9)),
-        dict(y=2.67, ridge=6.77, brow=(0.5, 6.63), chine=(0.85, 6.0), belly=(0.6, 5.78)),
-        dict(y=3.1, ridge=6.5, brow=(0.22, 6.4), chine=(0.42, 5.95), belly=(0.3, 5.76))]
-BEAK = dict(tip=(3.32, 6.32), jaw=(3.38, 5.95), chin=(3.25, 5.76))    # (y, z) on x = 0: the roof's tip, the cheeks' meeting point, the chin under it
-VISOR = dict(y0=2.2, drop=0.28)   # the aperture: from y0 to the beak the cheek's upper lip stands `drop` under the brow
-# Behind the aperture the gap goes on as a wall band under the roof's edge (the hero's row of vents and ports), taller
-# toward the tail: (y, how far the cheek's upper edge, the shoulder line, stands under the roof's edge)
-WALL = [(-1.9, 0.5), (-0.8, 0.55), (1.2, 0.6), (2.17, 0.3)]
+# The hull, third pass. Its beak is HARD-FACETED (the hero draws flat lit facets with sharp edges), so its corners are
+# not fitted cage points but points LIFTED off the hero, each a pixel of the sheet carried along the hero camera's
+# sight line onto a plane of the hull's frame (lift()): the ridge's on x = 0, the others on the plane named. The hero
+# camera stands 4 degrees up, so a pixel fixes a point's height within centimetres whatever its depth; the depth of
+# the points off the middle comes from the side view's slopes (the brow lip) and from the cheek's plane (below).
+# HULLPTS: name -> (hull-frame point on the mech's RIGHT, the hero pixel that draws its LEFT mirror or None).
+#   ridge   T the brow's tip, R1 its knee: the pass-2 "far edge" trace lifted on x = 0 agrees with the side view's
+#           ridge within 0.03 m at the tip and 0.15 m at the knee, so that trace IS the ridge forward of R2. Behind R2
+#           it falls 0.2 to 0.35 m under the side view's ridge and under the hero's own roof edge: there it is not the
+#           ridge (R2, R3 stand between the two views' readings).
+#   brow    T to A is the lip over the visor, straight, swept 45 degrees in plan (A's depth: the side view's lip
+#           slope); A to B to C the roof's edge going aft.
+#   visor   F the sill's front end on the stem, S its rear end: the slit is 0.27 m high at the stem and closes to
+#           0.14 m at A.
+#   jaw     J the jaw's point, 0.3 m ahead of the brow's tip (the hero's underbite; the side view draws 0.05 m).
+#   cheek   one PLANE, x = 4.5165 - 0.45 y - 0.4 z on the right: through A and U (U's depth from the side view's
+#           shoulder line), leaning out toward the chine by 0.4 a metre of height, since the hero lights it as
+#           brightly as the roof (it faces up) and the hull is widest on its chine. A, U, V are on its upper edge
+#           (the shoulder line), N, P, Q on its lower (the chine), each the hero's pixel met with that plane.
+HULLPTS = {
+    "T": ((0.0, 3.33, 6.34), (325, 142)), "R1": ((0.0, 2.82, 6.735), (350, 103)), "R2": ((0.0, 1.76, 7.05), (400, 83.6)), "R3": ((0.0, 1.0, 7.5), None),
+    "R4": ((0.0, -0.8, 7.8), None), "R5": ((0.0, -1.9, 7.95), None),
+    "A": ((0.77, 2.57, 6.475), (427, 126)), "B": ((0.6, 1.9, 6.83), (443, 92)), "C": ((0.69, 1.0, 7.34), (487, 47)), "D": ((0.64, -0.8, 7.65), None), "E": ((0.62, -1.9, 7.8), None),
+    "F": ((0.0, 3.32, 6.1), (326, 165)), "S": ((0.6, 2.6, 6.336), (411, 140)), "J": ((0.0, 3.62, 5.95), (308, 181.4)), "K": ((0.0, 3.42, 5.76), (318, 196)),
+    "U": ((0.999, 1.804, 6.765), (480, 98)), "V": ((1.183, 1.288, 6.885), (517, 87)),
+    "N": ((0.669, 3.2, 6.02), (389, 171)), "P": ((0.944, 2.68, 5.915), (438, 181)), "Q": ((1.105, 2.23, 6.02), (472, 169)), "Q2": ((1.4, 1.5, 6.1), None),
+}
+H = {k: v[0] for k, v in HULLPTS.items()}
+# aft of the beak the pods and the guns stand over the hull's sides: stations (y, deck's outer edge, chine, belly), each (half width, z)
+AFT = [(1.0, (1.286, 6.952), (1.3, 6.3), (0.95, 5.95)), (-0.8, (1.3, 7.1), (1.3, 6.8), (1.0, 5.95)), (-1.9, (1.25, 7.25), (1.25, 6.9), (0.9, 6.05))]
+HULL = [dict(y=H[r][1], ridge=H[r][2]) for r in ("R5", "R4", "R3", "R2", "R1", "T")]   # tail to beak: what the tail, the hump and the core read
 
 LAYOUT = dict(
     height=HEIGHT,
@@ -98,9 +124,11 @@ DIMS = dict(hip_drop=0.3, thigh=1.73, shin=1.534, cannon=1.837, ankle_drop=0.2, 
 _R = (41.71, 10.79, -102.01, -14.15)
 POSES = {"hero": {"R": _R, "L": (47.94, 18.71, -105.89, -34.22)}, "side": {"R": _R, "L": _R}, "rear": {"R": _R, "L": _R}}
 # the guns' pitch below level, degrees: the hero's and the side view's aim; the rear view hangs them
-GUNS = {"hero": {"R": 23.0, "L": 21.5}, "side": {"R": 24.0, "L": 24.0}, "rear": {"R": 74.0, "L": 74.0}}
+GUNS = {"hero": {"R": 23.9, "L": 17.6}, "side": {"R": 24.0, "L": 24.0}, "rear": {"R": 74.0, "L": 74.0}}   # hero: each muzzle's mark lifted onto its pin's plane (x = -+2.3)
 PITCH = {"hero": 3.0, "side": 0.0, "rear": 0.0}   # the hull's nose-down pitch about the waist, degrees beyond the side view's. Scanned against the hero's traced roof edge and chine (work/pitchscan.py): 0 to 4 fit, 8 (the first pass's) does not
-GUN_REACH = {"R": 5.04, "L": 3.4}      # pin to muzzle of the guns as built (spectre.py prints them): the muzzles are marks too
+# the sheet's paint is a lighter, drier drab than the mcr3 preset, and its feet are not mud-black: the preset's armour with these
+PAINT = dict(base_color=(0.074, 0.07, 0.054), mud=0.45, mud_top=0.7, grime=0.8, wet_top=1.2)
+GUN_REACH = {"R": 4.76, "L": 3.66}      # pin to muzzle of the guns as built (spectre.py prints them): the muzzles are marks too
 
 # _l is the mech's own left. Hero: its left is the image's right.
 MARKS = {
@@ -117,14 +145,14 @@ MARKS = {
 HERO_LENS = 85.0
 ELEVATION_LENS = 300.0   # the side view is an elevation: its marks lie nearly in one plane and leave the lens to chance, so it is held long. Held so, the rear view's camera went under the ground; it is left free
 
-# the concept's long lines, traced on the hero view. "brow" is the character line: the roof slab's near edge, falling
-# from behind the pods to the visor's rear end and along the aperture's top to the beak's tip; "far_edge" is the same
-# edge of the slab's other side, the hull's top outline; "shoulder" the cheek's upper edge behind the visor, under the
-# wall band; "chine" the cheek's lower edge to the jaw; the two gun lines run the same way beside them.
+# the concept's long lines, traced on the hero view. "brow" is the character line: the roof's near edge, falling from
+# behind the pods to the visor's rear end and along the slit's top to the beak's tip; "ridge" is the roof's middle
+# crease from its knee down to that tip (pass 2 traced it as a "far edge" and built nothing on it); "shoulder" the
+# cheek's upper edge; "chine" its lower edge and the jaw's, to the jaw's point; the gun lines run beside them.
 FLOW = {"brow": [[487, 47], [443, 92], [427, 126], [400, 128], [360, 135], [325, 142]],
-        "far_edge": [[482, 45], [423, 68], [376, 86], [357, 98], [325, 142]],
-        "shoulder": [[517, 87], [480, 98], [417, 130]],
-        "chine": [[472, 169], [438, 180], [390, 170], [312, 182]],
+        "ridge": [[400, 83.6], [376, 92], [350, 103], [337, 118], [325, 142]],
+        "shoulder": [[517, 87], [480, 98], [427, 126]],
+        "chine": [[472, 169], [438, 181], [389, 171], [308, 181.4]],
         "gun_r": [[250, 240], [180, 285], [110, 330], [45, 390]],
         "gun_l": [[640, 215], [590, 250], [540, 280], [490, 320]]}
 CHARACTER = [290, 0, 620, 215]
@@ -136,11 +164,6 @@ CHARACTER = [290, 0, 620, 215]
 # line traced on the image's left pod and written here already mirrored about the mech's middle (u = 892): the right
 # pod's own rear is behind the rack's box.
 TRACES = {
-    "roof": [dict(run="brow", view="hero", side=-1, line=[[487, 47], [443, 92], [427, 126], [400, 128], [360, 135], [325, 142]]),
-             dict(run="brow", view="side", side=1, line=[[883, 404], [900.7, 413.6], [919, 423.6], [938.6, 436.4], [958.6, 443]]),
-             dict(run="ridge", view="side", side=1, line=[[883, 400], [898, 408], [930, 426], [958, 441]])],
-    "cheek": [dict(run="chine", view="hero", side=-1, line=[[472, 169], [438, 180], [390, 170], [312, 182]]),
-              dict(run="chine", view="side", side=1, line=[[919, 447], [945, 456.5], [961, 459]])],
     "pod_prow": [dict(run="top", view="side", side=1, line=[[813, 393], [845, 395], [870, 397]]),
                  dict(run="prow", view="side", side=1, line=[[870, 397], [887, 410]]),
                  dict(run="rear_top", view="rear", side=1, line=[[984, 50], [1000.5, 78]], mirrored=True),
@@ -153,6 +176,11 @@ TRACES = {
 }
 
 
+# The hull's three camera marks stay where the second pass solved the cameras from (its beak's tip, jaw and tail): the
+# cameras are kept, and the third pass's hull is lifted through them.
+CAMERA_HULL = {"nose": [0, 3.38, 5.95], "brow": [0, 3.32, 6.32], "tail": [0, -1.9, 8.0]}
+
+
 def rot_x(p, deg, pivot):
     a = math.radians(deg)
     y, z = p[1] - pivot[1], p[2] - pivot[2]
@@ -162,6 +190,29 @@ def rot_x(p, deg, pivot):
 def hull_point(p, view="hero", L=LAYOUT):
     """A point of the hull's frame (the side view's) in the world at a view's pose: pitched nose-down about the waist."""
     return rot_x(p, -PITCH[view], L["waist"])
+
+
+def lift(pixel, view="hero", x=None, y=None, z=None, cams=None):
+    """The hull-frame point a view draws at `pixel`, on the plane x=, y= or z= of the hull's frame."""
+    core = _core()
+    k, at = next((i, v) for i, v in enumerate((x, y, z)) if v is not None)
+    pp, n = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
+    pp[k], n[k] = at, 1.0
+    o = hull_point([0.0, 0.0, 0.0], view)
+    wn = [a - b for a, b in zip(hull_point(n, view), o)]
+    w = core.lift((cams or cameras())[view], pixel, hull_point(pp, view), wn)
+    return rot_x([float(v) for v in w], PITCH[view], LAYOUT["waist"])
+
+
+def hull_check(cams=None):
+    """Each lifted hull point's miss in the hero, pixels: {name: (du, dv)}."""
+    core, cams = _core(), cams or cameras()
+    out = {}
+    for name, (p, pixel) in HULLPTS.items():
+        if pixel:
+            u, v = core.project(cams["hero"], [hull_point([-p[0], p[1], p[2]], "hero")])[0]
+            out[name] = (float(u - pixel[0]), float(v - pixel[1]))
+    return out
 
 
 def legs(view="hero", L=LAYOUT):
@@ -200,8 +251,7 @@ def seen(chain, side, view):
 
 def points(view="hero", L=LAYOUT):
     import splayleg
-    out = {"nose": hull_point([0, BEAK["jaw"][0], BEAK["jaw"][1]], view, L), "brow": hull_point([0, BEAK["tip"][0], BEAK["tip"][1]], view, L),
-           "tail": hull_point([0, HULL[0]["y"], HULL[0]["ridge"] + 0.05], view, L)}
+    out = {"nose": hull_point(CAMERA_HULL["nose"], view, L), "brow": hull_point(CAMERA_HULL["brow"], view, L), "tail": hull_point(CAMERA_HULL["tail"], view, L)}
     for side, chain in legs(view, L).items():
         out.update(seen(chain, side, view))
     s = L["shoulder"]
@@ -246,6 +296,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)
         (Path(sys.argv[1]) / "spectre_cameras.json").write_text(json.dumps(cams, indent=1), encoding="utf-8")
+    print("HULL POINTS in the hero, px off their pixels:", "  ".join(f"{k} {du:+.1f},{dv:+.1f}" for k, (du, dv) in hull_check(cams).items()))
 
 
 # components for the components sheet: the hero's crop, the inset that details it (None where the sheet has none) and

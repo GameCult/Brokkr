@@ -707,6 +707,30 @@ def spectre_shocks(name, shin=None, socket="clevis", width=1.3, length=1.6, drop
     return f
 
 
+@concept("SPECTRE", 31, (815, 718, 1017, 928), view=(6.0, 14.0), variant={"splay": 48.0, "tall": 0.8}, dims=(1.9, 2.5, 0.54, 0.09))
+def spectre_pads(name, shin=None, socket="clevis", width=1.9, length=2.5, drop=0.54, pin_r=0.09, splay=34.0, spur=0.22, tall=1.05, rams=True):
+    """SPECTRE, FOOT DETAIL and the hero's feet: the hinged toe PADS. Three toes, the centre one ahead and one fanned
+    out on a splay pin either side, each two heavy armoured blocks on two pitch pins: a root block that stands
+    `tall` drops high at its hinge, as high as the ankle, and slopes down forward, and a wedge pad flat on the
+    ground with a wear tab in its nose; a booted damper from each root's horn to its pad; a clawed spur on its own
+    pin behind; a stepped instep block over the core. spectre_shocks read the same inset as low plates under an
+    exposed ankle; the inset and the hero both draw the pads as the foot's mass."""
+    w, l, d = width, length, drop
+    seg = [(0.2 * l, 0.27 * w, 0.5 * d), (0.22 * l, 0.27 * w, 0.46 * d)]
+    f = Foot(name, (w, l, d, pin_r), [T((0, 0.1 * l), 0.0, seg)] + [T((s * 0.31 * w, 0.02 * l), s * splay, seg, splay=0.6 * splay) for s in (-1, 1)]
+             + [T((0, -0.12 * l), 180.0, [(spur * l, 0.26 * w, 0.46 * d)], role="rear", lim=[(-14.0, 30.0)])], shin, socket, toe_h=0.36, plate="khaki", plate2="khaki")
+    for i in (0, 1, 2):
+        f.armour(i, [(tall * d, 0.78 * tall * d), (0.62 * d, 0.38 * d)], widen=1.25, cap="block", tab=True, plate=0.04 * d, nose=0.4)
+        f.housing(i, horn=0.45 * d)
+        if rams:
+            f.ram(i, 0, 0.02 * w, boot=True)
+    f.armour(3, [(0.7 * d, 0.3 * d)], widen=1.2, cap="claw", plate=0.035 * d, nose=0.5, tip=(0.6, 0.4))
+    f.housing(3, horn=0.16 * d)
+    f.drums(0.36 * d, 0.2 * w, 0.1 * w)
+    f.mass(f.plate, [(0.2 * w, -0.12 * l, 0.6 * d), (0.2 * w, 0.1 * l, 0.6 * d), (0.17 * w, -0.1 * l, 1.1 * d), (0.15 * w, 0.06 * l, 1.1 * d), (0.2 * w, 0.13 * l, 0.72 * d)])
+    return f
+
+
 @concept("CHIMERA (34)", 34, (725, 628, 872, 812), view=(-52.0, 12.0), variant={"hoof": 0.3, "width": 1.9}, dims=(1.6, 1.9, 0.8, 0.1))
 def chimera_hooves(name, shin=None, socket="clevis", width=1.6, length=1.9, drop=0.8, pin_r=0.1, hoof=0.2):
     """CHIMERA (sheet 34), LEG DETAIL (RIGHT) and (LEFT): three hooves abreast, each a sloped plate and a drawn-in
