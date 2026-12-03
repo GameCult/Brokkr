@@ -60,6 +60,14 @@ a record: hose is its one writer, and the one thing read back from it is which t
 that crosses the same pin (it bends with the pin, so it is measured as an obstacle where it stands and not across the rolls:
 follow-up aetheria-release:follow_up:hose-motion-clearance-from-skinning owes that check).
 
+plates writes hard armour plates. plate.py owns the table (brokkr.plates.v0) and every point of a plate, its panels,
+bolts and anchor frames, in the table's frame; this file converts its arrays and nothing else. A plate is a mesh
+object on its host under an identity parent inverse, with a child per material for its panels and bolts
+(<plate>.fit.<material>) and an empty per anchor (<plate>.mark.<id>, <plate>.port.<name>, kit_anchor on each). plates
+is the one writer of those objects, their Kit Bevels, plate_kind and kit_plate. kit_plate is the checked row, kept as
+a record: its presence admits a rebuild in place and nothing reads it to decide geometry. A plate is no kit part:
+joints and report never list it, and a roll of its host carries it by Blender's parenting.
+
 Connections are a tree. A loop (a brace from one branch to another) is closed by a closure: three ID properties
 on the closing part, kit_close_socket, kit_close_to (a pointer to the other part) and kit_close_to_socket. close
 writes them, only when the two sockets already meet, and writes nothing else; detach clears them. A closure never
@@ -94,7 +102,7 @@ try:
 except ImportError as error:  # register() says so; the classes below only need something to subclass
     RESULT, PolishOperator, Refused, mesh_object, MISSING = "brokkr_mesh_polish_result", bpy.types.Operator, RuntimeError, None, error
 
-from . import core, route
+from . import core, plate, route
 
 KIT, PART, PARAMS = "kit_kit", "kit_part", "kit_params"
 SOCKET, PARENT_SOCKET, ROLL = "kit_socket", "kit_parent_socket", "kit_roll"
@@ -126,6 +134,11 @@ HOSE_FINEST = 0.005  # metres: the least step, and the least a refused step is h
 HOSE_SEGMENTS = 12  # sides of a hose, a ferrule and a clamp's pad
 ROLL_STEP = 5.0  # degrees between the rolls of a joint's range that hose measures first: the step an assembly's clearance is read at
 FOLLOW_SLIDE_STEP = 0.02  # metres a prismatic driver moves between the solves of the loops that follow it, as ROLL_STEP degrees for a revolute one: a rule, 0.044 m is what a 0.5 m crank's pin moves in 5 degrees
+PLATE = "kit_plate"  # on a hard plate: its checked row with side and prefix, as JSON; its presence admits a rebuild, and nothing reads it to decide geometry
+PLATE_KIND = "plate_kind"  # "hard" on a hard plate: report and paint data; plates is its one writer there
+ANCHOR = "kit_anchor"  # on a plate's anchor empty: {kind, id, height} of a mark or {kind, name} of a hose port, as JSON
+PLATE_ANGLE, PANEL_ANGLE = math.radians(12.0), math.radians(20.0)  # the Kit Bevel's angle limit on a plate, and on a child that holds its panels
+ANCHORS = {"mark": "mark", "hose_port": "port"}  # an anchor's kind to the part of its empty's name
 ROLL_FINEST = 0.3  # degrees: the half width under which a bin of rolls that falls short is refused instead of halved (5 degrees halved 4 times)
 
 
@@ -158,11 +171,11 @@ def write_mesh(mesh, built) -> None:
     crease.data.foreach_set("value", np.isin(key(ends.reshape(-1, 2)), key(built.sharp)))
 
 
-def sync_bevel(obj, width: float) -> None:
+def sync_bevel(obj, width: float, angle: float = BEVEL_ANGLE) -> None:
     modifier = obj.modifiers.get(BEVEL)
     if modifier is None and width > 0:
         modifier = obj.modifiers.new(BEVEL, "BEVEL")
-        modifier.segments, modifier.limit_method, modifier.angle_limit = BEVEL_SEGMENTS, "ANGLE", BEVEL_ANGLE
+        modifier.segments, modifier.limit_method, modifier.angle_limit = BEVEL_SEGMENTS, "ANGLE", angle
     if modifier is not None:
         modifier.width = width
 
@@ -2582,6 +2595,166 @@ class BROKKR_KITBASH_OT_hose(PolishOperator):
         return core.joined(shells)
 
 
+class BROKKR_KITBASH_OT_plates(PolishOperator):
+    """Write a table of hard armour plates (brokkr.plates.v0) into the scene: each plate a mesh on its host, with its
+    panels and bolts as children per material and an empty per anchor; a plate this made is rebuilt in place"""
+    bl_idname = "brokkr_kitbash.plates"
+    bl_label = "Write Hard Plates"
+    host: bpy.props.StringProperty(name="Host", description="The object every plate is parented to; empty: none")
+    frame: bpy.props.StringProperty(name="Frame", description="The table's frame in the world, a JSON 4x4 of rows; empty: the host's world matrix, or the world with no host")
+    side: bpy.props.IntProperty(name="Side", default=1, min=-1, max=1, description="1, or -1: the table mirrored across its x = 0")
+    prefix: bpy.props.StringProperty(name="Prefix", description="Written before every plate's name")
+    table: bpy.props.StringProperty(name="Table", description="A brokkr.plates.v0 document, as JSON")
+
+    @kit_work
+    def work(self, context):
+        host, world, table, built = self.read()
+        plans, taken = [], set()
+        for entry in built:
+            plans.append(self.plan(entry, table["plates"][entry["row"]], taken))
+        inside = [plan["name"] for plan in plans if host is not None and (plan["name"] == host.name or plan["object"] in BROKKR_KITBASH_OT_hose.chain(host))]
+        if inside:
+            raise Refused(f"host {host.name!r} is, or stands under, the plate {inside[0]!r} this call writes: a plate is no host of itself; nothing changed.")
+        report = bounded({"plates": [{"name": plan["name"], "rebuilt": plan["object"] is not None, **plan["entry"]["report"], "anchors": [name for name, _, _ in plan["anchors"]]} for plan in plans],
+                          "host": host.name if host else None, "side": self.side}, "write fewer plates in one call; nothing changed")
+        basis = (np.linalg.inv(np.array(host.matrix_world)) if host else np.eye(4)) @ world
+        for plan in plans:
+            entry, row, obj = plan["entry"], plan["row"], plan["object"]
+            if obj is None:
+                obj = bpy.data.objects.new(plan["name"], bpy.data.meshes.new(plan["name"]))
+                context.scene.collection.objects.link(obj)
+            self.write(obj.data, [entry["solid"]], row["mat"])
+            self.stand(obj, host, world, basis)
+            sync_bevel(obj, row["bevel"], PLATE_ANGLE)
+            obj[PLATE_KIND], obj[PLATE] = "hard", json.dumps({**row, "side": entry["side"], "prefix": self.prefix})
+            for child in plan["stale"]:
+                data = child.data
+                bpy.data.objects.remove(child)
+                if data is not None and not data.users:
+                    bpy.data.meshes.remove(data)
+            for name, material, panels, parts in plan["fits"]:
+                child = bpy.data.objects.get(name)
+                if child is None:
+                    child = bpy.data.objects.new(name, bpy.data.meshes.new(name))
+                    context.scene.collection.objects.link(child)
+                self.write(child.data, parts, material)
+                self.stand(child, obj, world, np.eye(4))
+                if panels:
+                    sync_bevel(child, row["clad"]["bevel"], PANEL_ANGLE)
+                    if BEVEL in child.modifiers:
+                        child.modifiers[BEVEL].segments = 1
+                elif BEVEL in child.modifiers:
+                    child.modifiers.remove(child.modifiers[BEVEL])
+            for name, record, matrix in plan["anchors"]:
+                empty = bpy.data.objects.get(name)
+                if empty is None:
+                    empty = bpy.data.objects.new(name, None)
+                    empty.empty_display_size = 0.05
+                    context.scene.collection.objects.link(empty)
+                self.stand(empty, obj, world @ matrix, matrix)
+                empty[ANCHOR] = json.dumps(record)
+        return report
+
+    def read(self):
+        """(host or None, the table's frame in the world, the checked table, plate.build's entries), each field refused by
+        shape, a PlateError with its path."""
+        for name, text, least, most in (("host", self.host, 0, 63), ("frame", self.frame, 0, 1000), ("table", self.table, 1, 32000)):
+            if not least <= len(text) <= most:
+                raise Refused(f"{name} must be {least} to {most} characters, not {len(text)}; nothing changed.")
+        if not re.fullmatch(r"[A-Za-z0-9_.]{0,32}", self.prefix):
+            raise Refused(f"prefix {self.prefix!r} must be 0 to 32 characters from a-z A-Z 0-9 _ .; nothing changed.")
+        if self.side not in (1, -1):
+            raise Refused(f"side must be 1 or -1, not {self.side}; nothing changed.")
+        host = None
+        if self.host:
+            host = bpy.data.objects.get(self.host)
+            if host is None:
+                raise Refused(f"host: no object named {self.host!r}; nothing changed.")
+            rigid(host)
+        world = np.array(host.matrix_world) if host else np.eye(4)
+        if self.frame:
+            try:
+                rows = json.loads(self.frame)
+            except ValueError as error:
+                raise Refused(f"frame is not JSON ({error}); nothing changed.") from None
+            if not (isinstance(rows, list) and len(rows) == 4 and all(isinstance(r, list) and len(r) == 4 and all(core.finite(v) for v in r) for r in rows)):
+                raise Refused("frame must be a JSON array of 4 rows of 4 finite numbers; nothing changed.")
+            world = np.array(rows, dtype=np.float64)
+            turn = world[:3, :3]
+            if np.abs(turn.T @ turn - np.eye(3)).max() > RIGID or np.linalg.det(turn) < 0 or np.abs(world[3] - (0.0, 0.0, 0.0, 1.0)).max() > 0:
+                raise Refused("frame is not rigid: its 3x3 must be a rotation (no scale, mirror or shear) and its last row 0, 0, 0, 1; nothing changed.")
+        try:
+            document = json.loads(self.table)
+        except ValueError as error:
+            raise Refused(f"table is not JSON ({error}); nothing changed.") from None
+        try:
+            table = plate.check(document)
+            return host, world, table, plate.build(table, self.side)
+        except plate.PlateError as error:
+            raise Refused(f"table: {error}; nothing changed.") from None
+
+    def plan(self, entry: dict, row: dict, taken: set) -> dict:
+        """What one built entry writes, refused before anything is written: {name, entry, row, object (the plate to
+        rebuild, or None), fits [(name, material, holds panels, meshes)], anchors [(name, record, matrix)], stale (the
+        plate's fit children and anchors this call no longer makes)}. `taken` is every name the call has planned."""
+        name, path, clad = self.prefix + entry["name"], f"table.plates[{entry['row']}]", row["clad"]
+        for key, material in (("mat", row["mat"]),) + ((("clad.mat", clad["mat"]), ("clad.bolt_mat", clad["bolt_mat"])) if clad else ()):
+            if material not in bpy.data.materials:
+                raise Refused(f"{path}.{key}: no material named {material!r}; make it first (createMaterial); nothing changed.")
+        obj = bpy.data.objects.get(name)
+        if obj is not None:
+            if obj.type != "MESH" or PLATE not in obj:
+                raise Refused(f"{path}: an object named {name!r} exists and is no plate (it carries no {PLATE}): plates rebuilds only what plates made; nothing changed.")
+            live(obj, "rebuilding")
+            own_mesh(obj, "rebuilding")
+        fits = {}
+        if clad:
+            for material, panels, mesh in ((clad["mat"], True, entry["panels"]), (clad["bolt_mat"], False, entry["bolts"])):
+                if len(mesh[1]):
+                    held = fits.setdefault(f"{name}.fit.{material}", [material, False, []])
+                    held[1], held[2] = held[1] or panels, held[2] + [mesh]
+        anchors = []
+        for anchor in entry["anchors"]:
+            record = {"kind": anchor["kind"], "id": anchor["name"], "height": anchor["height"]} if anchor["kind"] == "mark" else {"kind": anchor["kind"], "name": anchor["name"]}
+            anchors.append((f"{name}.{ANCHORS[anchor['kind']]}.{anchor['name']}", record, np.array(anchor["matrix"])))
+        for made, kind in [(name, None)] + [(child, "MESH") for child in fits] + [(empty, "EMPTY") for empty, _, _ in anchors]:
+            if len(made.encode("utf-8")) > 63:
+                raise Refused(f"{path}: the name {made!r} is {len(made.encode('utf-8'))} bytes, over the 63 an object's name holds: use a shorter prefix, row, material or anchor name; nothing changed.")
+            if made in taken:
+                raise Refused(f"{path}: the name {made!r} is made twice in this call; nothing changed.")
+            taken.add(made)
+            other = bpy.data.objects.get(made)
+            if kind is not None and other is not None:
+                if obj is None or other.parent != obj or other.type != kind:
+                    raise Refused(f"{path}: an object named {made!r} exists and is not this plate's (a {'mesh' if kind == 'MESH' else 'empty'} child of {name!r}); nothing changed.")
+                if kind == "MESH":
+                    live(other, "rebuilding")
+                    own_mesh(other, "rebuilding")
+        stale = [] if obj is None else [child for child in obj.children if child.name not in taken
+                                        and ((child.type == "MESH" and child.name.startswith(name + ".fit.")) or (child.type == "EMPTY" and ANCHOR in child))]
+        return {"name": name, "entry": entry, "row": row, "object": obj, "fits": [(child, *held) for child, held in fits.items()], "anchors": anchors, "stale": stale}
+
+    @staticmethod
+    def write(mesh, parts, material: str) -> None:
+        """Meshes (V, faces) joined into one datablock, cleared first: every face flat, its first material slot the
+        material; later slots stay."""
+        mesh.clear_geometry()
+        offsets = np.cumsum([0] + [len(V) for V, _ in parts[:-1]])
+        mesh.from_pydata(np.vstack([V for V, _ in parts]).tolist(), [], [[int(k + offset) for k in face] for (_, faces), offset in zip(parts, offsets) for face in faces])
+        (mesh.attributes.get("sharp_face") or mesh.attributes.new("sharp_face", "BOOLEAN", "FACE")).data.foreach_set("value", np.ones(len(mesh.polygons), dtype=bool))
+        mesh.update()
+        if len(mesh.materials):
+            mesh.materials[0] = bpy.data.materials[material]
+        else:
+            mesh.materials.append(bpy.data.materials[material])
+
+    @staticmethod
+    def stand(obj, parent, world, basis) -> None:
+        obj.parent = parent
+        obj.matrix_world = Matrix(np.asarray(world).tolist())  # read by a report; no depsgraph update here
+        seat(obj, basis)
+
+
 class BROKKR_KITBASH_OT_describe(PolishOperator):
     """List a kit's parts, or one part: params with type, bounds, default and doc, and sockets in the part's frame
     at default params"""
@@ -2616,7 +2789,7 @@ classes = (BROKKR_KITBASH_OT_place_part, BROKKR_KITBASH_OT_set_params, BROKKR_KI
            BROKKR_KITBASH_OT_joint, BROKKR_KITBASH_OT_slide, BROKKR_KITBASH_OT_joints, BROKKR_KITBASH_OT_follow,
            BROKKR_KITBASH_OT_close, BROKKR_KITBASH_OT_boolean, BROKKR_KITBASH_OT_cut, BROKKR_KITBASH_OT_cut_many, BROKKR_KITBASH_OT_freeze, BROKKR_KITBASH_OT_thaw,
            BROKKR_KITBASH_OT_ribs,
-           BROKKR_KITBASH_OT_shell, BROKKR_KITBASH_OT_hose)
+           BROKKR_KITBASH_OT_shell, BROKKR_KITBASH_OT_hose, BROKKR_KITBASH_OT_plates)
 
 
 SETTLED_ON = (bpy.app.handlers.depsgraph_update_post, bpy.app.handlers.save_pre)

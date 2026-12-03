@@ -1,0 +1,175 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "host files admitted with the block_plate row",
+   "ok": true,
+   "detail": [
+    "brokkr_reference.solve_camera",
+    "brokkr_reference.flow_score",
+    "brokkr_reference.fit_shell",
+    "brokkr_reference.block_plate"
+   ]
+  },
+  {
+   "name": "brokkr_kitbash.shell builds the truth from core.plate_sheet, and both cameras frame every side",
+   "ok": true,
+   "detail": "Operator brokkr_kitbash.shell finished."
+  },
+  {
+   "name": "block_plate returns a sheet with every trace explained within 5.2 px and each corner decided by the views",
+   "ok": true,
+   "detail": {
+    "sides": [
+     3,
+     3,
+     3,
+     3,
+     3
+    ],
+    "corners": [
+     [
+      60.6,
+      0.0031,
+      0.019
+     ],
+     [
+      61.0,
+      0.0042,
+      0.026
+     ],
+     [
+      56.4,
+      0.0035,
+      0.022
+     ],
+     [
+      57.3,
+      0.0036,
+      0.022
+     ],
+     [
+      60.1,
+      0.0037,
+      0.023
+     ]
+    ],
+    "rounds": 2,
+    "seconds": 0.137,
+    "chars": 7703
+   }
+  },
+  {
+   "name": "block_plate wrote nothing: every object is as it was",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the blocked crown as built stands within 0.0088 m of the truth's",
+   "ok": true,
+   "detail": 0.002711610846938251
+  },
+  {
+   "name": "brokkr_kitbash.shell takes the blocked sheet, and at one level Blender builds every crown side where core.crease_run says, within 1e-4 m",
+   "ok": true,
+   "detail": 1.1421151381392388e-07
+  },
+  {
+   "name": "fit_shell takes the returned fit_traces on the built plate: accepted, every trace explained, no point moved over 0.0165 m",
+   "ok": true,
+   "detail": {
+    "moved_m": 0.0048
+   }
+  },
+  {
+   "name": "a mirrored plate: the seam's corners are decided by the mirror plane, its side stays on x = 0, and the crown as built stands within 0.0273 m of the truth's",
+   "ok": true,
+   "detail": {
+    "gap": 0.013972102623404082,
+    "sides": [
+     3,
+     3,
+     2,
+     2
+    ],
+    "corners": [
+     "mirror",
+     "mirror",
+     "views",
+     "views"
+    ],
+    "poles": [
+     0,
+     2,
+     11
+    ]
+   }
+  },
+  {
+   "name": "brokkr_kitbash.shell builds both halves of the mirrored sheet, and at one level Blender builds the seam's side and the free sides, on both halves, where core.crease_run says, within 1e-4 m",
+   "ok": true,
+   "detail": 8.42242114374928e-08
+  },
+  {
+   "name": "an unknown camera is refused naming the trace",
+   "ok": true,
+   "detail": "Error: traces[0]: 'Nobody' is not a camera object."
+  },
+  {
+   "name": "a side nobody traced is refused by its corners' names",
+   "ok": true,
+   "detail": "Error: the side from 'low' to 'high' is traced in no view: every side of the outline is traced, or the plate is given fewer corners. Nothing changed."
+  },
+  {
+   "name": "a plane that is not a point and a normal is refused",
+   "ok": true,
+   "detail": "Error: plane's normal '0,0' is not 3 finite numbers with commas between."
+  },
+  {
+   "name": "no refusal changed the scene",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a scaled frame is refused",
+   "ok": true,
+   "detail": "Error: frame_object 'Frame' is scaled (2.0, 2.0, 2.0): a plate is in metres of its frame. Apply or clear the scale."
+  }
+ ],
+ "hostErrors": [],
+ "hostRows": [
+  "brokkr_mesh_polish.audit",
+  "brokkr_mesh_polish.repair",
+  "brokkr_mesh_polish.orient",
+  "brokkr_mesh_polish.delight",
+  "brokkr_mesh_polish.scrub_markings",
+  "brokkr_mesh_polish.cut_parts",
+  "brokkr_mesh_polish.pick",
+  "brokkr_kitbash.place_part",
+  "brokkr_kitbash.set_params",
+  "brokkr_kitbash.describe",
+  "brokkr_kitbash.report",
+  "brokkr_kitbash.attach",
+  "brokkr_kitbash.detach",
+  "brokkr_kitbash.roll",
+  "brokkr_kitbash.aim",
+  "brokkr_kitbash.reach",
+  "brokkr_kitbash.joint",
+  "brokkr_kitbash.slide",
+  "brokkr_kitbash.joints",
+  "brokkr_kitbash.close",
+  "brokkr_kitbash.boolean",
+  "brokkr_kitbash.cut",
+  "brokkr_kitbash.cut_many",
+  "brokkr_kitbash.freeze",
+  "brokkr_kitbash.thaw",
+  "brokkr_kitbash.ribs",
+  "brokkr_kitbash.shell",
+  "brokkr_kitbash.hose",
+  "brokkr_reference.solve_camera",
+  "brokkr_reference.flow_score",
+  "brokkr_reference.fit_shell",
+  "brokkr_reference.block_plate"
+ ],
+ "ok": true
+}

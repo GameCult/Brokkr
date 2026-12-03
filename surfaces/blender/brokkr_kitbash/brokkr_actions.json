@@ -1001,6 +1001,56 @@
           "default": ""
         }
       ]
+    },
+    {
+      "name": "brokkr_kitbash.plates",
+      "doc": "Write a table of hard armour plates into the scene. table is a brokkr.plates.v0 document as JSON (docs/kitbash.md, Hard plates): {\"schema\": \"brokkr.plates.v0\", \"plates\": [row, ...]}, each row a convex faceted solid with optional clad (raised panels and their bolts) and fits (anchors on its face). The table's coordinates are metres in frame: a JSON 4x4 of rows in the world, rigid; empty, the host's world matrix, or the world with no host. side 1 builds the table as written and -1 mirrored across its x = 0. Each built plate is a mesh object named prefix + its name (.R and .L on a two-sided row), every face flat, parented to host under an identity parent inverse, with material mat, a Kit Bevel of the row's bevel (angle 12 degrees) and the properties plate_kind \"hard\" and kit_plate (its checked row, a record). Its panels are the child <plate>.fit.<clad mat> and its bolts <plate>.fit.<clad bolt_mat>, one mesh per material, made only when not empty; a child that holds panels carries a Kit Bevel of clad.bevel (angle 20 degrees, one segment). Each anchor is an empty child at the anchor's frame: <plate>.mark.<id> with kit_anchor {kind, id, height}, <plate>.port.<name> with kit_anchor {kind, name}; brokkr_kitbash.hose takes a port empty's name as an end and leaves along its z. An object that carries kit_plate under a made name is rebuilt in place: it keeps its identity, its other children and its modifiers; its fit children are rewritten, made or removed, its anchors moved, and one the row no longer names removed. A plate is no kit part: joints and report do not list it, and a roll of its host carries it. Every material must exist (createMaterial). Refuses before it writes anything: a table the format refuses (the path is named), a missing material (named with its path), a host that is missing, scaled, mirrored or sheared, a frame that is not a rigid 4x4, a made name of over 63 bytes or taken by an object that is not this plate's, a frozen plate or one sharing its mesh, and a report over 16000 characters. Reports plates [{name, rebuilt, corners, facets, panels, bolts, anchors (the empties' names)}], host and side.",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "host",
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 63,
+          "default": "",
+          "doc": "the object every plate is parented to; empty: no parent"
+        },
+        {
+          "name": "frame",
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000,
+          "default": "",
+          "doc": "the table's frame in the world, a JSON array of 4 rows of 4 numbers, rigid; empty: the host's world matrix, or the world with no host"
+        },
+        {
+          "name": "side",
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 1,
+          "default": 1,
+          "doc": "1, or -1 for the table mirrored across its x = 0; 0 is refused"
+        },
+        {
+          "name": "prefix",
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32,
+          "chars": "id",
+          "default": "",
+          "doc": "written before every plate's name: a-z A-Z 0-9 _ . (the action refuses a '-')"
+        },
+        {
+          "name": "table",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 32000,
+          "doc": "a brokkr.plates.v0 document, as JSON"
+        }
+      ]
     }
   ]
 }

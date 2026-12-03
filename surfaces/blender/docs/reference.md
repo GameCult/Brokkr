@@ -274,12 +274,178 @@ fitted; a run's depth with no mirror partner, no second view and no mirror plane
 The acceptance reads nine tenths of a trace: it passes a short doubled stretch and a tip that stands off, and
 reports both as `worst_px`. `m_per_px` is a sensitivity to one pixel, not an error bound.
 
+## block_plate: a plate's first cage from its traces
+
+`fit_shell` refines a cage somebody blocked. `brokkr_reference.block_plate` makes the first one. A plate is a
+closed outline of named corners in order; side i runs from corner i to corner i + 1 and is one hard crease of the
+plate's crown. A trace is one side drawn in one view, `{camera, box, frame, from, to, side, line}`: `from` and `to`
+are two consecutive corners and the line is drawn from the one to the other. That is the only correspondence
+there is: a trace's two ends are its two corners. Every other point of the crown is placed by `fit_shell`'s
+residual, the pixel distance from the side as built to the trace. Nothing matches a point of one trace to a
+point of another.
+
+`frame_object` is the plate's frame. A trace's `frame` is the part's pose in that view where it differs (a limb
+swung, a hull pitched); `side` -1 is a view of the plate's reflection across the frame's x = 0, which is the
+other half of a mirrored plate or the same plate on the partner limb. `plate` is `{corners, mirror, seam}`. On a
+mirrored plate `seam` names the corners on x = 0, two or more next to each other: they are held there, the sides
+between them lie on it, and one view decides them.
+
+Where a corner's depth comes from, in this order:
+
+- **the views**, where two or more see it and one pixel moves the point their sight lines meet at less than
+  `share` x the plate's extent, the prior's own scale. Past that the views alone hold the corner looser than the
+  plane would and are not used as its start. That factor of 1 is the prior's own unit, not a derived value; the
+  tests pin it between a plate that blocks and one that is refused. The line is metres a pixel, so it moves
+  with lens and range: a 1.2 m plate 17.6 m off at 663 px has three corners started at 0.72 of the scale with
+  its views 19 degrees apart, 0.83 at 16.5, between 1.22 and 1.23 at 11 and 2.73 at 5. With no plane given it blocks down to
+  16.5 degrees (73 mm from the truth) and is refused at 11, where it would have stood 104 mm off: the line
+  switches blocking and refusal, it is no cliff in accuracy. At 5 degrees its corners landed 0.25 to 1.5 m off;
+  through a lens three times as long it starts at 0.65 at 7 degrees and blocks.
+- **the mirror plane**, for a seam corner whose sight line crosses x = 0 at 24 degrees or more.
+- **a plane**, for the rest: `plane` (`x,y,z; nx,ny,nz`, a point and the normal, in the frame), or with none given
+  the plane through the corners the views and the seam decide, three or more. A corner one view sees is lifted
+  onto it, and refused when the plane stands more than 66 degrees off square-on to that view: the lift stretches
+  past 2.5 times there. A seam corner whose one view runs along x = 0 is such a corner: it is lifted onto the
+  plane, held on x = 0, and refused by the same 66 degrees.
+
+That is where a corner starts. What the report says decided it is read after the solve, from the point's own
+prior share, whatever kind of point it is.
+
+The crown is then solved by the same solver as `fit_shell`, with a different prior: each crown point's distance
+to the plane costs a pixel per `share` x the corners' extent, and each side's second differences a pixel per 0.2
+x its chord. A distance to a plane does not resist a move in the plane, so the views decide wherever they see,
+and a view that sees nothing along its own sight line leaves that to the plane. A side starts as its two
+corners. After each solve a side with a trace not explained (the same nine tenths within `tol`) gains one point
+and the plate is solved again, to six points a side; past that it is refused as `fit_shell` refuses a trace.
+
+The cage is the crown ring, a skirt 0.05 of the crown's extent out and 0.06 back of it, and one centre vertex
+0.017 proud (the extent is the distance between the crown's two furthest points, so a plate of any size has the
+same proportions): every crown side
+creased 1, the named corners pinned, the centre the declared pole unless the crown has four points. On a
+mirrored plate the seam's sides have no skirt and the seam's two ends are poles too. The skirt and centre are
+rebuilt from the solved crown and never solved. The sheet goes through `brokkr_kitbash`'s parser before it is
+returned, and `brokkr_kitbash.shell` builds it; `block_plate` writes nothing.
+
+The report: `sheet`; `fit_traces`, the traces as `fit_shell` takes them (each side a run of authored vertices),
+and `left_out`, the traces `fit_shell` cannot state (one with its own `frame`, or a partner's side -1 on a plate
+that is not mirrored); per corner `decided_by`, `parallax_deg`, `m_per_px` and `prior_share`; per side its
+points, each trace's readings, `inner` (the same `decided_by`, `m_per_px` and `prior_share` for each point between
+its corners) and its own `decided_by`; `plane` with `from` `given` or `corners`; `rounds`, the solves it took.
+
+`decided_by` is read from `prior_share` for every crown point: `plane` from 0.2 up, the prior (the plane, and
+for a side's inner points its fairness) holding the depth; under 0.2 `mirror` for a point on the seam and
+`views` for any other. A seam corner seen from 10 degrees off the mirror plane reads `plane` (0.57), not
+`mirror`. A side says `corners` when it has no point of its own, `plane` when any inner point does, else what
+its inner points say: a side can read as explained to 0.1 px and stand 53 mm off with its one inner point at
+0.41, and then it says `plane`.
+
+Refused, naming the field: a corner no trace ends at, a side traced in no view, a trace whose corners are not
+consecutive, an unknown camera, a scaled frame, a seam that is not one stretch of the outline, no plane where
+fewer than three corners are decided, the 66 degrees, a mirrored plate's corner that starts or ends across x = 0
+from the others (name it in `seam`, or trace it where the views agree), a side not explained at six points, a
+sheet the cage's parser does not take, and a result that could pass the 16000 characters a receipt carries.
+
+Measured against a known truth (`tests/test_reference.py` BlockTests, Python 3.13 on Starfire;
+`tests/fixtures/spectre_truth.json`), on one plate through one pair of views. SPECTRE's pass-3 roof, a hard
+mirrored cage of 11 vertices, was built by `brokkr_kitbash.shell` and rendered in Blender 5.3 through SPECTRE's
+two solved cameras at the sheet's pixel size. Its edges were traced off the renders: the ridge in the side
+view, the lip, outer edge and rear edge in the hero's mirrored half and the side view, 62 degrees apart. The
+side view's pixel is 27.6 mm across at the plate.
+
+How the traces were taken. No hand drew them. A search follows a seed polyline, takes the strongest brightness
+step within a window across each edge, lays a straight stroke through the steps found on each segment, and ends
+each stroke where it crosses its neighbours. The seed is the truth's projection moved off the answer, in eight
+families: the whole seed by 0.5, 1 or 1.5 px in a drawn direction (a 2.5 px window), or each of its vertices by
+a normal draw of 1 or 2 px (3.5 px), 2 px (5 px), 3 px (6 px) or 4 px (8 px). Every corner is named. A take's
+worst point stands far from the truth's projection, 3 to 12 px at the families' medians: two strokes that run
+nearly along each other cross far from the corner. Forty fresh draws a family (the fixture holds twelve of
+each of six, 72 takes, which the test blocks; the 2 px, 5 px and the 4 px, 8 px families are in neither):
+
+| seed | window | blocked of 40 | worst traced point, px: median, most | worst corner, mm: median, most | worst corner over worst point x 27.6 mm, at most |
+| --- | --- | --- | --- | --- | --- |
+| moved 0.5 px as one | 2.5 px | 40 | 3.4, 30.2 | 47, 913 | 1.11 |
+| moved 1 px as one | 2.5 px | 39 | 3.5, 30.4 | 67, 916 | 1.15 |
+| moved 1.5 px as one | 2.5 px | 39 | 3.6, 24.9 | 66, 370 | 1.19 |
+| each vertex 1 px | 3.5 px | 35 | 8.5, 28.2 | 171, 559 | 1.13 |
+| each vertex 2 px | 3.5 px | 35 | 9.1, 28.8 | 153, 745 | 1.14 |
+| each vertex 2 px | 5 px | 30 | 9.4, 41.5 | 170, 512 | 1.25 |
+| each vertex 3 px | 6 px | 17 | 10.2, 73.6 | 231, 2038 | 1.15 |
+| each vertex 4 px | 8 px | 8 | 12.0, 29.0 | 322, 417 | 1.33 |
+
+The fixture's 72 takes read 1.18 at most (62 block; nine are refused at a side not explained at six points,
+one at the cage's parser). These ratios are not the bound. A take's worst point is one far crossing, and it
+inflates what the corner is measured against: the worst a trace does for its worst point is to have no
+outlier, every point the same d px off the truth's projection. With no search, the truth's projection moved:
+
+| every traced point d px off | worst corner over d x 27.6 mm, at most |
+| --- | --- |
+| each view moved as one, 12 directions by 12, at 1, 2, 3 px (all 144 block) | 1.505, 1.504, 1.502 (1.10 at the median) |
+| each stroke its own direction, searched | 1.58 |
+| each point its own direction, searched, at 1 and 3 px | 1.67, 1.66 |
+
+The bound: worst corner <= 2.08 x d x pixel, d the furthest any traced point stands from the truth's
+projection and pixel the coarser view's. 2.08 is the geometric mean of the 1.505 and of 2.865, what the
+blocking reads on the same 144 without its end terms; it stands 1.25 over the worst a search found, which is
+not the worst there is, and 1.57 over the worst family of takes. The test holds the 144, the searched worst
+at 1 and 3 px and the 72 takes to it. It is a reading on one plate through one pair of views, 62 degrees
+apart, not a law, and it says a plate is as good as its worst traced point: one stroke end 30 px off puts a
+corner 0.9 m off, and nothing in the report says so, because that trace is explained. No bound is given in
+the traces' rms: against it the fixture's takes run 0.57 to 5.3. The same search seeded on the truth's
+projection itself, with a 2.5 px window, reads 39 mm; that is the window ending every stroke within 2.5 px of
+the answer, and it is not an accuracy.
+
+The error is not a multiple of `m_per_px` either: a seam corner 98 mm off reports 0.0008 m a pixel, because
+`m_per_px` is depth along the sight line and most of this error lies across it. With only four corners named,
+the roof's ridge and outer edge are one side each and are built as smooth runs through their hard knees:
+explained within `tol`, 196 mm from the true edges (5.2 px is 144 mm there). Name a hard corner as a corner.
+
+Fairness, 0.2 x a side's chord, is set by known truth at traced noise. Over ten cells at 1 and 2 px (the rendered
+roof with four corners named, its strokes those of the search seeded on the truth with the noise added, with
+and without closing strokes moved 3 px, and a bowed pentagon at 60 and 30 degrees and in one view), 168 draws:
+the mean of the cells' 90th percentiles and the worst draw, in mm, over the draws that blocked, and the draws
+refused, which no percentile counts:
+
+| FAIR | 0.1 | 0.15 | 0.2 | 0.25 | 0.3 | 0.4 | 0.5 | 1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| mean 90th percentile | 194 | 184 | 178 | 178 | 179 | 186 | 193 | 196 |
+| worst draw | 301 | 275 | 273 | 272 | 312 | 382 | 494 | 577 |
+| refused of 168 | 19 | 20 | 23 | 24 | 24 | 25 | 26 | 27 |
+
+A higher FAIR, which is weaker fairness, refuses more draws, so each column's percentiles are
+over a different set. On other seeds (Soul's probe, verdict cut-trace-block.s2, FAIR 0.1, 0.2, 0.3, 0.5) the
+mean 90th percentile read 216, 188, 216, 250, the worst draw 542, 855, 679, 807 and the refused 18, 21, 26,
+27; on a third (verdict cut-trace-block.s3, all eight) 196, 196, 195, 202, 199, 220, 234, 255, the worst draw
+652, 876, 690, 843, 871, 500, 673, 741 and the refused 10, 15, 20, 20, 22, 22, 23, 23. FAIR is flat from 0.1
+to 0.3 and worse above: 0.2 and 0.25 tie in the table, and 0.1 to 0.2 stand within 1 mm on the third set. 0.2
+is kept as a point on that plateau, not a resolved lowest. From
+exact traces weaker fairness is nearer the truth (a pentagon bowed 35% of its sides: 42 mm at 0.2, 16 at 0.5,
+12 with none).
+
+Agreement with other fits, which is not accuracy. SPECTRE's second-pass roof from its hand traces: the ridge
+7.3 mm at most and the brow a median of 8.4 mm from the cage `fit_shell` had fitted to the same pixels; with
+1 px of noise on those traces the brow's median read 11 to 75 mm over six draws (Soul's probe, verdict cut-trace-block.s1). Paladin's 16 plates, each a polygon traced in
+one view with the plane its agent gave: every corner decided by the plane, the crown within 1 mm of the one
+the harness had lifted onto the same plane. Its two thigh shields traced as partners are refused, a side 19 px
+unexplained: the sheet draws two different polygons, not one plate and its reflection. RAPTOR's hull plate
+bearing the 27 (`tests/fixtures/raptor_plates.json`), marked by eye in the hero and the SIDE view: seven hull
+marks admit no hero camera under 25 px rms, so the sheet's two views do not draw one hull; through that camera
+the plate blocks with its sight lines 34 to 40 degrees apart and the prior holding 0.17 to 0.20 of each corner.
+
+What it gives up. One outline loop a plate: a plate that wraps a corner is two plates, and creases inside the
+outline are not blocked. A bend smaller than `tol` is built straight, and a hard knee inside a side is rounded.
+Fairness holds a grown side flatter than its trace while the trace still reads as explained (the side's
+`decided_by` says when the prior holds it). The plane through the decided corners is a guess at a twisted
+plate, and where one view sees a corner the plane is all the depth it has. Every crown point carries a skirt
+vertex, so a point a side grows costs two.
+
 ## What it cannot do
 
 It solves one pinhole camera for one view: no lens distortion, no two views solved together, one turned group and
 no other pose. It does not find the points; marking them is the caller's. Points on posed joints fit worse than
 points on rigid features of one body, because the build's pose is not the drawing's. It does not say whether the
 subject is the right size: a build twice too large is the same picture from twice as far.
+
+`block_plate` blocks one outline loop a plate and no crease inside it.
 
 ## From a script
 
@@ -291,6 +457,7 @@ origin, direction = core.ray(cam, (u, v))                   # a pixel's line of 
 point = core.lift(cam, (u, v), plane_point, plane_normal)   # a traced pixel on a plane
 run = core.crease_run(column)                               # the hard crease Blender builds from a cage column
 fit = core.fit_sheet(sheet, cage, frame, traces, cams)      # the fitted sheet and its report; cage is brokkr_kitbash.core.sheet(sheet)
+out = core.block_plate(views, plate, traces, parse)          # a plate's first sheet and what decided each corner; parse is brokkr_kitbash.core.sheet
 score = core.along(line, segments, height)                  # on, off, run against [u0, v0, u1, v1] segments
 params = core.blender(cam, 1000)                            # matrix_world, lens, shifts, resolution
 cam2 = core.camera_of(params, box)                          # and back
@@ -301,4 +468,6 @@ through the action and rendered again; `reference.result.json` is its last run) 
 (`crease_run` against Blender's own subdivision, a box and a folded sheet scored by `flow_score`;
 `reference_flow.result.json` is its last run) and `tests/live/reference_fit.py` (a mirrored loft and a mirrored
 free cage, each blocked off its design, fitted through the action and rebuilt by `brokkr_kitbash.shell`;
-`reference_fit.result.json` is its last run).
+`reference_fit.result.json` is its last run) and `tests/live/reference_block.py` (a bowed plate and a mirrored plate
+blocked through the action from traces alone, built by `brokkr_kitbash.shell` and handed to `fit_shell`;
+`reference_block.result.json` is its last run).
