@@ -943,13 +943,22 @@ def _slab_ring(slab: dict, face) -> np.ndarray:
     return inset2d(ring, slab["gap"]) if slab["gap"] else ring
 
 
+def _stands(ring: np.ndarray, drawn: np.ndarray) -> bool:
+    """Whether an outline moved in still stands: every edge runs the way its own edge of the drawn outline does. Moved
+    in past half the outline's width an edge runs backwards; past it both ways a rectangle turns half round, crossed,
+    and its area is positive still."""
+    n = len(drawn)
+    return all(float((ring[(k + 1) % n] - ring[k]) @ (drawn[(k + 1) % n] - drawn[k])) > 0 for k in range(n))
+
+
 def fit_meshes(row: dict, face, top: float, side: int, kit: dict, path: str):
     """({mat: (V, faces)}, count): the fittings of one checked row at `side`, merged by material in row order, and
     how many stand. A part's frame is the face's at the fit's place: z the normal, y the face's b, turned by roll; at
     side -1 the place, normal and b are mirrored, the frame made right-handed and the roll negated. A part row and
     a step stand on the face's top (the face plus `top`, the clad's lift there); a bolts row fastens the plate
-    itself and stands on the bare face. Raises PlateError for what the kit refuses at these params and for a row
-    that makes nothing."""
+    itself and stands on the bare face; where the outline moved in by its inset and the taper leaves no ring it
+    stands no bolts. Raises PlateError for what the kit refuses at these params and for a step too small for a
+    panel."""
     held: dict[str, _Mesh] = {}
     count = 0
     if face is None:
@@ -976,9 +985,10 @@ def fit_meshes(row: dict, face, top: float, side: int, kit: dict, path: str):
             count += 1
         elif fit["kind"] == "bolts":
             slab = row["slab"]
-            ring = inset2d(_slab_ring(slab, face), fit["inset"] + slab["taper"])
-            if not _area2(ring) > 0:
-                raise PlateError(f"{at}.inset: {fit['inset']} and the slab's taper leave nothing of the outline")
+            drawn = _slab_ring(slab, face)
+            ring = inset2d(drawn, fit["inset"] + slab["taper"])
+            if not _stands(ring, drawn):                              # a vanished ring stands no bolts (plate-bolts-follow-edge-event)
+                continue
             bolt = part("bolt", fit["params"], at)
             for k in range(len(ring)):
                 p, q = ring[k], ring[(k + 1) % len(ring)]

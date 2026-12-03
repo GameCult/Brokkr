@@ -1110,8 +1110,9 @@ Three kinds are fittings, geometry `build` makes:
   drawn (in by the slab's `gap`) is moved in by `inset` + the slab's `taper` (0 to 10; a sharp corner moves at
   most that / 0.3); each edge of that ring takes `max(1, int(length / spacing))` bolts, bolt j at
   `(j + 0.5) / count` along it. `params` are the bolt's. A rim bolt fastens the plate, not its cladding: the row
-  stands on the bare face, `lift` (default 0) over it, whatever panel the face carries. Refused on a row that is
-  no slab, and where the inset leaves nothing of the outline.
+  stands on the bare face, `lift` (default 0) over it, whatever panel the face carries. Where the inset leaves no
+  ring (an edge would run backwards, or the ring turn half round) the row stands no bolts: the ruling
+  plate-bolts-follow-edge-event. Refused on a row that is no slab.
 - `{kind: "step", outline, at, lift, mat, bolt_mat}`: a raised panel on `outline` (3 to 64 `[a, b]` points, either
   winding, about `at`) on the face's top: the clad's panel with inset 0, from 0.02 under the top to `lift` (0 to
   1) over it, its far rim chamfered 0.02, a hexagonal bolt of radius 0.028 inside each corner in `bolt_mat`

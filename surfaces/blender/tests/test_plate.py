@@ -997,6 +997,19 @@ class FitTests(unittest.TestCase):
         self.assertEqual(got, [[-0.37, 0.0], [0.0, -0.17], [0.0, 0.17], [0.37, 0.0]])
         self.assertGreater(volume(made["fits"]["gunmetal"]), 0)
 
+    def test_a_vanished_ring_stands_no_bolts(self):
+        """Ruling plate-bolts-follow-edge-event: a bolts row whose outline, moved in by its inset and the taper, leaves
+        no ring stands no bolts, and the table checks and builds. Thin: 0.1 wide, in 0.06 + 0.04 across it. Both ways:
+        a 0.2 square in 0.07 + 0.04 and 0.12 + 0.04 turns half round with its area positive. Mutant: the guard a sign
+        of the area, the shipped state at 9dd543f (the square stands 4 crossed bolts)."""
+        bolts = {"kind": "bolts", "inset": 0.06, "spacing": 5.0, "mat": "gunmetal"}
+        for outline, inset, count in (([0.1, 0.6], 0.06, 0), ([0.2, 0.2], 0.07, 0), ([0.2, 0.2], 0.12, 0), ([0.2, 0.2], 0.05, 4), ([0.1, 0.6], 0.005, 4)):
+            table = doc(row(slab=dict(RIM, outline={"w": outline[0], "h": outline[1], "clip": 0.0}), fits=[dict(bolts, inset=inset), PIT]))
+            plate.check(table)
+            made = plate.build(table)[0]
+            self.assertEqual((made["report"]["fits"], "gunmetal" in made["fits"]), (count + 1, count > 0), (outline, inset))
+            self.assertLess(apart(made["fits"]["pit"][0], placed("pit", PIT["params"], self.frame(PIT["at"], 0.01, 30))), self.HELD)
+
     def test_a_step_is_a_panel_on_its_outline(self):
         made = plate.build(doc(row(slab=RIM, fits=[STEP])))[0]
         a, b, n = plate.plane_basis(RIM["normal"], (0, 0, 1), RIM["right"])
@@ -1064,7 +1077,6 @@ class FitTests(unittest.TestCase):
         self.refused(dict(bolts, mat="m" * 64), "plates[0].fits[0].mat")
         self.refused(dict(bolts, spacing=0), "plates[0].fits[0].spacing")
         self.refused(dict(bolts, params="r=1"), "plates[0].fits[0].params: kit 'fittings' part 'bolt' param 'r'")
-        self.refused(dict(bolts, inset=0.3), "plates[0].fits[0].inset: 0.3 and the slab's taper leave nothing of the outline")
         self.refused(dict(STEP, mat="m" * 64), "plates[0].fits[0].mat")
         self.refused(dict(STEP, bolt_mat=""), "plates[0].fits[0].bolt_mat")
         self.refused(dict(STEP, outline=STEP["outline"][:2]), "plates[0].fits[0].outline: wants 3 to 64 entries")
