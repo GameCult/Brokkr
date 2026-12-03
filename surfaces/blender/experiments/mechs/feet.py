@@ -442,6 +442,7 @@ class Foot:
                 made = dr.make(0.0)
                 for obj in made:
                     obj["tag"] = "ram" if obj["tag"] == "ram" else "eye"
+                    obj["feet_ram_of"] = entry["child"].name          # the driven segment, which holds the record: mechrig.build skins this ram to a barrel and a rod bone
                 self.ram_objects += made
         self.objects += self.ram_objects
         M.update()

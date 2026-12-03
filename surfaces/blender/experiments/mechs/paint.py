@@ -15,7 +15,7 @@ An override is any MechPaint input by its lower-case name with underscores, e.g.
 reaches the armour and the markings, not the bare metal (material() tunes one role alone).
 
 PRESETS            seraph (cleaner, warm drab: 30.webp), mcr3 (grey drab, middling wear: 25.webp),
-                   breaker (dark, heavy wear, mud to the knee: 24.webp), paladin (27.webp), kestrel (29.webp).
+                   breaker (dark, heavy wear, mud to the ankle: 24.webp), paladin (27.webp), kestrel (29.webp).
 material(name, role="armour", preset="seraph", **overrides)
                    one material of a preset: role is armour, metal, mark or hazard.
 group()            the MechPaint node group (built once per file). Its layers, bottom up:
@@ -37,13 +37,19 @@ Every noise reads the world position, so a pattern runs unbroken across neighbou
 that also means it swims if the mech moves: unpinned, this is paint for stills.
 
 Pinned, it is paint for a mech that moves. apply(..., pin=True) calls pin(obj) on each mesh it paints and uses the
-group MechPaintPinned, the same layers reading three mesh attributes pin() writes from the mesh as it stands (its
+group MechPaintPinned, the same layers reading mesh attributes pin() writes from the mesh as it stands (its
 rest pose) instead of the shading point: paint_rest (per vertex, where it stood in the world: every noise, and
 the height the mud and the wet are measured by), paint_up (per face, its normal then: dust and streaks) and
 paint_island (per face, a random number per connected piece: the plate's tone, since a skinned mech is one
-object and Random Per Island is Cycles's alone). So a chip stays on its plate and mud stays on the foot that
-lifts. What is still read live is ambient occlusion and the bevelled normal (cavity grime, edge chips): they
-are shading, and move as shading does where one part passes another.
+object and Random Per Island is Cycles's alone), paint_occ (per face corner, the ambient occlusion of the mesh as it
+stood: 12 rays over 0.45 m from each corner, drawn a little into its face) and paint_edge_a / paint_edge_b (per
+face corner, the distance in the face's plane to each of up to six of the face's exposed edges: convex folds over
+18 degrees and open rims; a distance to a line is linear over a flat face, so it interpolates exactly and the
+least of them is the distance to the nearest edge). So a chip stays on its plate, mud stays on the foot that
+lifts, and grime and edge wear stay where they were when one part passes another: the pinned group has no Ambient
+Occlusion and no Bevel node, so it shades alike under Cycles and EEVEE (where the Bevel node gives nothing). What
+it gives up: occlusion is known at corners only, so a small part standing on the middle of a large flat face
+leaves no grime ring there.
 """
 import bpy
 
@@ -82,18 +88,21 @@ _METAL = {"base_color": (0.03, 0.03, 0.03), "metallic": 0.75, "roughness": 0.5, 
           "dust": 0.8, "grime": 1.2}
 PRESETS = {
     # SERAPH, 30.webp: a warm grey drab, the cleanest of the sheets; small chips, light streaks, mud on the feet only.
-    "seraph": {"armour": {"base_color": (0.066, 0.056, 0.038), "wear": 0.85, "grime": 0.8, "streaks": 0.8, "dust": 0.6, "mud": 0.8, "mud_top": 1.2, "wet_top": 2.0},
+    "seraph": {"armour": {"base_color": (0.066, 0.056, 0.038), "chip_color": (0.07, 0.07, 0.072), "wear": 0.85, "grime": 0.8, "streaks": 0.8, "dust": 0.6, "mud": 0.8, "mud_top": 1.2, "wet_top": 2.0},
                "metal": {**_METAL, "wear": 0.6, "mud": 0.8, "mud_top": 1.2},
                "mark": {"cover_color": (0.22, 0.21, 0.18), "cover_wear": 0.55}},
     # MCR-3, 25.webp: greyer and darker, every plate chipped along its edges, streaked, dirty to the shin.
     "mcr3": {"armour": {"base_color": (0.048, 0.044, 0.034), "wear": 1.0, "grime": 1.0, "streaks": 1.0, "dust": 0.45, "mud": 1.0, "mud_top": 1.4, "wet_top": 2.4, "tone_variation": 0.32},
              "metal": {**_METAL, "wear": 0.9},
              "mark": {"cover_color": (0.2, 0.195, 0.175), "cover_wear": 0.5}},
-    # BREAKER, 24.webp: the same drab two stops down, the heaviest wear on any sheet, mud to the knee.
-    "breaker": {"armour": {"base_color": (0.03, 0.028, 0.021), "wear": 1.5, "grime": 1.3, "streaks": 1.3, "dust": 0.35, "mud": 1.3, "mud_top": 2.2, "wet_top": 4.0, "tone_variation": 0.35,
-                           "primer_color": (0.12, 0.11, 0.09)},
-                "metal": {**_METAL, "wear": 1.3, "grime": 1.5, "mud": 1.3, "mud_top": 2.2},
-                "mark": {"cover_color": (0.19, 0.18, 0.15), "cover_wear": 0.75}},
+    # BREAKER, 24.webp: the same drab a stop down, the heaviest wear on any sheet, mud to the shin. Lighter than the sheet's
+    # darkest plates: under a flat sky the first preset (base 0.03, mud 1.3 to 2.2 m, wet to 4 m) left the feet one dark
+    # mass, their sections unreadable. The mud is a lighter, drier earth than the paint and stops at the ankle, so a
+    # toe's faces still differ; the wet is thin.
+    "breaker": {"armour": {"base_color": (0.05, 0.047, 0.035), "wear": 1.4, "grime": 1.1, "streaks": 1.2, "dust": 0.45, "mud": 0.8, "mud_top": 1.0, "wet": 0.25, "wet_top": 2.0, "tone_variation": 0.35,
+                           "primer_color": (0.13, 0.12, 0.1), "chip_color": (0.07, 0.07, 0.072), "mud_color": (0.075, 0.058, 0.04), "grime_color": (0.022, 0.019, 0.015)},
+                "metal": {**_METAL, "base_color": (0.045, 0.045, 0.045), "wear": 1.2, "grime": 1.2, "mud": 0.8, "mud_top": 1.0},
+                "mark": {"cover_color": (0.21, 0.2, 0.17), "cover_wear": 0.75}},
     # PALADIN, 27.webp: an olive greener than SERAPH's, middling wear.
     "paladin": {"armour": {"base_color": (0.05, 0.052, 0.033), "wear": 0.9, "grime": 0.9, "streaks": 0.9},
                 "metal": {**_METAL, "wear": 0.8},
@@ -109,7 +118,7 @@ ROLES = {
     "mark": {"stencil", "marking", "marking_fresh"},
     "hazard": {"hazard", "accent_yellow"},
 }
-HAZARD = {"cover_color": (0.32, 0.2, 0.025), "cover_wear": 0.7}
+HAZARD = {"cover_color": (0.32, 0.2, 0.025), "cover_wear": 0.7, "mud": 0.3}      # hazard paint marks what moves: the mud is thin on it, so it still marks it
 
 
 class _Net:
@@ -174,8 +183,8 @@ class _Net:
 
 def pin(obj):
     """Write the attributes MechPaintPinned reads onto a mesh object, from the mesh as it stands: paint_rest (POINT,
-    the vertex in the world), paint_up (FACE, the face's world normal) and paint_island (FACE, a random number per
-    connected piece). Call it at the rest pose, before the mesh is posed; called again it rewrites them."""
+    the vertex in the world), paint_up (FACE, the face's world normal), paint_island (FACE, a random number per
+    connected piece), paint_occ and paint_edge_a/b (CORNER: _bake). Call it at the rest pose, before the mesh is posed; called again it rewrites them."""
     import random
     import numpy as np
     me = obj.data
@@ -208,12 +217,78 @@ def pin(obj):
     piece = label[corner[first]]
     rng = random.Random(7)
     value = {int(k): rng.random() for k in np.unique(piece)}
+    occ, edge_a, edge_b = _bake(me, co, nrm, corner, first)
     for name, kind, domain, data in (("paint_rest", "FLOAT_VECTOR", "POINT", co.ravel()), ("paint_up", "FLOAT_VECTOR", "FACE", nrm.ravel()),
-                                     ("paint_island", "FLOAT", "FACE", np.array([value[int(k)] for k in piece]))):
+                                     ("paint_island", "FLOAT", "FACE", np.array([value[int(k)] for k in piece])), ("paint_occ", "FLOAT", "CORNER", occ),
+                                     ("paint_edge_a", "FLOAT_VECTOR", "CORNER", edge_a.ravel()), ("paint_edge_b", "FLOAT_VECTOR", "CORNER", edge_b.ravel())):
         if name in me.attributes:
             me.attributes.remove(me.attributes[name])
         me.attributes.new(name, kind, domain).data.foreach_set("vector" if kind == "FLOAT_VECTOR" else "value", data)
     return len(value)
+
+
+OCC_RAYS, OCC_REACH, OCC_SMALL, EDGE_ANGLE, EDGE_FAR = 12, 0.45, 0.004, 18.0, 1.0
+
+
+def _bake(me, co, nrm, corner, first):
+    """pin()'s occlusion and edge distances, from the mesh as it stands (co: world vertices, nrm: world face normals).
+    Returns (occ per corner: the share of OCC_RAYS cosine-spread rays that go OCC_REACH without meeting the mesh;
+    edge_a, edge_b per corner: distances to up to six exposed edges of its face, EDGE_FAR where there is none)."""
+    import math
+    import bmesh
+    import numpy as np
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    import time
+    t0 = time.time()
+    nl = len(me.loops)
+    polys = [tuple(p.vertices) for p in me.polygons]
+    tree = BVHTree.FromPolygons([Vector(v) for v in co], polys)
+    centre = np.array([co[list(p)].mean(axis=0) for p in polys])
+    rays = []
+    for k in range(OCC_RAYS):                                   # a fixed cosine-spread fan about +z
+        r, a = math.sqrt((k + 0.5) / OCC_RAYS), 2.399963 * k
+        rays.append((r * math.cos(a), r * math.sin(a), math.sqrt(1.0 - r * r)))
+    rays = np.array(rays)
+    occ = np.ones(nl)
+    area = np.empty(len(polys))
+    me.polygons.foreach_get("area", area)
+    cast = tree.ray_cast
+    for f, p in enumerate(polys):
+        n = nrm[f]
+        t = np.cross(n, (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0))
+        t /= np.linalg.norm(t)
+        dirs = [Vector(d) for d in rays @ np.array([t, np.cross(n, t), n])]
+        lift = Vector(n) * 0.004
+        if area[f] < OCC_SMALL:                                  # a small face (a bolt's flat, a bevel's strip): one reading at its middle
+            o = Vector(centre[f]) + lift
+            occ[first[f]:first[f] + len(p)] = 1.0 - sum(1 for d in dirs if cast(o, d, OCC_REACH)[0] is not None) / OCC_RAYS
+            continue
+        for k, v in enumerate(p):
+            o = Vector(co[v] * 0.88 + centre[f] * 0.12) + lift
+            occ[first[f] + k] = 1.0 - sum(1 for d in dirs if cast(o, d, OCC_REACH)[0] is not None) / OCC_RAYS
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    limit = math.radians(EDGE_ANGLE)
+    edges = np.full((nl, 6), EDGE_FAR)
+    for face in bm.faces:
+        fn = Vector(nrm[face.index])
+        rims = []
+        for e in face.edges:
+            other = [g for g in e.link_faces if g is not face]
+            if not other or (e.is_convex and Vector(nrm[other[0].index]).angle(fn, 0.0) > limit):
+                a, b = Vector(co[e.verts[0].index]), Vector(co[e.verts[1].index])
+                if (b - a).length > 1e-6:
+                    rims.append(((b - a).length, a, (b - a).normalized()))
+        rims.sort(key=lambda r: -r[0])
+        for k, (_, a, u) in enumerate(rims[:6]):
+            for loop in face.loops:
+                d = Vector(co[loop.vert.index]) - a
+                edges[loop.index, k] = min(EDGE_FAR, (d - u * d.dot(u)).length)
+    bm.free()
+    print(f"PAINT BAKE {len(polys)} faces, {nl} corners, {int((area < OCC_SMALL).sum())} small; {time.time() - t0:.0f} s")
+    return occ, edges[:, :3].copy(), edges[:, 3:].copy()
 
 
 def group(pinned=False):
@@ -264,9 +339,12 @@ def group(pinned=False):
     alpha = n.math("SUBTRACT", 1.0, n.mul(gone, n.math("MINIMUM", G["Cover"], 1.0)), clamp=True)
 
     # cavity grime
-    ao = tree.nodes.new("ShaderNodeAmbientOcclusion")
-    ao.samples, ao.inputs["Distance"].default_value = 4, 0.45
-    occ = ao.outputs["AO"]
+    if pinned:
+        occ = attribute("paint_occ", "Fac")
+    else:
+        ao = tree.nodes.new("ShaderNodeAmbientOcclusion")
+        ao.samples, ao.inputs["Distance"].default_value = 4, 0.45
+        occ = ao.outputs["AO"]
     cavity = n.mul(n.ramp(occ, 0.93, 0.5), n.ramp(n.noise(pos, 5.0, 6.0, 0.7), 0.3, 0.6, (0.5, 1.0)), G["Grime"], clamp=True)
     film = n.mul(n.ramp(n.noise(pos, 2.3, 7.0, 0.7), 0.5, 0.68), 0.5, G["Grime"])
     grime = n.math("MAXIMUM", cavity, film)
@@ -287,9 +365,18 @@ def group(pinned=False):
     col = n.mix(col, G["Dust Color"], dust)
 
     # edge wear: chips to metal with a primer ring, scuffs on open faces
-    bevel = tree.nodes.new("ShaderNodeBevel")
-    bevel.samples, bevel.inputs["Radius"].default_value = 4, 0.14
-    edge = n.ramp(n.vec("DOT_PRODUCT", bevel.outputs["Normal"], geo.outputs["Normal"]), 0.9995, 0.98)
+    if pinned:                                                   # the least of the baked distances to the face's exposed edges
+        near = None
+        for name in ("paint_edge_a", "paint_edge_b"):
+            sep = tree.nodes.new("ShaderNodeSeparateXYZ")
+            tree.links.new(attribute(name, "Vector"), sep.inputs[0])
+            for out in sep.outputs:
+                near = out if near is None else n.math("MINIMUM", near, out)
+        edge = n.ramp(near, 0.05, 0.008, (0.0, 0.55))        # under the noise threshold on its own at Wear 1: a chip wants the noise as well, so an edge is chipped in runs, not outlined
+    else:
+        bevel = tree.nodes.new("ShaderNodeBevel")
+        bevel.samples, bevel.inputs["Radius"].default_value = 4, 0.14
+        edge = n.ramp(n.vec("DOT_PRODUCT", bevel.outputs["Normal"], geo.outputs["Normal"]), 0.9995, 0.98)
     exposed = n.ramp(occ, 0.45, 0.85)
     chip_noise = n.math("ADD", n.ramp(n.noise(pos, 5.0, 7.0, 0.72), 0.3, 0.7, (0.0, 0.6)), n.ramp(n.noise(pos, 45.0, 2.0), 0.3, 0.7, (-0.05, 0.05)))  # 0 to 0.6, about evenly
     level = n.math("ADD", chip_noise, n.mul(edge, exposed, G["Wear"], 0.5))
@@ -336,7 +423,7 @@ def material(name, role="armour", preset="seraph", pinned=False, **overrides):
     p = PRESETS[preset]
     values = dict(p["armour"])
     if role == "metal":
-        values = {**{k: v for k, v in values.items() if k in ("mud", "mud_top", "wet_top", "streaks")}, **p["metal"]}
+        values = {**{k: v for k, v in values.items() if k in ("mud", "mud_top", "mud_color", "wet", "wet_top", "streaks")}, **p["metal"]}
     elif role in ("mark", "hazard"):
         values.update({"cover": 1.0, **(HAZARD if role == "hazard" else p["mark"])})
     values.update(overrides)

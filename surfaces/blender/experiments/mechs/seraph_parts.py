@@ -434,26 +434,49 @@ def thigh(b):
     M.cuts_action(edge, [{"name": f"{edge}.bolt{j}", "part": "cyl", "params": "r=0.045; depth=0.03", "origin": [-3, yf - 0.4, z], "direction": [1, 0, 0]} for j, z in enumerate((0.25, -0.35))])
 
 
-def shin(b):
+def shin(b, part="all", gland=-0.13):
     """SHIN PLATES, the mech's left shin from the front: origin at the middle, z up, the knee at +1.3. Down the
     front three lapped tiers, the first with a framed dark window, the last flaring to the ankle; over the first
-    a knee guard pointed upward; each side a long faceted plate bulging at the calf; an ankle skirt; the girder."""
+    a knee guard pointed upward; each side a long faceted plate bulging at the calf; an ankle skirt; the girder.
+    part: "all" is the sheet's shin on a rigid girder. Over a load strut (mechlib.oleo_shin) it is built in two:
+    "upper" rides the shin (the knee guard, the first tier, the side plates, the girder down to the gland at z=`gland`,
+    and the second tier with a gate cut up its middle from its lower edge to the gland: the piston shows in the gate);
+    "lower" rides the strut's fork (the third tier, set back so it laps under the second and rises in the gate as the
+    strut closes); "skirt" rides the ankle's cross, below the pitch pin (the ankle skirt as a wedge in front and a slab
+    each side that pass outside the side plates), so it pitches with the foot and does not sweep through the toes."""
     k, d = b["khaki"], b["gunmetal"]
     front = lambda z, y=0.62: F((0, y, z), (0, 1, 0.02), (0, 0, 1))
-    k.prism(front(-0.95, 0.5), [(-0.5, -0.45), (0.5, -0.45), (0.3, 0.5), (-0.3, 0.5)], 0.16, 0.05)                                           # third tier, flaring
-    k.prism(front(-0.15, 0.58), [(-0.27, -0.55), (0.27, -0.55), (0.33, 0.5), (-0.33, 0.5)], 0.16, 0.05)                                       # second
+    if part == "all":
+        k.prism(front(-0.95, 0.5), [(-0.5, -0.45), (0.5, -0.45), (0.3, 0.5), (-0.3, 0.5)], 0.16, 0.05)                                       # third tier, flaring
+        k.prism(front(-0.15, 0.58), [(-0.27, -0.55), (0.27, -0.55), (0.33, 0.5), (-0.33, 0.5)], 0.16, 0.05)                                   # second
+        k.hull([(0.5, 0.62, -1.15), (0.74, 0.2, -1.2), (0.62, 0.86, -1.6), (0.9, 0.2, -1.62), (0.74, -0.4, -1.2), (0.86, -0.4, -1.6), (0.3, 0.6, -1.15), (0.3, 0.9, -1.6)], mirror=True)   # the ankle skirt
+        d.box(T((0, 0.0, -0.1)), (0.8, 0.8, 3.0))
+    if part == "lower":
+        k.prism(front(-0.95, 0.4), [(-0.5, -0.45), (0.5, -0.45), (0.33, 0.35), (-0.33, 0.35)], 0.16, 0.05)                                   # third tier: under the second, clear of the gland when the strut is closed
+        return
+    if part == "skirt":
+        k.hull([(0.5, 0.58, -1.15), (0.5, 0.7, -1.15), (0.62, 0.58, -1.6), (0.62, 0.94, -1.6)], mirror=True)                                # the ankle skirt: a wedge in front
+        for s in (-1, 1):                                                                                                                # and a slab each side, outside the side plates
+            k.hull([(s * 0.76, 0.62, -1.15), (s * 0.84, 0.62, -1.15), (s * 0.76, -0.4, -1.2), (s * 0.84, -0.4, -1.2), (s * 0.88, 0.9, -1.6), (s * 0.96, 0.9, -1.6), (s * 0.88, -0.4, -1.6), (s * 0.96, -0.4, -1.6),
+                    (s * 0.5, 0.7, -1.15), (s * 0.62, 0.94, -1.6)])
+        return
+    if part == "upper":
+        g, half = gland + 0.15, 0.13                                    # the gate: to the gland, as wide as shows the piston's middle
+        edge = lambda y: 0.27 + 0.06 * (y + 0.55) / 1.05                 # the second tier's half width at a height on it
+        for s in (-1, 1):
+            strip = [(s * half, -0.55), (s * edge(-0.55), -0.55), (s * edge(g), g), (s * half, g)]
+            k.prism(front(-0.15, 0.58), strip if s > 0 else strip[::-1], 0.16, 0.05)
+        k.prism(front(-0.15, 0.58), [(-edge(g), g), (edge(g), g), (0.33, 0.5), (-0.33, 0.5)], 0.16, 0.05)
+        top = 1.4
+        d.box(T((0, 0.0, 0.5 * (top + gland + 0.1))), (0.8, 0.8, top - gland - 0.1))
     k.prism(front(0.62, 0.66), [(-0.33, -0.5), (0.33, -0.5), (0.4, 0.36), (0.2, 0.56), (-0.2, 0.56), (-0.4, 0.36)], 0.16, 0.05)               # first
     d.box(front(0.6, 0.66) @ T((0, 0, 0.165)), (0.3, 0.36, 0.02))
-    for x, w, h in ((0, 0.4, 0.05), (0, 0.4, 0.05)):
-        pass
     for dx, dy, sx, sy in ((0, 0.2, 0.4, 0.05), (0, -0.2, 0.4, 0.05), (0.19, 0, 0.05, 0.42), (-0.19, 0, 0.05, 0.42)):
         k.box(front(0.6, 0.66) @ T((dx, dy, 0.175)), (sx, sy, 0.04))
     k.hull([(0, 0.95, 1.5), (0.42, 0.8, 1.05), (0.3, 0.92, 0.95), (0, 1.0, 0.9), (0.4, 0.5, 1.3), (0, 0.5, 1.5)], mirror=True)                # the knee guard
     for s in (-1, 1):
         k.hull([(s * 0.4, 0.62, 1.0), (s * 0.72, 0.3, 0.9), (s * 0.86, 0.25, 0.1), (s * 0.5, 0.66, 0.0), (s * 0.7, 0.3, -1.0), (s * 0.44, 0.56, -1.05),
                 (s * 0.74, -0.4, 0.8), (s * 0.84, -0.4, 0.0), (s * 0.7, -0.4, -0.9), (s * 0.45, 0.2, 0.9), (s * 0.45, -0.4, 0.8), (s * 0.45, -0.4, -0.9), (s * 0.45, 0.2, -1.0)])
-    k.hull([(0.5, 0.62, -1.15), (0.74, 0.2, -1.2), (0.62, 0.86, -1.6), (0.9, 0.2, -1.62), (0.74, -0.4, -1.2), (0.86, -0.4, -1.6), (0.3, 0.6, -1.15), (0.3, 0.9, -1.6)], mirror=True)   # the ankle skirt
-    d.box(T((0, 0.0, -0.1)), (0.8, 0.8, 3.0))
 
 
 PARTS = {f.__name__: f for f in (cockpit, battery, cannon, emitter, cooling, hip, knee, foot, chest, pauldron, thigh, shin)}

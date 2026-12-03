@@ -37,7 +37,8 @@ Round 4 (massing first, then attachment, then layering), none of it a Brokkr act
       reports why no seat pair fits (shoulder and elbow rams found none), loose seats (seat_loose) made attaches.
   foot_blocks                          a layered, splayed foot over a kit foot. Needs: the mass action above.
   oleo_shin / biped(cfg oleo, foot_fn)  a load strut in a shin: kit parts strut_shin, oleo_piston and oleo_fork on the
-      kit's prismatic joint, its record carrying travel and compliance, and torque links the rig solves; cfg foot_fn
+      kit's prismatic joint, its record carrying travel and compliance, and torque links the rig solves (ol link: their
+      pins on the armour's face, for a strut that stands under armour; both legs unless ol names a side); cfg foot_fn
       seats a feet.py foot where the kit's feet stand. Needs: the three parts in a shipped kit, and a linkage record
       for the torque links (a scissor: two arms and an apex) beside the ram's.
   cache_kits                           each checked kit kept for the session. Needs: core.load_kit to keep a kit
@@ -1796,7 +1797,7 @@ def biped(cfg):
     cfg: pelvis (saddle params), hip_h, links [(length, width, depth) thigh, shin], leg_aims {side: (thigh dir,
     shin dir)} in the world, pin_r, bore, foot (width, length, drop), foot_part, waist_h, chassis, twist, arm,
     aims, guns; foot_fn (a feet.py foot builder: its foot_core seats where the kit foot would, foot_args its keywords);
-    oleo ({side, travel, hertz, damping_ratio}: that leg's shin is an oleo_shin). The right leg's knee is re-solved
+    oleo ({travel, hertz, damping_ratio, and optionally side, link}: each leg's shin, or that side's, is an oleo_shin). The right leg's knee is re-solved
     (brokkr_kitbash.reach; by bisection under an oleo's fork) so both soles stand on one plane."""
     sad = place("saddle", "Pelvis", **cfg["pelvis"])
     r, pin, legs = cfg["pelvis"]["ring_r"], cfg["pin_r"], {}
@@ -1818,7 +1819,9 @@ def biped(cfg):
         else:
             th = attach(place("thigh", f"{tag}.Thigh", length=l1, width=w1, depth=d1, pin_r=pin, ring_r=r), sock, slew, "top")
             aim_roll(th, (0, 0, 1), cfg["leg_aims"][side][0])
-        ol = cfg.get("oleo") if cfg.get("oleo", {}).get("side") == side else None
+        ol = cfg.get("oleo")
+        if ol and ol.get("side", "LR") not in (side, "LR"):            # side "L" or "R": that leg alone; absent or "LR": both
+            ol = None
         if ol:            # LOAD STRUT: the shin's lower end is an oleo; its fork carries the ankle pin where the link's clevis stood
             sh, low = oleo_shin(tag, th, (l2, w2, d2), pin, ol)
         else:
@@ -1866,7 +1869,9 @@ def oleo_shin(tag, thigh, dims, pin, ol):
     """LOAD STRUT, an aircraft oleo in the shin: kit parts strut_shin (the girder, its lower end a cylinder), oleo_piston
     (in the cylinder's bore on the kit's prismatic joint) and oleo_fork (bolted under the piston, carrying the ankle pin
     where a link's clevis would stand at full extension). ol: travel (metres), hertz, damping_ratio, and optionally
-    bore_r, drop (the fork's). The slide's joint record carries the travel as limits [0, travel] (0: closed; it is
+    bore_r, drop (the fork's), link ({a: (y, z) of the upper pin in the shin's frame, b: (y, z) of the lower pin in the
+    fork's, size: the links' section in bores, arm: each arm over the pins' extended distance, lug: a bracket that deep
+    back to the armour}: torque links that stand on the armour's face, where a strut under armour shows them). The slide's joint record carries the travel as limits [0, travel] (0: closed; it is
     built fully extended), the mechanism label `oleo` and the compliance block: what the walk solves the settle
     from. Returns (shin, fork)."""
     l2, w2, d2 = dims
@@ -1884,26 +1889,37 @@ def oleo_shin(tag, thigh, dims, pin, ol):
     # keep the fork from turning in the cylinder, and they fold as it strokes. Each is raw geometry on its own lug, and
     # the pair is a record (scene["mech_scissors"]) the rig solves: the apex stands where the two arms' lengths meet.
     G = l2 - (travel + closed + drop)
-    a = Vector((0, 3.2 * bore, G - bore))                              # the upper pin, in the shin's frame
-    b = Vector((0, 0.4 * d2 + 1.6 * bore, 0.3 * drop))                 # the lower pin, in the fork's
+    lk = ol.get("link") or {}                                          # where the links' pins stand and how heavy they are drawn: on the armour's face when the strut is under armour
+    k = lk.get("size", 1.0)
+    a = Vector((0, lk["a"][0], lk["a"][1])) if "a" in lk else Vector((0, 3.2 * bore, G - bore))                     # the upper pin, in the shin's frame
+    b = Vector((0, lk["b"][0], lk["b"][1])) if "b" in lk else Vector((0, 0.4 * d2 + 1.6 * bore, 0.3 * drop))        # the lower pin, in the fork's
     aw, bw = sh.matrix_world @ a, fork.matrix_world @ b
-    arm = 0.62 * (bw - aw).length
+    closed_gap = (bw - aw).length - travel                             # the pins' distance with the strut closed: the arms must still meet there
+    arm = lk.get("arm", 0.62) * (bw - aw).length
     out = (sh.matrix_world.to_3x3() @ Vector((0, 1, 0))).normalized()
     u = (bw - aw).normalized()
     apex = (aw + bw) / 2 + (out - u * out.dot(u)).normalized() * math.sqrt(arm ** 2 - ((bw - aw).length / 2) ** 2)
     made = []
+    kb = k * bore
     for key, host, pin, gap in (("TorqueUp", sh, aw, 1.0), ("TorqueLow", fork, bw, 0.62)):
         inv = host.matrix_world.inverted()
         p, c = inv @ pin, inv @ apex
         frame = frame_at(p, c - p, (1, 0, 0))
         geo = Geo()
         for sx in (-1, 1):                                               # two side plates (the lower pair inside the upper), a web between them
-            geo.box(frame @ Matrix.Translation((0, sx * 0.62 * gap * bore, 0.5 * arm)), (0.5 * bore, 0.22 * bore, arm + 0.5 * bore))
-        geo.box(frame @ Matrix.Translation((0, 0, 0.5 * arm)), (0.16 * bore, 1.24 * gap * bore, 0.5 * arm))
-        geo.cylinder(frame @ Matrix.Rotation(math.pi / 2, 4, "X"), 0.3 * bore, 1.9 * bore, 16)
+            geo.box(frame @ Matrix.Translation((0, sx * 0.62 * gap * kb, 0.5 * arm)), (0.5 * kb, 0.22 * kb, arm + 0.5 * kb))
+        geo.box(frame @ Matrix.Translation((0, 0, 0.5 * arm)), (0.16 * kb, 1.24 * gap * kb, 0.5 * arm))
+        geo.cylinder(frame @ Matrix.Rotation(math.pi / 2, 4, "X"), 0.3 * kb, 1.9 * kb, 16)
         if key == "TorqueUp":
-            geo.cylinder(frame @ Matrix.Translation((0, 0, arm)) @ Matrix.Rotation(math.pi / 2, 4, "X"), 0.26 * bore, 1.7 * bore, 16)
+            geo.cylinder(frame @ Matrix.Translation((0, 0, arm)) @ Matrix.Rotation(math.pi / 2, 4, "X"), 0.26 * kb, 1.7 * kb, 16)
         made.append(geo.to_object(f"{tag}.{key}", "hazard", host))               # hazard paint: the links are what shows the stroke
+        if lk.get("lug"):                                                # a bracket from the pin back to the armour it stands on: two ears and a foot
+            ears = Geo()
+            for sx in (-1, 1):
+                ears.box(Matrix.Translation(p + Vector((sx * 1.05 * kb, -0.5 * lk["lug"], 0))), (0.3 * kb, lk["lug"] + 0.7 * kb, 0.9 * kb))
+            ears.box(Matrix.Translation(p + Vector((0, -lk["lug"], 0))), (2.6 * kb, 0.3 * kb, 1.5 * kb))
+            ears.to_object(f"{tag}.{key}Lug", "gunmetal", host)
+    print(f"TORQUE {tag}: pins {(bw - aw).length:.3f} m apart extended, {closed_gap:.3f} closed; arms {arm:.3f} m, drawn at {k:g} bores")
     rows = json.loads(bpy.context.scene.get("mech_scissors", "[]"))
     rows.append(dict(name=f"{tag}.Torque", upper=made[0].name, lower=made[1].name, a=[sh.name, list(a)], b=[fork.name, list(b)], out=[sh.name, [0, 1, 0]], arm=arm))
     bpy.context.scene["mech_scissors"] = json.dumps(rows)

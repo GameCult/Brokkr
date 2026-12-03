@@ -18,6 +18,8 @@ Tools (more than one mech uses each):
                          mechanism are written on each DOF bone as custom properties and as its IK lock and limit
                          fields (the shape Aetheria's ShipJoint is copied from). The assembly is moved, unchanged,
                          into the collection <name>.build (hidden from render). Returns (armature, Model).
+                         A feet.py toe ram (a feet_ram record on the segment it drives) is read as a kit ram is:
+                         two driven bones on its pins, its drawn barrel and rod skinned to them (_toe_ram_weights).
   unrig(name)            removes the derived rig, so a changed assembly can be rigged again.
   fingerprint(objects)   what build() must leave alone, to compare before and after.
   Model                  the same rig as plain data (model.json): what a runtime needs. fk(base, q) is the pose;
@@ -428,6 +430,44 @@ def hose_weights(model, ia, ib, pts, s, blend):
     return bones, W, joints
 
 
+def _toe_ram_weights(mesh, r, md, soft):
+    """Weights for one drawn piece of a toe ram (a mesh in the world at the built pose): each connected piece goes to the
+    barrel bone if it stands on the barrel (its middle short of the gland) and to the rod bone if beyond it; the rod's
+    inner end is drawn back into the barrel so it never shows; a boot (`soft`) is blended from the gland to the rod's
+    end, so it stretches with the stroke."""
+    a, b = Vector(md["points"][r["a"]][1]), Vector(md["points"][r["b"]][1])
+    u, end = (b - a).normalized(), r["barrel"][1]
+    s = [(v.co - a).dot(u) for v in mesh.vertices]
+    if soft:
+        lo, hi = min(s), max(s)
+        w = [min(1.0, max(0.0, (x - lo) / max(hi - lo, 1e-6))) for x in s]
+        return {r["rod_bone"]: list(enumerate(w)), r["barrel_bone"]: [(i, 1.0 - x) for i, x in enumerate(w)]}
+    label = list(range(len(mesh.vertices)))
+
+    def find(i):
+        while label[i] != i:
+            label[i] = label[label[i]]
+            i = label[i]
+        return i
+    for e in mesh.edges:
+        i, j = find(e.vertices[0]), find(e.vertices[1])
+        if i != j:
+            label[max(i, j)] = min(i, j)
+    pieces = {}
+    for i in range(len(label)):
+        pieces.setdefault(find(i), []).append(i)
+    rod = []
+    for idx in pieces.values():
+        if sum(s[i] for i in idx) / len(idx) > end:
+            rod += idx
+            if min(s[i] for i in idx) < end and max(s[i] for i in idx) < r["rest"] - 0.2 * r["bore"]:       # the rod itself: its inner end goes down the barrel
+                for i in idx:
+                    if s[i] < end:
+                        mesh.vertices[i].co += u * (r["inner"] - s[i])
+    rod_set = set(rod)
+    return {r["rod_bone"]: [(i, 1.0) for i in rod], r["barrel_bone"]: [(i, 1.0) for i in range(len(label)) if i not in rod_set]}
+
+
 def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None, scissors=()):
     """Rig the assembly under `root`, deriving, not changing. hoses: (object name prefix, host a, host b, blend):
     curves routed in the world from a to b (hose_weights). declared: extra DOFs (dofs()). points, dirs: {name:
@@ -515,6 +555,28 @@ def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None, scissor
                                rest=rest, stroke=(d_min - rest, d_max - rest), spans=[md["dofs"][j]["name"] for j in span], ball_ends=ball, limits_drawn_to=drawn,
                                barrel_bone=ram.name + ".barrel", rod_bone=ram.name + ".rod"))
         ram_objects[ram.name] = md["rams"][-1]
+    # --- toe rams: every feet.py ram, read from its record (feet_ram, on the segment it drives, in the frame of the part
+    # before the joint). The pins and the barrel are the record's (ram core: from_record, pose, barrel_length); the bones
+    # are a kit ram's. Its drawn pieces (feet.Foot.draw_rams) are skinned below, by where each stands along the ram.
+    drawn_ram = {}
+    for seg in [o for o in source if o.get("feet_ram")]:
+        from brokkr_kitbash import ram as RAM
+        mech, body = RAM.from_record(json.loads(seg["feet_ram"]))
+        driver, rname = seg.parent, seg.name + ".ram"
+        frame = driver.matrix_world
+        at = RAM.pose(mech, float(seg.get("kit_roll", 0.0)))
+        pa, pb = frame @ Vector(at.base[0]), frame @ Vector(at.eye[0])
+        ia, ib = _bone_of(driver, by_object), _bone_of(seg, by_object)
+        if ia == ib:
+            continue                                                   # the segment is no DOF of this rig: its ram stays rigid on it
+        md["points"][rname + ".a"], md["points"][rname + ".b"] = (ia, list(pa)), (ib, list(pb))
+        md["dirs"][rname + ".pin"] = (ia, list((frame.to_3x3() @ Vector(mech.axis)).normalized()))
+        ends = RAM.pose(mech, (mech.lo, mech.hi)).L
+        barrel, rest = RAM.barrel_length(mech, body), float(at.L[0])
+        md["rams"].append(dict(name=rname, a=rname + ".a", b=rname + ".b", pin=rname + ".pin", inner=rest - body.e_b - barrel, barrel=(body.back, body.back + barrel), bore=body.bore, body=barrel,
+                               extension=float(RAM.extension(mech, body, float(seg.get("kit_roll", 0.0)))[0]), rest=rest, stroke=(float(min(ends)) - rest, float(max(ends)) - rest),
+                               spans=[md["dofs"][ib]["name"]], ball_ends=False, limits_drawn_to=1.0, barrel_bone=rname + ".barrel", rod_bone=rname + ".rod", record="feet_ram"))
+        drawn_ram[seg.name] = md["rams"][-1]
     scissor_bone = {}
     for sc in scissors:
         md["points"][sc["name"] + ".a"] = (_bone_of(sc["a"][0], by_object), list(sc["a"][0].matrix_world @ Vector(sc["a"][1])))
@@ -652,6 +714,8 @@ def build(KB, root, name, hoses=(), declared=(), points=None, dirs=None, scissor
                 rows.setdefault(bone_name(ib), [])
                 rows[bone_name(ib)] = rows[bone_name(ib)] + [(i, 1.0) for i, f in enumerate(at_a) if not f]
                 _weigh(copy, rows)
+            elif obj.get("feet_ram_of") in drawn_ram:
+                _weigh(copy, _toe_ram_weights(copy.data, drawn_ram[obj["feet_ram_of"]], md, obj.get("mat") == "rubber"))
             elif obj.name in scissor_bone:
                 _weigh(copy, {scissor_bone[obj.name]: None})
             else:

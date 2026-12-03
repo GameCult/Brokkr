@@ -29,8 +29,14 @@ CFG["foot"] = (CFG["foot"][0], CFG["foot"][1], CFG["foot"][2] - CROSS)
 FOOT, LINKS = CFG["foot"], CFG["links"]
 M.cache_kits()
 import feet
-OLEO = dict(side="R", travel=0.4, hertz=1.2, damping_ratio=0.45, drop=0.42)        # the right leg's load strut: the joint record's limits and compliance
-CFG.update(foot_fn=feet.seraph_caps, foot_args=dict(rams=False), oleo=OLEO)      # no toe ram: the rig has no reader yet for a feet_ram record
+# each leg's load strut: the joint record's limits and compliance. Its torque links stand on the shin plates' faces: the
+# upper pin over the gate in the second tier, the lower on the third tier, which rides the fork (seraph_parts.shin)
+BORE_R = 0.2 * min(LINKS[1][1], LINKS[1][2])
+OLEO = dict(travel=0.4, hertz=1.2, damping_ratio=0.45, drop=0.42, bore_r=BORE_R)
+GLAND = LINKS[1][0] - (OLEO["travel"] + 0.9 * BORE_R + OLEO["drop"])                 # the gland along the shin (mechlib.oleo_shin)
+SHIN_Z, SHIN_K = 0.5 * LINKS[1][0] + 0.12, 0.92                                      # where the shin plates' origin stands on the shin, and their scale
+OLEO["link"] = dict(a=(SHIN_K * 0.86, GLAND - SHIN_K * 0.12), b=(SHIN_K * 0.68, SHIN_Z + SHIN_K * 1.15 - (GLAND + OLEO["travel"] + 0.9 * BORE_R)), size=1.5, arm=0.6, lug=0.14)
+CFG.update(foot_fn=feet.seraph_caps, oleo=OLEO)
 body = M.biped(CFG)
 pel, legs, core, arms = body["pelvis"], body["legs"], body["core"], body["arms"]
 CH = CFG["chassis"]["height"]
@@ -87,10 +93,15 @@ for side, leg in legs.items():
     out = M.local_dir(thigh, (sx, 0, 0)) * 0.2                                                                              # and stands outboard, its inner edge at the bearing: the drum shows between it and the codpiece
     put(f"Thigh{side}", SP.thigh, thigh, M.seat(thigh, (out.x, out.y, 0.12), outboard=-1, side=sx))   # the plate straddles the hip axis, as the hero view has it: 0.9 m of it stands above
     put(f"Knee{side}", SP.knee, thigh, M.seat(thigh, (0, 0, L), outboard=-1, side=sx), full=False)
-    G = M.local_sockets(shin)["bore"].translation.z + 0.1 if leg.get("oleo") else L2                                        # the strut leg: the plates stop at the gland, so the piston shows
-    put(f"Shin{side}", SP.shin, shin, M.seat(shin, (0, 0.0, 0.5 * G + 0.12 * G / L2), scale=0.92 * G / L2))
+    # the shin plates over a load strut: the sheet's plates whole, in three parts (seraph_parts.shin). What rides the fork (and the ankle skirt, on the cross) is
+    # seated where the sheet has it with the strut extended, and comes up under the second tier as the strut closes.
+    at = M.seat(shin, (0, 0.0, SHIN_Z), scale=SHIN_K)
+    put(f"Shin{side}", SP.shin, shin, at, part="upper", gland=(SHIN_Z - GLAND) / SHIN_K)
+    fork = leg["oleo"]
+    put(f"ShinLow{side}", SP.shin, fork, fork.matrix_world.inverted() @ shin.matrix_world @ at, part="lower")
+    put(f"AnkleSkirt{side}", SP.shin, leg["cross"], leg["cross"].matrix_world.inverted() @ shin.matrix_world @ at, part="skirt")
     foot = leg["foot"]
-    leg["rams"] = M.recessed_rams(f"Leg{side}", shin, foot, 0.11, 0.2, 0.5, (0.5, 0.0))
+    leg["rams"] = M.recessed_rams(f"Leg{side}", shin, foot, 0.11, 0.2, 0.5, (0.36, 0.0))     # a short arm at the heel: the rams also span the strut's slide, and a longer arm drew the ankle's range in
 
 lo, _ = M.bounds()
 pel.location.z -= lo.z

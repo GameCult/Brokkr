@@ -70,7 +70,7 @@ frames_dir = OUT / f"{name}_{clip_name}{suffix}"
 frames = range(1, g["n"] + 1)
 if mode == "strike":
     # one plant of the strut leg's foot, from before its heel strikes until it has lifted, seen from outboard and ahead at ankle height
-    sd = model.data["struts"][0]["side"] if model.data["struts"] else "R"
+    sd = "R"
     mine = [s for s in g["steps"] if s["side"] == sd]
     st, nxt = mine[1], mine[2]
     u = g["u"]
