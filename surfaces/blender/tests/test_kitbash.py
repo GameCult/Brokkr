@@ -2000,7 +2000,7 @@ ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbas
         "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach",
         "brokkr_kitbash.joint", "brokkr_kitbash.slide", "brokkr_kitbash.joints", "brokkr_kitbash.close",
         "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.freeze", "brokkr_kitbash.thaw", "brokkr_kitbash.ribs",
-        "brokkr_kitbash.shell", "brokkr_kitbash.hose"]
+        "brokkr_kitbash.shell", "brokkr_kitbash.hose", "brokkr_kitbash.plates"]
 
 
 class CageTests(unittest.TestCase):
@@ -2208,7 +2208,14 @@ class HostFileTests(unittest.TestCase):
         self.assertEqual([(row["name"], field["name"], field["default"]) for row in self.document["actions"] for field in row["fields"] if field["type"] == "boolean"],
                          [("brokkr_kitbash.shell", "count_folds", False)])  # the one evaluation shell makes is asked for, never the default
         self.assertEqual([(row["name"], field["name"]) for row in self.document["actions"] for field in row["fields"] if field["type"] == "integer"],
-                         [("brokkr_kitbash.shell", "levels"), ("brokkr_kitbash.hose", "count")])
+                         [("brokkr_kitbash.shell", "levels"), ("brokkr_kitbash.hose", "count"), ("brokkr_kitbash.plates", "side")])
+        plates = {**envelope, "action": "brokkr_kitbash.plates", "table": '{"schema": "brokkr.plates.v0", "plates": []}'}
+        self.assertEqual([at.validate(plates, host)[k] for k in ("host", "frame", "side", "prefix")], ["", "", 1, ""])
+        self.assertEqual(at.validate({**plates, "side": -1, "prefix": "Shin.", "table": "{" + " " * 31999, "frame": "[" + " " * 999}, host)["side"], -1)
+        for bad in ({**plates, "side": 2}, {**plates, "side": -2}, {**plates, "side": 0.5}, {**plates, "table": "{" + " " * 32000}, {**plates, "table": ""}, {**plates, "frame": "[" + " " * 1000},
+                    {**plates, "prefix": "a b"}, {**plates, "prefix": "p" * 33}, {**plates, "host": "h" * 64}, {k: v for k, v in plates.items() if k != "table"}, {**plates, "object_name": "P"}):
+            with self.assertRaises(at.IntentInvalid, msg=str(bad)[:200]):
+                at.validate(bad, host)
         sheet = json.dumps({"rings": [[[0, 0, 0], [1, 0, 0]], [[0, 0, 1], [1, 0, 1]]]})
         shell = {**envelope, "action": "brokkr_kitbash.shell", "object_name": "Plate", "sheet": sheet}
         self.assertEqual([at.validate(shell, host)[k] for k in ("thickness", "offset", "levels", "bevel", "count_folds")], [0.05, -1, 3, 0, False])
@@ -2311,9 +2318,9 @@ class OwnershipTests(unittest.TestCase):
             self.assertNotIn(call, bodies["thaw"])
         for body, first_write in ((place, "bpy.data.meshes.new("), (bodies["boolean"], ".objects.link("), (bodies["freeze"], "bpy.data.meshes.new_from_object("),
                                   (bodies["ribs"], "show_viewport = False"), (bodies["shell"], "clear_geometry()"), (bodies["set_params"], "write_mesh("),
-                                  (bodies["hose"], "write_mesh(")):
+                                  (bodies["hose"], "write_mesh("), (bodies["plates"], "clear_geometry()")):
             self.assertLess(body.index("live("), body.index(first_write))
-        self.assertEqual(source.count("live("), 8)  # its def and the seven callers above
+        self.assertEqual(source.count("live("), 10)  # its def, the seven callers above and plates' two: a plate and a fit child
         # the frozen state has one writer: every write of kit_frozen, kit_kept and a fake user is in hold, which swaps the meshes too
         hold = source.split("\ndef hold(")[1].split("\n\n\n")[0]
         writes = r"\[(?:FROZEN|KEPT)\](?:, obj\.data)? =(?!=)|del \w+\[(?:FROZEN|KEPT)\]|use_fake_user = "

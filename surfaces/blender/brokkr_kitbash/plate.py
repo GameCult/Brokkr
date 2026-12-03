@@ -170,7 +170,7 @@ def _check_slab(slab: Any, path: str) -> dict:
 
 
 def _check_clad(clad: Any, row: dict, path: str) -> dict:
-    _object(clad, path, ("mat", "min_area", "lifts", "inset", "gap", "split", "seed"), ("facets", "floor", "bolt_r"))
+    _object(clad, path, ("mat", "min_area", "lifts", "inset", "gap", "split", "seed"), ("facets", "floor", "bolt_r", "bolt_mat", "bevel"))
     out = {"mat": _name(clad["mat"], f"{path}.mat", 63, None)}
     facets = clad.get("facets", "outer" if "slab" in row else None)
     if facets is None:
@@ -217,6 +217,8 @@ def _check_clad(clad: Any, row: dict, path: str) -> dict:
         raise PlateError(f"{path}.seed: wants an integer or [right, left]")
     out["seed"] = seed
     out["bolt_r"] = _number(clad.get("bolt_r", BOLT), f"{path}.bolt_r", 0.001, 1.0)
+    out["bolt_mat"] = _name(clad.get("bolt_mat", "gunmetal"), f"{path}.bolt_mat", 63, None)   # carried, as row bevel is: build draws nothing from these two
+    out["bevel"] = _number(clad.get("bevel", 0.012), f"{path}.bevel", 0.0, 0.05)
     return out
 
 
