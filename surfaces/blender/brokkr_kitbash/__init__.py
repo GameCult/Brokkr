@@ -1624,7 +1624,7 @@ class BROKKR_KITBASH_OT_shell(PolishOperator):
         built = core.sheet(document)
         subdivided = core.subdivided_faces(built, self.levels)
         if subdivided > SHELL_FACES_LIMIT:
-            raise Refused(f"sheet: {len(built.counts)} cage faces at {self.levels} levels subdivide to {subdivided} faces, over {SHELL_FACES_LIMIT}. "
+            raise Refused(f"sheet: {len(built.counts)} cage {'faces' if built.triangles else 'quads'} at {self.levels} levels subdivide to {subdivided} faces, over {SHELL_FACES_LIMIT}. "
                           "Use fewer levels or a sparser sheet; nothing changed.")
         rebuilt = obj is not None
         if rebuilt:

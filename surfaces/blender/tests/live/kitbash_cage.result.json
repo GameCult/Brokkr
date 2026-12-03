@@ -1,0 +1,120 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "a cage of 4 triangles and a quad at 1 levels: subdividedFaces is 4^L + 4 * 3 * 4^(L-1) and the evaluated surface has that many faces, all quads",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "at 1 levels the wall is closed, twice the surface and a rim, and count_folds counts none folded",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a cage of 4 triangles and a quad at 2 levels: subdividedFaces is 4^L + 4 * 3 * 4^(L-1) and the evaluated surface has that many faces, all quads",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "at 2 levels the wall is closed, twice the surface and a rim, and count_folds counts none folded",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a cage of 4 triangles and a quad at 3 levels: subdividedFaces is 4^L + 4 * 3 * 4^(L-1) and the evaluated surface has that many faces, all quads",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "at 3 levels the wall is closed, twice the surface and a rim, and count_folds counts none folded",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the report carries the cage's facts: 7 vertices, 5 faces of which 4 triangles, 2 creases, two poles of valence 4, open; rings and points null",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the cage mesh is core.sheet's, face for face, and kit_shell is the request",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the creased ridge stays an edge under subdivision: over 34.0 degrees, and under it with crease_edge cleared",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cut_many cuts a free-cage shell: the Boolean stands after the wall, the plate has more faces than the wall and no non-manifold edge",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a mirrored cage closes over its seam: 6 vertices from 5, 8 triangles, the vertex 4 mm off the plane snapped onto it, no boundary edge on the cage or its surface, and its poles reported",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a loft shell rebuilt in place as a free cage keeps its object, mesh datablock, cutter, Boolean and material slot; the report says rebuilt, 2 triangles and the cage's poles; the plate is still cut and closed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: an undeclared pole, on a shell",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a declared vertex that is no pole, on a new name",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: rings with verts",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a face of five sides",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: two faces wound against each other",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "no refusal made an object",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cage_export reads a mirrored, creased mesh as the free cage it is: the seam snapped, the creases by vertex pair, mirror set, rim 0, the poles computed, and core.sheet takes it",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cage_score of a cage against itself: equal counts, distance 0, every silhouette IoU 1, crease chamfer 0, and its two shells removed again",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "cage_score of the cage with one vertex moved 5% of the extent: distance above the bound, a silhouette under 1, a crease chamfer above 0, the counts still equal",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "readings": {
+  "crispDegrees": 71.0,
+  "crispDegreesK1": 16.0,
+  "scoreMovedChamferPct": 0.46,
+  "scoreMovedIoUy": 0.95,
+  "scoreMovedMedianPct": 0.68,
+  "scoreSameMedianPct": 0.0
+ },
+ "ok": true
+}

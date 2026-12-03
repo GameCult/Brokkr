@@ -1235,7 +1235,13 @@ def subdivided_faces(built: Sheet, levels: int) -> int:
     return (len(built.counts) - built.triangles) * 4 ** levels + built.triangles * 3 * 4 ** (levels - 1)
 
 
-def _cage(document: Any) -> Sheet:
+def poles(document: Any) -> list[int]:
+    """The poles a free cage's faces make, by authored index, ascending: what its sheet.poles must state. For a
+    reader of a cage someone else modelled (tools/cage_export.py); every other refusal of the free form stands."""
+    return [int(v) for v in _cage(document, gate=False).poles if v < len(document["verts"])]
+
+
+def _cage(document: Any, gate: bool = True) -> Sheet:
     """The cage of a free description {verts, faces, creases, corners, poles, mirror, rim, flip}.
 
     verts: 4 to 256 [x, y, z]. faces: 3 or 4 vertex indices each, wound so the normal (counter-clockwise seen from
@@ -1320,7 +1326,7 @@ def _cage(document: Any) -> Sheet:
     flat = np.array([v for face in built for v in face], dtype=np.int32)
     cage_edges, boundary, valences, poles = _cage_facts(len(V), flat, counts)
 
-    declared = document.get("poles", [])
+    declared = document.get("poles", []) if gate else [int(v) for v in poles if v < A]
     if not isinstance(declared, list):
         raise KitError("sheet.poles must be an array of vertex indices")
     for k, v in enumerate(declared):
