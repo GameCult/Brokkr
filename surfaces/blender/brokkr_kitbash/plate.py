@@ -2,12 +2,16 @@
 
 numpy and the standard library only, tested without Blender (tests/test_plate.py); docs/kitbash.md, Hard plates,
 states the format in full. A hard plate is a convex faceted solid: every facet flat, every edge a chamfer the
-caller's Bevel makes. This module turns one table into each plate's solid, its detail panels, their corner bolts
-and the frames of its anchors. The table alone decides the result: coordinates are metres in the table's own frame
+caller's Bevel makes. This module turns one table into each plate's solid, its detail panels, their corner bolts,
+the frames of its anchors and the fittings that stand on its face. The table and kits/fittings.v0.json decide the result: coordinates are metres in the table's own frame
 (no host and no world reach this module), every clad carries its seed as data, and facets are ordered by a rule on
 the solid as built in the table frame.
 
 A row: name, mat, bevel, sides ("one" or "both"), mirror, exactly one solid form, clad, face, fits.
+
+Fits, each standing on the row's face: the anchors mark and hose_port (a frame), and the fittings part (a part of
+the fittings kit at a place, built by core.build), bolts (bolt parts along a slab's outline) and step (a raised
+panel on an outline).
 
 Solid forms, each a set of points whose convex hull is the plate:
   faces     [{at, normal} | {through: [a, b, c], out}, ...]: the corners of what the half-spaces bound
@@ -20,7 +24,7 @@ Solid forms, each a set of points whose convex hull is the plate:
 
 check(document) returns the table with every default written in, or raises PlateError naming the path.
 build(table, side=1) returns one entry per plate built: name, solid (V, faces), facets, panels (V, faces),
-bolts (V, faces), anchors, report. Both are pure: nothing is cached and nothing is written.
+bolts (V, faces), fits {mat: (V, faces)}, anchors, report. Both are pure: nothing is cached and nothing is written.
 """
 from __future__ import annotations
 
@@ -54,7 +58,10 @@ PANEL_MIN = (0.25, 0.02)  # a panel under this share of its facet, or under this
 SINK, CHAMFER = 0.02, 0.02  # a panel starts this far under its facet; its far rim is chamfered this much
 BOLT = 0.028
 RANGES = {"thick": (0.001, 2.0), "taper": (0.0, 0.5), "back": (0.1, 1.5), "gap": (0.0, 0.5), "lift": (0.0, 1.0)}
-KINDS = ("mark", "hose_port")
+KINDS = ("mark", "hose_port", "part", "bolts", "step")
+ANCHORS = KINDS[:2]  # a fit that is a frame; the others are geometry
+KIT = "fittings"     # the kit a part row's part is of, and the bolt of a bolts row
+PARAMS = 256         # the most characters a fit's params may run
 
 
 class PlateError(ValueError):
@@ -236,7 +243,28 @@ def _name(value: Any, path: str, most: int, pattern: str | None) -> str:
     return value
 
 
-def _check_row(row: Any, path: str) -> dict:
+def _fittings(kit: dict) -> dict:
+    """The fittings kit's parts, read into `kit` the first time a call wants them."""
+    if not kit:
+        kit.update(core.load_kit(KIT))
+    return kit["parts"]
+
+
+def _part_params(kit: dict, part: Any, text: Any, path: str) -> str:
+    """A fit's params text, checked against the part's bounds by core."""
+    parts = _fittings(kit)
+    if not isinstance(part, str) or part not in parts:
+        raise PlateError(f"{path}.part: {part!r} is no part of the {KIT} kit (its parts: {', '.join(parts)})")
+    if not isinstance(text, str) or len(text) > PARAMS:
+        raise PlateError(f"{path}.params: wants 'name=value; ...' of at most {PARAMS} characters")
+    try:
+        core.resolve_params(parts[part], core.parse_params(text))
+    except core.KitError as error:
+        raise PlateError(f"{path}.params: {error}") from None
+    return text
+
+
+def _check_row(row: Any, path: str, kit: dict) -> dict:
     forms = ("faces", "slab", "sections", "points")
     _object(row, path, ("name", "mat"), ("bevel", "sides", "mirror", "clad", "face", "fits") + forms)
     out = {"name": _name(row["name"], f"{path}.name", 48, r"[A-Za-z0-9_.]+"), "mat": _name(row["mat"], f"{path}.mat", 63, None),
@@ -287,13 +315,32 @@ def _check_row(row: Any, path: str) -> dict:
         if kind == "mark":
             _object(fit, at, ("kind", "id", "at", "height"))
             entry = {"kind": kind, "id": _name(fit["id"], f"{at}.id", 63, None), "at": _vector(fit["at"], f"{at}.at", 2), "height": _number(fit["height"], f"{at}.height", 1e-4, 100.0)}
-        else:
+        elif kind == "hose_port":
             _object(fit, at, ("kind", "name", "at"), ("lift",))
             entry = {"kind": kind, "name": _name(fit["name"], f"{at}.name", 63, None), "at": _vector(fit["at"], f"{at}.at", 2), "lift": _number(fit.get("lift", 0.0), f"{at}.lift", -1.0, 1.0)}
-        name = entry.get("id", entry.get("name"))
-        if name in names:
-            raise PlateError(f"{at}: a second anchor named {name!r} in this row")
-        names.add(name)
+        elif kind == "part":
+            _object(fit, at, ("kind", "part", "at", "mat"), ("roll", "lift", "params"))
+            entry = {"kind": kind, "part": fit["part"], "at": _vector(fit["at"], f"{at}.at", 2), "roll": _number(fit.get("roll", 0.0), f"{at}.roll", -360.0, 360.0),
+                     "lift": _number(fit.get("lift", 0.0), f"{at}.lift", -1.0, 1.0), "params": _part_params(kit, fit["part"], fit.get("params", ""), at)}
+        elif kind == "bolts":
+            if form != "slab":
+                raise PlateError(f"{at}: a bolts row stands along a slab's outline; this row is no slab")
+            _object(fit, at, ("kind", "inset", "spacing", "mat"), ("lift", "params"))
+            entry = {"kind": kind, "inset": _number(fit["inset"], f"{at}.inset", 0.0, 10.0), "spacing": _number(fit["spacing"], f"{at}.spacing", 1e-3, 100.0),
+                     "lift": _number(fit.get("lift", 0.0), f"{at}.lift", -1.0, 1.0), "params": _part_params(kit, "bolt", fit.get("params", ""), at)}
+        else:
+            _object(fit, at, ("kind", "outline", "at", "lift", "mat"), ("bolt_mat",))
+            entry = {"kind": kind, "outline": [_vector(p, f"{at}.outline[{k}]", 2) for k, p in enumerate(_list(fit["outline"], f"{at}.outline", OUTLINE))],
+                     "at": _vector(fit["at"], f"{at}.at", 2), "lift": _number(fit["lift"], f"{at}.lift", 0.0, 1.0)}
+            _check_ring(np.array(entry["outline"]), f"{at}.outline")
+            entry["bolt_mat"] = _name(fit.get("bolt_mat", "gunmetal"), f"{at}.bolt_mat", 63, None)
+        if kind in ANCHORS:
+            name = entry.get("id", entry.get("name"))
+            if name in names:
+                raise PlateError(f"{at}: a second anchor named {name!r} in this row")
+            names.add(name)
+        else:
+            entry["mat"] = _name(fit["mat"], f"{at}.mat", 63, None)
         fits.append(entry)
     out["fits"] = fits
     return out
@@ -303,20 +350,23 @@ def check(document: Any) -> dict:
     """The table with every default written in. Raises PlateError naming the path of what breaks the format, and
     of a row that bounds no solid: every row's solid and anchors are made here once, at side +1, and build makes
     them the same way, so build meets no refusal check has not."""
-    table = _read(document)
+    kit: dict = {}
+    table = _read(document, kit)
     for i, row in enumerate(table["plates"]):
         points, face = _row_points(row, f"plates[{i}]")
         hull(_mirrored(points, row["mirror"]), f"plates[{i}]")
         for j, fit in enumerate(row["fits"]):
-            _frame(face[0], face[3], (0.0, 0.0, 1.0) if fit["kind"] == "mark" else face[2], f"plates[{i}].fits[{j}]")
+            if fit["kind"] in ANCHORS:
+                _frame(face[0], face[3], (0.0, 0.0, 1.0) if fit["kind"] == "mark" else face[2], f"plates[{i}].fits[{j}]")
+        fit_meshes(row, face, 0.0, 1, kit, f"plates[{i}]")
     return table
 
 
-def _read(document: Any) -> dict:
+def _read(document: Any, kit: dict) -> dict:
     _object(document, "document", ("schema", "plates"))
     if document["schema"] != SCHEMA:
         raise PlateError(f"document.schema: {document['schema']!r} is not {SCHEMA}")
-    rows = [_check_row(row, f"plates[{i}]") for i, row in enumerate(_list(document["plates"], "plates", ROWS))]
+    rows = [_check_row(row, f"plates[{i}]", kit) for i, row in enumerate(_list(document["plates"], "plates", ROWS))]
     built: dict[str, int] = {}
     for i, row in enumerate(rows):
         for name in ((row["name"] + ".R", row["name"] + ".L") if row["sides"] == "both" else (row["name"],)):
@@ -327,9 +377,9 @@ def _read(document: Any) -> dict:
 
 
 # --- points of a solid form -----------------------------------------------------------------------------------------
-def _frame(point, normal, up, path: str) -> np.ndarray:
+def _frame(point, normal, up, path: str, roll: float = 0.0) -> np.ndarray:
     try:
-        return core.surface_frame(point, normal, up)
+        return core.surface_frame(point, normal, up, roll)
     except core.KitError as error:
         raise PlateError(f"{path}: {error}") from None
 
@@ -879,6 +929,76 @@ def clad_layout(V: np.ndarray, faces, facets, clad: dict, seed: int, face_n, sid
     return panels.done(), bolts.done(), made, on_face
 
 
+# --- fittings ---------------------------------------------------------------------------------------------------------
+def _slab_ring(slab: dict, face) -> np.ndarray:
+    """A slab's outline as drawn on its face, counter-clockwise in the face's (a, b): the outline, in by its gap."""
+    origin, a, b, _ = face
+    if "corners" in slab:
+        corners = np.array(slab["corners"])
+        ring = np.column_stack(((corners - origin) @ a, (corners - origin) @ b))
+    else:
+        ring = np.array(outline_points(slab["outline"]), dtype=np.float64)
+    if _area2(ring) < 0:
+        ring = ring[::-1]
+    return inset2d(ring, slab["gap"]) if slab["gap"] else ring
+
+
+def fit_meshes(row: dict, face, top: float, side: int, kit: dict, path: str):
+    """({mat: (V, faces)}, count): the fittings of one checked row at `side`, merged by material in row order, and
+    how many stand. A part's frame is the face's at the fit's place: z the normal, y the face's b, turned by roll; at
+    side -1 the place, normal and b are mirrored, the frame made right-handed and the roll negated. A part row and
+    a step stand on the face's top (the face plus `top`, the clad's lift there); a bolts row fastens the plate
+    itself and stands on the bare face; where the outline moved in by its inset and the taper leaves no ring, or a ring
+    that would meet itself, it stands no bolts. Raises PlateError for what the kit refuses at these params and for a step too small for a
+    panel."""
+    held: dict[str, _Mesh] = {}
+    count = 0
+    if face is None:
+        return {}, 0
+    origin, a, b, n = face
+    flip = np.array([float(side), 1.0, 1.0])
+
+    def part(name: str, params: str, at: str):
+        try:
+            built = core.build(_fittings(kit)[name], core.parse_params(params))
+        except core.KitError as error:
+            raise PlateError(f"{at}: {error}") from None
+        ends = np.cumsum(built.counts)
+        return built.V, [built.faces[end - size:end].tolist() for end, size in zip(ends, built.counts)]
+
+    def stand(mesh, x: float, y: float, z: float, roll: float, mat: str, at: str) -> None:
+        frame = _frame((origin + a * x + b * y + n * z) * flip, n * flip, b * flip, at, -roll if side < 0 else roll)
+        held.setdefault(mat, _Mesh()).add(mesh[0] @ frame[:3, :3].T + frame[:3, 3], mesh[1])
+
+    for j, fit in enumerate(row["fits"]):
+        at = f"{path}.fits[{j}]"
+        if fit["kind"] == "part":
+            stand(part(fit["part"], fit["params"], at), *fit["at"], top + fit["lift"], fit["roll"], fit["mat"], at)
+            count += 1
+        elif fit["kind"] == "bolts":
+            slab = row["slab"]
+            drawn = _slab_ring(slab, face)
+            try:
+                ring = inset2d(drawn, fit["inset"] + slab["taper"])
+            except NotSimple:                                         # a ring that would meet itself stands no bolts
+                continue
+            if len(ring) < 3:                                         # a vanished ring stands no bolts (plate-bolts-follow-edge-event)
+                continue
+            bolt = part("bolt", fit["params"], at)
+            for k in range(len(ring)):
+                p, q = ring[k], ring[(k + 1) % len(ring)]
+                along = max(1, int(float(np.linalg.norm(q - p)) / fit["spacing"]))
+                for m in range(along):
+                    stand(bolt, *(p + (q - p) * ((m + 0.5) / along)), fit["lift"], 0.0, fit["mat"], at)
+                count += along
+        elif fit["kind"] == "step":
+            polygon = [(origin + a * (fit["at"][0] + x) + b * (fit["at"][1] + y) + n * top) * flip for x, y in fit["outline"]]
+            if not panel(held.setdefault(fit["mat"], _Mesh()), held.setdefault(fit["bolt_mat"], _Mesh()), polygon, n * flip, fit["lift"], 0.0, BOLT):
+                raise PlateError(f"{at}.outline: under {PANEL_MIN[1]} m2: too small for a panel")
+            count += 1
+    return {mat: mesh.done() for mat, mesh in held.items() if mesh.faces}, count
+
+
 # --- build ------------------------------------------------------------------------------------------------------------
 def _across(mesh):
     """A mesh (V, faces) mirrored across x = 0, its faces wound outward still and starting where they did."""
@@ -894,10 +1014,12 @@ def build(table: Any, side: int = 1) -> list[dict]:
     every point before the hull, and facets, ties and draws are those of the mirrored solid as built, which is not
     the mirror of side +1's panels; a clad selector's direction is mirrored with it. Each entry: {name, row (its
     index in the table), mat, bevel, side, solid: (V, faces), facets, panels: (V, faces), bolts: (V, faces),
-    anchors: [{kind, name, matrix, mirrored, height?}], report: {corners, facets, panels, bolts}}."""
+    fits: {mat: (V, faces)}, anchors: [{kind, name, matrix, mirrored, height?}], report: {corners, facets, panels,
+    bolts, fits}}. fits are drawn where the panels are, so a mirrored .L's are the mirror of its .R's."""
     if side not in (1, -1):
         raise PlateError(f"side: {side!r} is not 1 or -1")
-    table = _read(table)
+    kit: dict = {}
+    table = _read(table, kit)
     built = []
     for i, row in enumerate(table["plates"]):
         path = f"plates[{i}]"
@@ -917,13 +1039,15 @@ def build(table: Any, side: int = 1) -> list[dict]:
                 if clad is not None:
                     seed = clad["seed"][0 if where > 0 else 1] if pair else clad["seed"]
                     panels, bolts, made, top = clad_layout(V, faces, facets, clad, seed, None if face is None else face[3] * turn, where)
-                drawn[where] = ((V, faces), facets, panels, bolts, made, top)
-            solid, facets, panels, bolts, made, top = drawn[where]
+                drawn[where] = ((V, faces), facets, panels, bolts, made, top, *fit_meshes(row, face, top, where, kit, path))
+            solid, facets, panels, bolts, made, top, fits, stood = drawn[where]
             if where != s:
-                solid, panels, bolts = _across(solid), _across(panels), _across(bolts)
+                solid, panels, bolts, fits = _across(solid), _across(panels), _across(bolts), {mat: _across(mesh) for mat, mesh in fits.items()}
                 facets = [{"normal": f["normal"] * flip, "area": f["area"], "centre": f["centre"] * flip} for f in facets]
             anchors = []
             for j, fit in enumerate(row["fits"]):
+                if fit["kind"] not in ANCHORS:
+                    continue
                 origin, a, b, n = face
                 at = (origin + a * fit["at"][0] + b * fit["at"][1] + n * (top + fit.get("lift", 0.0))) * flip
                 up = (0.0, 0.0, 1.0) if fit["kind"] == "mark" else b * flip
@@ -932,6 +1056,6 @@ def build(table: Any, side: int = 1) -> list[dict]:
                     anchor["height"] = fit["height"]
                 anchors.append(anchor)
             built.append({"name": row["name"] + ((".R" if s > 0 else ".L") if row["sides"] == "both" else ""), "row": i, "mat": row["mat"], "bevel": row["bevel"], "side": s,
-                          "solid": solid, "facets": facets, "panels": panels, "bolts": bolts, "anchors": anchors,
-                          "report": {"corners": len(solid[0]), "facets": len(solid[1]), "panels": made, "bolts": len(bolts[0]) // 12}})
+                          "solid": solid, "facets": facets, "panels": panels, "bolts": bolts, "fits": fits, "anchors": anchors,
+                          "report": {"corners": len(solid[0]), "facets": len(solid[1]), "panels": made, "bolts": len(bolts[0]) // 12, "fits": stood}})
     return built
