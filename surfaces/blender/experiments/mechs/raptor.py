@@ -1,18 +1,21 @@
 """RAPTOR: the operator's concept sheet (images/38.webp), its second hero (images/43.webp) and its design prompt,
-built mass first. Second pass (ruling concept-divergence-may-be-deliberate).
+built mass first. Third pass.
 
 The character is the body's side profile: one long curve from the nose's low tip up the canopy, over the back and
-along the raised equipment spine to the tail. raptor_trace.py takes it off the sheet's SIDE view; raptor_form.py makes
-it a mass (sidehull.py) and lays the hull's plates on it as free cages; raptor_body.py builds; the legs are
-digitigrade.py's kit chain (hip, knee, hock, ankle), re-posed for each view (the sheet's views are not one pose);
-balance.py reads the centre of mass against the feet in the standing pose.
+along the raised equipment spine to the tail. raptor_trace.py takes it off the sheet's SIDE view; raptor_solve.py
+solves the cameras (side, hero, image 43) and the hero views' poses; raptor_form.py blocks the hull's cage under the
+curve; raptor_body.hull_mass builds it as ONE sculpted mass and fits its dorsal run and its chine to their traces
+through the solved side camera (brokkr_reference: the trace fit), then laps the plates over it; the legs are
+digitigrade.py's kit chain (hip, knee, hock, ankle), re-posed for each view; balance.py reads the centre of mass
+against the feet in the standing pose.
 
-RAPTOR_STAGE stops the build early: volume (the solid masses alone), plates, full (default). MECH_QUICK renders by
-Workbench. RAPTOR_VIEWS names the views to render (side,front,rear,hero,balance,v43); RAPTOR_NO_DETAIL, _NO_EDGES and
-_NO_PARTS skip the detail pass, the built edges and the components' photographs. Writes under MECH_OUT/raptor/:
-<stage>_<view>.png (each at its camera, the sheet's own pixels), <stage>_sil_<view>.png, <stage>_profile.png,
-<stage>_edges_side.json, <stage>_turn_*.png, part_<name>.png, raptor_skeleton.json, raptor_joints.json (the kit's
-joints reports), raptor_cages.json (the free cages' counts) and raptor_balance.json (balance.report, standing)."""
+RAPTOR_STAGE stops the build early: volume (the fitted mass and the legs' cores alone), plates, full (default).
+MECH_QUICK renders by Workbench. RAPTOR_VIEWS names the views to render (side,front,rear,hero,balance,v43);
+RAPTOR_NO_DETAIL, _NO_EDGES and _NO_PARTS skip the detail pass, the built edges and the components' photographs.
+Writes under MECH_OUT/raptor/: <stage>_<view>.png (each at its camera, the concept's own pixels), <stage>_sil_<view>.png,
+<stage>_profile.png, <stage>_edges_side.json, full_edges_v43.json, <stage>_turn_*.png, part_<name>.png,
+raptor_skeleton.json, raptor_joints.json (the kit's joints reports), raptor_cages.json (the free cages' counts),
+raptor_fit.json (the trace fit), raptor_plates.json (the plates' outlines as built) and raptor_balance.json."""
 import json, math, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -38,18 +41,25 @@ OUT.mkdir(parents=True, exist_ok=True)
 P = "khaki"
 
 # --- the body: mass first -----------------------------------------------------------------------------------------------
-mass = RB.torso_mass(P) if AT < 1 else RB.torso_mass(RB.CORE, core=True)
-limbs = RB.leg_masses(P if AT < 2 else RB.CORE)
+cams = RF.cameras()
+if "side_solved" in cams:
+    cams["side"] = dict(cams["side"], **{k: cams["side_solved"][k] for k in ("C", "R", "f", "c", "distance", "model", "rms")})
+    cams["side"] = RB.near(cams["side"])          # the solved camera, levelled and drawn in: Blender's lens stops at 5000 mm and the stage's ground hides a camera under it
+mass = RB.hull_mass(P if AT < 1 else RB.CORE, cam=cams["side"])
+(OUT / "raptor_fit.json").write_text(json.dumps(RB.FIT, indent=1), encoding="utf-8")
+cores = RB.leg_cores(P if AT < 2 else RB.CORE)
 body = None
 if AT >= 1:
-    torso = RB.hull_plates()
+    RB.hull_core()
+    torso = RB.hull_plates() + RB.beak()
+    (OUT / "raptor_plates.json").write_text(json.dumps(RB.PLATES), encoding="utf-8")
     if AT >= 2 and not os.environ.get("RAPTOR_NO_DETAIL"):
         RB.detail()
         print("detail s", round(time.time() - t0, 1), flush=True)
-    print("FROZEN", RB.freeze(torso), "hull plates; s", round(time.time() - t0, 1), flush=True)
+    print("FROZEN", RB.freeze(torso + [mass]), "hull plates; s", round(time.time() - t0, 1), flush=True)
     (OUT / "raptor_cages.json").write_text(json.dumps(RB.CAGES, indent=1), encoding="utf-8")
 if AT >= 2:
-    body = RB.full(limbs)
+    body = RB.full(cores)
     (OUT / "raptor_joints.json").write_text(json.dumps(RB.JOINTS, indent=1), encoding="utf-8")
     (OUT / "raptor_cages.json").write_text(json.dumps(RB.CAGES, indent=1), encoding="utf-8")
     for root, rep in RB.JOINTS.items():
@@ -66,16 +76,17 @@ print("HEIGHT", round(hi.z - lo.z, 2), "LOW", round(lo.z, 2), "WIDTH", round(hi.
 M.tops()
 
 # --- the cameras, the views, the edges --------------------------------------------------------------------------------
-cams = RF.cameras()
-view = RF.SK["views"]["hero"]
-world = RF.joints("hero")
-names = [k for k in view["joints"] if k in world]
-res = camsolve.project(cams["hero"], [world[k] for k in names]) - [view["joints"][k] for k in names]
-rms = float((res ** 2).sum(1).mean() ** 0.5)
-report = {"hero": {"rms": rms, "model": cams["hero"].get("model"), "projected": {k: [float(c) for c in camsolve.project(cams["hero"], [world[k]])[0]] for k in names}}}
+report = {}
+for tag, view in (("hero", RF.SK["views"]["hero"]), ("v43", RF.BOOK["second"])):
+    if tag in cams:
+        world = RF.joints(RF.VIEW_POSE[tag])
+        names = [k for k in view["joints"] if k in world and (k in cams[tag].get("names", []))]
+        res = camsolve.project(cams[tag], [world[k] for k in names]) - [view["joints"][k] for k in names]
+        rms = float((res ** 2).sum(1).mean() ** 0.5)
+        report[tag] = {"rms": rms, "model": cams[tag].get("model"), "lens": cams[tag].get("lens"), "projected": {k: [float(c) for c in camsolve.project(cams[tag], [world[k]])[0]] for k in names}}
+        print(f"CAMERA {tag} ({cams[tag].get('model')}): {len(names)} marks, rms {rms:.1f} px", flush=True)
 side_world = RF.joints("side")
-report["side"] = {"projected": {k: [float(c) for c in RF.SIDE.px(side_world[k][1:])] for k in side_world if k.split("_")[0] in DG.CHAIN}}
-print(f"CAMERA hero ({cams['hero'].get('model')}): {len(names)} marks, rms {rms:.1f} px", flush=True)
+report["side"] = {"projected": {k: [float(c) for c in RF.SIDE.px(side_world[k][1:])] for k in side_world if k.split("_")[0] in DG.CHAIN}, "solved_rms": cams["side"].get("rms")}
 if body is not None:
     built = DG.joint_points(body)
     miss = max((Vector(built[k]) - Vector(side_world[k])).length for k in built)
@@ -104,15 +115,13 @@ def pose(tag):
         print(f"POSE {tag}: {RF.VIEW_POSE.get(tag, 'side')}; lowest point {lo.z:.3f}", flush=True)
 
 
-WIDTH = {"hero": 1050 if QUICK else 1600, "side": 1024, "front": 800, "rear": 800, "balance": 1024}
+WIDTH = {"hero": 1050 if QUICK else 1600, "side": 1024, "front": 800, "rear": 800, "balance": 1024, "v43": 1024 if QUICK else 1400}
 cams["balance"] = cams["side"]
 VIEWS = [v for v in os.environ.get("RAPTOR_VIEWS", "side,front,rear,hero,balance,v43").split(",") if v]
 HULL_BOX = [176, 650, 432, 765]
 for tag in VIEWS:
     pose(tag)
-    if tag == "v43":                      # image 43's view, set by eye: from ahead of the right side (its lasers' lenses show), a low eye, a short lens
-        cam.data.clip_start = 0.1
-        M.shot(rig, cam, radius, -62.0, 0.0, OUT / f"{STAGE}_v43.png", (900, 900) if QUICK else (1400, 1400), margin=0.92, lens=35.0, eye=1.5)
+    if tag not in cams:
         continue
     cam.data.clip_start = max(0.1, cams[tag]["distance"] - 40.0)
     box = cams[tag]["box"]
@@ -121,6 +130,8 @@ for tag in VIEWS:
         M.preview(rig, cam, cams[tag], OUT / f"{STAGE}_{tag}.png", WIDTH[tag])
     else:
         M.shot(rig, cam, radius, 0, 0, OUT / f"{STAGE}_{tag}.png", (WIDTH[tag], WIDTH[tag]), solved=cams[tag])
+    if tag == "v43" and AT >= 2 and not os.environ.get("RAPTOR_NO_EDGES"):
+        (OUT / "full_edges_v43.json").write_text(json.dumps(M.built_edges(cams["v43"], keep=RB.hull)), encoding="utf-8")
     if tag == "side":
         if QUICK:
             M.preview(rig, cam, cams["side"], OUT / f"{STAGE}_profile.png", 1536, HULL_BOX)

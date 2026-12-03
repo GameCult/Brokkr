@@ -3878,7 +3878,49 @@
     323
    ],
    "note": "raptor_trace.py: the SIDE view's upper edge by mask behind the banks; the canopy, the deck under the banks and the belly by hand",
-   "k": 28.60294117647059
+   "k": 28.60294117647059,
+   "chine": [
+    [
+     184.0,
+     734.0
+    ],
+    [
+     200,
+     727
+    ],
+    [
+     220,
+     720
+    ],
+    [
+     250,
+     712
+    ],
+    [
+     290,
+     704
+    ],
+    [
+     320,
+     699
+    ],
+    [
+     340,
+     693
+    ],
+    [
+     362,
+     684
+    ],
+    [
+     396,
+     682
+    ],
+    [
+     419.5,
+     677.0
+    ]
+   ]
   },
   "flat": {
    "front": {
@@ -3907,8 +3949,8 @@
    "height_m": 6.8,
    "side": {
     "hip": [
-     348.5,
-     728.3
+     338.0,
+     716.0
     ],
     "L": {
      "knee": [
@@ -3926,8 +3968,8 @@
     },
     "R": {
      "knee": [
-      300,
-      751
+      296,
+      755
      ],
      "hock": [
       325,
@@ -3938,7 +3980,7 @@
       826
      ]
     },
-    "note": "SIDE view, marked by hand on the view at 6x, to about 2 px: L is the near leg (the mech's left), R the far one"
+    "note": "SIDE view, marked by hand on the view at 7x, to about 2 px: L is the near leg (the mech's left), R the far one. Third pass: the hip is the point the far leg's thigh runs up to under the hull's chine (338, 716), not the near leg's upper disc; the far knee re-marked."
    },
    "views": {
     "hero": {
@@ -3951,12 +3993,36 @@
      "ground": 598,
      "top": 10,
      "joints": {
+      "nose": [
+       685,
+       260
+      ],
+      "brow": [
+       515,
+       100
+      ],
+      "tail": [
+       212,
+       115
+      ],
       "hip_r": [
-       270,
-       220
+       268,
+       215
+      ],
+      "shoulder_r": [
+       352,
+       208
+      ],
+      "laser_r": [
+       562,
+       265
+      ],
+      "laser_l": [
+       618,
+       283
       ],
       "knee_r": [
-       267.5,
+       262,
        305
       ],
       "hock_r": [
@@ -3964,30 +4030,23 @@
        345
       ],
       "ankle_r": [
-       142.5,
+       142,
        495
       ],
       "knee_l": [
-       432.5,
+       432,
        305
       ],
       "hock_l": [
-       360,
-       370
+       372,
+       372
       ],
       "ankle_l": [
-       460,
-       487.5
-      ],
-      "nose": [
-       685,
-       260
-      ],
-      "tail": [
-       212,
-       115
+       465,
+       490
       ]
-     }
+     },
+     "note": "third pass: rigid marks (nose, brow, tail, hip_r, shoulder_r, lasers) decide the camera; the legs' marks are lifted through it onto the legs' planes and give the pose"
     }
    }
   },
@@ -4049,7 +4108,126 @@
   },
   "second": {
    "sheet": "43.webp",
-   "note": "the operator's second output of the same prompt, a hero view only: smaller arms, the body further back over the hips"
+   "note": "the operator's second output of the same prompt, a hero view only: smaller arms, the body further back over the hips",
+   "box": [
+    0,
+    0,
+    1024,
+    1024
+   ],
+   "joints": {
+    "nose": [
+     990,
+     205
+    ],
+    "brow": [
+     790,
+     70
+    ],
+    "stack": [
+     345,
+     128
+    ],
+    "hip_r": [
+     325,
+     265
+    ],
+    "shoulder_r": [
+     435,
+     180
+    ],
+    "laser_r": [
+     670,
+     290
+    ],
+    "laser_l": [
+     750,
+     315
+    ],
+    "knee_r": [
+     300,
+     515
+    ],
+    "hock_r": [
+     215,
+     575
+    ],
+    "ankle_r": [
+     105,
+     770
+    ],
+    "knee_l": [
+     650,
+     500
+    ],
+    "hock_l": [
+     575,
+     640
+    ],
+    "ankle_l": [
+     690,
+     830
+    ]
+   },
+   "lines": {
+    "roof": [
+     [
+      640,
+      62
+     ],
+     [
+      700,
+      60
+     ],
+     [
+      760,
+      62
+     ],
+     [
+      820,
+      72
+     ],
+     [
+      880,
+      98
+     ],
+     [
+      940,
+      135
+     ],
+     [
+      975,
+      170
+     ],
+     [
+      990,
+      205
+     ]
+    ],
+    "jaw": [
+     [
+      760,
+      243
+     ],
+     [
+      820,
+      252
+     ],
+     [
+      880,
+      246
+     ],
+     [
+      940,
+      232
+     ],
+     [
+      990,
+      205
+     ]
+    ]
+   },
+   "height_px": 850
   }
  }
 }
