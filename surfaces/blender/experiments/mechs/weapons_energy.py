@@ -167,3 +167,22 @@ def paladin_energy_emitter(b, size="M", coils=4, fins=14):
     H.ring(d, mouth, [(r - 0.08, 0), (r + 0.12, 0), (r + 0.12, 0.12), (r + 0.06, 0.18), (r - 0.04, 0.18), (r - 0.08, 0.1)], 40)
     H.lens(b, mouth @ T((0, 0, -0.16)), 0.17, glass=amber(), steps=2, depth=0.08)
     return H.mount(b, size, REAR, 0.3, muzzle=mouth @ T((0, 0, 0.18)))
+
+
+@weapon("Energy", "MANTICORE, FORWARD LASER EMITTERS inset (40) and the hero view's two front apertures (39)", "40.webp", (213, 806, 410, 968), view=(-28, 4, 0.86),
+        sweeps=[("rings=2", {"rings": 2}), ("length=1.6", {"length": 1.6})])
+def manticore_laser(b, size="M", rings=3, length=1.1, r=0.17):
+    """MANTICORE, FORWARD LASER EMITTERS: a medium laser set deep in the hull behind a curved aperture (the hull's
+    shell owns the aperture): a turned emitter barrel stepping out in `rings` collars to a recessed amber lens,
+    cooling fins round its back half. Fires along +y. Mount: behind."""
+    H.begin(b, size)
+    d, m = b["gunmetal"], b["machine"]
+    st = [(0.0, 1.3 * r)]
+    for i in range(rings):
+        z = 0.25 * length + 0.6 * length * i / max(rings, 1)
+        st += [(z, 1.3 * r), (z, (1.5 - 0.08 * i) * r), (z + 0.08, (1.5 - 0.08 * i) * r), (z + 0.08, 1.3 * r)]
+    st += [(length, 1.3 * r)]
+    H.barrel(d, F((0, 0, 0), (0, 1, 0), (0, 0, 1)), st, 1.05 * r, depth=0.3 * length)
+    H.lens(b, F((0, length - 0.2 * r, 0), (0, 1, 0), (0, 0, 1)), 0.95 * r, glass=amber(), steps=2, depth=0.25 * r, hood=0.2 * r)
+    H.radial_fins(m, F((0, 0.05, 0), (0, 1, 0), (0, 0, 1)), 1.3 * r, 1.75 * r, 0.3 * length, 12, 0.02)
+    return H.mount(b, size, REAR, 0.2, muzzle=Y(length))

@@ -177,3 +177,29 @@ def mcr3_ammo_box(b, size="M", cells=None, wing=True):
         d.box(hinge @ T((-0.02, -0.06, 0)), (0.1, 0.1, 0.8 * h))
         b["stencil"].prism(hinge @ T((-0.34, 0.092, 0.12)) @ Y(0.0), [(0.14, 0.14), (-0.14, 0.14), (0.0, -0.14)], 0.004, 0.0)
     return H.mount(b, size, F((0.1, -depth - 0.3, 0), (0, -1, 0), (0, 0, 1)), 0.3)
+
+
+@weapon("Launcher", "MANTICORE, MISSILE LAUNCHER (6-CELL) inset (40) and the hero view's tail tip (39)", "40.webp", (818, 806, 1016, 968), view=(-30, 6, 0.82),
+        sweeps=[("2x2", {"cols": 2, "rows": 2}), ("4x2", {"cols": 4, "rows": 2})])
+def manticore_launcher(b, size="M", cols=3, rows=2, depth=1.25):
+    """MANTICORE, MISSILE LAUNCHER (6-CELL): a compact armoured box, its corners clipped, on the tail's tip; a deep
+    rim round a dark face of `cols` x `rows` big tubes with bright lips; a lapped armour plate down each side,
+    stepped at the back; a cap plate on top; under it the elevation cradle's saddle. Mount: below, at the back
+    third (the tail's elevation pin carries it there)."""
+    H.begin(b, size)
+    k, d = b["khaki"], b["gunmetal"]
+    p, r = 0.3, 0.12
+    w, h = cols * p + 0.2, rows * p + 0.22
+    solid, cut = M.Geo(), M.Geo()
+    solid.prism(Y(-0.5 * depth), M.rect(w, h, 0.12), depth, 0.03)
+    cut.prism(Y(0.5 * depth - 0.1), M.rect(w - 0.14, h - 0.14, 0.06), 0.3, 0.0)
+    H.drilled(k, solid, cut)
+    H.tube_grid(b, Y(0.5 * depth - 0.1), cols, rows, p, r, 0.9, block=(w - 0.15, h - 0.15), lip=0.18, nose="warhead_grey", recess=0.5)
+    for s in (-1, 1):
+        k.prism(side(s * 0.5 * w, -0.08, 0.0, s), M.rect(0.82 * depth, 0.86 * h, 0.08), 0.06, 0.02)
+        k.prism(side(s * (0.5 * w + 0.06), -0.22, 0.02, s), M.rect(0.5 * depth, 0.6 * h, 0.06), 0.04, 0.015)
+        H.bolt_grid(b["machine"], side(s * (0.5 * w + 0.06), -0.22, 0.02, s), 0.42 * depth, 0.5 * h, 3, 2, 0.018)
+    k.prism(T((0, -0.12, 0.5 * h)), M.rect(0.84 * w, 0.8 * depth, 0.08), 0.06, 0.02)
+    k.prism(Y(-0.5 * depth - 0.12), M.rect(0.82 * w, 0.82 * h, 0.1), 0.14, 0.03)
+    d.box(T((0, -0.15 * depth, -0.5 * h - 0.09)), (0.5 * w, 0.5 * depth, 0.18))
+    return H.mount(b, size, BELOW(-0.15 * depth, -0.5 * h - 0.18), 0.12, muzzle=Y(0.5 * depth))

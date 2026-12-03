@@ -216,3 +216,19 @@ def chimera_autocannon(b, size="M", barrels=2):
     for s in (-1, 1):
         k.prism(side(s * (0.16 + 0.13 * barrels), 0.9, 0.0, s), M.rect(0.9, 0.36, 0.06), 0.05, 0.015)
     return H.mount(b, size, REAR, 0.3, muzzle=Y(3.3))
+
+
+@weapon("Ballistic", "MANTICORE, DEFENSIVE ARM (TYP.) inset (40) and the hero view's two arms under the hull (39)", "40.webp", (415, 806, 610, 968), view=(-34, 4, 0.9),
+        sweeps=[("bands=3", {"bands": 3}), ("length=1.2", {"length": 1.2})])
+def manticore_arm_gun(b, size="S", bands=5, length=0.9):
+    """MANTICORE, DEFENSIVE ARM (TYP.): a compact gun on the arm's wrist: a squat housing with clipped corners, a
+    round sensor port on its face beside the barrel, a short barrel ringed with `bands` cooling collars ending in a
+    flared muzzle, a feed box under the housing. Fires along +y. Mount: behind."""
+    H.begin(b, size)
+    k, d, m = b["khaki"], b["gunmetal"], b["machine"]
+    k.prism(Y(-0.25), M.rect(0.62, 0.5, 0.1), 0.6, 0.04)
+    d.box(T((0, 0.05, -0.33)), (0.4, 0.4, 0.18))
+    H.barrel(d, F((0.06, 0.35, 0.02), (0, 1, 0), (0, 0, 1)), [(0, 0.11), (length, 0.1), (length, 0.13), (length + 0.12, 0.14)], 0.05, lip=0.02)
+    H.bands(m, F((0.06, 0.35, 0.02), (0, 1, 0), (0, 0, 1)), 0.1, [0.15 + 0.6 * length * i / max(bands - 1, 1) for i in range(bands)], 0.05, 0.035)
+    H.lens(b, F((-0.19, 0.35, 0.08), (0, 1, 0), (0, 0, 1)), 0.06, steps=1)
+    return H.mount(b, size, REAR, 0.2, muzzle=Y(0.35 + length + 0.12))
