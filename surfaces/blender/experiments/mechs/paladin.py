@@ -170,6 +170,12 @@ for line in PH.COUNT["failed"]:
 if os.environ.get("PALADIN_BUILD_ONLY"):
     raise SystemExit(0)
 
+if os.environ.get("MECH_LINEUP"):          # the lineup card (lineup.py): the one stance this build stands in, the hero camera's
+    import lineup
+    feet = {s: [o for o in f.objects if o.type == "MESH" and not o.hide_render] for s, f in kits["feet"].items()}
+    lineup.run("Paladin", "heavy", feet, feet["L"], roots=[pelvis], preset="paladin", paint_args=dict(PF.PAINT, legibility=1.5), fit_card=True)
+    raise SystemExit(0)
+
 # --- paint, the solved cameras, the views, the edges -----------------------------------------------------------------------
 import camsolve
 import paint
