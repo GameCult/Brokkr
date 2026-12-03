@@ -12,9 +12,11 @@ import bpy
 t0 = time.time()
 M.setup()
 M.cache_kits()
+import surface
+surface.materials()
 OUT = Path(os.environ["MECH_OUT"]) / "wyvern"
 OUT.mkdir(parents=True, exist_ok=True)
-limbs = {side: W.wing(f"Wing{'R' if side > 0 else 'L'}", None, (side * 1.83, 0.12, 9.79), W.axis(side), side, number="03" if side < 0 else None) for side in (1, -1)}
+limbs = {side: W.wing(f"Wing{'R' if side > 0 else 'L'}", None, (side * 1.83, 0.12, 9.79), W.axis(side), side, number="03" if side < 0 else "tri") for side in (1, -1)}
 print("built s", round(time.time() - t0, 1), flush=True)
 for name, c in W.CAGES.items():
     print("CAGE-SUMMARY", name, json.dumps(c), flush=True)

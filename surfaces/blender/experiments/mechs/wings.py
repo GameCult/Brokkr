@@ -20,7 +20,11 @@ face keeps inside the gap that leaves (see wing()).
     battery(b, at, cols, rows)               WING ROOT MISSILE BATTERY: a hooded housing of red-nosed missiles
     bearing_housing(b, r, depth)             WING ROTARY BEARING: the octagonal hooded housing round the bearing
     spar_cannon(b, at, length)               hero view: the long gun laid along the leading edge
-    flap(b, u0, u1, z, drop)                 hero view: a stepped trailing-edge flap
+    flap(b, u0, u1, z, drop)                 hero view: a stepped trailing-edge flap, inside the wing's outline
+    plating(skin, cells)                     hero view: stepped, bolted detail panels on a section's face
+    mark(shell, u, z, what, height)          the tail number and the unit mark, through surface.numeral / surface.decal
+    trail(g), tip_u(z)                       the outline: the trailing edge and the raked tip, set from the hero's
+                                             traced lines lifted onto the posed wing's plane (wyvern_trail.py)
     POSES, SEQUENCE                          the deployment diagram's three figures, and the order the joints move
 """
 import math
@@ -30,7 +34,9 @@ from mathutils import Matrix, Vector
 
 import bodyplan
 import hardpoint as H
+import massing as MS
 import mechlib as M
+import surface as S
 
 F, T = M.frame_at, Matrix.Translation
 RX = lambda deg: Matrix.Rotation(math.radians(deg), 4, "X")  # noqa: E731
@@ -69,15 +75,32 @@ def axis(side, toe=TOE):
 
 def lead(g):
     """The leading edge's height g metres out from the root pin: level along the inner panel, raked down along
-    the outer one (the gun runs on straight above it). trail() is the trailing edge's: a root chord of 2.7 m
-    past the notch, 1.5 m at the tip, both edges of the outer panel running down together."""
+    the outer one (the gun runs on straight above it)."""
     return LEAD_Z if g <= INNER else LEAD_Z + (TIP_Z - LEAD_Z) * (g - INNER) / OUTER
 
 
+# The outline's trailing edge and tip, third pass. The hero's traced lines (concepts.json: wing_tip_*, wing_trail_*)
+# lifted through the solved camera onto each posed wing's front plane (wyvern_trail.py) come back, the two sides
+# averaged, as a tip from (INNER + 3.16, 0.15) to (INNER + 3.97, -1.27) and a trailing edge through
+# (INNER + 2.59, -1.24) and (INNER + 1.45, -1.44). The second pass's trailing edge ran 0.1 to 0.3 m below that and
+# hung its flaps 0.36 m under it, so the silhouette's lower edge stood 0.4 to 0.6 m low. Depth here is the pose's
+# plane, not a fit; marks are good to about 6 px (0.15 m).
+TRAIL_ROOT, TRAIL_TIP = -1.75, -1.27      # the trailing edge's height just outboard of the notch, and at the tip
+TIP_RAKE = 0.72                           # how far the tip's trailing corner stands outboard of its leading corner
+
+
 def trail(g):
+    """The trailing edge's height g metres out: nothing of the wing's armour hangs below it (the nozzles and the
+    battery do)."""
     if g < NOTCH:
         return -1.3
-    return -1.85 + (g - NOTCH) * (0.45 / (TIP - NOTCH))
+    return TRAIL_ROOT + (g - NOTCH) * ((TRAIL_TIP - TRAIL_ROOT) / (TIP - NOTCH))
+
+
+def tip_u(z):
+    """The raked tip: how far out along the outer spar the tip stands at chord height z."""
+    top = TIP_Z + 0.06
+    return OUTER + 0.02 + TIP_RAKE * (top - z) / (top - TRAIL_TIP)
 
 
 def section(b, tag, rows, crease=(), mat="khaki", wall=0.05, bevel=0.012, levels=3, back=False):
@@ -141,12 +164,17 @@ def nozzle(b, at, r=0.24, length=1.3, bands=4, mat="gunmetal:nozzle"):
     return b
 
 
-def battery(b, at, cols=3, rows=3, pitch=0.3, r=0.11, depth=0.85, hood=0.3):
+def battery(b, at, cols=3, rows=3, pitch=0.3, r=0.11, depth=0.85, hood=0.14, proud=0.75):
     """WING ROOT MISSILE BATTERY inset, placed as the design prompt says, in a protected housing beneath the wing
-    root: a rounded frame round cols x rows red-nosed missiles set deep, a hood over it, cheek plates, a keel. at:
-    the face's centre, z out of the mouths, y up."""
+    root: a rounded frame round cols x rows red-nosed missiles, a short hood over it, cheek plates, a keel. The
+    inset draws every nose standing out of its tube, a red dome proud of the lip: `proud` is how far, in the
+    tube's radii (the second pass set the noses 0.06 m down the tubes under a 0.3 m hood, and they read as holes).
+    at: the face's centre, z out of the mouths, y up."""
+    if "warhead" not in M.MATS:
+        M.material("warhead", (0.36, 0.07, 0.045), 0.1, 0.4, coat=0.4)
+        M.material("warhead_grey", (0.2, 0.2, 0.2), 0.2, 0.4)
     w, h = (cols - 1) * pitch + 2 * r + 0.24, (rows - 1) * pitch + 2 * r + 0.24
-    H.tube_grid(b, at, cols, rows, pitch, r, depth, block=(w, h), lip=0.1, nose="warhead", mat="gunmetal:rack", round_block=0.1, recess=0.12)
+    H.tube_grid(b, at, cols, rows, pitch, r, depth, block=(w, h), lip=0.1, nose="warhead", mat="gunmetal:rack", round_block=0.1, recess=-proud * r / depth)
     k = b["khaki:housing"]
     k.hull([list(at @ Vector(p)) for p in ((-0.5 * w - 0.1, 0.5 * h + 0.02, hood), (0.5 * w + 0.1, 0.5 * h + 0.02, hood), (-0.5 * w - 0.1, 0.5 * h + 0.16, 0.5 * hood), (0.5 * w + 0.1, 0.5 * h + 0.16, 0.5 * hood),
                                            (-0.5 * w - 0.1, 0.5 * h + 0.02, -depth), (0.5 * w + 0.1, 0.5 * h + 0.02, -depth), (-0.5 * w - 0.1, 0.5 * h + 0.2, -depth), (0.5 * w + 0.1, 0.5 * h + 0.2, -depth))])
@@ -201,16 +229,68 @@ def spar_cannon(b, at, length=4.2, r=0.13):
     return b
 
 
-def flap(b, u0, u1, z, drop=0.42, y=(0.08, 0.24), mat="khaki:flap"):
-    """A trailing-edge flap: a wedge plate hung under the trailing edge from u0 to u1, its lower corners clipped.
-    z: the trailing edge's height at (u0, u1)."""
-    c = 0.12
+def flap(b, u0, u1, z, drop=0.42, y=(0.08, 0.24), mat="khaki:flap", step=0.0):
+    """A trailing-edge flap (hero view: the trailing edge is a row of stepped rectangular plates, each a little
+    lower or higher than its neighbour): a hard wedge plate from u0 to u1 whose LOWER edge is the trailing edge,
+    z its height at (u0, u1), less `step`; it reaches `drop` up the chord, lapped over the lower section's face,
+    its lower corners clipped. Nothing of it hangs below the outline."""
+    c = 0.1
     pts = []
-    for u, zt, clip in ((u0, z[0], c), (u1, z[1], c)):
+    for u, zt in ((u0, z[0] - step), (u1, z[1] - step)):
         s = 1 if u == u0 else -1
-        pts += [(u, y[0], zt + 0.12), (u, y[1], zt + 0.12), (u, y[0], zt - drop + clip), (u, y[1] - 0.04, zt - drop + clip), (u + s * clip, y[0], zt - drop), (u + s * clip, y[1] - 0.06, zt - drop)]
+        pts += [(u, y[0], zt + drop), (u, y[1], zt + drop - 0.05), (u, y[0], zt + c), (u, y[1] - 0.04, zt + c), (u + s * c, y[0], zt), (u + s * c, y[1] - 0.08, zt)]
     b[mat].hull(pts)
     return b
+
+
+def plating(shell, cells, seed=0, bolt_r=0.022):
+    """Hero view: the wing's faces are not bare sheets but stepped panels of several sizes, each bolted at its
+    corners. `cells` are (u0, u1, z0, z1, lift[, mat]), or (four corners (u, z), lift[, mat]) on a raked section, in the Build's coordinates of the section `shell` (a
+    brokkr_kitbash.shell made by section()): each becomes a raised panel on the built face under it
+    (massing.panel on the four points a surface.Skin's rays find, so it lies on a section that curves across its
+    chord), chamfered, a hex head inside each corner. Returns the objects made (children of the shell)."""
+    skin = S.Skin(shell)
+    made = 0
+    for cell in cells:
+        if isinstance(cell[0], (list, tuple)):        # four corners (u, z) given outright: a panel on a raked section
+            quad, lift, mat = cell[0], cell[1], cell[2] if len(cell) > 2 else None
+        else:
+            u0, u1, z0, z1, lift = cell[:5]
+            quad, mat = ((u0, z0), (u1, z0), (u1, z1), (u0, z1)), cell[5] if len(cell) > 5 else None
+        pts, n = [], Vector()
+        for u, z in quad:
+            loc, nor = skin.hit(skin.stretch @ Vector((u, 3.0, z)), skin.stretch @ Vector((0, -1, 0)))
+            if loc is None:
+                break
+            pts.append(loc)
+            n += nor
+        if len(pts) < 4:
+            print(f"PLATING {shell.name}: cell {quad} is off the section; left out", flush=True)
+            continue
+        if MS.panel(skin.geo(mat), pts, lift=lift, inset=0.0, chamfer=0.018, out=n, sink=0.03, bolts=skin.geo("gunmetal"), bolt_r=bolt_r) is not None:
+            made += 1
+    PLATED[shell.name] = made
+    return skin.commit()
+
+
+PLATED = {}     # section name: detail panels made on it
+
+
+def mark(shell, u, z, what, height):
+    """A marking on a section's built face at (u, z) of the Build's coordinates, standing up the chord: `what` is a
+    number (surface.numeral) or "tri", the hero's unit mark on the mech's right wing, a hollow triangle point down
+    (surface.decal). Both go through surface.decal, which reverses the drawing where the plate's frame is a mirror
+    image, so the number reads left to right on either wing (the second pass's own stencil bars read "E0")."""
+    skin = S.Skin(shell)
+    frame = skin.at((u, 3.0, z), (0, -1, 0), up=(0, 0, 1))
+    if what == "tri":
+        outer = [(-0.5, 0.42), (0.5, 0.42), (0.0, -0.46)]
+        inner = [(0.0, -0.2), (0.27, 0.29), (-0.27, 0.29)]
+        core = [(-0.1, 0.2), (0.1, 0.2), (0.0, 0.02)]
+        S.decal(skin, frame, S._outlines("unit_mark", [[(x * height, y * height) for x, y in loop] for loop in (outer, inner, core)]), "marking")
+    else:
+        S.numeral(skin, frame, what, height, "marking")
+    return skin.commit()
 
 
 def structure(b, u0, u1, zs, y, pipes=3, ribs=4, depth=0.14, chord=(-2.2, 0.9)):
@@ -237,32 +317,15 @@ def structure(b, u0, u1, zs, y, pipes=3, ribs=4, depth=0.14, chord=(-2.2, 0.9)):
     return b
 
 
-DIGITS = {  # stencil digits on a 5 x 8 grid: bars (x0, z0, x1, z1), cut by the stencil's bridges
-    "0": [(0, 0, 1, 3.6), (0, 4.4, 1, 8), (4, 0, 5, 3.6), (4, 4.4, 5, 8), (1, 0, 4, 1), (1, 7, 4, 8)],
-    "3": [(0, 7, 5, 8), (0, 0, 5, 1), (1.5, 3.5, 4, 4.5), (4, 1, 5, 3.6), (4, 4.4, 5, 7)],
-}
-
-
-def stencil_digits(nb, shell, b, text, u, z, height, mat="stencil:number"):
-    """Stencilled digits as thin bars on a section's built face: `text` starting at (u, z) of the Build's coordinates
-    (z the digits' middle), `height` tall, reading outboard."""
-    k = height / 8.0
-    for i, ch in enumerate(text):
-        u0 = u + i * 6.6 * k
-        for x0, z0, x1, z1 in DIGITS[ch]:
-            cu, cz = u0 + 0.5 * (x0 + x1) * k, z - 0.5 * height + 0.5 * (z0 + z1) * k
-            y = max(surface_y(shell, b, cu + du, cz + dz) for du in (-0.4 * (x1 - x0) * k, 0.4 * (x1 - x0) * k) for dz in (-0.4 * (z1 - z0) * k, 0.4 * (z1 - z0) * k))
-            nb[mat].box(T((cu, y + 0.004, cz)), ((x1 - x0) * k, 0.02, (z1 - z0) * k))
-
-
 def wing(name, host, at, axis_, side, poses=POSES, rest="spread", r=0.5, dress=True, number=None, fitted=None):
     """One WYVERN wing. host, at, axis_: what the dorsal bearing is bolted to, its seat and the way its race faces
-    (axis(side)), in the world; side 1 the mech's right. number: a tail number stencilled on the outer panel.
+    (axis(side)), in the world; side 1 the mech's right. number: the marking at the inner panel's outboard end,
+    a tail number or "tri" (mark()).
     fitted: {section tag: sheet} from a trace-fit (wyvern.py, WYVERN_FIT=1), used in place of the blocked-in sheets.
     Returns bodyplan.folding_limb's dict plus "shells".
 
-    Sized to the hero view (wyvern_hero.py): 8.0 m from bearing to tip, a 2.7 m chord at the root and 1.5 m at
-    the tip, the outer panel's leading edge raked down and its tip raked out.
+    Sized to the hero view (wyvern_hero.py): 7.7 m from bearing to tip, a 2.6 m chord at the root and 1.4 m at
+    the tip, the outer panel's leading edge raked down and its tip raked out (trail, tip_u).
 
     The stack across the wing, front to aft, in metres from the spars' centre plane, which is what lets it fold:
     the front sections' faces at +0.26 to +0.64; the spar -0.17 to +0.17; the aft sections' faces at -0.19 to
@@ -295,47 +358,79 @@ def wing(name, host, at, axis_, side, poses=POSES, rest="spread", r=0.5, dress=T
     # --- the inner panel: a proud leading-edge beam, the main face, the lower face lapped under it, a root plate over the notch
     b = M.Build(f"{name}.Inner", s0, f0)
     L = LEAD_Z
+    tr = trail
     sec(b, "lead", [((0.04, L + 0.06), (INNER - 0.02, L + 0.06), 0.3), ((0.04, L - 0.12), (INNER - 0.02, L - 0.12), 0.66), ((0.04, L - 0.5), (INNER - 0.02, L - 0.5), 0.6)], crease=(0, 1), wall=0.045)
     A = sec(b, "upper", [((0.12, L - 0.42), (INNER - 0.04, L - 0.42), 0.46), ((0.12, -0.1), (INNER - 0.04, -0.1), 0.54), ((0.12, -0.8), (INNER - 0.04, -0.8), 0.47)], crease=(1,))
-    B = sec(b, "lower", [((NOTCH, -0.64), (INNER - 0.08, -0.64), 0.36), ((NOTCH, -1.25), (INNER - 0.08, -1.2), 0.43), ((NOTCH + 0.04, trail(NOTCH)), (INNER - 0.08, trail(INNER - 0.08)), 0.27)])
-    sec(b, "root", [((0.1, -0.66), (NOTCH - 0.06, -0.66), 0.33), ((0.1, -1.0), (NOTCH - 0.06, -1.0), 0.38), ((0.14, -1.3), (NOTCH - 0.06, -1.3), 0.3)])
-    radiator(b, A, 0.5 * INNER, -0.42, 1.9, 0.44)
+    B = sec(b, "lower", [((NOTCH, -0.64), (INNER - 0.08, -0.64), 0.36), ((NOTCH, -1.15), (INNER - 0.08, -1.1), 0.43), ((NOTCH + 0.04, tr(NOTCH) + 0.14), (INNER - 0.08, tr(INNER - 0.08) + 0.14), 0.3)])
+    R = sec(b, "root", [((0.1, -0.66), (NOTCH - 0.06, -0.66), 0.33), ((0.1, -1.0), (NOTCH - 0.06, -1.0), 0.38), ((0.14, -1.3), (NOTCH - 0.06, -1.3), 0.3)])
+    radiator(b, A, 1.3, -0.44, 1.5, 0.4)                    # recessed radiators (design prompt): a long one on the main face, a short one low on the lower face
+    radiator(b, B, 1.62, -0.9, 0.9, 0.26, slats=4)
     # the aft face, plated (the rear view): one long upper section, a lower one outboard of the open bay where the structure shows
     sec(b, "aft_upper", [((0.14, L - 0.02), (INNER - 0.05, L - 0.02), -0.19), ((0.14, 0.0), (INNER - 0.05, 0.0), -0.25), ((0.14, -0.78), (INNER - 0.05, -0.78), -0.2)], back=True, mat="olive")
-    sec(b, "aft_lower", [((2.2, -0.72), (INNER - 0.08, -0.72), -0.19), ((2.2, -1.25), (INNER - 0.08, -1.2), -0.25), ((2.2, trail(2.2) + 0.03), (INNER - 0.08, trail(INNER - 0.08) + 0.03), -0.2)], back=True)
-    structure(b, NOTCH + 0.05, 2.15, (-0.95, -1.25, -1.55), -0.02, depth=0.12, chord=(-1.78, -0.78))
-    b["gunmetal:ribs"].box(T((0.5 * (NOTCH + 2.15), 0.02, -1.28)), (2.15 - NOTCH, 0.06, 1.0))        # the bay's floor
+    sec(b, "aft_lower", [((2.2, -0.72), (INNER - 0.08, -0.72), -0.19), ((2.2, -1.15), (INNER - 0.08, -1.1), -0.25), ((2.2, tr(2.2) + 0.1), (INNER - 0.08, tr(INNER - 0.08) + 0.1), -0.2)], back=True)
+    structure(b, NOTCH + 0.05, 2.15, (-0.95, -1.2, -1.45), -0.02, depth=0.12, chord=(-1.66, -0.78))
+    b["gunmetal:ribs"].box(T((0.5 * (NOTCH + 2.15), 0.02, -1.22)), (2.15 - NOTCH, 0.06, 0.9))        # the bay's floor
     for u in (1.4, 3.3):          # two bells in the trailing structure, firing past the trailing edge
-        nozzle(b, F((u, 0.02, trail(u) + 0.42), (0, -0.1, -1), (0, 1, 0)), r=0.2, length=0.9)
-        b["gunmetal:ribs"].box(T((u, 0.03, trail(u) + 0.3)), (0.52, 0.3, 0.26))
+        nozzle(b, F((u, 0.02, tr(u) + 0.42), (0, -0.1, -1), (0, 1, 0)), r=0.2, length=0.9)
+        b["gunmetal:ribs"].box(T((u, 0.03, tr(u) + 0.3)), (0.52, 0.3, 0.26))
     # the missile housing on the inner panel's trailing edge, a quarter of the way out, as the hero hangs it; on struts from the trailing structure
-    battery(b, F((2.4, 0.64, trail(2.4) + 0.1), (0, 1, 0), (0, 0, 1)), pitch=0.26, r=0.095, depth=0.5)
+    battery(b, F((2.4, 0.66, tr(2.4) - 0.02), (0, 1, 0), (0, 0, 1)), pitch=0.26, r=0.095, depth=0.5)
     for u in (2.05, 2.75):
-        b["gunmetal:ribs"].box(T((u, 0.2, trail(u) + 0.1)), (0.12, 0.4, 0.5))
+        b["gunmetal:ribs"].box(T((u, 0.2, tr(u) + 0.1)), (0.12, 0.4, 0.5))
+    # the trailing edge: stepped flaps, their lower edges the outline (hero view)
+    for k, (u0, u1, drop, step, y1) in enumerate(((NOTCH + 0.06, 1.9, 0.5, 0.0, 0.44), (2.95, INNER - 0.1, 0.42, 0.05, 0.42))):
+        flap(b, u0, u1, (tr(u0), tr(u1)), drop=drop, y=(0.1, y1), mat=("olive" if k % 2 else "khaki") + f":flap{k}", step=-step)
     # the gun along the leading edge, on two saddles; it runs on straight where the outer panel's edge rakes away
     spar_cannon(b, F((0.15, 0.1, L + 0.34), (1, 0, 0), (0, 0, 1)), length=GUN - 0.75, r=0.15)
     for u in (0.5, 0.75 * INNER):
         b["gunmetal:gun"].box(T((u, 0.1, L + 0.12)), (0.34, 0.3, 0.3))
     limb["inner"] = b.done()
+    # detail plating, after the main split (mech-lessons: detail plating still has to come): stepped bolted panels of varied size and lift
+    plating(A, [(0.24, 0.5, -0.74, 0.3, 0.035), (0.62, 2.0, -0.14, 0.34, 0.03, "olive"), (2.2, 3.46, -0.76, -0.68, 0.04, "olive"), (0.6, 2.0, -0.76, -0.7, 0.02)], seed=1)
+    plating(B, [(1.12, 2.1, -1.08, -0.72, 0.03, "olive"), (2.2, 2.85, -1.0, -0.72, 0.045), (2.95, 3.44, -1.2, -0.72, 0.03)], seed=2)
+    plating(R, [(0.2, 0.9, -1.22, -0.74, 0.035)], seed=3)
     # --- the outer panel, in its own spar's coordinates: g = INNER + u
     b = M.Build(f"{name}.Outer", s1, f1)
     O = OUTER
-    dz = TIP_Z - LEAD_Z
-    Tz, Tt = TIP_Z, trail(TIP)
-    sec(b, "lead", [((0.03, L + 0.06), (O + 0.02, Tz + 0.06), 0.3), ((0.03, L - 0.12), (O + 0.06, Tz - 0.12), 0.64), ((0.03, L - 0.5), (O + 0.18, Tz - 0.42), 0.58)], crease=(0, 1), wall=0.045)
-    C = sec(b, "upper", [((0.06, L - 0.42), (O + 0.16, Tz - 0.36), 0.45), ((0.06, -0.1), (O + 0.3, Tz - 0.7), 0.52), ((0.06, -0.8), (O + 0.44, Tz - 1.02), 0.45)], crease=(1,))
-    D = sec(b, "lower", [((0.08, -0.66), (O + 0.4, Tz - 0.95), 0.35), ((0.08, -1.2), (O + 0.52, Tz - 1.24), 0.41), ((0.08, trail(INNER + 0.08)), (O + 0.62, Tt), 0.27)])
+    Tz = TIP_Z
+    tro = lambda u: tr(INNER + u)       # noqa: E731
+
+    def row(z0, y, z1=None, d0=0.0):
+        """A section row from the fold out to the raked tip: its height z0 at the fold, z1 at the tip."""
+        z1 = zt(O, z0) if z1 is None else z1
+        return ((0.06 + d0, z0), (tip_u(z1), z1), y)
+    sec(b, "lead", [((0.03, L + 0.06), (O + 0.02, Tz + 0.06), 0.3), ((0.03, L - 0.12), (tip_u(Tz - 0.12), Tz - 0.12), 0.64), ((0.03, L - 0.5), (tip_u(Tz - 0.42), Tz - 0.42), 0.58)], crease=(0, 1), wall=0.045)
+    rows_c = [row(L - 0.42, 0.45, Tz - 0.36), row(-0.1, 0.52, Tz - 0.64), row(-0.8, 0.45, Tz - 0.94)]
+    rows_d = [row(-0.66, 0.35, Tz - 0.88, 0.02), row(-1.12, 0.41, Tz - 1.1, 0.02), row(tro(0.08) + 0.14, 0.3, TRAIL_TIP + 0.1, 0.02)]
+    C = sec(b, "upper", rows_c, crease=(1,))
+    D = sec(b, "lower", rows_d)
+
+    def cell(rows, u0, u1, f0, f1, lift, mat=None):
+        """A panel on a raked section: from u0 to u1 along the span, from share f0 to f1 of the way down the chord
+        between the section's first row and its last."""
+        def z(u, f):
+            (a0, za), (a1, zb), _ = rows[0]
+            (c0, zc), (c1, zd), _ = rows[-1]
+            top, bot = za + (zb - za) * (u - a0) / (a1 - a0), zc + (zd - zc) * (u - c0) / (c1 - c0)
+            return top + f * (bot - top)
+        return ([(u0, z(u0, f1)), (u1, z(u1, f1)), (u1, z(u1, f0)), (u0, z(u0, f0))], lift, mat)
     radiator(b, C, 0.3 * O, -0.42, 1.2, 0.3, slats=5)
-    sec(b, "aft_upper", [((0.06, L - 0.02), (O + 0.04, Tz - 0.02), -0.19), ((0.06, -0.05), (O + 0.28, Tz - 0.66), -0.25), ((0.06, -0.78), (O + 0.42, Tz - 1.0), -0.2)], back=True, mat="olive")
-    sec(b, "aft_lower", [((0.08, -0.72), (O + 0.4, Tz - 0.96), -0.19), ((0.08, -1.2), (O + 0.5, Tz - 1.22), -0.25), ((0.08, trail(INNER + 0.08) + 0.03), (O + 0.6, Tt + 0.03), -0.2)], back=True)
-    nozzle(b, F((0.6, 0.02, trail(INNER + 0.6) + 0.36), (0, -0.1, -1), (0, 1, 0)), r=0.17, length=0.75)
-    b["gunmetal:ribs"].box(T((0.6, 0.03, trail(INNER + 0.6) + 0.26)), (0.45, 0.28, 0.22))
-    flap(b, 1.1, 2.2, (trail(INNER + 1.1), trail(INNER + 2.2)), drop=0.36)
-    flap(b, 2.32, O + 0.3, (trail(INNER + 2.32), trail(TIP - 0.1)), drop=0.3)
+    radiator(b, D, 0.62, -0.92, 0.7, 0.2, slats=3)
+    sec(b, "aft_upper", [((0.06, L - 0.02), (O + 0.04, Tz - 0.02), -0.19), row(-0.05, -0.25, Tz - 0.62), row(-0.78, -0.2, Tz - 0.92)], back=True, mat="olive")
+    sec(b, "aft_lower", [row(-0.72, -0.19, Tz - 0.9, 0.02), row(-1.12, -0.25, Tz - 1.1, 0.02), row(tro(0.08) + 0.1, -0.2, TRAIL_TIP + 0.08, 0.02)], back=True)
+    nozzle(b, F((0.6, 0.02, tro(0.6) + 0.36), (0, -0.1, -1), (0, 1, 0)), r=0.17, length=0.75)
+    b["gunmetal:ribs"].box(T((0.6, 0.03, tro(0.6) + 0.26)), (0.45, 0.28, 0.22))
+    for k, (u0, u1, drop, step) in enumerate(((0.12, 0.42, 0.4, 0.0), (0.95, 1.9, 0.46, 0.04), (1.96, 2.7, 0.36, 0.0), (2.76, tip_u(TRAIL_TIP) - 0.06, 0.44, 0.03))):
+        flap(b, u0, u1, (tro(u0), tro(u1)), drop=drop, y=(0.1, 0.42), mat=("olive" if k % 2 else "khaki") + f":flap{k}", step=-step)
+    # the tip: a hard capping rib down the raked end (hero view: the tip is a thick, square-cut edge)
+    top, bot = Tz + 0.04, TRAIL_TIP + 0.02
+    b["olive:tip"].hull([(tip_u(z) + du, y, z) for z in (top, bot) for du, y in ((-0.1, 0.06), (0.05, 0.1), (-0.1, 0.6 if z == top else 0.42), (0.05, 0.52 if z == top else 0.36))])
     limb["outer"] = b.done()
-    if number:      # the tail number on the outer panel's main face, as the hero view has it on the mech's left wing
-        nb = M.Build(f"{name}.Number", s1, f1)
-        stencil_digits(nb, C, b, number, 1.25, -0.46, 0.6)
-        nb.done()
+    plating(C, [cell(rows_c, 0.14, 0.34, 0.08, 0.92, 0.03), cell(rows_c, 0.46, 1.6, 0.08, 0.4, 0.03), cell(rows_c, 1.78, 2.36, 0.08, 0.92, 0.04, "olive"), cell(rows_c, 2.46, 3.3, 0.08, 0.52, 0.028),
+                cell(rows_c, 2.46, 3.42, 0.6, 0.92, 0.045), cell(rows_c, 0.46, 1.6, 0.86, 0.94, 0.02)], seed=4)
+    plating(D, [cell(rows_d, 1.1, 1.9, 0.14, 0.6, 0.04, "olive"), cell(rows_d, 2.0, 3.4, 0.14, 0.5, 0.03), cell(rows_d, 0.16, 0.24, 0.14, 0.7, 0.03)], seed=5)
+    # the markings (hero view): the tail number at the inner panel's outboard end on the mech's left wing, the unit mark there on the right
+    if number:
+        mark(A, 2.84, -0.2, number, 0.8)
     limb["shells"] = [A, B, C, D]
     return limb

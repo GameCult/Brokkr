@@ -1,18 +1,24 @@
 """WYVERN: the concept sheet images/35.webp and its design prompt (batch3-design-prompts.md, ruling
-aetheria-release:ruling:concept-prompt-is-design-intent). Second pass (ruling second-passes-all-mechs): the part
-functions rebuilt mass first; the first pass's skeleton, front and rear cameras and kit chains kept.
+aetheria-release:ruling:concept-prompt-is-design-intent). Third pass: the torso, head and legs rebuilt as hard plates
+authored by their faces (wyvern_form's tables, wyvern_hard's builder: the method of bastion_form, paladin_form and
+raptor_form), with stepped bolted panels, fittings, rams and hoses on top. Kept from the second pass: the skeleton,
+the cameras (the hero solved with the wings' pose from 17 marks, wyvern_hero.py), the wings' kit chains, poses, stow
+and the fold's clearance sweep.
 
-What the second pass changes, from what the first read wrong at figure scale:
-  hero camera   solved, not framed: with the wings' pose, from 17 marks (wyvern_hero.py; 20.5 px rms, the wings'
-                marks 23.5 px where the first pass's missed by 41 to 207).
-  wings         sized and posed to the hero: 8.0 m from bearing to tip, a 3.15 m root chord (2.6), the bearing's
-                race toed 45 degrees outboard so the spread wing's leading edge runs out, forward and down as the
-                hero draws it; both faces plated; stowed they hang down behind the back as a tent, the outer
-                panels folded up (wings.POSES), and the fold is checked by sweeping the poses (clearance()).
-  torso         a tall narrow hull raked 16 degrees forward along its keel (wyvern_body.torso_mass), wells cut,
-                then flat chamfered plates each at its own depth (applique), the two lapels a mirrored free cage
-                fitted to their traced edges (wyvern.py, WYVERN_FIT=1); the projector in a hexagonal shroud at the prow.
-  legs, feet    slabs, not sleeves; feet.wyvern_landing rebuilt from the FOOT DESIGN inset.
+  torso         a tall narrow hull 2.1 m across the chest (the second pass's was 1.76 and read slim and empty): a dark
+                core of three hard solids, 30 plates over it (wyvern_form.TORSO), the lapels hard on the corners their
+                trace-fit gave the second pass, the projector in its hexagonal shroud with a brow and cheeks round it,
+                rams, struts and hoses through the waist.
+  head          tall and narrow, the amber dome its face, in a well between two cheek plates (wyvern_form.HEAD); the
+                dome is the mech's one soft form.
+  legs          three links, digitigrade, under hard plate (wyvern_form.thigh, shin, cannon): a jump unit in each calf,
+                reinforced ringed bearings at hip, knee, hock and ankle.
+  wings         the second pass's sections, sized and posed as it left them; on them stepped bolted panels and more
+                recessed radiators (wings.plating, radiator); the tip and the trailing edge moved to the hero's traced
+                lines lifted onto the posed wing's plane (wyvern_trail.py; not a fit), the flaps inside that outline;
+                the missiles' noses proud of their tubes; the tail number and the unit mark through surface.decal.
+  paint         paint.py and surface.py of nibu/fable-paint-2: MechGlass amber on the canopy; the preset's one paint
+                in three tones (pale, drab, dark) as the hero's plates are.
 
 Where the sheet disagrees with itself the hero view is favoured, and where the sheet and the prompt disagree the
 prompt is the intent and the inset gives the look:
@@ -33,9 +39,10 @@ import mechlib as M
 import bodyplan
 import camsolve
 import feet
-import massing as MS
 import wings as W
 import wyvern_body as B
+import wyvern_form as WF
+import wyvern_hard as HD
 import weapons_energy
 import importlib.util
 _spec = importlib.util.spec_from_file_location("reference_core", M.SURFACE / "brokkr_reference" / "core.py")      # brokkr_reference's arithmetic: numpy only
@@ -48,6 +55,8 @@ import bpy
 t0 = time.time()
 M.setup()
 M.cache_kits()
+import surface
+surface.materials()
 F, T = M.frame_at, Matrix.Translation
 STAGES = ("wings", "mass", "full")
 STAGE = os.environ.get("WYVERN_STAGE", "full")
@@ -130,22 +139,15 @@ print("WAIST", [round(c, 3) for c in WAIST], "legs s", round(time.time() - t0, 1
 FR = T(WAIST) @ Matrix.Rotation(-math.radians(B.LEAN), 4, "X")      # the torso's frame, raked forward
 FIT_FILE = Path(__file__).resolve().parent / "wyvern_fit.json"
 FIT = json.loads(FIT_FILE.read_text(encoding="utf-8")) if FIT_FILE.exists() and not os.environ.get("WYVERN_NO_FIT") else {}
-wing = {side: W.wing(f"Wing{side}", None, FR @ Vector((sx * B.BEARING[0], B.BEARING[1], B.BEARING[2])), W.axis(sx), sx, number="03" if side == "L" else None, fitted=FIT.get("wing")) for side, sx in SIDES}
+wing = {side: W.wing(f"Wing{side}", None, FR @ Vector((sx * B.BEARING[0], B.BEARING[1], B.BEARING[2])), W.axis(sx), sx, number="03" if side == "L" else "tri", fitted=FIT.get("wing")) for side, sx in SIDES}
 print("wings s", round(time.time() - t0, 1), flush=True)
 
 # --- the torso and head: mass first ------------------------------------------------------------------------------------------
 arms = {}
 if AT >= 1:
-    solid_mat = "khaki" if AT < 2 else B.CORE
-    mass, helm = B.torso_mass(FR, solid_mat), B.helmet_mass(FR, solid_mat)
+    B.torso(FR, FIT.get("lapels"))
+    B.head(FR)
 if AT >= 2:
-    cuts = [B.projector_cut(FR), B.cockpit_cut(FR)]
-    B.torso_plates(FR, mass)
-    B.helmet_plates(FR, helm)
-    lapel = B.lapels(FR, FIT.get("lapels"))
-    B.core_of(mass, 0.04, cuts[:1])
-    B.core_of(helm, 0.03, cuts[1:])
-    B.canopy(FR)
     B.dorsal_yoke(FR)
     B.projector_shroud(FR)
     b = M.Build("Projector", None, FR @ T(B.PROJECTOR))
@@ -174,6 +176,8 @@ if AT >= 2:
             obj.matrix_parent_inverse = s1.matrix_world.inverted()
         arms[side] = limb
     M.reskin({"frame": "gunmetal", "machine": "gunmetal", "structure": "gunmetal"})
+    print("HARD", json.dumps(HD.COUNT), "kinds", json.dumps({k: sum(1 for v in HD.PLATES.values() if v["kind"] == k) for k in ("hard", "soft")}), "wing panels", sum(W.PLATED.values()), flush=True)
+    (OUT / "wyvern_plates.json").write_text(json.dumps({"count": HD.COUNT, "plates": HD.PLATES, "wing_panels": W.PLATED, "kinds": WF.KINDS}, indent=1), encoding="utf-8")
     for name in list(M.FOLDED):          # every finished shell frozen (docs/kitbash.md, Freezing)
         obj = bpy.data.objects.get(name)
         if obj is not None and obj.modifiers and not obj.get("kit_frozen") and not os.environ.get("WYVERN_FIT"):
@@ -260,7 +264,7 @@ mechs = {}
 for r in rows:
     mechs[r["mechanism"]] = mechs.get(r["mechanism"], 0) + 1
 print("JOINTS", len(rows), "kit joints;", json.dumps(mechs), "; without limits:", sum(1 for r in rows if not r["limits"]), flush=True)
-(OUT / f"wyvern_joints_{STAGE}.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+(OUT / f"wyvern_joints_{STAGE if POSE == 'spread' else STAGE + '_' + POSE}.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
 
 world = {}
 for side, limb in wing.items():
@@ -271,7 +275,7 @@ for side, limb in wing.items():
     world[f"lead_tip_{s}"] = on(1, (W.OUTER + 0.02, 0.3, W.TIP_Z + 0.06))
     if POSE != "spread" or True:
         world[f"wing_tip_{s}"] = world[f"lead_tip_{s}"]
-    world[f"trail_tip_{s}"] = on(1, (W.OUTER + 0.62, 0.27, W.trail(W.TIP)))
+    world[f"trail_tip_{s}"] = on(1, (W.tip_u(W.TRAIL_TIP), 0.3, W.TRAIL_TIP))
     world[f"muzzle_{s}"] = on(0, (W.GUN, 0.1, W.LEAD_Z + 0.34))
 if body:
     world["waist"] = list(body["waist"].matrix_world.translation)
@@ -291,12 +295,13 @@ if AT == 1:      # the arms are not built yet: their joints stand where the skel
         s = side.lower()
         for key in ("shoulder", "elbow", "wrist"):
             world[f"{key}_{s}"] = [sx * J[key].x, 0.0, J[key].y]
+(OUT / f"wyvern_wingframes_{POSE}.json").write_text(json.dumps({side: [[list(r) for r in (limb["spars"][k].matrix_world @ limb["frames"][k])] for k in (0, 1)] for side, limb in wing.items()}), encoding="utf-8")      # wing coordinates to the world, inner and outer panel: what wyvern_trail.py lifts the traced outline onto
 spec = json.loads((Path(__file__).resolve().parent / "concepts.json").read_text(encoding="utf-8"))["wyvern"]
 views = spec["skeleton"]["views"]
 CAMS_FILE = Path(__file__).resolve().parent / "wyvern_cameras.json"      # front and rear: the first pass's; hero: wyvern_hero.py's solve
 cams = json.loads(CAMS_FILE.read_text(encoding="utf-8"))
 if body and AT >= 2:
-    world["head_top"] = list(FR @ Vector((0, 0.3, 4.78)))
+    world["head_top"] = list(FR @ Vector((0, -0.3, 4.38)))
     world["projector"] = list(FR @ Vector(B.PROJECTOR))
 HERO_MARKS = spec["hero_solve"]["marks"]
 # --- trace-fit: the lapels and the wings' leading edges fitted to their traced edges through the hero camera ---------------------
@@ -324,17 +329,8 @@ if os.environ.get("WYVERN_FIT") and AT >= 2:
         rep = json.loads(getattr(bpy.context.window_manager, "brokkr_mesh_polish_result"))
         return rep["sheet"], {"traces": rep["traces"], "points": rep["points"], "seconds": rep["seconds"]}
     out_fit, rep_fit = {"wing": {}}, {}
-    runs = B.LAPEL_RUNS
-    lap = []        # each edge is traced as two runs, either side of the vertex the plate's cross crease holds
-    for key, side, tag in (("inner", 1, "lapel_inner_r"), ("outer", 1, "lapel_outer_r"), ("inner", -1, "lapel_inner_l"), ("outer", -1, "lapel_outer_l")):
-        lap += [(runs[key][:2], side, TR[tag][:2]), (runs[key][1:], side, TR[tag][1:])]
-    for tol in (5.2, 8.0, 12.0):
-        sheet, rep = fit("Lapels.plate", lap, tol)
-        rep_fit[f"lapels tol {tol}"] = rep
-        print("FIT Lapels.plate tol", tol, "->", "accepted" if sheet else "refused", json.dumps(rep)[:900], flush=True)
-        if sheet or "px" not in str(rep):
-            out_fit["lapels"] = sheet
-            break
+    if FIT.get("lapels"):       # the lapels are hard plates now, on the corners the second pass's fit gave their cage: carried over, not fitted again
+        out_fit["lapels"] = FIT["lapels"]
     WT = {"L": {"Inner": TR["wing_lead_l"], "Outer": TR["wing_lead_out_l"]}, "R": {"Inner": [[330, 96], [250, 138], [175, 180]], "Outer": [[175, 180], [100, 236], [22, 303]]}}
     for part in ("Inner", "Outer"):
         got = []
@@ -374,12 +370,18 @@ for tag, cam in cams.items():
     wrms = float((res[wingn] ** 2).sum(1).mean() ** 0.5) if wingn else float("nan")
     skel["views"][tag] = {"rms": rms, "wing_rms": wrms, "marks": marks, "projected": {key: [float(c) for c in camsolve.project(cam, [world[key]])[0]] for key in names}, "residuals": {key: [float(a), float(b_)] for key, (a, b_) in zip(names, res)}}
     print(f"CAMERA {tag}: {len(bodyn)} body marks rms {rms:.1f} px; {len(wingn)} wing marks rms {wrms:.1f} px: " + ", ".join(f"{key} {math.hypot(*r):.0f}" for key, r in zip(names, res) if key.startswith(("wing_", "lead_", "trail_", "muzzle_"))), flush=True)
-(OUT / f"wyvern_skeleton_{STAGE}.json").write_text(json.dumps(skel, indent=1), encoding="utf-8")
+(OUT / f"wyvern_skeleton_{STAGE if POSE == 'spread' else STAGE + '_' + POSE}.json").write_text(json.dumps(skel, indent=1), encoding="utf-8")       # a stowed or mid run must not overwrite the spread pose's marks, which the camera sheet reads
 
 # --- paint, stage, views -------------------------------------------------------------------------------------------------------
 import paint
 if not QUICK:
-    paint.apply("mcr3", ground=0.0, roles={"canopy": None} if False else None)
+    # one preset is one paint; the hero's plates are of three tones, so the pale and the dark plates take the preset with another base colour
+    tones = {"olive_light": (0.105, 0.1, 0.082), "olive": (0.03, 0.03, 0.024)}
+    slots = [(slot, slot.material.name) for o in bpy.context.scene.objects if o.type == "MESH" for slot in o.material_slots if slot.material and slot.material.name in tones]
+    paint.apply("mcr3", ground=0.0, glass="amber", roles={name: None for name in tones})
+    toned = {name: paint.material(f"paint_wyvern_{name}", "armour", "mcr3", ground_z=0.0, base_color=color) for name, color in tones.items()}
+    for slot, name in slots:
+        slot.material = toned[name]
 rig, cam, centre, radius = M.stage_field(8 if QUICK else int(os.environ.get("MECH_SAMPLES", 32)))
 scene = bpy.context.scene
 tagp = STAGE if POSE == "spread" else f"{STAGE}_{POSE}"

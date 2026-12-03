@@ -10,8 +10,8 @@ with Pillow and numpy; no Blender. Writes MECH_OUT/compare/:
   wyvern_components.png   each inset beside the build's part
   wyvern_deployment.png   stowed, mid-deploy and spread beside the concept's DEPLOYMENT SEQUENCE diagram, and the fold's
                           clearance sweep (wyvern_clearance.json)
-  wyvern_vs_pass1.png     the concept's hero, the first pass and this pass at the hero camera (MECH_PASS1: the first
-                          pass's output folder)
+  wyvern_vs_pass1.png     the concept beside the first, second and third passes: the hero, the torso and legs at the
+                          hero camera, the rear, the stow (MECH_PASS1, MECH_PASS2: those passes' output folders)
 """
 import importlib.util
 import json
@@ -155,7 +155,8 @@ if edges_path.exists():
         lines.append(f"{tag:14s} on {100 * on:3.0f}%  off {off:4.2f}%  run {100 * run:3.0f}%" + ("   CHARACTER" if tag in flow["character"] else ""))
     (DST / "wyvern_scores.json").write_text(json.dumps({"flow": scores}, indent=1, default=float), encoding="utf-8")
     note = ["brokkr_reference along(): on = share of the traced line with a built", "edge within 1% of the figure's height and 20 degrees; off = mean", "distance in % of height (capped at 5); run = longest unbroken share.", "",
-            *lines, "", "The wing's leading edge is the character line (red): level along", "the inner panel, raked down along the outer one. The wings are sized", "and posed to the hero (wyvern_hero.py); the leading rims are trace-fitted", "in view (brokkr_reference.fit_shell; depth is the pose's)."]
+            *lines, "", "The wing's leading edge is the character line (red): level along", "the inner panel, raked down along the outer one. The wings are sized", "and posed to the hero (wyvern_hero.py); the leading rims are trace-fitted", "in view (brokkr_reference.fit_shell; depth is the pose's).",
+            "", "Third pass: the tip and the trailing edge are set by hand from", "these same traced lines lifted onto the posed wing's plane", "(wyvern_trail.py). That is not a fit: depth is the pose's plane.", "Second pass: wing_tip 0% / 25%, wing_trail 0% / 0%."]
     row([label(a, "concept: traced flow lines (red: the character line)"), label(b, "this build at the hero camera: the traced lines and the built edges (cyan)"), text_panel(note, 640, H + 32)]).save(DST / "wyvern_flowlines.png")
     print("FLOW", json.dumps(scores, default=float))
 
@@ -191,24 +192,32 @@ if clear.exists():
     rows_ = json.loads(clear.read_text(encoding="utf-8"))["rows"]
     touch = [r for r in rows_ if r["pairs"]]
     lines += ["", f"clearance, by sweeping the sequence in {len(rows_)} steps (triangle overlap of each wing's moving parts", f"against the body, the other wing and its own inner panel): {len(touch)} steps touch.",
-              f"stowed, the build reaches {-rows_[0]['aft']:.2f} m aft of the hips (first pass: 7.9 m); furthest in transit {-min(r['aft'] for r in rows_):.2f} m."]
+              f"stowed, the build reaches {-rows_[0]['aft']:.2f} m aft of the hips (first pass: 7.9 m, second: 3.3 m); furthest in transit {-min(r['aft'] for r in rows_):.2f} m."]
     lines += [f"  t {r['t']}: " + ", ".join(f"{k} {v}" for k, v in list(r["pairs"].items())[:3]) for r in touch[:6]]
 stack([row([diagram, text_panel(lines, 1300, 452, 17)]), fronts, quarter]).save(DST / "wyvern_deployment.png")
 
-# --- against the first pass -------------------------------------------------------------------------------------------------
-P1 = Path(os.environ.get("MECH_PASS1", ""))
-if P1.name and (P1 / "full_hero_hero.png").exists():
-    def other(path):
-        img = Image.open(path)
-        if img.mode == "RGBA":
-            bg = Image.new("RGBA", img.size, SKY + (255,))
-            bg.alpha_composite(img)
-            img = bg
-        return img.convert("RGB")
-    Hh = 700
-    top = row([label(fit(crop(VIEWS["hero"]["box"]), Hh), "concept, hero view"), label(fit(other(P1 / "full_hero_hero.png"), Hh), "first pass (nibu/fable-wyvern 75aa5b5), its framed hero camera"),
-               label(fit(load("full_hero.png"), Hh), "second pass, the solved hero camera")])
-    low = row([label(fit(crop(VIEWS["rear"]["box"]), 480), "concept, rear view"), label(fit(other(P1 / "full_rear.png"), 480), "first pass, rear: the wings' backs open frame"), label(fit(load("full_rear.png"), 480), "second pass, rear: plated"),
-               label(fit(other(P1 / "full_stowed_turn_090.png"), 480), "first pass, stowed, side: 7.9 m aft"), label(fit(load("full_stowed_turn_090.png"), 480), "second pass, stowed, side")])
-    stack([top, low]).save(DST / "wyvern_vs_pass1.png")
+# --- against the first and second passes ---------------------------------------------------------------------------------------
+P1, P2 = Path(os.environ.get("MECH_PASS1", "")), Path(os.environ.get("MECH_PASS2", ""))
+
+
+def other(path):
+    if not path.exists():
+        return text_panel([f"missing {path.name}"], 400, 300)
+    img = Image.open(path)
+    if img.mode == "RGBA":
+        bg = Image.new("RGBA", img.size, SKY + (255,))
+        bg.alpha_composite(img)
+        img = bg
+    return img.convert("RGB")
+
+
+if P1.name and P2.name:
+    Hh = 640
+    top = row([label(fit(crop(VIEWS["hero"]["box"]), Hh), "concept, hero view"), label(fit(other(P1 / "full_hero_hero.png"), Hh), "first pass (75aa5b5), its framed hero camera"),
+               label(fit(other(P2 / "full_hero.png"), Hh), "second pass (2c08410), the solved hero camera"), label(fit(load("full_hero.png"), Hh), "third pass, the same camera")])
+    mid = row([label(fit(crop((340, 20, 540, 300)), 700), "concept: torso and head"), label(fit(other(P2 / "full_chest.png"), 700), "second pass"), label(fit(load("full_chest.png"), 700), "third pass: hard plates, stepped panels"),
+               label(fit(crop((280, 250, 620, 600)), 700), "concept: legs"), label(fit(other(P2 / "full_legs.png"), 700), "second pass: slabs"), label(fit(load("full_legs.png"), 700), "third pass")])
+    low = row([label(fit(crop(VIEWS["rear"]["box"]), 480), "concept, rear view"), label(fit(other(P1 / "full_rear.png"), 480), "first pass, rear"), label(fit(other(P2 / "full_rear.png"), 480), "second pass, rear"), label(fit(load("full_rear.png"), 480), "third pass, rear"),
+               label(fit(other(P2 / "full_stowed_turn_090.png"), 480), "second pass, stowed, side"), label(fit(load("full_stowed_turn_090.png"), 480), "third pass, stowed, side")])
+    stack([top, mid, low]).save(DST / "wyvern_vs_pass1.png")
 print("sheets written to", DST)
