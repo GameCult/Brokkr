@@ -15,6 +15,8 @@ tolerances round a known truth that no mutant claims. The mutants, each run once
   M6 the turned group is not turned                     test_a_turned_torso_is_recovered_as_twist
   M7 square holds the yaw along y only                  test_square_solves_elevations_along_both_axes
   M13 the walk stops after 20 steps each way            test_a_wide_band_is_walked_to_its_end
+  G10, G01 core.EXACT ten times looser, ten tighter     test_the_exact_gates_sit_at_a_billionth_of_the_marks_extent
+  PL1, PL3, PL4, PL5 the band and lens_determined       test_a_plane_tilted_from_square_on_never_reports_a_lens_it_does_not_decide
 """
 from __future__ import annotations
 
@@ -117,19 +119,20 @@ class SolveTests(unittest.TestCase):
         self.assertAlmostEqual(s["c"][0], 640.0, delta=5.0)
 
     def test_the_band_is_an_equal_error_band(self):
-        """band-is-equal-error: a build 4 cm off. Every lens in the band refits within BAND of the best rms, and one
-        step past each end does not."""
+        """band-is-equal-error: a build 4 cm off. Every lens inside the band refits within BAND of the best rms; the
+        band's ends are the first lenses that do not (PL4, a band that stops at the last lens that fits, has ends
+        that fit)."""
         world, pixels = marks(self.oblique, self.points, build=0.04)
         s = core.solve(world, pixels, BOX, model="upright")
         low, high = s["lens_band"]
         self.assertLess(low, s["lens"] * 0.95)
         self.assertGreater(high, s["lens"] * 1.05)
-        for lens in (low, math.sqrt(low * s["lens"]), math.sqrt(high * s["lens"]), high):
+        for lens in (low * math.exp(core.STEP), math.sqrt(low * s["lens"]), math.sqrt(high * s["lens"]), high * math.exp(-core.STEP)):
             self.assertLessEqual(core.solve(world, pixels, BOX, model="upright", lens=lens)["rms"], core.BAND * s["rms"] + 1e-6, lens)
-        for lens in (low * math.exp(-core.STEP), high * math.exp(core.STEP)):
+        for lens in (low, high):
             self.assertGreater(core.solve(world, pixels, BOX, model="upright", lens=lens)["rms"], core.BAND * s["rms"], lens)
         held = core.solve(world, pixels, BOX, model="upright", lens=low)
-        self.assertEqual((held["lens"], held["lens_band"], held["lens_at_bound"]), (low, [low, low], None))
+        self.assertEqual((held["lens"], held["lens_band"], held["lens_at_bound"], held["lens_determined"]), (low, [low, low], None, None))
 
     def test_the_band_is_walked_from_the_last_solve(self):
         """M3: each step of the walk is one solve started at the one before; restarting from the grid costs 16 per
@@ -211,30 +214,171 @@ class SolveTests(unittest.TestCase):
         self.assertTrue(issubclass(core.ReferenceFitError, ValueError))
 
     def test_marks_that_decide_no_camera_are_refused(self):
-        """refusals: marks with no extent, in a line or in a plane are refused by which they are before any solve
-        (one pixel for every name was a bare ValueError, one world point a record of NaN). A plane is enough once
-        the lens is held and the centre is not solved."""
+        """refusals: marks with no extent or in a line and a plane asked for its centre are refused by which they
+        are before any solve (one pixel for every name was a bare ValueError, one world point a record of NaN)."""
         solved, lm = [], core.lm
         core.lm = lambda *args, **kwargs: solved.append(1) or lm(*args, **kwargs)
         self.addCleanup(setattr, core, "lm", lm)
         plane = np.c_[self.points[:, :2], np.zeros(13)]
-        on_plane = dict(zip(NAMES, plane.tolist())), dict(zip(NAMES, core.project(self.oblique, plane).tolist()))
+        in_plane = dict(zip(NAMES, plane.tolist())), dict(zip(NAMES, core.project(self.oblique, plane).tolist()))
+        square_on = in_plane[0], dict(zip(NAMES, core.project(camera(plane, 35, 90, 50), plane).tolist()))
         line = dict(zip(NAMES, np.outer(np.arange(13.0), [1.0, 2.0, 0.5]).tolist()))
         cases = (((self.world, {k: [500.0, 400.0] for k in NAMES}), {}, "1 different pixels"),
                  (({k: [1.0, 2.0, 3.0] for k in NAMES}, self.pixels), {}, "1 different world points"),
                  ((self.world, {**self.pixels, **{k: self.pixels["p0"] for k in NAMES[:9]}}), {}, "5 different pixels are marked; six are needed ('p0' and 'p1'"),
                  ((self.world, {k: [100.0 + 10 * i, 200.0 + 5 * i] for i, k in enumerate(NAMES)}), {}, "pixels lie on one line"),
                  ((line, self.pixels), {}, "world points lie on one line"),
-                 (on_plane, {}, "one plane"), (on_plane, {"model": "upright"}, "one plane"), (on_plane, {"model": "free", "lens": 50.0}, "one plane"))
+                 (in_plane, {"model": "free"}, "one plane, which does not decide the centre"), (in_plane, {"model": "free", "lens": 50.0}, "does not decide the centre"))
         for args, kwargs, said in cases:
             with self.assertRaises(core.ReferenceFitError) as caught:
                 core.solve(*args, BOX, **kwargs)
             self.assertIn(said, str(caught.exception))
         self.assertEqual(solved, [])
-        held = core.solve(*on_plane, BOX, model="upright", lens=50.0)
+        held = core.solve(*square_on, BOX, model="upright", lens=50.0)  # with the lens held a plane decides the rest, square-on too
         self.assertLess(held["rms"], 1e-3)
-        self.assertAlmostEqual(held["azimuth"], 35.0, delta=0.01)
+        self.assertAlmostEqual(held["elevation"], 90.0, delta=0.01)
+        self.assertAlmostEqual(held["plane"], 0.0, delta=0.01)
         self.assertNotIn("NaN", json.dumps(held))
+
+    def test_a_plane_seen_obliquely_decides_the_lens_and_says_it_is_a_plane(self):
+        """plane-honest: world points in one plane are solved, not refused: the plane's foreshortening decides the
+        lens (Zhang's calibration from a plane), "plane" says how far from square-on the view is, and auto leaves
+        the free model untried, since a plane never decides the centre."""
+        plane = np.c_[self.points[:, :2], np.zeros(13)]
+        world = dict(zip(NAMES, plane.tolist()))
+        solved = core.solve(world, dict(zip(NAMES, core.project(self.oblique, plane).tolist())), BOX)
+        self.assertAlmostEqual(solved["lens"], 50.0, delta=0.01)
+        self.assertAlmostEqual(solved["plane"], 70.0, delta=0.01)
+        self.assertEqual(sorted(solved["tried"]), ["rolled", "upright"])
+        self.assertLess(place_error(solved, self.oblique), 1e-3)
+        self.assertEqual((solved["planarity"], solved["lens_determined"]), (0.0, True))
+        self.assertIsNone(self.auto["plane"])
+        self.assertGreater(self.auto["planarity"], core.PLANAR)
+        self.assertIs(self.auto["lens_determined"], True)
+
+    def test_a_plane_tilted_from_square_on_never_reports_a_lens_it_does_not_decide(self):
+        """plane-sweep: a plane of thirteen marks seen through a 50 mm lens from square-on to 30 degrees off it,
+        each mark a pixel off (a second seed at 0 and 3 degrees), and from square-on and a hair off it with exact marks. At every tilt the
+        band holds 50 mm; where the lens is called determined the headline is within a quarter of 50 mm, and it is
+        never called determined within 3 degrees of square-on, where the headlines read 4 to 4000 mm; from 15
+        degrees on it is. Truth tolerances, no bound a mutant claims by a reading; the mutants die by which
+        assertion: PL1 (a band open at one end stays closed at the other) at square-on, seed 0, band [309, 4000];
+        PL3 (no FINE floor under the band's error) on the exact marks square-on, band [192, 2855]; PL4 (the band
+        stops at the last lens that fits) at 6 degrees, band [51, 69];
+        PL5 (DECIDED 10) at 3 degrees, seed 0, 90 mm called determined."""
+        plane = np.c_[self.points[:, :2], np.zeros(13)]
+        world = dict(zip(NAMES, plane.tolist()))
+        cases = [(tilt, 1.0, 0) for tilt in (0.0, 3.0, 6.0, 10.0, 15.0, 20.0, 30.0)] + [(0.0, 1.0, 1), (3.0, 1.0, 1), (0.0, 0.0, 0), (1e-5, 0.0, 0)]
+        for tilt, noise, seed in cases:
+            drawn = core.project(camera(plane, 35, 90.0 - tilt, 50), plane) + np.random.default_rng(seed).normal(0, noise, (13, 2))
+            s = core.solve(world, dict(zip(NAMES, drawn.tolist())), BOX)
+            said = f"tilt {tilt:g}, noise {noise:g}, seed {seed}: lens {s['lens']:.0f}, band {s['lens_band']}, determined {s['lens_determined']}"
+            self.assertTrue(s["lens_band"][0] <= 50.0 <= s["lens_band"][1], said)
+            self.assertNotIn("NaN", json.dumps(s))
+            if s["lens_determined"]:
+                self.assertAlmostEqual(math.log(s["lens"] / 50.0), 0.0, delta=math.log(1.25), msg=said)
+                self.assertAlmostEqual(s["plane"], tilt, delta=3.0, msg=said)
+            if tilt <= 3.0:
+                self.assertIs(s["lens_determined"], False, said)
+            if tilt < 1.0:
+                self.assertEqual(s["lens_band"], list(core.LENS_MM), said)
+            if tilt >= 15.0:
+                self.assertIs(s["lens_determined"], True, said)
+
+    def test_determined_and_planar_sit_between_readings_either_side(self):
+        """lens_determined's two thresholds, each between two readings (lodur:ruling:deterministic-bound-margin).
+        DECIDED: a band spans a whole number of STEPs, so the readings are discrete. Marks with depth seen through
+        85 mm, 3 px off, read a band of four steps, 1.4918 times, the widest of 48 such solves, and are called
+        determined; the same marks 5 px off read five steps, 1.6487, and are not. DECIDED 1.57 is the geometric
+        mean, 1.05 from each: the readings are one step apart, 1.105, under the ruling's 1.2, and no nearer pair
+        exists: an exception to the ruling, recorded at core.DECIDED (a band moved one step by a host fails the span
+        assertion here, loudly). Mutants DECIDED 1.4 and 1.7 die here by which call flips; 2.5 too; 1.5 and 1.6 are
+        unclaimed, inside the step. PLANAR: a panel with relief (planarity 0.041) seen square-on through 85 mm,
+        3 px off, reads a band open at 4000 mm and so is reported open at both ends; marks with depth read 0.36.
+        PLANAR 0.12 is the geometric mean, 2.9 from each: PLANAR 0.03 leaves the panel's band at [84.4, 4000] and
+        dies here, as 0.001 and 0.008 do on the flatter panel (0.009); PLANAR 1.0 dies at the oblique view.
+        Unclaimed: PLANAR 0.3, which differs from shipped in none of 192 solves of panels 0.009 to 0.277 thick."""
+        for noise, span, determined in ((3.0, 1.4918, True), (5.0, 1.6487, False)):
+            drawn = core.project(camera(self.points, 35, 20, 85), self.points) + np.random.default_rng(3).normal(0, noise, (13, 2))
+            s = core.solve(dict(zip(NAMES, self.points.tolist())), dict(zip(NAMES, drawn.tolist())), BOX)
+            self.assertAlmostEqual(s["lens_band"][1] / s["lens_band"][0], span, delta=1e-3)
+            self.assertIs(s["lens_determined"], determined)
+            self.assertAlmostEqual(s["planarity"], 0.3615, delta=1e-3)
+        relief = np.random.default_rng(77).uniform(-1, 1, 13)
+        for depth, lens, noise, planarity in ((0.01, 50, 1.0, 0.009), (0.045, 85, 3.0, 0.041)):
+            panel = np.c_[self.points[:, :2], relief / np.ptp(relief) * depth * np.ptp(self.points[:, :2], axis=0).max()]
+            drawn = core.project(camera(panel, 35, 90.0, lens), panel) + np.random.default_rng(0).normal(0, noise, (13, 2))
+            s = core.solve(dict(zip(NAMES, panel.tolist())), dict(zip(NAMES, drawn.tolist())), BOX)
+            self.assertAlmostEqual(s["planarity"], planarity, delta=5e-4)
+            self.assertEqual((s["lens_band"], s["lens_determined"]), (list(core.LENS_MM), False))
+
+    def test_the_exact_gates_sit_at_a_billionth_of_the_marks_extent(self):
+        """exact-gate: each of _decidable's three tests reads a ratio (the marks' thinnest extent over their
+        widest) against core.EXACT, 1e-9. Marks at 3.16e-10 are refused
+        and marks at 3.16e-9 pass: the geometric means of the shipped gate with a gate ten times tighter and ten
+        times looser, the least mutants claimed (separation 3.16 each side)."""
+        r = np.random.default_rng(7)
+        bump = r.normal(0, 1, 13)
+        plane = np.c_[self.points[:, :2], np.zeros(13)]
+        line = np.outer(np.linspace(-2, 2, 13), [1.0, 2.0, 0.5])
+        across = np.cross([1.0, 2.0, 0.5], [0.0, 0.0, 1.0])
+        flat_px, slope = np.c_[np.linspace(200, 900, 13), np.linspace(300, 500, 13)], np.array([-200.0, 700.0])
+        thin = lambda A: (lambda s: s[-1] / s[0])(np.linalg.svd(A - A.mean(0), compute_uv=False))  # noqa: E731
+        sites = (("pixels lie on one line", lambda t: (self.points, flat_px + t * np.outer(bump, slope)), lambda W, P: thin(P), {}),
+                 ("world points lie on one line", lambda t: (line + t * np.outer(bump, across), np.array(list(self.pixels.values()))), lambda W, P: (lambda s: s[1] / s[0])(np.linalg.svd(W - W.mean(0), compute_uv=False)), {}),
+                 ("does not decide the centre", lambda t: (plane + t * np.outer(bump, [0.0, 0.0, 1.0]), np.array(list(self.pixels.values()))), lambda W, P: thin(W), {"model": "free"}))
+        for said, make, reading, how in sites:
+            unit = reading(*make(1e-6)) / 1e-6  # the reading is the offset's size times this, the offset being small
+            for at, refused in ((3.16e-10, True), (3.16e-9, False)):
+                W, P = make(at / unit)
+                self.assertAlmostEqual(reading(W, P) / at, 1.0, delta=0.01, msg=said)
+                try:
+                    core._decidable(NAMES, W, P, how.get("model", "auto"))
+                    self.assertFalse(refused, f"{said}: marks at {at:g} passed")
+                except core.ReferenceFitError as refusal:
+                    self.assertTrue(refused, f"{said}: marks at {at:g} were refused: {refusal}")
+                    self.assertIn(said, str(refusal))
+
+
+@unittest.skipIf(np is None, "numpy")
+class FlowTests(unittest.TestCase):
+    """The crease Blender builds from a cage column, the flow score and the line parsers. Mutants, each run once:
+      N3 crease_run without the limit step                test_crease_run_is_one_level_of_subdivision
+      N3b its first step weighs (1, 4, 1) / 6             the same
+      N4 along without the direction test                 test_along_scores_edges_that_run_with_the_line
+    N5 (back-facing creases counted) is claimed by tests/live/reference_flow.py."""
+
+    COLUMN = [[0.5, 0.0, 0.0], [0.6, 0.2, 1.0], [0.4, 0.1, 2.0], [0.7, -0.2, 3.0], [0.5, 0.0, 4.0]]
+    BUILT = [[0.5, 0.0, 0.0], [0.54375, 0.09375, 0.5], [0.55, 0.15, 1.0], [0.504167, 0.139583, 1.5], [0.483333, 0.066667, 2.0], [0.55, -0.04375, 2.5],
+             [0.616667, -0.116667, 3.0], [0.589583, -0.089583, 3.5], [0.5, 0.0, 4.0]]  # Blender 5.3's level-1 Subdivision of this column creased hard, as tests/live/reference_flow.py printed it
+
+    def test_crease_run_is_one_level_of_subdivision(self):
+        """crease-run-and-through, N3: against Blender's own numbers, which are the limit curve's (the modifier's
+        Limit Surface is on unless turned off). Shipped reads 3.3e-7 m, the fixture's rounding; N3b 0.0139 and N3
+        0.0208: the bound is the geometric mean of 3.3e-7 and 0.0139, separation 205 each side."""
+        run = core.crease_run(self.COLUMN)
+        self.assertEqual(run.shape, (9, 3))
+        self.assertLess(np.abs(run - np.array(self.BUILT)).max(), 6.8e-5)
+
+    def test_along_scores_edges_that_run_with_the_line(self):
+        """along-scores, N4: rungs 5 px apart cross the line square-on, each within the 10 px that counts as near."""
+        line = [[100.0, 200.0], [500.0, 200.0]]
+        self.assertEqual(core.along(line, [[80.0, 203.0, 520.0, 203.0]], 1000.0), {"on": 1.0, "off": 0.3, "run": 1.0})
+        rungs = [[float(u), 150.0, float(u), 250.0] for u in range(100, 501, 5)]
+        self.assertEqual(core.along(line, rungs, 1000.0), {"on": 0.0, "off": 5.0, "run": 0.0})
+        half = core.along(line, [[100.0, 200.0, 300.0, 200.0]], 1000.0)
+        self.assertAlmostEqual(half["on"], 0.5, delta=0.03)
+        self.assertEqual(half["run"], half["on"])
+        self.assertEqual(core.along(line, [], 1000.0), {"on": 0.0, "off": 5.0, "run": 0.0})
+
+    def test_line_parsers(self):
+        self.assertEqual(core.polyline("1,2 3,4.5", "line_a").tolist(), [[1.0, 2.0], [3.0, 4.5]])
+        self.assertEqual({k: v.tolist() for k, v in core.polylines("r: 1,2 3,4; l: 5,6 7,8;", "lines").items()}, {"r": [[1.0, 2.0], [3.0, 4.0]], "l": [[5.0, 6.0], [7.0, 8.0]]})
+        for call, text, said in ((core.polyline, "1,2", "no length"), (core.polyline, "1,2 1,2", "no length"), (core.polyline, "1,2 3", "point"),
+                                 (core.polylines, "1,2 3,4", "no tag"), (core.polylines, "r: 1,2 3,4; r: 1,2 3,4", "twice"), (core.polylines, " ; ", "no line")):
+            with self.assertRaises(core.ReferenceFitError) as caught:
+                call(text, "lines")
+            self.assertIn(said, str(caught.exception))
 
 
 @unittest.skipIf(np is None, "numpy")
@@ -300,13 +444,15 @@ class HostFileTests(unittest.TestCase):
 
     def test_the_row_names_the_operator_and_properties_the_add_on_defines(self):
         source = (SURFACE / "brokkr_reference" / "__init__.py").read_text(encoding="utf-8")
-        (row,) = self.document["actions"]
-        self.assertIn(f'bl_idname = "{row["name"]}"', source)
-        self.assertEqual(row.get("result"), "brokkr_mesh_polish_result")
-        body = source.split(f'bl_idname = "{row["name"]}"')[1].split("def work")[0]
-        for field in row["fields"]:
-            self.assertIn(f"    {field['name']}: bpy.props.", body, field["name"])
-        self.assertEqual(body.count(": bpy.props."), len(row["fields"]))
+        self.assertEqual([row["name"] for row in self.document["actions"]], ["brokkr_reference.solve_camera", "brokkr_reference.flow_score"])
+        self.assertEqual(source.count("bl_idname = "), 2)
+        for row in self.document["actions"]:
+            self.assertIn(f'bl_idname = "{row["name"]}"', source)
+            self.assertEqual(row.get("result"), "brokkr_mesh_polish_result")
+            body = source.split(f'bl_idname = "{row["name"]}"')[1].split("def work")[0]
+            for field in row["fields"]:
+                self.assertIn(f"    {field['name']}: bpy.props.", body, field["name"])
+            self.assertEqual(body.count(": bpy.props."), len(row["fields"]), row["name"])
 
     def test_a_valid_intent_is_admitted_and_a_bound_miss_is_refused(self):
         fields = {"world": "a=0,0,0", "pixels": "a=1,2", "box": "0,0,10,10"}
@@ -315,6 +461,11 @@ class HostFileTests(unittest.TestCase):
         for bad in ({"lens": 4001}, {"model": "fisheye"}, {"width": 8}, {"world": ""}):
             with self.assertRaises(at.IntentInvalid):
                 at.validate({**self.envelope, **fields, **bad}, self.host)
+        flow = {**self.envelope, "action": "brokkr_reference.flow_score", "camera_name": "Concept", "lines": "r: 1,2 3,4"}
+        self.assertEqual((at.validate(flow, self.host)["angle"], at.validate(flow, self.host)["height"]), (18, 0))
+        for intent, bad in ((flow, {"angle": 0}), (flow, {"lines": ""}), (flow, {"camera_name": "x" * 64})):
+            with self.assertRaises(at.IntentInvalid):
+                at.validate({**intent, **bad}, self.host)
 
 
 class OwnershipTests(unittest.TestCase):
@@ -325,9 +476,10 @@ class OwnershipTests(unittest.TestCase):
         self.assertIsNone(re.search(r"import bpy|mathutils", (SURFACE / "brokkr_reference" / "core.py").read_text(encoding="utf-8")))
 
     def test_the_package_reads_no_image_or_sheet(self):
+        """Nor does it hold the harness's recipes: the centre plate, the outline descent and their masks stay there."""
         for path in (SURFACE / "brokkr_reference").glob("*"):
             if path.is_file():
-                self.assertIsNone(re.search(r"concepts\.json|PIL|Image\.open", path.read_text(encoding="utf-8")), path.name)
+                self.assertIsNone(re.search(r"concepts\.json|PIL|Image\.open|centre_plate|silhouette|polygon_mask|knotted", path.read_text(encoding="utf-8")), path.name)
 
     def test_no_other_package_names_this_one(self):
         for package in ("brokkr_kitbash", "brokkr_rig", "brokkr_bridge", "brokkr_mesh_polish"):

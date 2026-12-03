@@ -1,18 +1,18 @@
-# Reference views: the camera a picture was drawn through
+# Reference views: the camera a picture was drawn through, and traced lines scored against the build
 
 `surfaces/blender/brokkr_reference` is a Blender add-on that fits a scene to a reference image. A concept sheet,
 a render or a photograph draws its subject through a camera nobody wrote down; given points whose place in the
 world is known and the pixel where the image draws each, `solve_camera` finds that camera, so that a render through
-it lays over the image pixel for pixel and a line traced on the image can be lifted into the scene.
+it lays over the image pixel for pixel and a line traced on the image can be scored against the build's edges.
 
 It is a host add-on in Brokkr's sense (`install.md`, "Host add-on actions"), a sibling of `brokkr_mesh_polish`: it
 imports that package's operator base and `Refused`, and nothing from `brokkr_bridge`. Enable `brokkr_mesh_polish`
 first; `brokkr_reference` refuses to register without it. `brokkr_actions.json` beside its `__init__.py` lists the
-one operator agents may run; the arithmetic is `core.py` (numpy only, tested without Blender), which a script may
+two operators agents may run (`solve_camera`, `flow_score`); the arithmetic is `core.py` (numpy only, tested without Blender), which a script may
 import directly. The action writes its JSON report to `brokkr_mesh_polish_result`, returned in the receipt's
 `hostResult`.
 
-The package takes points and gives cameras. The images, the marks on them, traces and masks belong to whoever
+The package takes points and traced lines and gives cameras and scores. The images, the marks on them, traces and masks belong to whoever
 made them; nothing here opens an image.
 
 ## Conventions
@@ -29,7 +29,7 @@ made them; nothing here opens an image.
 The record is the truth. A Blender camera stood at it (`core.blender`) is derived, and `core.camera_of` reads one
 back into a record.
 
-## The action
+## solve_camera
 
 `brokkr_reference.solve_camera`. Host action fields are scalar, so points go in as text:
 
@@ -63,7 +63,7 @@ proportion. It does not make it the scene's active camera and does not touch `re
 render through it at 100% is then the image's pixel less the box's corner, times `width` over the box's width
 (`core.in_frame`; the frame's height is a whole number of pixels, so it can stand half a pixel off the box's).
 
-The report is the camera record: `C`, `R`, `f`, `c`, `box`, `lens`, `lens_band`, `lens_at_bound`, `rms`, `median`
+The report is the camera record: `C`, `R`, `f`, `c`, `box`, `lens`, `lens_band`, `lens_at_bound`, `lens_determined`, `planarity`, `plane`, `rms`, `median`
 and `worst` (`[name, pixels]`), `left_out` (the leave-one-out rms), `model`, `tried` (each model's `rms`,
 `left_out` and `lens`), `azimuth`, `elevation` and `distance` (where the camera stands round the points' middle),
 `roll`, `twist`, and `residuals` (`{name: [du, dv]}`, to a hundredth of a pixel in a receipt); plus `camera` (the
@@ -72,9 +72,33 @@ object's name or null) and, when a camera was stood, `blender` (what `core.blend
 Refusals name their cause: fewer than six shared names, a point that is not finite numbers, a name given twice, a
 box of no width or height, a lens outside 4 to 4000 mm. Marks that cannot decide a camera are refused before any
 solve: fewer than six different world points or six different pixels among the shared names (the message names two
-that share one), pixels all on one line, world points all on one line, and world points all in one plane unless
-`lens` is held and the model is `upright`, `rolled` or `square`. These are exact cases; points nearly in a line or
-a plane are solved, and the band says what they leave open. A report never holds a number that is not finite.
+that share one), pixels all on one line, world points all on one line, and world points all in one plane with the
+model `free`. These are exact cases, to a billionth of the marks' extent (`core.EXACT`); points nearly in a line or
+a plane are solved, and `lens_determined` and the band say what they leave open. A report never holds a number
+that is not finite.
+
+`planarity` is how flat the marked world points are: their least extent over their greatest, 0 for a plane, 0.3
+for points spread through a box. World points all in one plane (a deck, a wall, a flat sheet of marks) are solved,
+and `plane` is then the degrees between the line of sight and square-on to that plane (it is null otherwise). A
+plane never decides the centre, so `auto` tries `upright` and `rolled` only.
+
+Flat marks may not decide the lens, and `lens_determined` says whether these did. Seen obliquely a plane does, by
+its foreshortening. Seen square-on it does not: every lens draws it the same from its own distance, and a small
+tilt of the plane seen through a long lens draws what a short lens draws square-on, so the marks' error picks the
+headline lens. Measured on a plane of thirteen marks through a 50 mm lens, each mark a pixel off, six seeds a tilt:
+
+| degrees off square-on | headline lens, mm | band, mm | `lens_determined` |
+| --- | --- | --- | --- |
+| 0 | 4 to 4000 | 4 to 4000 | false, all six |
+| 3 | 4 to 90 | 4 to 4000 (one 45 to 134) | false, all six |
+| 6 | 42 to 62 | from 13 to 84, one 4 to 4000 | false, all six |
+| 9 | 46 to 57 | from 35 to 69 | true in five |
+| 15 | 48 to 53 | from 44 to 59 | true, all six |
+| 30 | 49 to 51 | from 45 to 57 | true, all six |
+
+The band held 50 mm in all 36. With marks 3 px off, one band of nine at 5 degrees did not (68 to 152, not
+determined). When `lens_determined` is false, do not read `lens` as the lens: hold `lens` from another view, or mark
+a point off the plane.
 
 ## How far to trust the lens
 
@@ -85,13 +109,21 @@ and focal length trade against each other (a dolly zoom) and the picture barely 
 - The focal length is held inside 4 to 4000 mm. Without a bound the solve ran the focal length to overflow on long
   views; past 4000 mm a view is orthographic to any marking. `lens_at_bound` is `"long"` or `"short"` when the
   answer sits at an end: read that as "at least this long", not as a lens.
-- `lens_band` is `[low, high]`: the lenses that, held and refitted, come within 1.1 times the best rms, walked out
-  from the best in steps of a tenth in log f until one misses or the bound is reached. It is an **equal-error
-  band, not a confidence interval**: it says which lenses the marks cannot tell apart, not where the true lens
-  lies, and on a probe one such band excluded the true lens. A band that ends at 4000 was stopped by the bound.
-  The walk's step is the band's resolution: each end is the last step that still fitted, so the true end lies up
-  to one step (about 10%) further out, and a band of `[x, x]` means the first step each way already missed, that
-  is, a band narrower than one 10% step each way, not a lens known exactly.
+- `lens_band` is `[low, high]`, walked out from the best lens in steps of a tenth in log f (about 10%) to the first
+  lens each way that, held and refitted, misses 1.1 times the best rms. Every lens outside the band misses; each
+  end is the first step that did, so the lenses that fit end somewhere in the step before it, and a band is never
+  narrower than a step each way. The rms the walk is judged against is never taken under 1 pixel (`core.FINE`):
+  marks placed truer than a hand places them fit every lens of a flat view to a millionth of a pixel, and one of
+  those would be called best. It is an **equal-error band, not a confidence interval**: it says which lenses the
+  marks cannot tell apart, and on probes a few such bands excluded the true lens. A band that ends at 4000 or at 4
+  was stopped by the bound.
+- For flat marks (`planarity` under 0.12, `core.PLANAR`) a band that reaches one end of the range is reported as
+  the whole range, 4 to 4000. What closes the other end of such a band is a tilt of the plane traded against the
+  lens, and the marks' error sets that either way: a square-on plane's band read 309 to 4000 mm on one seed with
+  the true lens at 50. This gives up the one-sided reading ("at least 300 mm") for flat marks; marks with depth
+  keep it.
+- `lens_determined` is true when the band lies inside 4 to 4000 mm and spans no more than 1.57 times
+  (`core.DECIDED`), false otherwise, and null when `lens` was held.
 - There is no prior. Where the data cannot decide, the answer is a wide band rather than a plausible-looking 50 mm.
 - Hold `lens` only when views must agree: two views of one subject solved alone may each sit anywhere in their
   bands, and a fit rendered from elsewhere than the reference view depends on the lens the band does not fix.
@@ -106,6 +138,39 @@ place, not about a lift made in the view's own frame.
 `rms` is the plain root mean square of the misses, in pixels at the marking unit, though the solve minimises the
 pseudo-Huber loss; `median` beside it shows when a few points carry the error. A solve with `auto` on 13 points
 takes several seconds (three models, each from 16 starts, plus a left-out solve per point per model).
+
+## flow_score: traced lines against built edges
+
+`flow_score` says how much of each traced line the build already carries as an edge. It reads the evaluated meshes
+(modifiers applied) and keeps the edges the camera sees: creases (two faces whose normals differ by more than
+`angle` degrees, at least one of them facing the camera), contours (one face toward the camera, one away) and open
+borders, each where two of three points along it are hidden behind nothing the scene shows. A face that looks away
+by its winding does not count as seen, so a cage with flipped normals shows no creases.
+
+| field | |
+| --- | --- |
+| `camera_name` | the camera object the view is seen through (`solve_camera` stands one) |
+| `box` | `u0,v0,u1,v1`: the camera's frame on the image, in the pixels the lines were traced in; absent is the render's own frame from 0,0 |
+| `height` | the figure's height in the box's pixels; an edge within 1% of it is near. 0 (default) is the box's height |
+| `lines` | `tag: u,v u,v ...; tag: u,v u,v ...` |
+| `objects` | `name; name; ...`, the meshes whose edges are read; absent is every mesh the render shows. Everything the scene shows hides |
+| `angle` | degrees (default 18) |
+
+The report: `lines` (`{tag: {on, off, run}}`), `edges` (the count of seen edges by kind), `objects` and `height`.
+`on` is the share of the line with a seen edge within 1% of the height and within 20 degrees of the line's own
+direction; `off` the mean distance to such an edge in % of the height, capped at 5; `run` the longest unbroken
+share that is on. The edges themselves are not returned and not kept: they are computed on each call.
+
+The hiding test's sight line stops short of each point by a thousandth (`HIDE`) of the diagonal of the edge's own
+piece, the connected part of its mesh that it lies on, so that the edge's own faces do not hide it: a box joined
+into one mesh with a ground 200 times its size keeps the box's margin. A surface nearer the edge than that hides
+it when it stands further off than a thousandth of the diagonal of the object it belongs to, measured whole: the
+margin is the smaller of the two, whatever else the scene holds. A greeble modelled into its hull's own connected
+surface has the hull's margin, and a surface nearer it than a thousandth of the hull does not hide it. A strip 0.3% of a box's diagonal in front of an edge hides it at scales 0.01, 1 and
+100, and with a ground 20 or 40 times the box among the meshes read; chips a fortieth of a box hide its edge from
+0.05% of its diagonal. Past the own object's margin the first surface met decides. Edges read true from cameras to
+about 20000 diagonals off, where the ray's own rounding reaches the margin. The action writes nothing to the scene (its row says `changesScene`
+because the operator base pushes an undo step).
 
 ## What it cannot do
 
@@ -122,9 +187,13 @@ cam = core.solve(world, pixels, box, model="auto")          # dicts by name; the
 u_v = core.project(cam, points)                             # where it draws world points
 origin, direction = core.ray(cam, (u, v))                   # a pixel's line of sight
 point = core.lift(cam, (u, v), plane_point, plane_normal)   # a traced pixel on a plane
+run = core.crease_run(column)                               # the hard crease Blender builds from a cage column
+score = core.along(line, segments, height)                  # on, off, run against [u0, v0, u1, v1] segments
 params = core.blender(cam, 1000)                            # matrix_world, lens, shifts, resolution
 cam2 = core.camera_of(params, box)                          # and back
 ```
 
-The tests are `tests/test_reference.py` (no Blender) and `tests/live/reference.py` (a known scene rendered,
-solved through the action and rendered again; `reference.result.json` is its last run).
+The tests are `tests/test_reference.py` (no Blender), `tests/live/reference.py` (a known scene rendered, solved
+through the action and rendered again; `reference.result.json` is its last run) and `tests/live/reference_flow.py`
+(`crease_run` against Blender's own subdivision, a box and a folded sheet scored by `flow_score`;
+`reference_flow.result.json` is its last run).

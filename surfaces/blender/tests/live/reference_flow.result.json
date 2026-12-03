@@ -1,0 +1,385 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "host file admitted",
+   "ok": true,
+   "detail": [
+    "brokkr_mesh_polish.audit",
+    "brokkr_mesh_polish.repair",
+    "brokkr_mesh_polish.orient",
+    "brokkr_mesh_polish.delight",
+    "brokkr_mesh_polish.scrub_markings",
+    "brokkr_mesh_polish.cut_parts",
+    "brokkr_mesh_polish.pick",
+    "brokkr_reference.solve_camera",
+    "brokkr_reference.flow_score"
+   ]
+  },
+  {
+   "name": "crease_run stands where Blender builds the creased column, within 1e-4 m",
+   "ok": true,
+   "detail": 4.76837158203125e-07
+  },
+  {
+   "name": "fixture: both of the sheet's faces look away from the camera, and their fold is 90 degrees or so",
+   "ok": true,
+   "detail": [
+    [
+     -0.4140099287033081,
+     0.5732445120811462,
+     -0.7070971727371216
+    ],
+    [
+     0.4140099287033081,
+     -0.5732445120811462,
+     -0.7070971727371216
+    ]
+   ]
+  },
+  {
+   "name": "flow_score: accepted; the box shows 3 creases and 6 contours, the sheet 6 borders and no crease",
+   "ok": true,
+   "detail": [
+    "Operator brokkr_reference.flow_score finished.",
+    {
+     "crease": 3,
+     "contour": 6,
+     "border": 6
+    }
+   ]
+  },
+  {
+   "name": "the box's front edge and the top's two edges score on 1, run 1",
+   "ok": true,
+   "detail": {
+    "front": {
+     "on": 1.0,
+     "off": 0.0,
+     "run": 1.0
+    },
+    "back": {
+     "on": 0.0,
+     "off": 5.0,
+     "run": 0.0
+    },
+    "fold": {
+     "on": 0.0,
+     "off": 5.0,
+     "run": 0.0
+    },
+    "top": {
+     "on": 0.988,
+     "off": 0.06,
+     "run": 0.537
+    }
+   }
+  },
+  {
+   "name": "the box's back edge, both its faces turned away, is not read: on 0",
+   "ok": true,
+   "detail": {
+    "on": 0.0,
+    "off": 5.0,
+    "run": 0.0
+   }
+  },
+  {
+   "name": "the sheet's fold, both faces turned away, scores on 0 (N5 reads 1)",
+   "ok": true,
+   "detail": {
+    "on": 0.0,
+    "off": 5.0,
+    "run": 0.0
+   }
+  },
+  {
+   "name": "objects names the meshes read: the box alone has no border; lines in the frame's pixels miss a box twice its size",
+   "ok": true,
+   "detail": [
+    "Operator brokkr_reference.flow_score finished.",
+    {
+     "lines": {
+      "front": {
+       "on": 0.0,
+       "off": 5.0,
+       "run": 0.0
+      },
+      "back": {
+       "on": 0.0,
+       "off": 5.0,
+       "run": 0.0
+      },
+      "fold": {
+       "on": 0.0,
+       "off": 5.0,
+       "run": 0.0
+      },
+      "top": {
+       "on": 0.0,
+       "off": 5.0,
+       "run": 0.0
+      }
+     },
+     "edges": {
+      "crease": 3,
+      "contour": 6,
+      "border": 0
+     },
+     "objects": [
+      "Box"
+     ],
+     "height": 600.0
+    }
+   ]
+  },
+  {
+   "name": "flow_score refuses objects: failed, saying 'not a mesh object'",
+   "ok": true,
+   "detail": "Error: 'Nobody' is not a mesh object of this scene."
+  },
+  {
+   "name": "flow_score refuses objects: failed, saying 'not a mesh object'",
+   "ok": true,
+   "detail": "Error: 'Truth' is not a mesh object of this scene."
+  },
+  {
+   "name": "flow_score refuses lines: failed, saying 'no tag'",
+   "ok": true,
+   "detail": "Error: lines entry '1,2 3,4' has no tag; it is 'tag: u,v u,v ...'"
+  },
+  {
+   "name": "flow_score refuses camera_name: failed, saying 'not a camera'",
+   "ok": true,
+   "detail": "Error: 'Box' is not a camera object."
+  },
+  {
+   "name": "at scale 0.01 the box's front edge is a crease the camera sees (on 1); a strip 0.316% of the box's diagonal in front of it hides it (on 0, one crease fewer): O1 (nothing hides), O2 (the ray stops 0.03 units short) and O3 (ten times HIDE) read on 1",
+   "ok": true,
+   "detail": [
+    [
+     1.0,
+     3,
+     6
+    ],
+    [
+     0.0,
+     2,
+     6
+    ],
+    0.00010946561103835304
+   ]
+  },
+  {
+   "name": "at scale 1 the box's front edge is a crease the camera sees (on 1); a strip 0.316% of the box's diagonal in front of it hides it (on 0, one crease fewer): O1 (nothing hides), O2 (the ray stops 0.03 units short) and O3 (ten times HIDE) read on 1",
+   "ok": true,
+   "detail": [
+    [
+     1.0,
+     3,
+     6
+    ],
+    [
+     0.0,
+     2,
+     6
+    ],
+    0.010946561103835304
+   ]
+  },
+  {
+   "name": "at scale 100 the box's front edge is a crease the camera sees (on 1); a strip 0.316% of the box's diagonal in front of it hides it (on 0, one crease fewer): O1 (nothing hides), O2 (the ray stops 0.03 units short) and O3 (ten times HIDE) read on 1",
+   "ok": true,
+   "detail": [
+    [
+     1.0,
+     3,
+     6
+    ],
+    [
+     0.0,
+     2,
+     6
+    ],
+    1.0946561103835304
+   ]
+  },
+  {
+   "name": "a box 1 across over a ground 20 across, every mesh read: its front edge is seen, and a strip 1% of the box's diagonal in front hides it (a margin of the ground's is 1.6 times the gap)",
+   "ok": true,
+   "detail": [
+    [
+     1.0,
+     3,
+     6
+    ],
+    [
+     0.0,
+     2,
+     6
+    ]
+   ]
+  },
+  {
+   "name": "a box 0.1 across over a ground 4 across, every mesh read: its front edge is seen, and a strip 1% of the box's diagonal in front hides it (a margin of the ground's is 3.3 times the gap)",
+   "ok": true,
+   "detail": [
+    [
+     1.0,
+     3,
+     6
+    ],
+    [
+     0.0,
+     2,
+     6
+    ]
+   ]
+  },
+  {
+   "name": "a box 0.1 across, a ground 20 across and a strip 1% of the box's diagonal in front of the box's edge, all one mesh: hidden, the margin is the edge's own connected piece's (O10 reads on 1)",
+   "ok": true,
+   "detail": [
+    0.0,
+    2,
+    6
+   ]
+  },
+  {
+   "name": "a box 0.1 across over a ground 4 across, with a strip 4 long standing between the two margins in front of its edge: hidden, the margin is the smaller object's (O7 reads on 1)",
+   "ok": true,
+   "detail": [
+    [
+     0.0,
+     2,
+     6
+    ],
+    0.000832363492248106
+   ]
+  },
+  {
+   "name": "a box 2 across with two chips 0.05 across standing between the two margins in front of its edge: hidden, the margin is the chips' (O9 reads on 1)",
+   "ok": true,
+   "detail": [
+    [
+     0.0,
+     2,
+     6
+    ],
+    0.0004949232003839765
+   ]
+  },
+  {
+   "name": "a camera 30 box diagonals off still reads the box's 3 creases and 6 contours and its front edge on 1",
+   "ok": true,
+   "detail": [
+    1.0,
+    3,
+    6
+   ]
+  },
+  {
+   "name": "a camera 144 box diagonals off still reads the box's 3 creases and 6 contours and its front edge on 1 (O5 reads 2 contours)",
+   "ok": true,
+   "detail": [
+    1.0,
+    3,
+    6
+   ]
+  }
+ ],
+ "hostErrors": [],
+ "hostRows": [
+  "brokkr_mesh_polish.audit",
+  "brokkr_mesh_polish.repair",
+  "brokkr_mesh_polish.orient",
+  "brokkr_mesh_polish.delight",
+  "brokkr_mesh_polish.scrub_markings",
+  "brokkr_mesh_polish.cut_parts",
+  "brokkr_mesh_polish.pick",
+  "brokkr_reference.solve_camera",
+  "brokkr_reference.flow_score"
+ ],
+ "BUILT": [
+  [
+   0.5,
+   0.0,
+   0.0
+  ],
+  [
+   0.54375,
+   0.09375,
+   0.5
+  ],
+  [
+   0.55,
+   0.15,
+   1.0
+  ],
+  [
+   0.504167,
+   0.139583,
+   1.5
+  ],
+  [
+   0.483333,
+   0.066667,
+   2.0
+  ],
+  [
+   0.55,
+   -0.04375,
+   2.5
+  ],
+  [
+   0.616667,
+   -0.116667,
+   3.0
+  ],
+  [
+   0.589583,
+   -0.089583,
+   3.5
+  ],
+  [
+   0.5,
+   0.0,
+   4.0
+  ]
+ ],
+ "flow": {
+  "lines": {
+   "front": {
+    "on": 1.0,
+    "off": 0.0,
+    "run": 1.0
+   },
+   "back": {
+    "on": 0.0,
+    "off": 5.0,
+    "run": 0.0
+   },
+   "fold": {
+    "on": 0.0,
+    "off": 5.0,
+    "run": 0.0
+   },
+   "top": {
+    "on": 0.988,
+    "off": 0.06,
+    "run": 0.537
+   }
+  },
+  "edges": {
+   "crease": 3,
+   "contour": 6,
+   "border": 6
+  },
+  "objects": [
+   "Box",
+   "Sheet"
+  ],
+  "height": 600.0
+ },
+ "ok": true
+}

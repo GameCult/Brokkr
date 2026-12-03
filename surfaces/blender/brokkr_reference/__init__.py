@@ -1,4 +1,5 @@
-"""Fit a scene to a reference image: the camera a reference view was drawn through, solved from marked points.
+"""Fit a scene to a reference image: the camera a reference view was drawn through, solved from marked points,
+and traced lines scored against the edges the camera sees on the build.
 
 A host add-on for Brokkr beside brokkr_mesh_polish (it imports that package's operator base, and nothing from
 Brokkr): brokkr_actions.json beside this file lists the operators agents may run (docs/reference.md). The
@@ -6,14 +7,18 @@ arithmetic is core.py (numpy, tested without Blender); this file is the bpy arou
 JSON report to WindowManager.brokkr_mesh_polish_result, as the polish operators do.
 
 The camera record core.solve returns is the truth; a Blender camera stood at it is derived by core.blender, and
-core.camera_of reads one back. The images, traces and masks a view is marked on stay with whoever marked them:
-this package takes points and gives cameras.
+core.camera_of reads one back (flow_score takes the camera that way, by its object's name). The images, traces
+and masks a view is marked on stay with whoever marked them: this package takes points and lines and gives
+cameras and scores. The edges flow_score reads are computed on each call and kept nowhere.
 """
 bl_info = {"name": "Brokkr Reference", "author": "GameCult", "version": (0, 1, 0), "blender": (4, 2, 0),
            "category": "Camera", "description": "Solve a reference view's camera from marked points; agent-callable through Brokkr."}
 
+import math
+
 import bpy
-from mathutils import Matrix
+import numpy as np
+from mathutils import Matrix, Vector
 
 try:
     from brokkr_mesh_polish import RESULT, PolishOperator, Refused
@@ -75,7 +80,131 @@ class BROKKR_REFERENCE_OT_solve_camera(PolishOperator):
         return report
 
 
-classes = (BROKKR_REFERENCE_OT_solve_camera,)
+def record(context, name, box):
+    """The camera record of the scene camera `name` (core.camera_of), the frame being `box` on the image ('' for
+    the render's own frame from 0, 0)."""
+    obj = bpy.data.objects.get(name)
+    if obj is None or obj.type != "CAMERA":
+        raise Refused(f"{name!r} is not a camera object.")
+    data, render = obj.data, context.scene.render
+    if data.type != "PERSP":
+        raise Refused(f"camera {name!r} is {data.type}; a camera record is a perspective camera's.")
+    fit = "HORIZONTAL" if data.sensor_fit == "AUTO" and render.resolution_x >= render.resolution_y else data.sensor_fit
+    place, turn, _ = obj.matrix_world.decompose()  # a scaled camera object draws the same picture
+    return core.camera_of({"matrix_world": [list(row) for row in Matrix.LocRotScale(place, turn, None)], "lens": data.lens, "shift_x": data.shift_x, "shift_y": data.shift_y,
+                           "sensor_width": data.sensor_width, "sensor_fit": fit, "resolution": [render.resolution_x, render.resolution_y]},
+                          core.numbers(box, 4, "box") if box.strip() else None)
+
+
+HIDE = 1e-3  # of a diagonal: a sight line stops this share of the edge's own piece of mesh short of the edge, so that the edge's own faces do not hide it; a surface nearer the edge than that hides it only from further than this share of its own object
+
+
+def _diagonal(obj, placed, dg):
+    """The diagonal of an object's evaluated bounding box as `placed` (a world matrix) stands it."""
+    return float(np.linalg.norm(np.ptp(np.array([placed @ Vector(corner) for corner in obj.evaluated_get(dg).bound_box]), axis=0)))
+
+
+def built_edges(context, cam, objects, angle):
+    """The edges a camera record sees on the build as it stands, modifiers evaluated: creases (two faces meeting at
+    more than `angle` degrees, one of them toward the camera), contours (one face toward the camera, the other
+    away) and open borders, each kept where two of three points along it are hidden behind nothing: a ray from the
+    camera toward the point meets no surface nearer it than the hiding margin: HIDE of the diagonal of the edge's
+    own piece (the connected part of its mesh it lies on: a box joined into one mesh with a ground is still a
+    box) or of the object met, the smaller of the two, so the margin is the same share of the parts involved at
+    any scale and whatever else the scene or the mesh holds (a ground plane, a hull). Past the own piece's margin
+    the ray is cast once more, and the first surface it meets there decides; the object met is measured whole. `objects` are the meshes read; anything the
+    scene renders hides. Returns {kind: [[u0, v0, u1, v1], ...]} in the record's pixels."""
+    scene, dg = context.scene, context.evaluated_depsgraph_get()
+    eye, out, cos_a = np.array(cam["C"]), {"crease": [], "contour": [], "border": []}, math.cos(math.radians(angle))
+
+    def hidden(p, short):
+        d = float(np.linalg.norm(p - eye))
+        toward = (p - eye) / d
+        if scene.ray_cast(dg, Vector(eye), Vector(toward), distance=d - short)[0]:
+            return True
+        hit, where, _, _, other, placed = scene.ray_cast(dg, Vector(eye + toward * (d - short)), Vector(toward), distance=short)
+        return hit and d - float(np.linalg.norm(np.array(where) - eye)) > HIDE * _diagonal(other, placed, dg)
+
+    for obj in objects:
+        ev = obj.evaluated_get(dg)
+        me = ev.to_mesh()
+        nv, ne, nl, nf = len(me.vertices), len(me.edges), len(me.loops), len(me.polygons)
+        if not nf:
+            ev.to_mesh_clear()
+            continue
+        co, ends, loop_edge, totals, normal, centre = np.empty(nv * 3), np.empty(ne * 2, np.int32), np.empty(nl, np.int32), np.empty(nf, np.int32), np.empty(nf * 3), np.empty(nf * 3)
+        me.vertices.foreach_get("co", co)
+        me.edges.foreach_get("vertices", ends)
+        me.loops.foreach_get("edge_index", loop_edge)
+        me.polygons.foreach_get("loop_total", totals)
+        me.polygons.foreach_get("normal", normal)
+        me.polygons.foreach_get("center", centre)
+        ev.to_mesh_clear()
+        world = np.array(obj.matrix_world)
+        co, centre = co.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3], centre.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3]
+        normal = normal.reshape(-1, 3) @ np.linalg.inv(world[:3, :3])
+        normal /= np.maximum(np.linalg.norm(normal, axis=1), 1e-12)[:, None]
+        order = np.argsort(loop_edge, kind="stable")
+        faces, count = np.repeat(np.arange(nf), totals)[order], np.bincount(loop_edge, minlength=ne)
+        first = np.searchsorted(loop_edge[order], np.arange(ne))
+        two = count == 2
+        f0, f1 = faces[np.minimum(first, nl - 1)], faces[np.minimum(first + 1, nl - 1)]
+        toward = ((eye - centre) * normal).sum(1) > 0
+        crease = two & ((normal[f0] * normal[f1]).sum(1) < cos_a) & (toward[f0] | toward[f1])
+        contour = two & (toward[f0] != toward[f1])
+        ends = ends.reshape(-1, 2)
+        piece, shorts = np.arange(nv), {}  # each vertex's connected piece, named by its least vertex
+        while True:
+            low = np.minimum(piece[ends[:, 0]], piece[ends[:, 1]])
+            spread = piece.copy()
+            np.minimum.at(spread, ends[:, 0], low)
+            np.minimum.at(spread, ends[:, 1], low)
+            spread = spread[spread]
+            if (spread == piece).all():
+                break
+            piece = spread
+        for k in np.nonzero(crease | contour | (count == 1))[0]:
+            a, b = co[ends[k, 0]], co[ends[k, 1]]
+            if piece[ends[k, 0]] not in shorts:
+                shorts[piece[ends[k, 0]]] = HIDE * float(np.linalg.norm(np.ptp(co[piece == piece[ends[k, 0]]], axis=0)))
+            short = shorts[piece[ends[k, 0]]]
+            if sum(not hidden(a + t * (b - a), short) for t in (0.2, 0.5, 0.8)) >= 2:
+                (u0, v0), (u1, v1) = core.project(cam, [a, b])
+                out["contour" if contour[k] else "crease" if crease[k] else "border"].append([float(u0), float(v0), float(u1), float(v1)])
+    return out
+
+
+class BROKKR_REFERENCE_OT_flow_score(PolishOperator):
+    """Score traced lines against the edges a camera sees on the build: how much of each line has a built crease,
+    contour or border running along it"""
+    bl_idname = "brokkr_reference.flow_score"
+    bl_label = "Flow Score"
+    camera_name: bpy.props.StringProperty(name="Camera", maxlen=63, description="The camera object the view is seen through (solve_camera stands one)")
+    box: bpy.props.StringProperty(name="Box", maxlen=120, description="u0,v0,u1,v1: the camera's frame on the image, in the pixels the lines were traced in; empty is the render's own frame")
+    height: bpy.props.FloatProperty(name="Height", default=0.0, min=0.0, max=1000000.0, description="The figure's height in those pixels: an edge within 1% of it is near; 0 is the box's height")
+    lines: bpy.props.StringProperty(name="Lines", maxlen=12000, description="tag: u,v u,v ...; tag: u,v u,v ... the traced lines")
+    objects: bpy.props.StringProperty(name="Objects", maxlen=4000, description="Mesh objects whose edges are read, name; name; ... empty is every mesh the render shows")
+    angle: bpy.props.FloatProperty(name="Angle", default=18.0, min=1.0, max=179.0, description="Degrees between two faces' normals past which their edge is a crease")
+
+    def work(self, context):
+        try:
+            cam = record(context, self.camera_name, self.box)
+            lines = core.polylines(self.lines, "lines")
+        except core.ReferenceFitError as refusal:
+            raise Refused(str(refusal)) from None
+        names = [name.strip() for name in self.objects.split(";") if name.strip()]
+        meshes = [bpy.data.objects.get(name) for name in names] if names else [o for o in context.scene.objects if o.type == "MESH" and not o.hide_render]
+        for name, obj in zip(names, meshes):
+            if obj is None or obj.type != "MESH" or obj.name not in context.scene.objects:
+                raise Refused(f"{name!r} is not a mesh object of this scene.")
+        edges = built_edges(context, cam, meshes, self.angle)
+        height = self.height or cam["box"][3] - cam["box"][1]
+        segments = [seg for kind in edges.values() for seg in kind]
+        return {"lines": {tag: core.along(line, segments, height) for tag, line in lines.items()}, "edges": {kind: len(found) for kind, found in edges.items()},
+                "objects": [o.name for o in meshes], "height": height}
+
+
+classes = (BROKKR_REFERENCE_OT_solve_camera, BROKKR_REFERENCE_OT_flow_score)
 
 
 def register():
