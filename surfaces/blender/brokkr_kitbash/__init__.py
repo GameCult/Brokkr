@@ -222,19 +222,23 @@ def dof(parent, parent_socket: dict):
     return core.load_kit(str(parent.get(KIT, "")))["socketTypes"][parent_socket["type"]].get("dof")
 
 
-def connection_kind(obj) -> tuple:
+def connection_kind(obj, kits=None) -> tuple:
     """(DOF kind, parent socket type) of the connection a child states, from the parent's kit by the socket's name
     alone (a socket's type is the same at every params), or (None, None) when it cannot be read: no parent, a
-    parent that is no kit part, a socket the part does not have."""
+    parent that is no kit part, a socket the part does not have. `kits` is kit_part_of's: one call's read of each
+    kit file."""
     try:
-        kit = core.load_kit(str(obj.parent.get(KIT, "")))
+        name, kits = str(obj.parent.get(KIT, "")), {} if kits is None else kits
+        if name not in kits:
+            kits[name] = core.load_kit(name)
+        kit = kits[name]
         socket_type = next(s["type"] for s in core.part(kit, str(obj.parent[PART]))["sockets"] if s["name"] == obj.get(PARENT_SOCKET))
         return kit["socketTypes"][socket_type].get("dof"), socket_type
     except (AttributeError, KeyError, StopIteration, core.KitError):
         return None, None
 
 
-def joint_record(obj) -> dict:
+def joint_record(obj, kits=None) -> dict:
     """The joint record a child's connection states, {limits: (lo, hi) or None, mechanism, compliance, follows}:
     degrees of its roll on a revolute joint, metres of its slide on a prismatic one; follows is None or {driver (the
     object, None once it is gone, as closure's other part), kind 'ratio' | 'loop', k, offset}. Every report, the joints report, the
@@ -255,7 +259,7 @@ def joint_record(obj) -> dict:
               "follows": {"driver": driver if isinstance(driver, bpy.types.Object) and driver.users_collection else None, "kind": follows["kind"],
                           "k": float(follows["k"]) if ratio else None, "offset": float(follows["offset"]) if ratio else None}
               if ratio or follows == {"kind": "loop"} else None}
-    kind, socket_type = connection_kind(obj)
+    kind, socket_type = connection_kind(obj, kits)
     for field in ("limits", "mechanism", "compliance", "follows"):  # limits first: a compliance is read beside the limits that stand
         alone = {**dict.fromkeys(record), "limits": record["limits"] if field == "compliance" else None, field: record[field]}
         if record[field] is not None and record_refusal(kind, socket_type, alone) is not None:
@@ -391,8 +395,11 @@ def write_connections(entries) -> None:
     properties and its joint record, kit_follows and its driver pointer with it. Every entry is checked
     (connection_checks) before any is written, so one refusal leaves every part as it stood. attach, set_params,
     roll, aim, reach, slide, joint and follow write a connection here and nowhere else, so what a joint record may
-    be, and that a follower's value is written with its driver's, is decided here."""
-    for child, parent, sockets, socket, parent_socket, roll, slide, kind, record in connection_checks(entries):
+    be, and that a follower's value is written with its driver's, is decided here. So is the one-driver rule: the
+    scene as these entries would leave it is read by one_driver before any is written, whatever the action."""
+    checked = connection_checks(entries)
+    one_driver({child: (parent, kind, record) for child, parent, _, _, _, _, _, kind, record in checked})
+    for child, parent, sockets, socket, parent_socket, roll, slide, kind, record in checked:
         child.parent = parent
         seat(child, core.mate(*sockets, roll, slide))
         child[SOCKET], child[PARENT_SOCKET], child[ROLL] = socket, parent_socket, roll
@@ -421,6 +428,60 @@ def followers(driver) -> list:
     """The parts whose connection states that it follows `driver`, by name."""
     return sorted((o for o in bpy.data.objects if o.get(FOLLOWS_DRIVER) == driver and o.users_collection and joint_record(o)["follows"] is not None),
                   key=lambda o: o.name)
+
+
+def one_driver(stating: dict) -> None:
+    """The one-driver rule, over every loop in the scene as it would stand after a write: the driver of a loop is
+    the only input its two ends (the parent follower's parent, and the part closed on) depend on. `stating` is
+    {part: (its parent, its connection's DOF kind, its joint record)} for each connection about to be written, and
+    (None, None, None) for one about to be cleared; every other part is read from the scene. Each revolute or
+    prismatic joint between an end and the nearest part both ends hang from (or the root, when they share none) is
+    the driver, follows it, or is held by limits of one value: a pin with no travel, which is what a real torque
+    link's lug is, there to stop the rod rolling in its barrel. A joint there that follows another driver, or that
+    follows nothing and has travel, is a second driver: a pose of it would open the loop, so the write is refused
+    naming the loop's driver and each other one. A joint both ends hang from moves them together and is not
+    counted. A loop whose driver is gone or states no DOF connection is derived by nothing and is not read; it is
+    read again by the attach that gives the driver a connection. write_connections and detach ask here before
+    they write, so no action (attach, detach, clearing a follower, limits widened or cleared, any pose, a new
+    follow) leaves a loop with two drivers, and a scene edited by hand into one is refused its next write."""
+    known, kits = {}, {}  # each part's joint and each kit file are read once
+
+    def parent(o):
+        return stating[o][0] if o in stating else o.parent
+
+    def joint(o) -> tuple:
+        """(DOF kind, limits, follows) of the connection a part would state."""
+        if o not in known:
+            kind, record = stating[o][1:] if o in stating else (connection_kind(o, kits)[0], None)
+            if kind is not None and o not in stating:
+                record = joint_record(o, kits)
+            known[o] = (kind, record["limits"], record["follows"]) if kind is not None else (None, None, None)
+        return known[o]
+
+    for closing in sorted((o for o in bpy.data.objects if CLOSE in o and o.users_collection and (FOLLOWS in o or o in stating)), key=lambda o: o.name):
+        follows, upper, to = joint(closing)[2], parent(closing), closure(closing)[1]
+        driver = follows["driver"] if follows is not None and follows["kind"] == "loop" else None
+        if driver is None or to is None or upper is None or parent(upper) is None or joint(driver)[0] is None or joint(upper)[2] != follows:
+            continue
+        ends, chains = (parent(upper), to), [[], []]  # each end and what it hangs from, up to the root
+        for found, o in zip(chains, ends):
+            while o is not None:
+                found.append(o)
+                o = parent(o)
+        others = {}  # {a part whose pose moves one end against the other, and is not the driver: why}
+        for o in (o for found in chains for o in found if not (o in chains[0] and o in chains[1])):
+            kind, limits, its = joint(o)
+            if kind is None or o == driver or its is not None and its["driver"] in (None, driver):
+                continue
+            if its is not None:
+                others.setdefault(its["driver"], f"{o.name!r} follows it")
+            elif limits is None or limits[0] < limits[1]:  # limits of one value hold a joint still
+                others.setdefault(o, "it follows nothing and its joint has travel, so it is posed by hand")
+        if others:
+            raise Refused(f"the two ends of the loop {closing.name!r} closes, {ends[0].name!r} (the base) and {ends[1].name!r} (closed on), depend on more than one driver: {driver.name!r} and "
+                          f"{', '.join(f'{o.name!r} ({why})' for o, why in sorted(others.items(), key=lambda item: item[0].name))}. A follower takes its value from "
+                          "one driver, and a pose of another would open the loop: every joint between the two ends is the driver, follows it, or is held by "
+                          f"limits of one value. Give it that first, or clear the loop (brokkr_kitbash.follow on {closing.name!r} with record null); nothing changed.")
 
 
 def loop_pair(obj, stating=None):
@@ -1014,7 +1075,8 @@ class BROKKR_KITBASH_OT_attach(PolishOperator):
 class BROKKR_KITBASH_OT_detach(PolishOperator):
     """Clear a kit part's connection and the closure it states: it stays where it stands in the world, loses its
     parent, and the parts attached to it stay attached to it. A loop follower's partner stops following with it; a
-    driver's followers keep their statements and report that the driver states no DOF connection"""
+    driver's followers keep their statements and report that the driver states no DOF connection. Refused when it
+    would leave a loop with a second driver (one_driver): a part between a loop's end and the part both ends hang from"""
     bl_idname = "brokkr_kitbash.detach"
     bl_label = "Detach Kit Part"
     object_name: bpy.props.StringProperty(name="Object")
@@ -1026,6 +1088,7 @@ class BROKKR_KITBASH_OT_detach(PolishOperator):
             raise Refused(f"{obj.name!r} is not attached (it has no {SOCKET} property) and states no closure; nothing changed.")
         part, built = built_part(obj)
         pair = loop_pair(obj)  # a loop follower's partner follows nothing once the loop is gone
+        one_driver({obj: (None, None, None), **{o: (o.parent, connection_kind(o)[0], {**joint_record(o), "follows": None}) for o in pair or () if o != obj}})
         if SOCKET in obj:
             world = obj.matrix_world.copy()
             obj.parent = None
@@ -1319,25 +1382,6 @@ class BROKKR_KITBASH_OT_follow(PolishOperator):
             if moves(ends[0]) == moves(ends[1]):
                 raise Refused(f"the loop's two ends, {ends[0].name!r} (the base) and {ends[1].name!r} (closed on), {'both move' if moves(ends[0]) else 'neither moves'} with "
                               f"{driver.name!r}: exactly one of them is the driver, follows it, or hangs from one that does; nothing changed.")
-            chains = [[], []]  # each end and what it hangs from, up to the root
-            for found, o in zip(chains, ends):
-                while o is not None:
-                    found.append(o)
-                    o = o.parent
-            others = {}  # {a part whose pose moves one end against the other, and is not the driver: why}, from the joints under the ends' nearest common part
-            for o in (o for found in chains for o in found if not (o in chains[0] and o in chains[1])):
-                its, limits = joint_record(o)["follows"], joint_record(o)["limits"]
-                if connection_kind(o)[0] is None or o == driver or its is not None and its["driver"] in (None, driver):
-                    continue
-                if its is not None:
-                    others.setdefault(its["driver"], f"{o.name!r} follows it")
-                elif limits is None or limits[0] < limits[1]:  # limits of one value hold a joint still: a pin with no travel
-                    others.setdefault(o, "it follows nothing and its joint has travel, so it is posed by hand")
-            if others:
-                raise Refused(f"the loop's two ends, {ends[0].name!r} (the base) and {ends[1].name!r} (closed on), depend on more than one driver: {driver.name!r} and "
-                              f"{', '.join(f'{o.name!r} ({why})' for o, why in sorted(others.items(), key=lambda item: item[0].name))}. A follower takes its value from "
-                              "one driver, and a pose of another would open the loop: let every joint between the two ends be the driver, follow it, or be held by "
-                              "limits of one value; nothing changed.")
         follows = {"driver": driver, "kind": given["kind"], "k": float(given["k"]) if ratio else None, "offset": float(given["offset"]) if ratio else None}
         entries, moved = driven(driver, driver_sockets, driver_stated, driver_stated[2], driver_stated[3], None, {o: follows for o in pair})
         write_connections(entries)

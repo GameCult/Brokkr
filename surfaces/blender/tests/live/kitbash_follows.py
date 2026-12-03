@@ -13,10 +13,12 @@ The scene, every strut 0.09 wide so its pins take a ram's: a four-bar (Crank on 
 Base, Coupler closing on the crank); a ram (A_Barrel on the root Pad, A_Rod in its bore, closing on the rocker), named
 to sort before the four-bar it waits on; ratio followers of the crank (Cap, Pinion, and X_Rod's slide in X_Barrel); a
 torque link (T_Rod sliding in the root T_Barrel, T_Upper and T_Lower closing on T_Lug, a strut on the rod's
-rod_end_back held at 90 degrees by limits of that one value: a strut's two pins face one way, so two arms from the
-barrel's pin cannot face the rod's own, and the kit has no rigid lug); a second crank (Crank2 on the root Ground2)
+rod_end_back held at 90 degrees by limits of that one value. A real torque link exists to stop the rod rolling in its
+barrel, so a lug with no travel is the mechanism and not a way around the kit; and a strut's two pins face one way, so
+two arms from the barrel's pin cannot face the rod's own); a second crank (Crank2 on the root Ground2)
 whose ram closes on the rocker, and a loop hung from its own driver (K3, B3, Rk3, Cp3 on the root G3), for the
-one-driver refusals; Idle and Tip for the refusals; a tree of 264 struts with 62-character names for a joints
+one-driver refusals at the statement, and after it an attach, a clear, widened limits, a pose over limits written by hand and a
+detach that would each give a stated loop a second driver; Idle and Tip for the refusals; a tree of 264 struts with 62-character names for a joints
 report over several receipts. Bounds follow lodur:ruling:deterministic-bound-margin, both readings beside each; the
 result file carries the readings.
 """
@@ -406,6 +408,16 @@ try:
               and [f["part"] for f in report["followers"]][-4:] == ["Rocker", "Coupler", "A_Barrel", "A_Rod"]
               and [row for row in report["closures"] if not row["holds"]] == [], [receipt["message"], R["readings"], a_barrel["kit_roll"], a_rod["kit_slide"], ram_seed])
 
+    # --- one driver, after the loop is stated: each action that could give a loop a second one refuses it -------------------------
+    place("P_Mount", "strut", W + "length=0.8", far @ far @ far @ far @ far @ turn)
+    refused("attach after the loop is stated: the ram's pad hung on a free pin is a second driver between the loop's ends", "brokkr_kitbash.attach",
+            {"object_name": "Pad", "socket": "end_b", "parent_name": "P_Mount", "parent_socket": "end_a", "roll": 0.0},
+            "the two ends of the loop 'A_Rod' closes, 'Pad' (the base) and 'Rocker' (closed on), depend on more than one driver: 'Crank' and 'Pad' (it follows nothing and its joint has travel",
+            "clear the loop (brokkr_kitbash.follow on 'A_Rod' with record null)")
+    refused("clear after the loop is stated: the four-bar's rocker, no longer a follower, is a second driver of the ram that closes on it", "brokkr_kitbash.follow",
+            {"object_name": "Coupler", "record": "null"},
+            "the two ends of the loop 'A_Rod' closes, 'Pad' (the base) and 'Rocker' (closed on), depend on more than one driver: 'Crank' and 'Rocker' (it follows nothing and its joint has travel")
+
     # --- a torque link: a slide drives two arms ---------------------------------------------------------------------------------
     t_barrel, t_rod = place("T_Barrel", "ram_barrel", "", far @ turn), place("T_Rod", "ram_rod")
     t_upper, t_lower, t_lug = place("T_Upper", "strut", W + "length=0.5"), place("T_Lower", "strut", W + "length=0.5"), place("T_Lug", "strut", W + "length=0.3")
@@ -452,6 +464,17 @@ try:
               and report["closures"][0]["holds"] is True, [receipt["message"], R["readings"], t_upper["kit_roll"], t_lower["kit_roll"], arms])
     refused("a slide outside the driver's limits", "brokkr_kitbash.slide", {"object_name": "T_Rod", "slide": 0.4}, "its slide 0.4 is outside the joint's limits 0 to 0.3")
     refused("a roll of the held lug: no pose opens the torque link", "brokkr_kitbash.roll", {"object_name": "T_Lug", "roll": 100.0}, "'T_Lug' on 'T_Rod': its roll 100 is outside the joint's limits 90 to 90")
+    for label, limits in (("widened", "[80, 100]"), ("cleared", "null")):
+        refused(f"limits {label} after the loop is stated: the lug, given travel, is a second driver of the torque link", "brokkr_kitbash.joint",
+                {"object_name": "T_Lug", "record": '{"limits": %s}' % limits},
+                "the two ends of the loop 'T_Lower' closes, 'T_Barrel' (the base) and 'T_Lug' (closed on), depend on more than one driver: 'T_Rod' and 'T_Lug' (it follows nothing and its joint has travel")
+    t_lug["kit_min"], t_lug["kit_max"] = 80.0, 100.0  # by hand, past every action: the next write of any pose reads the rule
+    refused("a pose of the driver after the lug's limits were widened by hand: the writer reads the rule before it writes", "brokkr_kitbash.slide", {"object_name": "T_Rod", "slide": 0.1},
+            "depend on more than one driver: 'T_Rod' and 'T_Lug' (it follows nothing and its joint has travel")
+    refused("and a pose of the lug itself", "brokkr_kitbash.roll", {"object_name": "T_Lug", "roll": 95.0}, "depend on more than one driver: 'T_Rod' and 'T_Lug'")
+    t_lug["kit_min"], t_lug["kit_max"] = 90.0, 90.0
+    receipt, report = send("brokkr_kitbash.slide", object_name="T_Rod", slide=0.11)
+    check("with the lug held again the driver is posed", receipt["status"] == "accepted" and report["closures"][0]["holds"] is True, receipt["message"])
     receipt, joints = send("brokkr_kitbash.joints", object_name="T_Barrel")
     check("the torque link has one degree of freedom: the rod's slide is its one row with travel that nothing drives, the lug has none, the arms are driven, and no row is unlimited",
           receipt["status"] == "accepted" and [(row["id"], row["kind"], row["driven"] and row["driven"]["by"], row["min"], row["max"]) for row in joints["joints"]] == [
@@ -465,6 +488,10 @@ try:
     check("a joint both ends of a loop hang from is not one the loop depends on: the barrel hung on a free hinge, the arms follow the rod again",
           hinged and cleared and receipt["status"] == "accepted" and [f["part"] for f in report["followers"]] == ["T_Upper", "T_Lower"]
           and reading("closed", apart(t_lower, "end_b", t_lug, "end_b")) < CLOSED, [hinged, cleared, receipt["message"]])
+
+    refused("detach after the loop is stated: the lug cut from the rod no longer hangs from the barrel, so the barrel's free hinge is a second driver", "brokkr_kitbash.detach",
+            {"object_name": "T_Lug"},
+            "the two ends of the loop 'T_Lower' closes, 'T_Barrel' (the base) and 'T_Lug' (closed on), depend on more than one driver: 'T_Rod' and 'T_Barrel' (it follows nothing and its joint has travel")
 
     # --- joints, version 2 ----------------------------------------------------------------------------------------------------------
     receipt, joints = send("brokkr_kitbash.joints", object_name="Ground")

@@ -2537,12 +2537,21 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(source.count("write_connections(["), 2)  # write_connection, and follow clearing a statement
         # every entry is checked before one is written (mutant J5, a refusal raised after the writes; F5 is its live twin): the writer's loop runs over the
         # checks' whole answer and raises nothing itself, and the checks write nothing
-        self.assertIn("    for child, parent, sockets, socket, parent_socket, roll, slide, kind, record in connection_checks(entries):\n        child.parent = parent\n", writer)
+        self.assertIn("    checked = connection_checks(entries)\n    one_driver({child: (parent, kind, record) for child, parent, _, _, _, _, _, kind, record in checked})\n"
+                      "    for child, parent, sockets, socket, parent_socket, roll, slide, kind, record in checked:\n        child.parent = parent\n", writer)
         self.assertNotIn("raise ", writer)
+        # the one-driver rule has one owner, asked by the one writer and by detach before either writes, and it writes nothing: no action states its own
+        # copy (live: an attach, a clear, widened limits, a pose and a detach after the loop is stated are each refused)
+        rule = source.split("\ndef one_driver(")[1].split("\n\n\n")[0]
+        self.assertEqual((source.count("one_driver("), source.count("depend on more than one driver")), (3, 1))
+        self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|\w+\[[A-Z_]+\]\s*=(?!=)|\bdel ", rule))
+        detach = source.split("class BROKKR_KITBASH_OT_detach(")[1].split("class BROKKR_KITBASH_OT_")[0]
+        self.assertLess(detach.index("one_driver("), detach.index("obj.parent = None"))
+        self.assertLess(detach.index("one_driver("), detach.index("del obj[key]"))
         checks = source.split("\ndef connection_checks(")[1].split("\n\n\n")[0]
         self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|\w+\[\w+\]\s*=(?!=)|\bdel ", checks))
         self.assertEqual(checks.count("raise Refused("), 1)
-        # a hose keeps no roll range of its own (mutant J9, a default range for a pin that states no limits): it reads the record's limits and refuses without them
+        # a hose keeps no roll range of its own (mutant J9, a default range for a pin that states no limits; live it dies in kitbash_hose.py, 'a pin with no limits'): it reads the record's limits and refuses without them
         hose = source.split("class BROKKR_KITBASH_OT_hose(")[1].split("\n\n\n")[0]
         self.assertEqual(re.findall(r"[^\n]*\blimits\s*=(?!=)[^\n]*", hose), ['            limits = joint_record(child)["limits"]  # the roll range the hose is proven over is the pin\'s own: its connection\'s limits'])
         self.assertIn('            if limits is None:\n                raise Refused(f"{child.name!r} on {child.parent.name!r}: the pin the hose crosses states no limits', hose)
@@ -2726,7 +2735,7 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(assigned, ["        obj[CLOSE], obj[CLOSE_TO], obj[CLOSE_TO_SOCKET] = self.socket, other, self.other_socket"])
         self.assertIn(assigned[0], bodies["close"])
         deleted = re.findall(r"[^\n]*\(SOCKET, PARENT_SOCKET, ROLL, \*RECORD, CLOSE, CLOSE_TO, CLOSE_TO_SOCKET\)[^\n]*\n[^\n]*\n\s*del obj\[key\]", source)
-        self.assertEqual((len(deleted), source.count("del obj["), "del obj[key]" in bodies["detach"]), (1, 2, True))  # detach's keys, and hold's kit_frozen; mutant J10 (detach's keys without kit_min) dies on the first
+        self.assertEqual((len(deleted), source.count("del obj["), "del obj[key]" in bodies["detach"]), (1, 2, True))  # detach's keys, and hold's kit_frozen; mutant J10 (detach's keys without kit_min) dies on the first, and live in kitbash_pose.py, 'detach leaves none of the eight connection keys'
         record = re.search(r"^RECORD = \((.*)\)$", source, re.M).group(1).split(", ")
         self.assertEqual(record, ["SLIDE", "LIMIT_MIN", "LIMIT_MAX", "MECHANISM", "COMPLIANCE", "FOLLOWS", "FOLLOWS_DRIVER"])  # the whole joint record: what detach clears
         self.assertEqual(source.count("CLOSE_TO]"), 1)  # the one subscript write above; every read goes through .get

@@ -247,6 +247,16 @@
    "detail": null
   },
   {
+   "name": "refused, scene unchanged: attach after the loop is stated: the ram's pad hung on a free pin is a second driver between the loop's ends",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: clear after the loop is stated: the four-bar's rocker, no longer a follower, is a second driver of the ram that closes on it",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "the torque link's rest pose is found: two arms from the barrel's pin to the lug on the rod",
    "ok": true,
    "detail": null
@@ -292,12 +302,42 @@
    "detail": null
   },
   {
+   "name": "refused, scene unchanged: limits widened after the loop is stated: the lug, given travel, is a second driver of the torque link",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: limits cleared after the loop is stated: the lug, given travel, is a second driver of the torque link",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a pose of the driver after the lug's limits were widened by hand: the writer reads the rule before it writes",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: and a pose of the lug itself",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "with the lug held again the driver is posed",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "the torque link has one degree of freedom: the rod's slide is its one row with travel that nothing drives, the lug has none, the arms are driven, and no row is unlimited",
    "ok": true,
    "detail": null
   },
   {
    "name": "a joint both ends of a loop hang from is not one the loop depends on: the barrel hung on a free hinge, the arms follow the rod again",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: detach after the loop is stated: the lug cut from the rod no longer hangs from the barrel, so the barrel's free hinge is a second driver",
    "ok": true,
    "detail": null
   },
