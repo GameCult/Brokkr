@@ -2267,7 +2267,7 @@ class OwnershipTests(unittest.TestCase):
         return {p.name: p.read_text(encoding="utf-8") for p in sorted((SURFACE / "brokkr_kitbash").rglob("*")) if p.suffix in (".py", ".json")}
 
     def test_no_pattern_matches(self):
-        self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "cutters.v0.json", "frame.v0.json", "mechanical.v0.json", "ram.py", "route.py"])
+        self.assertEqual(sorted(self.sources()), ["__init__.py", "brokkr_actions.json", "core.py", "cutters.v0.json", "frame.v0.json", "mechanical.v0.json", "plate.py", "ram.py", "route.py"])
         for pattern in self.PACKAGE:
             for name, text in self.sources().items():
                 if pattern is self.PACKAGE[2] and name == "__init__.py":
@@ -2279,6 +2279,9 @@ class OwnershipTests(unittest.TestCase):
         self.assertIn('modifier.solver = "MANIFOLD"', source.split("class BROKKR_KITBASH_OT_ribs(")[1].split("class BROKKR_KITBASH_OT_")[0])
         self.assertIn('"COLLECTION", "EXACT", True', source.split("def operation_collection(")[1].split("\n\n\n")[0])
         self.assertIsNone(re.search(self.CORE, self.sources()["core.py"], re.M))
+        # plate.py is core's kind: no Blender, no experiment module, and no random source but a seeded one
+        self.assertIsNone(re.search(self.CORE, self.sources()["plate.py"], re.M))
+        self.assertIsNone(re.search(r"Random\(\)|^\s*(import|from)\s+(massing|mechlib|surface|mathutils)", self.sources()["plate.py"], re.M))
         schemas = [p for p in (SURFACE.parents[1] / "schemas").rglob("*") if p.is_file()]
         self.assertTrue(schemas)
         for path in schemas:
