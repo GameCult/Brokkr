@@ -711,8 +711,9 @@ def _turn_and_stretch(name, to_host):
 
 
 def shell_action(name, sheet, build, mat, thickness=0.05, offset=-1.0, levels=3, bevel=0.0):
-    """A faceted, hollow plate by brokkr_kitbash.shell on a Build's host: `sheet` is its document ({rings, closed,
-    mirror, creases, rim, flip}) in the component's frame. The shell is parented to build.host and stands where
+    """A faceted, hollow plate by brokkr_kitbash.shell on a Build's host: `sheet` is its document, a loft ({rings,
+    closed, mirror, creases, rim, flip}) or a free cage ({verts, faces, creases, corners, poles, mirror, rim, flip}),
+    in the component's frame. The shell is parented to build.host and stands where
     Build.done puts a Geo: the turn and move of build.to_host are the object's matrix, and its sizes and mirror are
     written into the ring points, since the kitbash actions cut and rib only an unscaled object. A mirror reverses
     `flip`, so the wall stays on the plate's inside; on a sheet that is itself mirrored about x it changes nothing. A
@@ -724,16 +725,20 @@ def shell_action(name, sheet, build, mat, thickness=0.05, offset=-1.0, levels=3,
     turn, stretch = _turn_and_stretch(name, Matrix.Identity(4) if build.to_host is None else Matrix(build.to_host))
     sx, sy, sz = (stretch[k][k] for k in range(3))
     sheet = dict(sheet)
-    if sheet.get("mirror"):
-        sheet["rings"] = [[[abs(sx) * p[0], sy * p[1], sz * p[2]] for p in ring] for ring in sheet["rings"]]  # the cage is its own mirror image about x
+    mx = abs(sx) if sheet.get("mirror") else sx                                                             # a mirrored cage is its own mirror image about x
+    if "verts" in sheet:
+        sheet["verts"] = [[mx * p[0], sy * p[1], sz * p[2]] for p in sheet["verts"]]
     else:
-        sheet["rings"] = [[[sx * p[0], sy * p[1], sz * p[2]] for p in ring] for ring in sheet["rings"]]
-        if sx < 0:
-            sheet["flip"] = not sheet.get("flip", False)
+        sheet["rings"] = [[[mx * p[0], sy * p[1], sz * p[2]] for p in ring] for ring in sheet["rings"]]
+    if mx < 0:
+        sheet["flip"] = not sheet.get("flip", False)
     result = bpy.ops.brokkr_kitbash.shell(object_name=name, sheet=json.dumps(sheet), thickness=thickness, offset=offset, levels=levels, bevel=bevel, count_folds=True)
     if "FINISHED" not in result:
         raise SystemExit(f"shell {name}: {result}")
-    FOLDED[name] = json.loads(getattr(bpy.context.window_manager, KB.RESULT))["folded"]
+    report = json.loads(getattr(bpy.context.window_manager, KB.RESULT))
+    FOLDED[name] = report["folded"]
+    if "verts" in sheet:
+        print("CAGE", name, json.dumps({key: report[key] for key in ("cageVerts", "cageFaces", "triangles", "creases", "poles", "closed", "subdividedFaces", "facing")}), flush=True)
     if FOLDED[name]:
         print(f"FOLD {name}: {FOLDED[name]} inner faces of the wall fold at thickness {thickness:g}, levels {levels}", flush=True)
     obj = bpy.data.objects[name]
@@ -745,6 +750,44 @@ def shell_action(name, sheet, build, mat, thickness=0.05, offset=-1.0, levels=3,
     assign(obj, mat)
     update()
     return obj
+
+
+def cage_wire(shell, width=0.012):
+    """Three objects drawn over a shell, children of it, for a picture of its cage: the cage's uncreased edges as dark
+    rods, its creased edges (the rim's included, where the rim carries a weight) as thicker red ones, and a yellow
+    ball on each pole (a vertex whose valence is not 4 off the boundary, or not 2 or 3 on it). Read from the cage mesh
+    and its crease_edge attribute as brokkr_kitbash.shell wrote them. Returns the objects, for the caller to remove."""
+    cage = shell.data
+    weights = cage.attributes["crease_edge"].data
+    made = []
+    for label, color, creased, depth in (("edges", (0.01, 0.01, 0.01), False, width), ("creases", (1.0, 0.02, 0.02), True, 1.6 * width)):
+        curve = bpy.data.curves.new(f"{shell.name}.wire.{label}", "CURVE")
+        curve.dimensions, curve.bevel_depth, curve.bevel_resolution = "3D", depth, 2
+        for edge in cage.edges:
+            if (weights[edge.index].value > 0) == creased:
+                spline = curve.splines.new("POLY")
+                spline.points.add(1)
+                for point, v in zip(spline.points, edge.vertices):
+                    point.co = (*cage.vertices[v].co, 1.0)
+        made.append((bpy.data.objects.new(curve.name, curve), color))
+    bm = bmesh.new()
+    bm.from_mesh(cage)
+    balls = bmesh.new()
+    for v in bm.verts:
+        if len(v.link_edges) not in ((2, 3) if v.is_boundary else (4,)):
+            bmesh.ops.create_icosphere(balls, subdivisions=2, radius=3.0 * width, matrix=Matrix.Translation(v.co))
+    bm.free()
+    mesh = bpy.data.meshes.new(f"{shell.name}.wire.poles")
+    balls.to_mesh(mesh)
+    balls.free()
+    made.append((bpy.data.objects.new(mesh.name, mesh), (1.0, 0.8, 0.0)))
+    for obj, color in made:
+        paint = bpy.data.materials.get("wire." + obj.name.rsplit(".", 1)[-1]) or material("wire." + obj.name.rsplit(".", 1)[-1], color, 0.0, 0.6, emission=(color, 1.5))
+        obj.data.materials.append(paint)
+        obj.parent = shell
+        bpy.context.scene.collection.objects.link(obj)
+    update()
+    return [obj for obj, _ in made]
 
 
 def shells_sound():

@@ -1,7 +1,7 @@
 """SERAPH's hip and leg components (concept sheet images/30.webp): hip, thigh, knee, shin, foot, kept from rounds 7 and
 8. A function takes a mechlib.Build (a Geo per material on a host) and draws in that host's frame, in metres at the
 sheet's 9.8 m: x to the mech's right, y forward, z up, unless its docstring says otherwise. The thigh plate is a
-brokkr_kitbash.shell sheet (M.shell_action) whose rings fit.py places from the outline traced on the sheet
+brokkr_kitbash.shell free cage (M.shell_action) whose vertices fit.py places from the outline traced on the sheet
 (concepts.json "outlines"). The upper body is seraph_body.py, built mass first."""
 import math
 from mathutils import Matrix, Vector
@@ -74,8 +74,15 @@ def knee(b, full=True):
     top, low = half(0.24), half(0.06)                                                                                       # the thigh's two creases come down onto the cap's centre panel and leave it for the shin's guard
     rim = [(-0.46, -0.85), (0.0, -1.0), (0.46, -0.85), (0.62, -0.1), (0.56, 0.62), (-0.56, 0.62), (-0.62, -0.1)]              # the knee cap, facing forward: x across, y up
     cap = F((0.0, 0.72, -0.45), (0, 1, 0), (0, 0, 1))
-    k.hull([(x, y, 0) for x, y in rim] + [(x * 0.8, y * 0.8, 0.22) for x, y in rim] + [(x, y, -0.3) for x, y in rim], cap)
-    k.hull([(-top, 0.6, 0.2), (top, 0.6, 0.2), (-low, -0.86, 0.2), (low, -0.86, 0.2), (-top, 0.5, 0.3), (top, 0.5, 0.3), (-low, -0.74, 0.3), (low, -0.74, 0.3)], cap)   # its centre panel, proud
+    # The cap is one free cage of 11 vertices: the proud centre panel's four corners (0 to 3) and the rim's seven
+    # (4 to 10), 0.55 m behind the panel: a dished shield. Five facets: the panel, the top, two flanks (a quad and a triangle each, the triangle where the flank's
+    # crease ends on the rim) and the chin (three triangles round the rim's low point, vertex 5, its one pole). The
+    # panel's four edges and the four spokes from its corners to the rim are creased, and nothing else.
+    panel = [(-top, 0.5, 0.3), (top, 0.5, 0.3), (low, -0.74, 0.3), (-low, -0.74, 0.3)]
+    sheet = {"verts": [list(cap @ Vector(p)) for p in panel + [(x, y, -0.25) for x, y in rim]],
+             "faces": [[3, 2, 1, 0], [0, 1, 8, 9], [2, 6, 7, 1], [1, 7, 8], [3, 0, 10, 4], [0, 9, 10], [4, 5, 3], [5, 2, 3], [5, 6, 2]],
+             "creases": [[a, c, 1.0] for a, c in ((0, 1), (1, 2), (2, 3), (3, 0), (1, 8), (0, 9), (2, 6), (3, 4))], "poles": [5]}
+    M.shell_action(b.name + ".cap", sheet, b, "khaki", thickness=0.05, levels=2, bevel=0.01)
     for s in (-1, 1):                                                                                                       # cheeks from the cap back to the trunnion
         k.hull([(s * 0.5, 0.5, 0.1), (s * 0.5, 0.5, -1.2), (s * 0.7, 0.44, 0.05), (s * 0.7, 0.44, -1.0), (s * 0.68, -0.1, -0.2), (s * 0.68, -0.1, -0.85), (s * 0.5, -0.1, -0.2), (s * 0.5, -0.1, -0.85)])
     ringed_disc(b["gunmetal"], cap @ T((0.3, -0.62, 0.2)), 0.1, 0.07)
@@ -121,7 +128,7 @@ def thigh(b):
     leg, the knee at z = -2.1. One long front shell, mirrored: its upper two thirds placed by fit.wrap from the
     crop's traced outline, then carried on down, tapering, to just over the knee. Its centre panel stands 0.07 m
     proud between two creases that converge downward on the operator's two leg lines (fit.band): LINES["thigh"];
-    the knee cap takes them on. A 0.1 m wall. Round the leg: an outboard cuisse from the front plate's flank to
+    the knee cap takes them on. The shell is a free cage (three of the fitted stations), a 0.04 m wall. Round the leg: an outboard cuisse from the front plate's flank to
     the back of the leg, bulged at mid-thigh; a lower inboard cuisse under the hip's drum; a rear plate across
     the upper back; a cap over the top. The back of the leg below that plate is left open, as the rear view has it."""
     front, side, az, el = fit.load("seraph", "thigh.plate")
@@ -132,9 +139,18 @@ def thigh(b):
         out = Vector(ring[2]) - Vector(ring[1])
         ring.insert(2, list(Vector(ring[1]) + out.normalized() * 0.1 + Vector((0, -0.07, 0))))
     LINES["thigh"] = {"leg_l_in": [list(r[1]) for r in rings], "leg_l_out": [[-r[1][0], r[1][1], r[1][2]] for r in rings]}
-    main = {"mirror": True, "flip": True, "rings": rings, "creases": fit.creased(rings)}
+    # The plate is a free cage of 14 authored vertices under a mirror (25 as built), from three of the fitted stations:
+    # the top (0 to 4), mid-thigh (5 to 9) and the foot over the knee (10 to 13). Across a station: the seam, the
+    # operator's line, the foot of the proud panel's step, the corner, the flank's rear edge. The flank's rear facet ends
+    # in a triangle (8, 9, 13) at mid-thigh, so the plate tapers to the knee without a fifth vertex at its foot. Two
+    # creases a side, from top to foot: the operator's line and the foot of the step under it. The corner is not
+    # creased: the flank rolls back.
+    top_ring, mid_ring, foot_ring = rings[-1], rings[2], rings[0]
+    main = {"mirror": True, "verts": [list(p) for p in top_ring + mid_ring + foot_ring[:4]],
+            "faces": [[0, 1, 6, 5], [1, 2, 7, 6], [2, 3, 8, 7], [3, 4, 9, 8], [5, 6, 11, 10], [6, 7, 12, 11], [7, 8, 13, 12], [8, 9, 13]],
+            "creases": [[1, 6, 1.0], [6, 11, 1.0], [2, 7, 1.0], [7, 12, 1.0]], "poles": []}
     name = b.name + ".plate"
-    M.shell_action(name, main, b, "khaki", thickness=0.1, levels=1, bevel=0.014)
+    M.shell_action(name, main, b, "khaki", thickness=0.04, levels=2, bevel=0.01)
     M.cuts_action(name, [{"name": name + ".line", "part": "slab", "params": "gap=0.025; length=0.3; depth=0.03", "origin": [0, 3, 0.32], "direction": [0, -1, 0], "up": [1, 0, 0]},
                          {"name": name + ".lap", "part": "slab", "params": "gap=0.03; length=0.3; depth=0.03", "origin": [0, 3, -0.8], "direction": [0, -1, 0], "up": [1, 0, 0]}])
     k = b["khaki:cuisse"]
@@ -176,6 +192,7 @@ def shin(b):
 VIEWS = {"hip": (15, -11, 0.8, 0), "knee": (90, 0, 0.8, 0), "foot": (-40, 9, 0.85, 0), "thigh": (14, -7, 0.85, 14), "shin": (14, 2, 0.9, -15)}
 LENS = {"thigh": 200.0, "shin": 200.0}
 GROUND = {"foot": 0.8, "thigh": 8.0}
+WIRE = {"thigh": (18, 8, 0.85), "knee": (22, 6, 0.8)}   # part_bench MECH_CAGE_WIRE: where a part's free-cage shells are seen from, the front, a little aside and above
 ARMOR = lambda name: not name.endswith((".gunmetal", ".machine", ".rubber", ".ribs"))  # noqa: E731
 MASKS = {"thigh": lambda name: name.endswith(".plate"), "shin": lambda name: ARMOR(name) and not name.endswith(".calf"), "knee": lambda name: True, "foot": lambda name: True}
 PARTS = {f.__name__: f for f in (hip, knee, foot, thigh, shin)}
