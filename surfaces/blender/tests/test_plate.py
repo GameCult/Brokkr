@@ -764,7 +764,7 @@ class CladTests(unittest.TestCase):
                 [-0.5231073349097417, 0.9203597671588255, 0.00622360127002797], [0.8223018952005992, -0.9577282429612575, 0.0028711637754610976],
                 [0.7686109712617415, -0.6216304824437804, 0.007801596935861264]]
         (entry,) = plate.build(plate.check(sheet(soul)), 1)
-        self.assertEqual(entry["report"], {"corners": 9, "facets": 8, "panels": 1, "bolts": 3})
+        self.assertEqual(entry["report"], {"corners": 9, "facets": 8, "panels": 1, "bolts": 3, "fits": 0})
         inset, calls = plate.inset2d, []
 
         def spy(ring, c):
@@ -964,7 +964,7 @@ class FitTests(unittest.TestCase):
         for mat in ("pit", "olive_light"):
             self.assertLess(apart(clad[mat][0], bare[mat][0] + n * 0.05), self.HELD, mat)
         self.assertLess(apart(clad["pit"][0], placed("pit", PIT["params"], self.frame(PIT["at"], 0.06, 30))), self.HELD)
-        bolts, step = len(placed("bolt", "", np.eye(4))) * 12, 12 * 4
+        bolts, step = len(placed("bolt", "", np.eye(4))) * 12, 12 * 2
         self.assertEqual(len(bare["gunmetal"][0]), bolts + step)
         self.assertEqual(float(np.abs(clad["gunmetal"][0][:bolts] - bare["gunmetal"][0][:bolts]).max()), 0.0)   # the rim's bolts fasten the plate, under its cladding
         self.assertLess(apart(bare["gunmetal"][0][:40], placed("bolt", "", self.frame([-0.42 + 0.105, -0.22], 0.002, 0))), self.HELD)
@@ -1010,6 +1010,21 @@ class FitTests(unittest.TestCase):
             self.assertEqual((made["report"]["fits"], "gunmetal" in made["fits"]), (count + 1, count > 0), (outline, inset))
             self.assertLess(apart(made["fits"]["pit"][0], placed("pit", PIT["params"], self.frame(PIT["at"], 0.01, 30))), self.HELD)
 
+    def test_a_ring_that_stands_or_would_meet_itself(self):
+        """A bolt ring inset2d returns with a corner less still stands its bolts: a 0.4 square clipped 0.05, in 0.11 +
+        0.04, loses its clipped edges and stands 4 (mutant: an edge-direction guard against the drawn outline, 34da146,
+        stands none). A ring that would meet itself stands no bolts, and the table checks and builds: a unit square
+        notched 0.1 wide and 0.8 deep, in 0.1, 0.15 and 0.25 + 0.02 (mutant: NotSimple not caught, check refuses)."""
+        bolts = {"kind": "bolts", "inset": 0.11, "spacing": 5.0, "mat": "gunmetal"}
+        made = plate.build(doc(row(slab=dict(RIM, outline={"w": 0.4, "h": 0.4, "clip": 0.05}), fits=[bolts])))[0]
+        self.assertEqual(made["report"]["fits"], 4)
+        notched = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [0.05, 0.5], [0.05, -0.3], [-0.05, -0.3], [-0.05, 0.5], [-0.5, 0.5]]
+        for inset, count in ((0.1, 0), (0.15, 0), (0.25, 0), (0.03, 23)):
+            table = doc(row(slab=dict(RIM, taper=0.02, outline=notched), fits=[dict(bolts, inset=inset, spacing=0.2), PIT]))
+            plate.check(table)
+            made = plate.build(table)[0]
+            self.assertEqual((made["report"]["fits"], "gunmetal" in made["fits"]), (count + 1, count > 0), inset)
+
     def test_a_step_is_a_panel_on_its_outline(self):
         made = plate.build(doc(row(slab=RIM, fits=[STEP])))[0]
         a, b, n = plate.plane_basis(RIM["normal"], (0, 0, 1), RIM["right"])
@@ -1034,7 +1049,7 @@ class FitTests(unittest.TestCase):
                 self.assertEqual(float(np.abs(left["fits"][mat][0] - V).max()), 0.0, mat)
                 self.assertEqual(left["fits"][mat][1], faces)
                 self.assertGreater(volume(left["fits"][mat]), 0, mat)
-        pair = plate.build(doc(dict(FITTED, clad=dict(CLAD, split=99, seed=[5, 5]))))[1]      # a pair of seeds: the left is drawn at side -1
+        pair = plate.build(doc(dict(FITTED, clad=dict(CLAD, split=99, seed=[5, 9]))))[1]      # a pair of seeds: the left is drawn at side -1
         slot = [f for f in FITTED["fits"] if f.get("part") == "slot"][0]
         self.assertLess(apart(pair["fits"]["olive"][0][:32], placed("slot", slot["params"], self.frame(slot["at"], CLAD["lifts"][0] + 0.01, 30, -1))), self.HELD)
 
