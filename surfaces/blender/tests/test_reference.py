@@ -1072,6 +1072,30 @@ class BlockTests(unittest.TestCase):
         self.assertGreaterEqual(len(edges), 12)
         self.assertLess(sorted(edges)[math.ceil(0.9 * len(edges)) - 1], 0.270)
 
+    def test_raptor_plate_from_two_views(self):
+        """block-raptor (tests/fixtures/raptor_plates.json): the hull plate bearing RAPTOR's 27, its corners marked
+        by eye in the hero (right flank) and in the SIDE view (left flank, side -1). The hero camera is solved
+        from hull marks alone (the nose, both emitters, the plate's corners): the seven admit none under 25.1 px
+        rms at 50 mm (the sheet's hero and SIDE view do not draw one rigid hull), where the first hero, solved
+        from leg joints, stood 18.5 degrees from the SIDE view and drew the hull tens of pixels off. Through it
+        the plate blocks from its two views: sight lines 33.9 to 40.1 degrees apart, every trace explained
+        within 3.2 px, the corners on the right flank at x 0.87 to 1.72 m. The prior has 0.173 to 0.197 of each
+        corner, under core.VIEWS by less than the margin, so the label is not asserted: on this sheet two views
+        decide a flank corner only just. No truth exists for the plate and four of the camera's seven marks are
+        its corners: this is two views agreeing, pinned as it read, not an accuracy."""
+        fixture = json.loads((Path(__file__).resolve().parent / "fixtures" / "raptor_plates.json").read_text(encoding="utf-8"))
+        solved = core.solve(fixture["world"], fixture["pixels"], fixture["box"], model="rolled", lens=50)
+        self.assertGreater(solved["rms"], 20)
+        self.assertLess(float(np.abs(np.array(solved["C"]) - fixture["cameras"]["hero"]["C"]).max()), 1e-6)
+        traces = [{key: trace[key] for key in ("from", "to", "side", "line")} for trace in fixture["traces"]]
+        out = core.block_plate([(fixture["cameras"][trace["view"]], EYE) for trace in fixture["traces"]], fixture["plate"], traces, kit.sheet)
+        self.assertGreater(min(corner["parallax_deg"] for corner in out["corners"]), 30)
+        self.assertLess(max(corner["prior_share"] for corner in out["corners"]), 1.2 * core.VIEWS)
+        self.assertLess(max(trace["unexplained_px"] for side in out["sides"] for trace in side["traces"]), core.TOL / 1.2)
+        self.assertEqual((out["plane"]["from"], [side["points"] for side in out["sides"]]), ("corners", [2] * 4))
+        crown = np.array(out["sheet"]["verts"])[:4]
+        self.assertTrue((crown[:, 0] > 0.8).all() and (crown[:, 0] < 1.8).all(), crown[:, 0])
+
     def test_paladin_plates_one_view_each(self):
         """block-paladin (tests/fixtures/paladin_plates.json). Paladin's 16 traced plates, each a polygon traced in
         one view with the plane the agent gave it: every corner is decided by the plane (prior_share 1.00 to 2.13:
