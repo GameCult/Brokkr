@@ -44,6 +44,10 @@ if np is not None:
     spec = importlib.util.spec_from_file_location("brokkr_reference_core", SURFACE / "brokkr_reference" / "core.py")
     core = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(core)
+    spec = importlib.util.spec_from_file_location("brokkr_kitbash_core_for_reference", SURFACE / "brokkr_kitbash" / "core.py")
+    kit = importlib.util.module_from_spec(spec)  # the sheet's one parser: fit_sheet takes what it parses
+    sys.modules[spec.name] = kit
+    spec.loader.exec_module(kit)
 
 BOX = [100.0, 50.0, 1100.0, 800.0]
 NAMES = [f"p{i}" for i in range(13)]
@@ -379,6 +383,222 @@ class FlowTests(unittest.TestCase):
             with self.assertRaises(core.ReferenceFitError) as caught:
                 call(text, "lines")
             self.assertIn(said, str(caught.exception))
+
+
+FIT_FRAME = [[0.9659258262890683, -0.25881904510252074, 0.0, 0.3], [0.25881904510252074, 0.9659258262890683, 0.0, -0.2], [0.0, 0.0, 1.0, 0.1], [0.0, 0.0, 0.0, 1.0]]  # turned 15 degrees about z and moved
+FIT_VIEWS = ((35, 20, 50), (-60, 40, 85), (150, 10, 35))
+FIT_K = 10  # cage points in the traced column
+
+
+def crease(A, w, n=400):
+    """A crease 2 m long on the +x side of a mirror plane, in the shell's frame: the family the fit was mapped on."""
+    t = np.linspace(0, 1, n)
+    return np.stack([0.4 + A * np.sin(w * t), -1.0 + 2.0 * t, 0.5 + 0.3 * t * t], 1)
+
+
+def overdrawn(line, start, stop, off, kind):
+    """A stroke that runs along `line`, and between two shares of it doubles back and over again, each pass `off`
+    of the line's extent further to one side: a trace drawn twice over."""
+    n = len(line)
+    i0, i1 = int(start * (n - 1)), int(stop * (n - 1))
+    v = line[i1] - line[i0]
+    d = np.array([-v[1], v[0]]) / np.linalg.norm(v) * off * np.ptp(line, axis=0).max()
+    forward, back = line[i0:i1 + 1], line[i1:i0 - 1 if i0 > 0 else None:-1]
+    if kind == "mid":
+        return np.vstack([line[:i1 + 1], back + d, forward + 2 * d, line[i1 + 1:]])
+    if kind == "truth-last":
+        return np.vstack([line[:i0], forward + d, back + 2 * d, line[i0:]])
+    return np.vstack([line[:i0], forward + d, back + 2 * d, forward, line[i1 + 1:]])
+
+
+def strip(column, weight=1.0, last=None):
+    """A mirrored sheet three points wide whose column 1 is `column`, creased from ring 0 to `last` (the far rim)."""
+    return {"mirror": True, "rim": 1.0, "creases": [{"column": 1, "from": 0, "to": len(column) - 1 if last is None else last, "weight": weight}],
+            "rings": [[[0.0, float(p[1]), float(p[2]) + 0.15], [float(v) for v in p], [float(p[0]) + 0.5, float(p[1]), float(p[2]) - 0.2]] for p in column]}
+
+
+def blocked(A, w, share):
+    """(the true crease, a strip whose column stands up to `share` of the crease's 2 m off it)."""
+    truth, t, r = crease(A, w), np.linspace(0, 1, FIT_K), np.random.default_rng(int(A * 100 + w * 10))
+    bump = sum(r.normal(0, 1, 3)[None] * np.sin(np.pi * (j + 1) * t)[:, None] for j in range(2))
+    return truth, strip(core.resampled(truth, FIT_K) + share * 2.0 * bump / np.abs(bump).max())
+
+
+def fit_views(truth):
+    both = np.vstack([truth, truth * [-1, 1, 1]]) @ np.array(FIT_FRAME)[:3, :3].T + np.array(FIT_FRAME)[:3, 3]
+    return [camera(both, *view) for view in FIT_VIEWS]
+
+
+def pair_traces(a, b=None):
+    run = {"column": 1, "from": 0, "to": FIT_K - 1}
+    return [{"camera": "View", "run": run, "side": side, "line": np.asarray(line).tolist()} for side, line in ((1, a), (-1, b)) if line is not None]
+
+
+def fitted(document, traces, cam, **more):
+    return core.fit_sheet(document, kit.sheet(document), FIT_FRAME, traces, [cam] * len(traces), **more)
+
+
+def off_truth(document, truth):
+    """The furthest the column's built run stands from the true crease, or the crease's ends from the run."""
+    run = core.resampled(core.crease_run(core.crease_run(np.array(document["rings"])[:, 1])), 400)
+    return max(float(core._off(run, truth).max()), float(core._off(truth[[0, -1]], run).max()))
+
+
+@unittest.skipIf(np is None, "numpy")
+class FitTests(unittest.TestCase):
+    """fit_runs and fit_sheet: a shell's traced runs fitted through cameras, accepted only where the built runs
+    explain every trace. Bounds follow lodur:ruling:deterministic-bound-margin. Mutants, each run once on a copy:
+      F1 no explained check                                 test_an_overdrawn_stroke_is_refused_naming_its_trace
+      F2 sensitivity across the run's tangent, not the ray  test_the_sight_line_reading_holds_the_points_slide_along_its_run
+      F3 the prior left out of S                            test_one_trace_alone_reads_as_held_by_the_blocking
+      F4 no end terms                                       test_a_mirrored_column_is_recovered_from_a_blocking_well_off
+      F5 a semi-sharp run admitted                          test_refusals_name_their_field_before_fitting
+    F6 (the Jacobian by differences) costs time only: tests/live/reference_fit.py's header says how much."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.orchid = json.loads((Path(__file__).resolve().parent / "fixtures" / "orchid_c09_traces.json").read_text(encoding="utf-8"))
+
+    def test_the_projection_derivative_is_the_projections(self):
+        cam, X = camera(cloud(), 35, 20, 50), cloud()
+        u, J = core._drawn(cam, FIT_FRAME, X)
+        self.assertLess(np.abs(u - core.seen(cam, FIT_FRAME, X)).max(), 1e-9)
+        self.assertLess(np.abs(core.seen(cam, FIT_FRAME, X) - core.project(cam, X @ np.array(FIT_FRAME)[:3, :3].T + np.array(FIT_FRAME)[:3, 3])).max(), 1e-9)  # seen is project past the frame
+        for c in range(3):
+            step = np.zeros(3)
+            step[c] = 1e-6
+            numeric = (core.seen(cam, FIT_FRAME, X + step) - core.seen(cam, FIT_FRAME, X - step)) / 2e-6
+            self.assertLess(np.abs(numeric - J[:, :, c]).max(), 1e-4 * np.abs(J).max())
+        self.assertIsNone(core._drawn(cam, np.eye(4), np.array([cam["C"]]) - np.array(cam["R"])[2] * -1.0))  # a point behind it
+
+    def test_a_mirrored_column_is_recovered_from_a_blocking_well_off(self):
+        """fit-recovers, F4: each of three views alone, both halves traced, from blockings 0.10 m and 0.30 m off.
+        Shipped: the built run ends within 0.67 mm of the true crease (the 3 mm asked is a tolerance round a known
+        truth) and the worst trace is explained within 0.196 px. F4 (no end terms): the run stops short of its
+        traces, three fits are refused at 3.6 px and up, and the worst it explains reads 2.06 px: the bound is the
+        geometric mean of 0.196 and 2.06, separation 3.2 each side."""
+        worst = 0.0
+        for A, w in ((0.2, 2.5), (0.1, 5.0), (0.4, 1.0)):
+            for share in (0.05, 0.15):
+                truth, document = blocked(A, w, share)
+                self.assertGreater(off_truth(document, truth), 0.09)
+                for cam in fit_views(truth):
+                    out = fitted(document, pair_traces(core.seen(cam, FIT_FRAME, truth), core.seen(cam, FIT_FRAME, truth * [-1, 1, 1])), cam)
+                    worst = max(worst, off_truth(out["sheet"], truth))
+                    self.assertLess(max(row["unexplained_px"] for row in out["traces"]), 0.64)
+                    self.assertEqual(len(out["points"]), FIT_K)
+        self.assertLess(worst, 0.003)
+
+    def test_an_overdrawn_stroke_is_refused_naming_its_trace(self):
+        """overdraw-refused, F1: the mirrored half's trace doubled back over part of itself 3% of its extent off.
+        All 27 are refused, naming the trace and the span that no built run draws; the least unexplained reads
+        8.98 px against the 3 asked, separation 3.0. F1 returns all 27 as fits, the worst 0.104 m off the truth."""
+        truth, document = blocked(0.2, 2.5, 0.05)
+        least = 1e9
+        for cam in fit_views(truth):
+            a, b = core.seen(cam, FIT_FRAME, truth), core.seen(cam, FIT_FRAME, truth * [-1, 1, 1])
+            for start, stop in ((0.1, 0.3), (0.3, 0.7), (0.6, 1.0)):
+                for kind in ("mid", "truth-last", "truth-first"):
+                    with self.assertRaisesRegex(core.ReferenceFitError, r"^traces\[[01]\] is not explained: \d+ px of the trace, between \d+ and \d+ px along it") as caught:
+                        fitted(document, pair_traces(a, overdrawn(b, start, stop, 0.03, kind)), cam)
+                    least = min(least, max(row["unexplained_px"] for row in caught.exception.traces))
+        self.assertGreater(least, 3.0 * 1.2)  # lodur:ruling:deterministic-bound-margin's least separation
+
+    def test_an_accepted_fit_is_within_its_own_reported_reach(self):
+        """accepted-bounded: the same strokes 0.2% off pass as explained (they are under 3 px from one line), and
+        every accepted fit stands within tol x the worst m_per_px it reports of the truth: all 27 are accepted,
+        the worst 8.9 mm off, 0.024 of that reach (F2 reads 0.27 of its own). No mutant claims this bound."""
+        truth, document = blocked(0.2, 2.5, 0.05)
+        accepted, most = 0, 0.0
+        for cam in fit_views(truth):
+            a, b = core.seen(cam, FIT_FRAME, truth), core.seen(cam, FIT_FRAME, truth * [-1, 1, 1])
+            for start, stop in ((0.1, 0.3), (0.3, 0.7), (0.6, 1.0)):
+                for kind in ("mid", "truth-last", "truth-first"):
+                    try:
+                        out = fitted(document, pair_traces(a, overdrawn(b, start, stop, 0.002, kind)), cam)
+                    except core.ReferenceFitError:
+                        continue
+                    accepted += 1
+                    most = max(most, off_truth(out["sheet"], truth) / (3.0 * max(row["m_per_px"] for row in out["points"])))
+        self.assertEqual(accepted, 27)
+        self.assertLess(most, 1.0)
+
+    def test_one_trace_alone_reads_as_held_by_the_blocking(self):
+        """F3: one half traced in one view decides nothing along the sight line, and the prior is all that holds
+        each point there: prior_share reads 1.0, its ceiling. F3 (the prior left out of S) reads 771366."""
+        truth, document = blocked(0.2, 2.5, 0.05)
+        cam = fit_views(truth)[0]
+        shares = [row["prior_share"] for row in fitted(document, pair_traces(core.seen(cam, FIT_FRAME, truth)), cam)["points"]]
+        self.assertEqual((min(shares), max(shares)), (1.0, 1.0))
+
+    def test_the_sight_line_reading_holds_the_points_slide_along_its_run(self):
+        """F2: m_per_px is along the sight line whole. This column recedes along the view (its tangent 24 to 38
+        degrees off the sight line), so with both halves traced, which decide the built run to 0.2 mm, an inner
+        cage point still slides along its own run on the prior alone and reads a prior_share of 0.633 to 0.88; the
+        ends, which hold, read 0.024 and under. F2 (the ray's part across the tangent) reads the inner points 0.039
+        at most: the bound is the geometric mean of 0.633 and 0.039, separation 4.0 each side."""
+        truth, document = blocked(0.2, 2.5, 0.05)
+        cam = fit_views(truth)[0]
+        shares = [row["prior_share"] for row in fitted(document, pair_traces(core.seen(cam, FIT_FRAME, truth), core.seen(cam, FIT_FRAME, truth * [-1, 1, 1])), cam)["points"]]
+        self.assertGreater(min(shares[1:-1]), 0.157)
+        self.assertLess(max(shares[0], shares[-1]), 0.157)
+        self.assertLessEqual(max(shares), 1.0)
+
+    def orchid_strip(self):
+        return strip(np.array(self.orchid["blocking"]))
+
+    def orchid_fit(self, lines, tol):
+        document, run = self.orchid_strip(), {"column": 1, "from": 0, "to": 7}
+        traces = [{"camera": "Concept", "run": run, "side": side, "line": line} for side, line in lines]
+        return core.fit_sheet(document, kit.sheet(document), self.orchid["frame"], traces, [self.orchid["camera"]] * len(traces), tol=tol)
+
+    ORCHID_TOL = 18.5  # px: the geometric mean of 9.2, the pair's unexplained reading as drawn, and 37.3, its reading with the right trace moved 40 px: separation 2.0 each side
+
+    def test_orchid_c09_hand_traces(self):
+        """orchid-c09: the inboard edges of two petals traced by hand on one concept view, through a camera solved
+        from hand marks (13 px rms). At the default 3 px the pair is refused: the left trace's first 10 px stand up
+        to 9.2 px off the built run, because the two traces' tips are not one point and its mirror image through
+        that camera (the right trace reads 2.4 px). Asked at ORCHID_TOL the pair is explained, and the worst
+        prior_share of its points is 0.119 (0.024 m per px); either trace alone reads 1.0 on every point: the bound
+        is the geometric mean of 0.119 and 1.0, separation 2.9 each side. The right trace moved 40 px is refused."""
+        left, right, side = self.orchid["left"], self.orchid["right"], self.orchid["left_side"]
+        with self.assertRaisesRegex(core.ReferenceFitError, r"^traces\[0\] is not explained: 11 px of the trace, between 0 and 10 px along it, .* up to 9\.2 px"):
+            self.orchid_fit([(side, left), (-side, right)], 3.0)
+        pair = self.orchid_fit([(side, left), (-side, right)], self.ORCHID_TOL)
+        self.assertLess(max(row["unexplained_px"] for row in pair["traces"]), self.ORCHID_TOL / 2.0)
+        self.assertLess(max(row["prior_share"] for row in pair["points"]), 0.345)
+        self.assertEqual(pair["sheet"]["rings"][3][0], self.orchid_strip()["rings"][3][0])  # only the traced column moves
+        for alone in ([(side, left)], [(-side, right)]):
+            self.assertGreater(min(row["prior_share"] for row in self.orchid_fit(alone, self.ORCHID_TOL)["points"]), 0.345)
+        with self.assertRaisesRegex(core.ReferenceFitError, r"^traces\[0\] is not explained") as caught:
+            self.orchid_fit([(side, left), (-side, (np.array(right) + [0.0, 40.0]).tolist())], self.ORCHID_TOL)
+        self.assertGreater(max(row["unexplained_px"] for row in caught.exception.traces), self.ORCHID_TOL * 2.0)
+
+    def test_refusals_name_their_field_before_fitting(self):
+        """refusals, F5 (which takes the semi-sharp run as far as its end and refuses it there for another cause)."""
+        truth, document = blocked(0.2, 2.5, 0.05)
+        cam = fit_views(truth)[0]
+        a = core.seen(cam, FIT_FRAME, truth)
+        column = np.array(document["rings"])[:, 1]
+        crossed = strip(column)
+        crossed["creases"].append({"ring": 4, "from": 0, "to": 2, "weight": 1.0})
+        big = strip(core.resampled(column, 64))
+        big["rings"] = [[ring[0]] + [[ring[1][0] + 0.01 * j, ring[1][1], ring[1][2]] for j in range(30)] for ring in big["rings"]]
+        whole = {"column": 1, "from": 0, "to": 63}
+        for sheet_, traces, cams, message in (
+                (strip(column, weight=0.6), pair_traces(a), [cam], r"^traces\[0\]: the edge after point 0 of its run has crease weight 0\.6"),
+                (strip(column, last=FIT_K - 2), [dict(pair_traces(a)[0], run={"column": 1, "from": 0, "to": FIT_K - 2})], [cam], r"^traces\[0\]: the last end of its run does not hold: it is a dart"),
+                (strip(column, last=FIT_K - 2), pair_traces(a), [cam], r"^traces\[0\]: the edge after point 8 of its run has crease weight 0\b"),
+                (crossed, pair_traces(a), [cam], r"^traces\[0\]: point 4 of its run is held or pulled by more than the run"),
+                (document, pair_traces(a), [None], r"^traces\[0\]\.camera 'View' is no camera"),
+                (document, [dict(pair_traces(a)[0], line=[[10.0, 20.0]])], [cam], r"^traces\[0\]: its line must be two or more"),
+                (document, [dict(pair_traces(a)[0], side=2)], [cam], r"^traces\[0\]\.side must be 1"),
+                (document, [dict(pair_traces(a)[0], run={"column": 3, "from": 0, "to": 2})], [cam], r"^traces\[0\]\.run must name a column under 3"),
+                (document, [dict(pair_traces(a)[0], run={"ring": 0, "from": 0, "to": 2})], [cam], r"^traces\[0\]: the first end of its run does not hold"),
+                ({"verts": [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], "faces": [[0, 1, 2, 3]]}, pair_traces(a), [cam], r"^the sheet is a free cage"),
+                (big, [dict(pair_traces(a)[0], run=whole)], [cam], r"would be about \d+ characters, over the 16000 a receipt carries: nothing was fitted")):
+            with self.assertRaisesRegex(core.ReferenceFitError, message):
+                core.fit_sheet(sheet_, kit.sheet(sheet_), FIT_FRAME, traces, cams)
 
 
 @unittest.skipIf(np is None, "numpy")

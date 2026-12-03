@@ -30,9 +30,18 @@ A traced line is pixels; a part's points are given in its frame, a 4 x 4 frame-t
   seen(cam, frame, points)                     pixels of points of a frame
   crease_run(points)                           where Blender builds the hard crease of a cage column at one level
   along(line, segments, height)                the flow score: how much of a traced line has a seen edge along it
+
+A shell's cage (brokkr_kitbash's sheet) is fitted to traces of its hard runs: the cage points of the traced runs
+are moved until the runs, as Blender builds them and the cameras draw them, lie on the traces. The fit is returned
+only where the built runs explain every trace; docs/reference.md, "fit_shell", says what the answer is worth.
+
+  fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol)   the moved cage and the report
+  fit_sheet(document, cage, frame, traces, cams, share, tol)          the same for a sheet's named runs: the fitted sheet
 """
 from __future__ import annotations
 
+import copy
+import json
 import math
 
 import numpy as np
@@ -436,6 +445,270 @@ def along(line, segments, height, near=0.01, turn=20.0, cap=0.05):
         run = run + 1 if flag else 0
         best = max(best, run)
     return {"on": round(float(on.mean()), 3), "off": round(float(100 * np.minimum(dist / height, cap).mean()), 2), "run": round(best / len(on), 3)}
+
+
+# --- a shell's traced runs fitted through cameras --------------------------------------------------------------------
+
+LEVELS = 2  # crease_run applied this many times gives the samples of a built run the fit draws: 4k - 3 for k cage points
+HARD = 1.0 - 1e-9  # a crease weight from here up is hard: the edge stays sharp at every level, which is what crease_run builds
+ROUNDS = 60
+RESULT_LIMIT = 16000  # characters of a host result Brokkr copies into a receipt before it truncates (brokkr_bridge's HOST_RESULT_LIMIT; this package imports nothing from Brokkr)
+
+
+def _drawn(cam, frame, X):
+    """Pixels (n, 2) of points of a frame and their derivative (n, 2, 3) by the points' own coordinates; None where
+    a point stands behind the camera."""
+    F, R, f = np.asarray(frame, float), np.asarray(cam["R"], float), cam["f"]
+    A = R @ F[:3, :3]
+    q = (X @ F[:3, :3].T + F[:3, 3] - np.asarray(cam["C"], float)) @ R.T
+    z = -q[:, 2]
+    if z.min() <= 1e-6:
+        return None
+    u = np.stack([cam["c"][0] + f * q[:, 0] / z, cam["c"][1] - f * q[:, 1] / z], 1)
+    du = (f / z)[:, None] * A[0] + (f * q[:, 0] / z ** 2)[:, None] * A[2]
+    dv = -((f / z)[:, None] * A[1] + (f * q[:, 1] / z ** 2)[:, None] * A[2])
+    return u, np.stack([du, dv], 1)
+
+
+def _normal(points, line):
+    """Per point: its distance to a polyline and the unit direction that distance grows along (the nearest
+    segment's normal; from the segment's end where the point is past it)."""
+    a, d = line[:-1], line[1:] - line[:-1]
+    length = np.maximum((d * d).sum(1), 1e-18)
+    t = np.clip(((points[:, None] - a) * d).sum(2) / length, 0, 1)
+    off = points[:, None] - (a + t[:, :, None] * d)
+    dist = np.linalg.norm(off, axis=2)
+    k, i = dist.argmin(1), np.arange(len(points))
+    dist, off = dist[i, k], off[i, k]
+    on = dist < 1e-9
+    n = off / np.maximum(dist, 1e-12)[:, None]
+    n[on] = (np.stack([-d[k, 1], d[k, 0]], 1) / np.sqrt(length[k])[:, None])[on]
+    return dist, n
+
+
+def _hard_runs(cage, runs):
+    """Refuse a run crease_run does not build. Blender builds crease_run where every edge of the run is hard, every
+    point between its ends has those two sharp edges and no other, and each end holds: a hard corner point, three
+    or more hard or boundary edges, or, on a cage whose Subdivision preserves corners (a loft's; cage.boundary), a
+    boundary point of two edges."""
+    weight = {(int(min(a, b)), int(max(a, b))): float(w) for (a, b), w in zip(np.asarray(cage.creases).reshape(-1, 2), cage.weights)}
+    pinned = {int(v): float(w) for v, w in zip(cage.corners, cage.corner_weights)}
+    loops, sides = np.asarray(cage.faces), []
+    for first, size in zip(np.concatenate([[0], np.cumsum(cage.counts)[:-1]]), cage.counts):
+        face = loops[first:first + size]
+        sides += [np.sort(np.stack([face, np.roll(face, -1)], 1), axis=1)]
+    sides = np.concatenate(sides)
+    pairs, count = np.unique(sides, axis=0, return_counts=True)
+    at = {}  # vertex -> [(weight, on the boundary)] of its edges
+    for (a, b), faces in zip(pairs, count):
+        w = weight.get((int(a), int(b)), 0.0)
+        for v in (int(a), int(b)):
+            at.setdefault(v, []).append((w, faces == 1))
+    for run in runs:
+        name, chain = run["name"], [int(v) for v in run["chain"]]
+        if len(chain) < 2 or len(set(chain)) != len(chain):
+            raise ReferenceFitError(f"{name}: its run must be two or more cage points, none twice (a closed loop has no end to hold)")
+        for m, (a, b) in enumerate(zip(chain, chain[1:])):
+            w = weight.get((min(a, b), max(a, b)))
+            if w is None or w < HARD:
+                raise ReferenceFitError(f"{name}: the edge after point {m} of its run has crease weight {w or 0:g}. Only a hard run (every edge 1) is built where "
+                                        "the fit draws it; a semi-sharp or uncreased edge rounds off by an amount the fit does not model. Crease it 1, or leave the run untraced")
+        for m, v in enumerate(chain):
+            sharp = [w for w, rim in at[v] if w > 0 or rim]
+            if 0 < m < len(chain) - 1:
+                if len(sharp) != 2 or pinned.get(v, 0.0) > 0:
+                    raise ReferenceFitError(f"{name}: point {m} of its run is held or pulled by more than the run (a corner point, or another crease or the rim "
+                                            "meeting it there). Trace the run as two, one each side of that point")
+            elif not (pinned.get(v, 0.0) >= HARD or sum(1 for w, rim in at[v] if w >= HARD or rim) >= 3 or (len(at[v]) == 2 and cage.boundary == "PRESERVE_CORNERS")):
+                raise ReferenceFitError(f"{name}: the {'first' if m == 0 else 'last'} end of its run does not hold: it is a dart (the crease dies out into the surface "
+                                        "there) or runs on, on a mirrored sheet across the middle. An end holds at a corner point of weight 1, where three or "
+                                        "more hard edges meet, or on the rim")
+
+
+def fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol=3.0):
+    """Move a cage's points until its hard runs, as built and as cameras draw them, lie on their traces.
+
+    views      [(camera record, frame)]: the frame is the 4 x 4 that carries the cage to the world
+    cage       the parsed sheet (brokkr_kitbash.core.Sheet's V, faces, counts, creases, weights, corners,
+               corner_weights, boundary)
+    runs       [{"name", "chain": cage vertices in order, "view": index into views, "line": [[u, v], ...]}]; the
+               line is drawn from the chain's first point to its last
+    movable    (vertices, 3) of bool: the coordinates that may move. Only authored vertices move
+    mirror_of  per vertex, the authored vertex it mirrors across x = 0, or itself: a mirrored half is the same
+               parameters seen again, x negated
+    share      the prior: a move of share x diag from the cage as given costs what one pixel of miss does
+    tol        pixels: every point of every trace must lie this near its built run as drawn
+
+    The residual per run is the pixel distance from each built point (crease_run LEVELS times, drawn through the
+    run's view) to the trace, and the run's two ends against the trace's; no point of the trace is matched to a
+    point of the run beyond that. Gauss-Newton with Levenberg-Marquardt damping on the analytic Jacobian. Returns
+    (V, report): the cage's vertices as fitted and {"traces": [{"miss_px": rms of the built points off the trace,
+    "unexplained_px": the trace's furthest point from the built run}], "points": [{"vertex", "moved_m",
+    "m_per_px", "prior_share"}], "rounds"}. m_per_px is how far the point slides along its sight line (the worst
+    of the views that trace it) per pixel of error in the traces, sqrt(r' S r) with S the point's block of the
+    inverse of J'J, prior included (Triggs et al. 2000, sections 9 and 10); prior_share is that over share x
+    diag: near 1 the traces say nothing about the point's depth and it stands where it was blocked.
+
+    Raises ReferenceFitError for a run it cannot model (_hard_runs), and when a trace is not explained: the error
+    names the trace and the span of it that lies further than tol from the built run, and carries the rows as
+    .traces. Nothing is returned as a fit then."""
+    V0, movable, mirror_of = np.array(cage.V, float), np.asarray(movable, bool), np.asarray(mirror_of, int)
+    mirrored = mirror_of != np.arange(len(V0))
+    if (movable & mirrored[:, None]).any() or not movable.any():
+        raise ReferenceFitError("movable must mark authored vertices, and at least one coordinate")
+    _hard_runs(cage, runs)
+    index = np.flatnonzero(movable.ravel())
+    column = np.full(V0.size, -1)
+    column[index] = np.arange(len(index))
+    flip, prior = np.where(mirrored, -1.0, 1.0), 1.0 / (share * diag)
+    prepared = []
+    for run in runs:
+        chain, line = np.asarray(run["chain"], int), np.asarray(run["line"], float)
+        if not 0 <= run["view"] < len(views):
+            raise ReferenceFitError(f"{run['name']}: view {run['view']} is none of the {len(views)} views")
+        if line.ndim != 2 or line.shape[1] != 2 or len(line) < 2 or not np.isfinite(line).all() or np.linalg.norm(np.diff(line, axis=0), axis=1).sum() < 1e-9:
+            raise ReferenceFitError(f"{run['name']}: its line must be two or more [u, v] points, not all in one place")
+        W = np.eye(len(chain))
+        for _ in range(LEVELS):
+            W = crease_run(W)
+        source = mirror_of[chain]
+        prepared.append((run["name"], views[run["view"]], line, W, source, np.stack([flip[chain], np.ones(len(chain)), np.ones(len(chain))], 1),
+                         column.reshape(-1, 3)[source]))  # the parameter column of each chain point's coordinate, -1 where held
+    p0 = V0.ravel()[index]
+
+    def terms(p):
+        """(residual, Jacobian, each run's built points as drawn) at parameters p."""
+        P = V0.copy()
+        P.ravel()[index] = p
+        res, rows, drawn = [], [], []
+        for name, (cam, frame), line, W, source, sign, cols in prepared:
+            seen_ = _drawn(cam, frame, W @ (P[source] * sign))
+            if seen_ is None:
+                raise ReferenceFitError(f"{name}: its run stands behind the camera")
+            u, Ju = seen_
+            dist, n = _normal(u, line)
+            D = np.concatenate([np.einsum("si,sij->sj", n, Ju), Ju[0], Ju[-1]])  # per residual row, its derivative by its own built point
+            who = np.concatenate([np.arange(len(u)), [0, 0, len(u) - 1, len(u) - 1]])
+            block = np.zeros((len(D), len(p)))
+            for m in range(len(source)):
+                for c in range(3):
+                    if cols[m, c] >= 0:
+                        block[:, cols[m, c]] += W[who, m] * D[:, c] * sign[m, c]
+            res += [dist, u[0] - line[0], u[-1] - line[-1]]
+            rows.append(block)
+            drawn.append((u, dist))
+        return np.concatenate(res + [prior * (p - p0)]), np.vstack(rows + [prior * np.eye(len(p))]), drawn
+
+    p, lam, rounds = p0.copy(), 1e-3, 0
+    r, J, drawn = terms(p)
+    for rounds in range(1, ROUNDS + 1):
+        A, g = J.T @ J, J.T @ r
+        for _ in range(12):
+            step = np.linalg.solve(A + lam * np.diag(np.diag(A)), -g)
+            try:
+                r2, J2, drawn2 = terms(p + step)
+            except ReferenceFitError:
+                r2 = None
+            if r2 is not None and r2 @ r2 < r @ r:
+                p, r, J, drawn, lam = p + step, r2, J2, drawn2, lam / 3
+                break
+            lam *= 4
+        else:
+            break
+        if np.abs(step).max() < 1e-7:
+            break
+    V = V0.copy()
+    V.ravel()[index] = p
+    V = V[mirror_of] * np.stack([flip, np.ones(len(V)), np.ones(len(V))], 1)
+
+    traces, refused = [], None
+    for (name, _, line, *_), (u, dist) in zip(prepared, drawn):
+        length = np.linalg.norm(np.diff(line, axis=0), axis=1).sum()
+        dense = resampled(line, int(min(max(length, len(line)), 4000)) + 1)  # a point each pixel along it
+        off = _off(dense, u)
+        traces.append({"miss_px": round(float(np.sqrt(np.mean(dist ** 2))), 3), "unexplained_px": round(float(off.max()), 3)})
+        if off.max() > tol and refused is None:
+            out = np.flatnonzero(off > tol) * length / (len(dense) - 1)
+            refused = (f"{name} is not explained: {len(out) * length / (len(dense) - 1):.0f} px of the trace, between {out[0]:.0f} and {out[-1]:.0f} px along it, lie "
+                       f"more than {tol:g} px from the run as built, up to {off.max():.1f} px. Nothing is returned as a fit. The trace draws something this run "
+                       "does not build (an overdrawn or doubled stroke, another edge, a bend the cage has too few points for): redraw it, or give the run more points")
+    if refused is not None:
+        error = ReferenceFitError(refused)
+        error.traces = traces
+        raise error
+    S = np.linalg.inv(J.T @ J)
+    points = []
+    for a in np.flatnonzero(movable.any(1)):
+        cols = column.reshape(-1, 3)[a]
+        block = np.zeros((3, 3))
+        held = cols >= 0
+        block[np.ix_(held, held)] = S[np.ix_(cols[held], cols[held])]
+        worst = 0.0
+        for _, (cam, frame), _, _, source, sign, _ in prepared:
+            for m in np.flatnonzero(source == a):
+                sight = V[a] * sign[m] - (np.linalg.inv(np.asarray(frame, float)) @ np.r_[np.asarray(cam["C"], float), 1.0])[:3]
+                sight = sight / np.linalg.norm(sight) * sign[m]  # the sight line of the mirrored point, said in the authored point's coordinates
+                worst = max(worst, float(np.sqrt(sight @ block @ sight)))
+        points.append({"vertex": int(a), "moved_m": float(np.linalg.norm(V[a] - V0[a])), "m_per_px": worst, "prior_share": worst * prior})
+    return V, {"traces": traces, "points": points, "rounds": rounds}
+
+
+def fit_sheet(document, cage, frame, traces, cams, share=0.1, tol=3.0):
+    """fit_runs for a shell's sheet. `document` is the sheet as brokkr_kitbash.shell takes it and `cage` what
+    brokkr_kitbash.core.sheet parses it to; `frame` carries the shell to the world. `traces` is a list of
+    {"run": {"ring": i, "from": a, "to": b} or {"column": j, "from": a, "to": b}, "side": 1 or -1, "line":
+    [[u, v], ...]} (authored indices, as the sheet's creases name runs; side -1 is the mirrored half of a mirrored
+    sheet; the line is drawn from `from` to `to`), and `cams` the camera record of each. The points of the traced
+    runs move, a mirrored sheet's point 0 only in its plane. Returns {"sheet": the document with those points
+    moved, "traces": [{"miss_px", "unexplained_px"}], "points": [{"ring", "point", "moved_m", "m_per_px",
+    "prior_share"}]}; refuses, before fitting, a result that would pass RESULT_LIMIT characters."""
+    mirror, closed = document.get("mirror", False) is True, bool(document.get("closed", False))
+    R, N = cage.rings, cage.points
+    if R is None:
+        raise ReferenceFitError("the sheet is a free cage: fit_sheet names runs by ring and column, which a loft has and a free cage does not. "
+                                "core.fit_runs takes any cage's vertex chains")
+    C = (N + 1) // 2 if mirror else N
+    if not isinstance(traces, list) or not traces:
+        raise ReferenceFitError("traces must be an array of one or more {camera, box, run, side, line}")
+    mirror_of = np.arange(R * N)
+    if mirror:
+        for i in range(R):
+            mirror_of[i * N + C - 1 - np.arange(1, C)] = i * N + C - 1 + np.arange(1, C)
+    movable, runs = np.zeros((R * N, 3), bool), []
+    for k, trace in enumerate(traces):
+        where = f"traces[{k}]"
+        if not isinstance(trace, dict) or not isinstance(trace.get("run"), dict):
+            raise ReferenceFitError(f"{where} must be an object with a run")
+        if cams[k] is None:
+            raise ReferenceFitError(f"{where}.camera {trace.get('camera')!r} is no camera of this fit")
+        run, side = trace["run"], trace.get("side", 1)
+        if side not in (1, -1) or (side == -1 and not mirror):
+            raise ReferenceFitError(f"{where}.side must be 1, or -1 for the mirrored half of a mirrored sheet, not {side!r}")
+        ring = "ring" in run
+        if ring == ("column" in run) or set(run) != {"ring" if ring else "column", "from", "to"}:
+            raise ReferenceFitError(f"{where}.run must be {{ring, from, to}} or {{column, from, to}}")
+        across, most = (R, C if closed else C - 1) if ring else (C, R - 1)
+        numbers_ = [run["ring" if ring else "column"], run["from"], run["to"]]
+        if any(isinstance(v, bool) or not isinstance(v, int) for v in numbers_) or not (0 <= numbers_[0] < across and 0 <= numbers_[1] < numbers_[2] <= most):
+            raise ReferenceFitError(f"{where}.run must name a {'ring under ' + str(R) if ring else 'column under ' + str(C)} and from under to, to at most {most}")
+        fixed, first, last = numbers_
+        authored = [(fixed, j % C) if ring else (j, fixed) for j in range(first, last + 1)]
+        chain = [i * N + ((C - 1 + side * j) if mirror else j) for i, j in authored]
+        for i, j in authored:
+            movable[i * N + (C - 1 + j if mirror else j)] = (not (mirror and j == 0), True, True)
+        runs.append({"name": where, "chain": chain, "view": k, "line": trace.get("line")})
+    moved = [(int(v) // N, int(v) % N - (C - 1 if mirror else 0)) for v in np.flatnonzero(movable.any(1))]
+    size = len(json.dumps(document, separators=(",", ":"))) + 36 * len(moved) + 45 * len(traces) + 95 * len(moved) + 40
+    if size > RESULT_LIMIT:
+        raise ReferenceFitError(f"the fitted sheet and its report would be about {size} characters, over the {RESULT_LIMIT} a receipt carries: nothing was fitted. "
+                                "Fit fewer runs at a time, or a sparser sheet")
+    V0 = np.array(cage.V, float)
+    V, report = fit_runs([(cam, frame) for cam in cams], cage, runs, movable, mirror_of, share, float(np.linalg.norm(np.ptp(V0, axis=0))), tol)
+    out = copy.deepcopy(document)
+    for i, j in moved:
+        out["rings"][i][j] = [round(float(x), 6) + 0.0 for x in V[i * N + (C - 1 + j if mirror else j)]]
+    return {"sheet": out, "traces": report["traces"], "points": [{"ring": i, "point": j, "moved_m": round(row["moved_m"], 4), "m_per_px": round(row["m_per_px"], 4),
+                                                                   "prior_share": round(row["prior_share"], 3)} for (i, j), row in zip(moved, report["points"])]}
 
 
 # --- fields ----------------------------------------------------------------------------------------------------------
