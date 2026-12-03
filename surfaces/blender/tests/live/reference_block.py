@@ -11,7 +11,8 @@ side is traced in both views where Blender's own projection draws the side as co
   fit_shell    with the returned fit_traces on the built plate: accepted, every trace explained, and no point
                moved over MOVED (fairness holds a bowed side in and fit_shell's own prior lets it out:
                tests/test_reference.py test_the_blocking_goes_to_the_parser_and_to_fit_shell reads 74 mm of
-               it where a pixel is 27 mm; here a pixel is 5 mm)
+               it where a pixel is 27 mm; here a pixel is 5 mm). MOVED, GAP and GAP_MIRRORED each stand between
+               this scene's reading and a mutant's
   mirrored     a mirrored plate with two seam corners, traced the same way: the seam stays on x = 0,
                brokkr_kitbash.shell builds both halves, and Blender builds the seam's side and a free side where
                core.crease_run says
@@ -69,7 +70,7 @@ R = {"blender": bpy.app.version_string, "checks": [], "hostErrors": target.host_
 COUNT = [0]
 T0 = time.time()
 WIDTH, HEIGHT = 1000, 800
-MOVED, GAP, GAP_MIRRORED = 0.01, 0.01, 0.03  # metres, tolerances round this scene's readings (0.0048, 0.0027, 0.014; a pixel is 5 mm here): what fit_shell may move a point of the blocked plate, and how far the blocked crowns may stand from their truths
+MOVED, GAP, GAP_MIRRORED = 0.0165, 0.0088, 0.0273  # metres, each the geometric mean of this scene's reading and its least mutant's (lodur:ruling:deterministic-bound-margin), the mutants run through this script on a copy of the surface: fit_shell moves a point of the blocked plate 0.0048 (FAIR 0.05: 0.0565), the blocked crown stands 0.0027 from its truth (FAIR 0.05: 0.0288), the mirrored crown 0.0140 (FAIR 0.05: 0.0534; no end terms: 0.0646). Separations 3.4, 3.3 and 1.95 each side. A pixel is 5 mm here and the traces are exact, where weaker fairness reads nearer (FAIR 0.5: 0.0011, 0.0018, 0.0054): tests/test_reference.py test_fairness_is_set_by_the_rendered_roof says why 0.2 stands
 
 
 def check(name, ok, detail=None):
