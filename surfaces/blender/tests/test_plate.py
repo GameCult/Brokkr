@@ -36,6 +36,7 @@ if np is not None:
     package.__path__ = [str(SURFACE / "brokkr_kitbash")]
     sys.modules["brokkr_kitbash_plates"] = package
     plate = importlib.import_module("brokkr_kitbash_plates.plate")
+    core = importlib.import_module("brokkr_kitbash_plates.core")
 
 BOX = [{"at": [1, 0, 0], "normal": [1, 0, 0]}, {"at": [-1, 0, 0], "normal": [-1, 0, 0]}, {"at": [0, 1, 0], "normal": [0, 1, 0]},
        {"at": [0, -1, 0], "normal": [0, -1, 0]}, {"at": [0, 0, 1], "normal": [0, 0, 1]}, {"through": [[0, 0, -1], [1, 0, -1], [0, 1, -1]], "out": [0, 0, -1]}]
@@ -485,9 +486,9 @@ class CheckTests(unittest.TestCase):
 
     def test_unknown_fit_kind(self):
         with self.assertRaises(plate.PlateError) as caught:
-            plate.check(doc(row(slab=SLAB, fits=[{"kind": "bolts", "at": [0, 0]}])))
+            plate.check(doc(row(slab=SLAB, fits=[{"kind": "rivets", "at": [0, 0]}])))
         self.assertIn("plates[0].fits[0].kind", str(caught.exception))
-        self.assertIn("mark, hose_port", str(caught.exception))
+        self.assertIn("mark, hose_port, part, bolts, step", str(caught.exception))
 
     def test_duplicate_anchor_name(self):
         fits = [{"kind": "mark", "id": "a", "at": [0, 0], "height": 0.3}, {"kind": "hose_port", "name": "a", "at": [0.1, 0]}]
@@ -514,7 +515,7 @@ class CheckTests(unittest.TestCase):
 class SolidTests(unittest.TestCase):
     def test_a_cube_from_six_faces(self):
         made = plate.build(doc(row()))[0]
-        self.assertEqual(made["report"], {"corners": 8, "facets": 6, "panels": 0, "bolts": 0})
+        self.assertEqual(made["report"], {"corners": 8, "facets": 6, "panels": 0, "bolts": 0, "fits": 0})
         self.assertEqual(sorted(map(tuple, np.round(made["solid"][0]).astype(int).tolist())), sorted((x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)))
         self.assertAlmostEqual(volume(made["solid"]), 8.0, places=12)
 
@@ -822,7 +823,7 @@ class CladTests(unittest.TestCase):
 
     def test_a_split_facet_takes_two_panels_and_a_whole_one_a_panel(self):
         made = plate.build(doc(row(clad=dict(CLAD, facets=[{"n": [0, 0, 1], "cos": 0.9}], split=2.2))))[0]
-        self.assertEqual(made["report"], {"corners": 8, "facets": 6, "panels": 2, "bolts": 8})
+        self.assertEqual(made["report"], {"corners": 8, "facets": 6, "panels": 2, "bolts": 8, "fits": 0})
         self.assertEqual((len(made["panels"][0]), len(made["bolts"][0])), (24, 96))
         self.assertGreater(volume(made["panels"]), 0)
         self.assertAlmostEqual(volume(made["bolts"]), 8 * 1.5 * math.sqrt(3) * 0.028 ** 2 * 0.6 * 0.028, places=12)
@@ -904,6 +905,182 @@ class AnchorTests(unittest.TestCase):
         self.assertLess(float(np.abs(np.array(made["anchors"][0]["matrix"])[:3, 3] - np.array([0.2, 1.01, 0.3])).max()), 1e-12)
 
 
+def placed(part, params, frame):
+    """A fittings part's vertices at params, placed by a 4x4 frame."""
+    V = core.build(core.load_kit("fittings")["parts"][part], core.parse_params(params)).V
+    return V @ frame[:3, :3].T + frame[:3, 3]
+
+
+RIM = {"at": [0.5, 1.0, 0.2], "normal": [0.06, 1, 0.05], "right": [1, 0, 0], "outline": {"w": 1.0, "h": 0.6, "clip": 0.0}, "thick": 0.2, "taper": 0.04}
+PIT = {"kind": "part", "part": "pit", "at": [0.1, -0.05], "roll": 30, "lift": 0.01, "params": "w=0.2; h=0.05", "mat": "pit"}
+STEP = {"kind": "step", "outline": [[-0.15, -0.1], [0.15, -0.1], [0.2, 0.1], [-0.15, 0.1]], "at": [0.05, 0.02], "lift": 0.03, "mat": "olive_light"}
+# One row of each fit kind, on a clad slab built on both sides: what the hash holds of fits.
+FITTED = {"name": "Fitted", "mat": "olive", "sides": "both", "slab": RIM, "clad": dict(CLAD, split=99), "fits": [
+    {"kind": "bolts", "inset": 0.04, "spacing": 0.2, "mat": "gunmetal"}, PIT, STEP,
+    {"kind": "part", "part": "slot", "at": [0.1, -0.05], "roll": 30, "lift": 0.01, "params": "w=0.2; h=0.05", "mat": "olive"},
+    {"kind": "part", "part": "vents", "at": [-0.25, 0.0], "mat": "olive"}, {"kind": "part", "part": "access_port", "at": [0.3, 0.12], "params": "r=0.08", "mat": "machine"},
+    {"kind": "part", "part": "port_bolts", "at": [0.3, 0.12], "params": "r=0.08", "mat": "gunmetal"}, {"kind": "part", "part": "handle", "at": [0.0, 0.2], "roll": 90, "mat": "gunmetal"},
+    {"kind": "part", "part": "eye", "at": [-0.3, -0.18], "mat": "gunmetal"}, {"kind": "part", "part": "louvres", "at": [0.0, 0.0], "params": "w=0.2; h=0.2; n=3", "mat": "olive"}]}
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class FitTests(unittest.TestCase):
+    """Fit rows that are geometry. A reading is how far the built points stand from the stated ones (apart, metres);
+    each bound is the geometric mean of the shipped reading and the mutant's (lodur:ruling:deterministic-bound-margin)."""
+    # fit-frames: shipped 0.0 here, held as 2.2e-16 (a float's spacing at 1 m); the roll not negated at side -1 reads 0.10, the clad top
+    # left out 0.05: the bound is 3e-9, 1e7 each side of both
+    HELD = 3e-9
+
+    def frame(self, at, lift, roll, side=1, slab=RIM):
+        a, b, n = plate.plane_basis(slab["normal"], (0, 0, 1), slab.get("right"))
+        flip = np.array([side, 1.0, 1.0])
+        return core.surface_frame((np.array(slab["at"]) + a * at[0] + b * at[1] + n * lift) * flip, n * flip, b * flip, -roll if side < 0 else roll)
+
+    def test_a_part_stands_in_the_fits_frame(self):
+        made = plate.build(doc(row(slab=RIM, fits=[PIT])))[0]
+        self.assertEqual((list(made["fits"]), made["report"]["fits"]), (["pit"], 1))
+        V, faces = made["fits"]["pit"]
+        self.assertLess(apart(V, placed("pit", PIT["params"], self.frame(PIT["at"], 0.01, 30))), self.HELD)
+        self.assertEqual([len(f) for f in faces], [4] * 6)
+        self.assertGreater(volume((V, faces)), 0)
+
+    def test_right_handed_at_side_minus_one_with_the_roll_negated(self):
+        """fit-frames. Mutant: roll not negated at side -1."""
+        made = plate.build(doc(row(slab=RIM, fits=[PIT])), -1)[0]
+        frame = self.frame(PIT["at"], 0.01, 30, -1)
+        a, b, n = plate.plane_basis(RIM["normal"], (0, 0, 1), RIM["right"])
+        self.assertAlmostEqual(float(np.linalg.det(frame[:3, :3])), 1.0, places=12)
+        self.assertLess(float(np.abs(frame[:3, 2] - n * (-1, 1, 1)).max()), 1e-12)
+        self.assertLess(apart(made["fits"]["pit"][0], placed("pit", PIT["params"], frame)), self.HELD)
+        self.assertGreater(volume(made["fits"]["pit"]), 0)                      # wound outward still
+        mirror = plate.build(doc(row(slab=RIM, fits=[PIT])), 1)[0]["fits"]["pit"][0] * (-1, 1, 1)
+        self.assertLess(apart(made["fits"]["pit"][0], mirror), self.HELD)      # a part the same across its x: side -1 is the mirror
+
+    def test_a_part_and_a_step_stand_on_the_clad_top_and_bolts_on_the_bare_face(self):
+        fits = [{"kind": "bolts", "inset": 0.04, "spacing": 0.2, "lift": 0.002, "mat": "gunmetal"}, PIT, STEP]
+        bare = plate.build(doc(row(slab=RIM, fits=fits)))[0]["fits"]
+        clad = plate.build(doc(row(slab=RIM, fits=fits, clad=dict(CLAD, mat="clad", lifts=[0.05, 0.05], split=99))))[0]["fits"]
+        n = plate.plane_basis(RIM["normal"])[2]
+        for mat in ("pit", "olive_light"):
+            self.assertLess(apart(clad[mat][0], bare[mat][0] + n * 0.05), self.HELD, mat)
+        self.assertLess(apart(clad["pit"][0], placed("pit", PIT["params"], self.frame(PIT["at"], 0.06, 30))), self.HELD)
+        bolts, step = len(placed("bolt", "", np.eye(4))) * 12, 12 * 4
+        self.assertEqual(len(bare["gunmetal"][0]), bolts + step)
+        self.assertEqual(float(np.abs(clad["gunmetal"][0][:bolts] - bare["gunmetal"][0][:bolts]).max()), 0.0)   # the rim's bolts fasten the plate, under its cladding
+        self.assertLess(apart(bare["gunmetal"][0][:40], placed("bolt", "", self.frame([-0.42 + 0.105, -0.22], 0.002, 0))), self.HELD)
+
+    def bolts_by_edge(self, spacing, counts):
+        made = plate.build(doc(row(slab=RIM, fits=[{"kind": "bolts", "inset": 0.04, "spacing": spacing, "mat": "gunmetal"}])))[0]
+        a, b, n = plate.plane_basis(RIM["normal"], (0, 0, 1), RIM["right"])
+        each = len(placed("bolt", "", np.eye(4)))
+        V = made["fits"]["gunmetal"][0].reshape(-1, each, 3)
+        self.assertEqual((len(V), made["report"]["fits"]), (sum(counts), sum(counts)))
+        ring = np.array([[-0.42, -0.22], [0.42, -0.22], [0.42, 0.22], [-0.42, 0.22]])      # the outline in 0.04 + the taper 0.04, counter-clockwise from where the row's runs
+        want = [ring[k] + (ring[(k + 1) % 4] - ring[k]) * (j + 0.5) / count for k, count in enumerate(counts) for j in range(count)]
+        # a bolt's own points: its washer's 28 and its head's 12 are each centred on its axis
+        got = [[float((bolt[:28].mean(axis=0) - RIM["at"]) @ a), float((bolt[:28].mean(axis=0) - RIM["at"]) @ b)] for bolt in V]
+        return float(np.abs(np.array(got) - np.array(want)).max())
+
+    def test_bolts_stand_along_the_outline_moved_in(self):
+        """bolt-rim: 0.84 and 0.44 edges. At spacing 0.2, 4, 2, 4, 2; at 0.15 (5.6 and 2.9 to an edge), 5, 2, 5, 2.
+        Mutant int -> round: 6, 3, 6, 3 at 0.15 (the count differs; at 0.2 it gives the same 4, 2, 4, 2)."""
+        self.assertLess(self.bolts_by_edge(0.2, [4, 2, 4, 2]), 1e-12)
+        self.assertLess(self.bolts_by_edge(0.15, [5, 2, 5, 2]), 1e-12)
+        self.assertLess(self.bolts_by_edge(5.0, [1, 1, 1, 1]), 1e-12)
+
+    def test_bolts_follow_a_gapped_outline_of_either_winding(self):
+        slab = dict(RIM, outline=[[-0.5, -0.3], [-0.5, 0.3], [0.5, 0.3], [0.5, -0.3]], gap=0.05)
+        made = plate.build(doc(row(slab=slab, fits=[{"kind": "bolts", "inset": 0.04, "spacing": 5.0, "mat": "gunmetal"}])))[0]
+        a, b, n = plate.plane_basis(RIM["normal"], (0, 0, 1), RIM["right"])
+        V = made["fits"]["gunmetal"][0].reshape(4, -1, 3)
+        got = sorted([round(float((bolt[:28].mean(axis=0) - RIM["at"]) @ a), 9), round(float((bolt[:28].mean(axis=0) - RIM["at"]) @ b), 9)] for bolt in V)
+        self.assertEqual(got, [[-0.37, 0.0], [0.0, -0.17], [0.0, 0.17], [0.37, 0.0]])
+        self.assertGreater(volume(made["fits"]["gunmetal"]), 0)
+
+    def test_a_step_is_a_panel_on_its_outline(self):
+        made = plate.build(doc(row(slab=RIM, fits=[STEP])))[0]
+        a, b, n = plate.plane_basis(RIM["normal"], (0, 0, 1), RIM["right"])
+        panels, bolts = plate._Mesh(), plate._Mesh()
+        polygon = [np.array(RIM["at"]) + a * (0.05 + x) + b * (0.02 + y) for x, y in STEP["outline"]]
+        self.assertTrue(plate.panel(panels, bolts, polygon, n, 0.03, 0.0, plate.BOLT))
+        self.assertEqual(list(made["fits"]), ["olive_light", "gunmetal"])
+        for mat, mesh in (("olive_light", panels), ("gunmetal", bolts)):
+            self.assertEqual(float(np.abs(made["fits"][mat][0] - mesh.done()[0]).max()), 0.0)
+            self.assertEqual(made["fits"][mat][1], mesh.done()[1])
+        named = plate.build(doc(row(slab=RIM, fits=[dict(STEP, bolt_mat="steel")])))[0]
+        self.assertEqual(list(named["fits"]), ["olive_light", "steel"])
+
+    def test_the_left_of_a_one_seed_row_is_the_right_mirrored(self):
+        """mirror. Mutant: the .L's fits drawn at side -1 (right-handed frames) and not mirrored."""
+        for clad in (None, dict(CLAD, split=99)):
+            right, left = plate.build(doc(dict(FITTED, clad=clad)))
+            self.assertEqual((right["name"], left["name"], left["report"]["fits"]), ("Fitted.R", "Fitted.L", right["report"]["fits"]))
+            self.assertEqual(list(left["fits"]), list(right["fits"]))
+            for mat in right["fits"]:
+                V, faces = across(right["fits"][mat])
+                self.assertEqual(float(np.abs(left["fits"][mat][0] - V).max()), 0.0, mat)
+                self.assertEqual(left["fits"][mat][1], faces)
+                self.assertGreater(volume(left["fits"][mat]), 0, mat)
+        pair = plate.build(doc(dict(FITTED, clad=dict(CLAD, split=99, seed=[5, 5]))))[1]      # a pair of seeds: the left is drawn at side -1
+        slot = [f for f in FITTED["fits"] if f.get("part") == "slot"][0]
+        self.assertLess(apart(pair["fits"]["olive"][0][:32], placed("slot", slot["params"], self.frame(slot["at"], CLAD["lifts"][0] + 0.01, 30, -1))), self.HELD)
+
+    def test_fits_of_one_material_merge_in_row_order(self):
+        made = plate.build(doc(row(slab=RIM, fits=[PIT, {"kind": "mark", "id": "m", "at": [0, 0], "height": 0.1}, dict(PIT, at=[-0.2, 0.1], roll=0, lift=0)])))[0]
+        self.assertEqual((made["report"]["fits"], len(made["anchors"]), len(made["fits"]["pit"][0]), made["fits"]["pit"][1][6]), (2, 1, 16, [8, 11, 10, 9]))
+        self.assertLess(apart(made["fits"]["pit"][0][8:], placed("pit", PIT["params"], self.frame([-0.2, 0.1], 0.0, 0))), self.HELD)
+
+    def test_every_part_stands_on_a_face_at_its_defaults(self):
+        for name in core.load_kit("fittings")["parts"]:
+            made = plate.build(doc(row(face={"at": [0, 1, 0], "normal": [0, 1, 0]}, fits=[{"kind": "part", "part": name, "at": [0.1, 0.2], "mat": "m"}])))[0]
+            V = made["fits"]["m"][0]
+            self.assertLess(apart(V, placed(name, "", core.surface_frame([-0.1, 1.0, 0.2], [0, 1, 0], [0, 0, 1]))), self.HELD, name)   # a is b cross n: -x here
+            self.assertGreater(float(V[:, 1].max()), 1.01, name)
+            self.assertGreater(float(V[:, 1].min()), 0.99, name)
+
+    def refused(self, fit, *wants, slab=RIM, **more):
+        with self.assertRaises(plate.PlateError) as caught:
+            plate.check(doc(row(fits=[fit], **({"slab": slab} if slab else {}), **more)))
+        for want in wants:
+            self.assertIn(want, str(caught.exception))
+
+    def test_refusals_name_the_path(self):
+        part = {"kind": "part", "part": "pit", "at": [0, 0], "mat": "pit"}
+        self.refused(dict(part, part="rivet"), "plates[0].fits[0].part: 'rivet' is no part of the fittings kit", "bolt, slot, pit, vents, access_port, port_bolts, handle, eye, louvres")
+        self.refused(dict(part, part=["pit"]), "plates[0].fits[0].part")
+        self.refused(dict(part, params="w=9"), "plates[0].fits[0].params: kit 'fittings' part 'pit' param 'w' = 9.0 is outside [0.005, 2]")
+        self.refused(dict(part, params="wide=1"), "plates[0].fits[0].params", "has no param 'wide'")
+        self.refused(dict(part, params="w"), "plates[0].fits[0].params", "is not name=value")
+        self.refused(dict(part, params="w=0.1;" + " " * 256), "plates[0].fits[0].params: wants")
+        self.refused(dict(part, params=3), "plates[0].fits[0].params: wants")
+        self.refused(dict(part, mat="m" * 64), "plates[0].fits[0].mat")
+        self.refused({k: v for k, v in part.items() if k != "mat"}, "plates[0].fits[0].mat: missing")
+        self.refused(dict(part, roll=361), "plates[0].fits[0].roll")
+        self.refused(dict(part, height=1), "plates[0].fits[0].height: unknown key")
+        self.refused(part, "plates[0].fits[0]: a fit stands on a face", slab=None)
+        self.refused(dict(part, part="louvres", params="w=0.1; frame=0.3"), "plates[0].fits[0]: kit 'fittings' part 'louvres'", "every size must be above 0")
+        bolts = {"kind": "bolts", "inset": 0.04, "spacing": 0.2, "mat": "gunmetal"}
+        self.refused(bolts, "plates[0].fits[0]: a bolts row stands along a slab's outline; this row is no slab", slab=None, face={"at": [0, 1, 0], "normal": [0, 1, 0]})
+        self.refused(dict(bolts, mat="m" * 64), "plates[0].fits[0].mat")
+        self.refused(dict(bolts, spacing=0), "plates[0].fits[0].spacing")
+        self.refused(dict(bolts, params="r=1"), "plates[0].fits[0].params: kit 'fittings' part 'bolt' param 'r'")
+        self.refused(dict(bolts, inset=0.3), "plates[0].fits[0].inset: 0.3 and the slab's taper leave nothing of the outline")
+        self.refused(dict(STEP, mat="m" * 64), "plates[0].fits[0].mat")
+        self.refused(dict(STEP, bolt_mat=""), "plates[0].fits[0].bolt_mat")
+        self.refused(dict(STEP, outline=STEP["outline"][:2]), "plates[0].fits[0].outline: wants 3 to 64 entries")
+        self.refused(dict(STEP, outline=[[0, 0], [0.3, 0.3], [0.3, 0], [0, 0.2]]), "plates[0].fits[0].outline: the outline crosses itself")
+        self.refused(dict(STEP, outline=[[0, 0], [0.1, 0], [0.1, 0.1]]), "plates[0].fits[0].outline: under 0.02 m2")
+        self.refused({k: v for k, v in STEP.items() if k != "lift"}, "plates[0].fits[0].lift: missing")
+        plate.check(doc(row(slab=RIM, fits=[part, dict(part), bolts, STEP])))            # geometry fits carry no name: two alike are two fits
+
+    def test_check_writes_a_fit_s_defaults_in(self):
+        fits = plate.check(doc(row(slab=RIM, fits=[{"kind": "part", "part": "eye", "at": [0, 0], "mat": "g"}, {"kind": "bolts", "inset": 0.04, "spacing": 0.2, "mat": "g"}, STEP])))["plates"][0]["fits"]
+        self.assertEqual(fits[0], {"kind": "part", "part": "eye", "at": [0.0, 0.0], "roll": 0.0, "lift": 0.0, "params": "", "mat": "g"})
+        self.assertEqual(fits[1], {"kind": "bolts", "inset": 0.04, "spacing": 0.2, "lift": 0.0, "params": "", "mat": "g"})
+        self.assertEqual(fits[2], dict(STEP, outline=[[float(v) for v in p] for p in STEP["outline"]], bolt_mat="gunmetal"))
+        self.assertEqual(plate.check({"schema": plate.SCHEMA, "plates": [dict(row(slab=RIM), fits=fits)]})["plates"][0]["fits"], fits)
+
+
 @unittest.skipIf(np is None, "numpy is not installed")
 class DeterminismTests(unittest.TestCase):
     def test_the_table_and_the_side_are_the_only_inputs(self):
@@ -921,14 +1098,22 @@ class DeterminismTests(unittest.TestCase):
         for mech in ("bastion", "paladin", "raptor"):
             for case in fixture(mech)["cases"]:
                 for entry in plate.build(fixture(mech)["table"], case["side"]):
-                    made.update(entry["name"].encode())
-                    for key in ("solid", "panels", "bolts"):
-                        made.update(np.round(entry[key][0] / QUANTUM).astype("<i8").tobytes())
-                        made.update(json.dumps(entry[key][1]).encode())
-                    for anchor in entry["anchors"]:
-                        made.update(json.dumps([anchor["kind"], anchor["name"], anchor["mirrored"], anchor.get("height")]).encode())
-                        made.update(np.round(np.array(anchor["matrix"]) / QUANTUM).astype("<i8").tobytes())
+                    self.take(made, entry)
+        for side in (1, -1):
+            for entry in plate.build(doc(FITTED, dict(FITTED, name="Paired", clad=dict(CLAD, seed=[5, 9]))), side):
+                self.take(made, entry)
         self.assertEqual(made.hexdigest(), HASH)
+
+    @staticmethod
+    def take(made, entry):
+        made.update(entry["name"].encode())
+        for name, mesh in [(key, entry[key]) for key in ("solid", "panels", "bolts")] + list(entry["fits"].items()):
+            made.update(name.encode() if name in entry["fits"] else b"")
+            made.update(np.round(mesh[0] / QUANTUM).astype("<i8").tobytes())
+            made.update(json.dumps(mesh[1]).encode())
+        for anchor in entry["anchors"]:
+            made.update(json.dumps([anchor["kind"], anchor["name"], anchor["mirrored"], anchor.get("height")]).encode())
+            made.update(np.round(np.array(anchor["matrix"]) / QUANTUM).astype("<i8").tobytes())
 
 
 # Fixture plates the branch's truth cannot be met on, each with what it is held to instead:
@@ -962,11 +1147,12 @@ EVENT = {("bastion", 1, "Hull.Cheek.R"): (32, 1), ("bastion", 1, "Hull.Cheek.L")
          ("raptor", 1, "Torso.Lip2.R"): (0, 0), ("raptor", 1, "Torso.Lip2.L"): (0, 0), ("raptor", 1, "Torso.Hood1D.R"): (0, 0),
          ("raptor", 1, "Torso.Hood1D.L"): (0, 0), ("raptor", 1, "Torso.Hood1F.R"): (7, 0)}
 # The three fixtures' builds as one sha256, of coordinates rounded to QUANTUM metres and of every face. Starfire (Windows 11, numpy
-# 2.5.4) and Yggdrasil (Debian 13, numpy 2.2.4 on the system LAPACK) give this hash; their numbers (every coordinate and anchor matrix
-# entry) differ in 2,821 of 30,909 by up to 2.7e-15 m and in no face. QUANTUM is TIE: 3.7e5 times that, and 1e3 under the least difference KNOWN holds (1.06e-6 m).
+# 2.5.4) and Yggdrasil (Debian 13, numpy 2.2.4 on the system LAPACK) give this hash; their coordinates differ in 3,221 of 34,359 by up
+# to 2.7e-15 m and in no face. The hash also holds FITTED, a row of every fit kind, with one seed and with a pair, at both sides.
+# QUANTUM is TIE: 3.7e5 times that, and 1e3 under the least difference KNOWN holds (1.06e-6 m).
 QUANTUM = 1e-9
 HELD = (816, 585, 1022)         # of 3,000 drawn convex rings: sharp corners held at MITER, rings that lost an edge, rings left empty
-HASH = "ee58f30a9492f1a7b0809b92bf46aa5fd01d1e06a6fa40edde15b2842f4afa1e"
+HASH = "3c06edcd530e41a4e7a3b6c089ebe52cc78bfa0b08458846993ad7822e37533d"
 
 
 @unittest.skipIf(np is None, "numpy is not installed")
