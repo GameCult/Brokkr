@@ -58,6 +58,12 @@ print(f"MARKS {TAG}: all {len(names)} on the build as it stands: rms {rms:.1f} p
 if os.environ.get("MECH_NO_RENDER"):
     raise SystemExit(0)
 
+if os.environ.get("MECH_LINEUP"):          # the lineup card (lineup.py): BREAKER_POSE=hero, the hero camera's stance, the best solved
+    import lineup
+    feet = {s: [o for o in (leg["foot"], *leg["foot"].children_recursive) if o.type == "MESH" and not o.hide_render] for s, leg in legs.items()}
+    lineup.run("Breaker", "assault", feet, feet["L"], roots=[body["pelvis"]], preset="breaker", paint_args=dict(PAINT, legibility=1.5))
+    raise SystemExit(0)
+
 # --- views ------------------------------------------------------------------------------------------------------------------
 CHARACTER = ("Torso", "Eye", "Block", "Cockpit")
 if TAG == "hero" and not QUICK and not os.environ.get("MECH_NO_EDGES"):

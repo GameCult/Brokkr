@@ -70,6 +70,33 @@ if POSE == "hero":      # the thigh swivels: the hip's yaw
         lo_r, hi_r = (mid, hi_r) if miss() * sign > 0 else (lo_r, mid)
     M.level_foot(legs["R"]["foot"])
     print(f"PLANT hero: right knee {float(sh['kit_roll']):.1f} (from {r0:.1f}), miss {abs(miss()):.5f}", flush=True)
+    # The lineup's sole check (every sole within 1 cm of the ground), settled in the pose: the swivels roll each sole on its one
+    # ankle pin (about 3 degrees), so equal ankle heights leave the left foot 4 cm up and each foot standing on one corner.
+    # The right knee is re-solved until both feet's lowest pads are level, then every toe's first pitch pin is turned until
+    # its own pad meets that ground. Nothing is moved but joints.
+    import lineup
+    grp = lambda o: [q for q in (o, *o.children_recursive) if q.type == "MESH" and not q.hide_render]      # noqa: E731
+    low = lambda objs: lineup.soles({"k": objs})["k"]                                                       # noqa: E731
+
+    def knee(v):
+        M.reroll(sh, v)
+        M.level_foot(legs["R"]["foot"])
+
+    v, dz = lineup.settle(knee, lambda: low(grp(legs["R"]["foot"])) - low(grp(legs["L"]["foot"])), float(sh["kit_roll"]), step=0.5, tolerance=0.001)
+    ground = min(low(grp(legs[q]["foot"])) for q in "LR")
+    print(f"SETTLED hero: right knee {v:.2f}, feet level within {dz * 100:+.2f} cm", flush=True)
+    for attempt in range(3):          # a toe that reaches its limit short of the ground raises the ground to where it stands: the others fold up to it
+        worst = 0.0
+        for q in "LR":
+            ft = legs[q]["feet"]
+            for t in ft.toes:
+                name, objs = f"toe{t['i']}.pitch0", grp(t["segs"][0])
+                v, dz = lineup.settle(lambda x, name=name, ft=ft: ft.set(name, x), lambda objs=objs: low(objs) - ground, 0.0, step=1.0, tolerance=0.002)
+                worst = max(worst, dz)
+                print(f"SETTLED hero {attempt}: {q} {name} {ft.set(name, v):+.2f} deg, pad {dz * 100:+.2f} cm", flush=True)
+        if worst < 0.004:
+            break
+        ground += worst
     W3 = core.matrix_world.to_3x3()
     for side, yaw, down in (("R", 40.0, 20.0), ("L", 20.0, 28.0)):      # the arms' twist rings turn the elbows: the right cannon swung out, the left across (both toward the mech's right)
         a, d = math.radians(yaw), math.radians(down)
