@@ -1043,7 +1043,10 @@ body whose rest frame it turns with), and `touch`: for each member (`barrel`, `r
 bell crank's `rocker arm`), zones `(part, pin, radius, depth)`. Every member meets every part. A zone changes what
 the member's samples keep from one part, and only within `radius` of the axis of `pin`, measured across the hinge
 axis; the pin is one the member rides (the ram `a` and its eye, the rocker its pivot and `p`, the coupler `p` and
-`c`, the arm the pivot and `d`). Inside the zone a sample may come as near the part as `-depth`; beyond it the
+`c`, the arm the pivot and `d`), and the part is one of a body that pin joins: `a` the parent; the rocker's pivot
+the parent and the rocker; `p` the rocker and the coupler; `c` the coupler and the child; a direct ram's `b` the
+child; `d` the rocker (`JOINS`). A zone naming a part of any other body is refused by the record, whatever its
+radius and depth. Inside the zone a sample may come as near the part as `-depth`; beyond it the
 pair is checked like any other. Nothing is exempt by a name, by a length cut from a member's end, or by the
 member's own body: the barrel runs from its back end, the rod to the eye, a bar from pin to pin. Every body of the
 kind owns at least one part, or the gate refuses the record.
@@ -1063,7 +1066,9 @@ to pin: a bar's length between its pins, and for the barrel and the rod the base
 the centre the eye turns about, added. A `Mechanism` refuses a zone past that from its pins alone. Its depth is
 also no more than the member's eye on that pin (`Ram.eye`: `e_a` at the base, `e_b` at the rod's eye, `link_r` on
 a bar), which `from_record` and the gate refuse, so a world's answer is held to it as well. The record holds no
-plate widths, so the radius has no tighter bound than the length.
+plate widths, so the radius has no tighter bound than the length, and two zones of half a member's length about
+its two pins cover it whole. What the record does hold is which body a part turns with: a member is let near only
+what is pinned where it is pinned.
 
 Between two samples of which either is in a zone the gate does not rely on the spacing. A distance changes by no
 more than the way between two points, so along a segment it is at least (g(a) + g(b) - length) / 2. Where that
@@ -1074,7 +1079,12 @@ samples' readings stand, so a burial is read to spacing / 128. This asks of the 
 than the true distance.
 
 What it gives up: inside a zone the gate holds only the member's axis `depth` from the part, not its surface a
-gap from it, so a link may graze the plate it scissors with anywhere within the stated radius. The members are
+gap from it, so a link may graze the plate it scissors with anywhere within the stated radius. Among the parts of
+the bodies a pin joins the gate still cannot tell a member's own plate from another: a zone over the whole member
+lets its axis `depth` into any of them. A part of a third body is never zoned, so a plate stacked on a pin from a
+body the pin does not join is refused where it stands; it is stated as a part of a body the pin joins. A four-bar's
+eye rides `d`, which joins the rocker alone, though it stands on `p`: the ram is let near the coupler's plates
+there by no zone. The members are
 round bars; a plate's flat sides are not modelled, which is why stacked plates need a zone at all. The proof
 between samples costs oracle calls: a depth stated with no slack over the burial (a bar's own plates at `link_r`)
 is halved to the floor along the whole zone. And it is along the axis at each checked angle; between two angles
@@ -1095,20 +1105,20 @@ about R, and `d` about R for a bell crank, the eye standing at `a`'s place along
 least arm; a miss returns the tally by gate and the nearest miss. Clearance takes `world(m) -> (parts, touch,
 distance)`: a linkage's brackets and links are the candidate's own, so each candidate that reaches the gate is met
 with the parts its own pins place. What `world` returns is read as a record's: anything but the three, a part on
-no body of the kind, a zone that is not a part, a pin the member rides, a radius and a depth, or a zone wider or
-deeper than its member is refused.
+no body of the kind, a zone that is not a part, a pin the member rides, a radius and a depth, a zone of a body
+its pin does not join, or a zone wider or deeper than its member is refused.
 `swept` gives the ram's swept surface in any body's frame, for a recess.
 
 ### The record
 
-`record` and `from_record` carry a mechanism as JSON: `schema` (`brokkr.ram`), `version` (1), `kind`, `hinge`,
-`pins`, `offsets`, `ram`, `parts`, `touch` (member -> zones, each `{part, pin, radius, depth}`), and `compliance`.
-It holds what is authored; barrel, closed length and link lengths are derived by the reader. `compliance` is
-reserved for a load-path ram's settle (stiffness, damping, travel); version 1 writes it null and solves none. A
-record of another schema or version (the integer 1: 1.0 and true are not it), with a key version 1 does not know or
-without one it does (at the top, in `ram`, `hinge`, `pins` or a zone), with a compliance block, or with a value
-that is not its field's (a finite number, the bore over 0, three numbers for a point), or with a zone wider or
-deeper than its member is refused whole, as a
+`record` and `from_record` carry a mechanism as JSON: `schema` (`brokkr.ram`), `version` (2), `kind`, `hinge`,
+`pins`, `offsets`, `ram`, `parts` and `touch` (member -> zones, each `{part, pin, radius, depth}`).
+It holds what is authored; barrel, closed length and link lengths are derived by the reader. It holds nothing of
+how a load-path cylinder settles: that is a slide joint's, in the joint's own record. A
+record of another schema or version (the integer 2: 2.0 and true are not it), with a key version 2 does not know or
+without one it does (at the top, in `ram`, `hinge`, `pins` or a zone), or with a value
+that is not its field's (a finite number, the bore over 0, three numbers for a point), or with a zone of a body
+its pin does not join, or wider or deeper than its member, is refused whole, as a
 `RamError` that names the field: a reader never reads past what it cannot solve. A `Ram` built by hand refuses the
 same numbers.
 
@@ -1119,11 +1129,88 @@ Bore 0.042, range 0..-125. The kinematic rows are tests/test_ram.py's. The clear
 test generates (thigh with its front plate, shin with caps and armour, the bracket that carries R, the horn that
 carries `c`, twin link plates stacked 5 mm apart at x 0.31..0.345 and 0.35..0.385, pins through the knee's width,
 collars at the eye and a base clevis whose foot runs 0.01 into the thigh; 12 parts) and the package's signed BVH
-oracle, `ram.Signed(shells, cap)`: the nearest face for the depth, the crossing parity of three rays, by majority,
-for the side. One ray that runs through an edge or a vertex miscounts and signs a sample inside a plate it stands
-clear of. `tests/fixtures/ram_rays.json` holds the ray count: the rocker plates as the joint library builds them
-and 24 points between the plates, each on the first ray short of an edge or a vertex. One ray signs all 24
-inside; three sign none. Three rays are not a proof: of 146 such points one ray missigned, two rays missigned 16.
+oracle, `ram.Signed(shells, cap)`: the nearest face for the depth, the generalized winding number for the side
+(Jacobson, Kavan and Sorkine-Hornung 2013). `ram.winding` sums the signed solid angle of every triangle of the part
+about the point, over 4 pi: about a closed mesh the whole number of times the surface wraps the point, 0 outside, 1
+inside, 2 where two solids overlap. A point is inside the part at 0.5 or more. The joint library's plates are one
+mesh of four bars, a side's two overlapping about the pivot (`tests/fixtures/ram_plates.json`, with 29 points
+inside them, 13 inside two bars): each reads inside, as does the overlap of two boxes welded at a corner and a
+staircase prism a line crosses six times.
+
+`Signed` checks what the winding number needs before it answers, and refuses a part by its reason when the oracle is
+made (`ram.solids`, a `RamError` at gate `signed`). Nothing is repaired or guessed. The checks read the mesh as the
+winding number does, by where its faces are and not by how its vertices are numbered.
+
+Open. Vertices no farther apart than `WELD` (3e-4) of the part's extent along every axis are one vertex
+(`ram.weld`), and a chain of such is one, so a seam of coincident vertices is no hole. The tolerance is the same
+wherever the part stands: a pair 0.99 of it apart is joined and a pair 1.01 apart is not. A part's faces fall into
+solids, the faces joined across an edge, and every solid is closed: each edge one face runs is run the other way by
+another. A solid with an edge that is not (a boundary edge, or two faces wound against each other) is refused with
+the count of such edges.
+
+Each face is read `NUDGE` (1e-6) of the extent before its centroid, along its normal. Before a face of a whole solid
+the number is 0, or more where another solid covers it. A face is turned where the number there is under -0.5: it
+stands before a region that winds -1. Two things put a face there, and they are refused under two names.
+
+Inside out. A solid with a turned face whose signed volume is negative (the sum of `a . (b x c) / 6` over its
+triangles, summed exactly) is wound inside out, and is refused with the solid, its volume and its turned faces. The
+bound is zero: a cube of side 0.2 turned over beside a 6 m bar and a turned plate 1e-5 thick are refused as a whole
+part turned over is. A hollow mass, its cavity an inward shell, holds a negative volume there too, but the cavity is
+before those faces and winds 0, and it passes; so does a sliver of two sheets back to back. A solid whose every face
+the weld closes up to a point or a line is a seam's leftover with no volume to read.
+
+Crossing. Turned faces where no solid's volume is negative stand where the part's surfaces cut through one another:
+cutters taken out of one solid and never joined, a bevel folded over a corner, a lathe's profile crossing itself, or
+a turned piece welded into a whole one, which the one solid's volume hides. That region is measured, each turned
+face's area by how far out along its normal the number stays under -0.5, and a part whose region holds `THIN`
+(1.1e-4) of its extent cubed or more is refused as crossing itself: the count of turned faces, the first, its solid,
+the number, the share, and where the region lies (the turned faces' centre by area, in the frame the mesh was given
+in, and how far the farthest stands from it). The message never calls such a part inside out: its winding is right
+and its cut is not. A member cannot be seated against it honestly, so it stays refused until its builder is fixed.
+
+Mirrored. A shell may be `(vertices, faces, matrix)`: the object's own mesh and the 4 by 4 that carries it to the
+body's rest frame. `ram.placed` carries the vertices and turns each face back where the matrix mirrors, so a part
+mirrored by a negative scale reads as its own mesh does. A caller that carries a mirrored mesh itself and keeps the
+winding hands over a part wound inside out.
+
+The bounds stand on real meshes, and the unit suite holds them there (`tests.test_ram.Corpus`). Every part the kits
+build passes at the corners of its params (316 here; 3,224 over the kits of ten other trees). Of the 1,832 mesh objects the
+mech experiments make (r3, mcr3, seraph, spectre, walker, chimera, paladin, kestrel), 42 are refused and 1,790
+pass, the 115 mirrored ones the same in their own frame and placed. 21 are open: marks, recesses and plates with a
+hole. 17 are wound inside out: lathe and ball bodies, the least a solid of -1.4e-3 of the extent cubed (paladin
+Waist.torso). 4 cross themselves with every solid's volume positive: walker's two guns, a box whose bore and cross
+slots were cut and never joined (242 pairs of faces cross), and seraph's two Torso.LowerIn plates, folded at one
+corner by a bevel over a boolean. `tests/fixtures/ram_meshes.npz` holds those 21, three of the open, the parts
+nearest each bound and ten passing parts of each mech drawn at random: 89 that pass, so a change that refuses
+passing parts is seen.
+
+| bound | nearest below | nearest above |
+| --- | --- | --- |
+| `WELD` 3e-4 | a plate's seam closes at 3.7e-5 (seraph Torso.SideBlockR; thirteen more from 7.8e-8 up) | a real hole closes at 2.2e-3 (seraph PauldronR.Outer) |
+| `THIN` 1.1e-4 | 6.7e-5 held and let be (chimera CannonBody.gunmetal, 178 turned faces at a bevel's crossings) | 1.88e-4 held and refused as crossing (seraph Torso.LowerInL) |
+| `NUDGE` 1e-6 | a turned cube's faces are held to 1e-8 and four are lost at 1e-9 | plates 1e-5 apart read as one at 1e-4 |
+
+What it gives up. A part exported open is capped before it is given. Two sheets nearer than `WELD` are one seam to
+the open check, and a hole that narrow is not seen. A crossing whose region holds under `THIN` is let be: 198 of the
+1,790 passing mech parts have one, the crossing of a bevel or of a lathe's profile, and there the part reads outside
+in what its author took for inside (the phalanges' 10 of 82 faces, 3e-6 to 3e-5 held). `THIN` is on crossings alone:
+a turned piece welded into a whole solid is one solid of positive volume, so it is read as a crossing and one under
+`THIN` passes (a turned plate 1e-4 thick welded to a cube along an edge). What a region holds is measured along its
+faces' normals, not counted: by 60,000 sampled points the region is 2.4e-4 of the extent cubed in Torso.LowerInL,
+2.7e-4 in walker's gun (2.2e-3 held) and 1.2e-5 in CannonBody. A solid turned over inside a whole one is a cavity to
+the winding number and reads so, whatever its author meant. The four crossing parts cannot carry a ram's seat until
+their builders join the gun's cutters and unfold the plate's corner.
+
+With every solid closed the number is whole, so `ram.inside` reads the same at any bound over 0 and up to 1; 0.5 is
+pinned in the unit suite on a test-only open cube, where the number is 0.527 under the hole and 0.473 over it.
+
+Outside, the distance is to the nearest face of all. Inside, the depth is to the nearest exposed face: one whose
+centroid, set `NUDGE` of the part's extent off the face along its normal, is not inside the part. A face buried in
+another of the part's solids is left out, so a pin sunk 0.056 into a slab with a thin sheet buried along it reads
+0.056 and is refused by a zone of depth 0.01. A face that crosses another solid is kept or left whole by where its
+centroid is, not split: left out, the depth by it reads greater than it is, which the gate takes as a refusal;
+kept, a point by its buried stretch reads shallower than the union's surface is (a boss through a wall: 0.500 for
+0.502 and 0.539 for 0.583 in the live readings).
 
 | drive | reading |
 | --- | --- |
@@ -1138,8 +1225,15 @@ Cost on Starfire, Python 3.13, 100 repetitions paired and interleaved: one candi
 49 steps took 0.79 ms median on the bell crank; its clearance against the analytic parts (50 pairs) took 42 ms
 (5th to 95th percentile 38 to 57) over 97,875 points, of which 23,520 are the samples and the rest the halving in
 zones (the own plates, stated with no slack, to the floor); the samples alone took 11 ms. A search without a world ran 1.6 to 1.8 ms a candidate over 3,456, so `limit`
-(20,000) is 30 to 40 s. On the meshes the bell crank's 60 pairs at 49 steps took 1.95 to 2.12 s capped (two runs), in a
-Python loop of BVH queries with three rays a sample, and the 13,824-candidate search with its 22 worlds 43 s (one run).
+(20,000) is 30 to 40 s. On the meshes the bell crank's 60 pairs at 49 steps took 0.80 to 1.00 s capped (two runs), the
+winding number as the plain sum over a part's 124 to 408 triangles in numpy (single precision over double offsets,
+blocks of 32,768 pairs) and the depth a Python loop of BVH queries, and the 13,824-candidate search with its 22
+worlds 34.5 and 38.5 s (two runs) on a quiet machine. With the angles in double precision the search took 47.7 to
+47.9 s (three runs). The live result reports the search's seconds as a reading and no check holds it: beside other
+agents' Blenders at full load the same search took 61 to 94 s. With the refusals and
+the exposed faces found as each of its 22 worlds is made it took 66.8 s, run after 59.3 s for the oracle before
+them under that load (one pair). With the vertices welded and every face read before its centroid it took 45 to 81 s
+under such load (five runs), and reading a 336-face part takes 27 to 37 ms.
 
 ## The actions
 

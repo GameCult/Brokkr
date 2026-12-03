@@ -9,6 +9,7 @@ import importlib.util
 import json
 import math
 import sys
+import types
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -81,6 +82,40 @@ def dressed(m, bodies, touch=None):
 
 def yz(p, x=0.0):
     return (x, float(p[0]), float(p[1]))
+
+
+def block(lo, hi):
+    """A box as a mesh: 8 vertices and 12 triangles wound counterclockwise seen from outside."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    verts = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    quads = ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3))
+    return verts, np.array([t for a, b, c, d in quads for t in ((a, b, c), (a, c, d))])
+
+
+def joined(first, second, weld):
+    """Two meshes as one; with `weld`, vertices of the second that stand on one of the first take its index."""
+    (v1, t1), (v2, t2) = first, second
+    verts, index = [tuple(p) for p in v1], []
+    for p in map(tuple, v2):
+        if weld and p in verts:
+            index.append(verts.index(p))
+        else:
+            index.append(len(verts))
+            verts.append(p)
+    return np.array(verts), np.concatenate([t1, np.array(index)[t2]])
+
+
+def staircase():
+    """A prism of three steps along y from 0 to 1: under z = 1 for x in 0..1, z = 2 for 1..2, z = 3 for 2..3."""
+    profile = ((0, 0), (3, 0), (3, 3), (2, 3), (2, 2), (1, 2), (1, 1), (0, 1))                  # (x, z)
+    verts = np.array([(x, y, z) for y in (0.0, 1.0) for x, z in profile], float)
+    tris = []
+    for k in range(8):
+        n = (k + 1) % 8
+        tris += [(k, n + 8, n), (k, k + 8, n + 8)]
+    for a, b, c in ((0, 1, 6), (0, 6, 7), (1, 4, 5), (1, 5, 6), (1, 2, 3), (1, 3, 4)):        # the cap at y = 0, and at y = 1 turned over
+        tris += [(a, b, c), (a + 8, c + 8, b + 8)]
+    return verts, np.array(tris)
 
 
 def grid(lo, hi, counts):
@@ -499,6 +534,21 @@ SWING_BOUND = 0.81
 TOGGLE_ARM = 0.0386
 
 
+# The clearance gate's zones on the R-3 bell crank. A reading a hand value states is bounded by its deviation from it;
+# a shipped deviation of 0 counts as half an ulp of the value (lodur:ruling:deterministic-bound-zero-reading).
+ZONED = 2.2e-10         # a rocker sample against its own plates: shipped 0 (half an ulp of link_r, 1.7e-18), W1..W3 (a zone's edge strict, the first zone only, the last zone overriding) 0.0294 and 0.0914 off, separation 1.3e8 each side
+BESIDE = 1.2e-10        # a wall 0.02 beside the coupler, read at the nearest sample: shipped 0 (half an ulp of 0.0242, 1.7e-18), B1 (the proof by the nearer end's reading less the span, which halves and reads beside the wall) 0.00423 off, separation 4.9e7 each side
+FLOOR_UNDER = 0.319     # how near the axis a wall held outside reads as touched, in spacing / 64: shipped under 0.451, FINE 128 under 0.2255, separation 1.41 each side
+FLOOR_OVER = 0.638      # shipped under 0.451, FINE 32 under 0.902, separation 1.41 each side
+WHOLE = 3.8e-4          # a winding number against the count or share a hand value states: shipped 6.3e-6 at most (the plates; the angles are single precision), W1 (the denominator's a.b term without the third length) 0.0224 off on the open cube's axis, separation 60 each side
+SPAN_RAM = 0.848        # the ram's span with its base 0.1 from the rocker's pivot: shipped 0.5390 (about that pivot), the span about the knee's pivot 1.3347, separation 1.57 each side
+
+
+SMALL = (0.009, 0.015)  # the sides of a turned-over bar welded along a unit cube's edge whose regions hold 6.75e-5 and 1.93e-4 of the extent cubed: THIN, 1.1e-4, is 1.63 and 1.75 from them
+MECH_SAMPLE = (17, 4, 3, 89, 12)    # the mech sample's rows: inside out, crossing, open, pass; and the mirrored among them
+KIT_VARIANTS = 316      # kit parts built over the corners of their params
+
+
 @unittest.skipIf(np is None, "numpy is not installed")
 class DeepKnee(unittest.TestCase):
     """The R-3 knee over 0..-125 (probes P1 to P3)."""
@@ -562,8 +612,9 @@ class DeepKnee(unittest.TestCase):
 
     def test_a_part_in_the_rams_way_on_each_link(self):
         # a lug on the rocker, then on the coupler, on the rod's axis 0.12 from the eye at -60: refused naming the part
-        # and its body. A zone about the eye lets the rod and the barrel by it only if it reaches the lug and is as
-        # deep as the lug; a zone of another member's changes nothing
+        # and its body. A zone about the eye lets the rod and the barrel by the rocker's only if it reaches the lug and
+        # is as deep as the lug; a zone of another member's changes nothing. The coupler's lug is let by no zone of
+        # the ram's: the eye's pin does not join the coupler
         m, ram = r3("bell_crank", CRANK), R.Ram(BORE)
         at = R.pose(m, -60.0)
         on_rod = (at.eye - 0.12 * at.u)[:, None, :]
@@ -574,13 +625,20 @@ class DeepKnee(unittest.TestCase):
 
             def zones(radius, depth, members=("rod", "barrel")):
                 return {**touch, **{member: touch[member] + [("lug", "d" if member != "coupler" else "p", radius, depth)] for member in members}}
-            for label, given in (("nothing let", touch), ("the coupler's zone", zones(0.4, 0.02, ("coupler",))), ("a zone short of the lug", zones(0.1, 0.02)),
-                                 ("a zone too shallow", zones(0.4, 0.01))):
+            if body == "coupler":       # d joins the rocker alone: no zone of the ram's names a part of the coupler
+                with self.assertRaises(R.RamError) as caught:
+                    dressed(m, bodies, zones(0.4, 0.02))
+                self.assertEqual((caught.exception.gate, caught.exception.pin), ("record", "barrel lug pin"))
+                self.assertIn("a body the pin joins (rocker); 'lug' turns with coupler", str(caught.exception))
+            for label, given in (("nothing let", touch), ("the coupler's zone", zones(0.4, 0.02, ("coupler",))),
+                                 *((("a zone short of the lug", zones(0.1, 0.02)), ("a zone too shallow", zones(0.4, 0.01))) if body == "rocker" else ())):
                 with self.assertRaises(R.RamError) as caught:
                     R.fit(dressed(m, bodies, given), ram, steps=49, distance=bodies)
                 self.assertEqual((caught.exception.gate, caught.exception.fit.clear_at[2]), ("clash", "lug"), (body, label))
                 self.assertIn(caught.exception.fit.clear_at[1], ("rod[0]", "barrel[0]"))
                 self.assertIn(f"part 'lug' ({body})", str(caught.exception))
+            if body == "coupler":
+                continue
             f = R.fit(dressed(m, bodies, zones(0.4, 0.02)), ram, steps=49, distance=bodies)
             self.assertIn(("rod[0]", "lug"), f.allowed)
             self.assertNotIn(("rocker arm", "lug"), f.allowed)
@@ -645,16 +703,26 @@ class DeepKnee(unittest.TestCase):
         self.assertAlmostEqual(R._span(m, "rocker arm"), 0.24, places=9)
         self.assertGreaterEqual(R._span(m, "rod"), float(R.pose(m, np.linspace(-125.0, 0.0, 126)).L.max()))
         self.assertEqual([ram.eye(*of) for of in (("barrel", "a"), ("rod", "a"), ("rod", "d"), ("coupler", "c"))], [ram.e_a, ram.e_a, ram.e_b, ram.link_r])
-        for member, pin in (("barrel", "a"), ("rod", "d"), ("rocker", "p"), ("coupler", "c"), ("rocker arm", "rocker")):
+        # a linkage's ram spans from the rocker's pivot, which its eye turns about, not the knee's: a base seated 0.1
+        # from the rocker's pivot makes a ram of 0.539 at the most, and a zone between that and the 1.335 the knee's
+        # pivot would give is refused
+        seated = replace(m, a=m.rocker + (0.0, 0.0, 0.1), parts=bodies.parts)
+        self.assertAlmostEqual(R._span(seated, "rod"), 0.1 + math.hypot(X_ROCKER, 0.24), places=12)
+        for member in ("barrel", "rod"):
+            replace(seated, touch={member: [("thigh", "a", 0.53, 0.0)]})
+            with self.assertRaises(R.RamError) as caught:
+                replace(seated, touch={member: [("thigh", "a", SPAN_RAM, 0.0)]})
+            self.assertEqual((caught.exception.gate, caught.exception.pin), ("record", f"{member} thigh radius"))
+        for member, pin, part in (("barrel", "a", "thigh"), ("rod", "d", "pin d"), ("rocker", "p", "coupler plates"), ("coupler", "c", "horn"), ("rocker arm", "rocker", "bracket")):
             span, eye = R._span(m, member), ram.eye(member, pin)
 
             def zoned(radius, depth):
-                return dressed(m, bodies, {member: [("thigh", pin, radius, depth)]})
+                return dressed(m, bodies, {member: [(part, pin, radius, depth)]})
             zoned(span, 0.0)
             for radius, depth, field in ((1.2 * span, 0.0, "radius"), (1e308, 0.0, "radius"), (1e9, 1e9, "radius"), (0.1, 1.2 * span, "depth"), (0.1, 1e308, "depth")):
                 with self.assertRaises(R.RamError) as caught:
                     zoned(radius, depth)
-                self.assertEqual((caught.exception.gate, caught.exception.pin), ("record", f"{member} thigh {field}"))
+                self.assertEqual((caught.exception.gate, caught.exception.pin), ("record", f"{member} {part} {field}"))
                 self.assertIn(f"{member} is at most {span:.4f} from pin to pin", str(caught.exception))
             R.clearance(zoned(0.1, eye), ram, [-60.0], bodies)
             wrote = R.record(zoned(0.1, eye), ram)
@@ -664,19 +732,66 @@ class DeepKnee(unittest.TestCase):
                          lambda: R.from_record(wrote)):
                 with self.assertRaises(R.RamError) as caught:
                     read()
-                self.assertEqual((caught.exception.gate, caught.exception.pin), ("record", f"{member} thigh depth"))
+                self.assertEqual((caught.exception.gate, caught.exception.pin), ("record", f"{member} {part} depth"))
                 self.assertIn(f"{member}'s on {pin} is {eye:.4f}", str(caught.exception))
 
+    def test_a_zone_names_a_part_of_a_body_its_pin_joins(self):
+        # Soul's whole-member zones: two of 0.51 of its length about p and c covered the coupler and let its axis
+        # 0.0294 into a capsule of the thigh. No bound on a radius stops that; the record says which bodies a pin
+        # joins, and a part of any other is zoned about it by no member, whatever the radius and depth
+        joins = {"a": ("parent",), "b": ("child",), "rocker": ("parent", "rocker"), "p": ("rocker", "coupler"), "c": ("coupler", "child"), "d": ("rocker",)}
+        for m in (R.Mechanism("direct", O, X, -62, 0, a=(0.05, -0.3, 0.8), b=(0.05, -0.3, -0.6)), r3("four_bar", DEEP), r3("bell_crank", CRANK)):
+            parts = {"of " + body: body for body in R.BODIES[m.kind]}
+            for member in R.MEMBERS[m.kind]:
+                for pin in R.RIDES[m.kind][member]:
+                    for part, body in parts.items():
+                        zone = {member: [(part, pin, 0.01, 0.0)]}
+                        if body in joins[pin]:
+                            self.assertEqual(replace(m, parts=parts, touch=zone).touch[member], ((part, pin, 0.01, 0.0),))
+                            continue
+                        with self.assertRaises(R.RamError) as caught:
+                            replace(m, parts=parts, touch=zone)
+                        self.assertEqual((caught.exception.gate, caught.exception.pin), ("record", f"{member} {part} pin"), (m.kind, member, pin, body))
+                        self.assertIn(f"{member} may touch about {pin} a part of a body the pin joins ({', '.join(joins[pin])}); "
+                                      f"'{part}' turns with {body}", str(caught.exception))
+        # Soul's capsule of the parent under the coupler, zoned as the probe zoned it: refused by the record, by
+        # from_record and as a world's answer; the shipped zones, each a part of a body its pin joins, are read
+        m, ram = r3("bell_crank", CRANK), R.Ram(BORE)
+        bodies, touch = r3_bodies(m, ram)
+        wire = json.loads(json.dumps(R.record(dressed(m, bodies, touch), ram)))
+        self.assertEqual(R.from_record(wire)[0].touch, dressed(m, bodies, touch).touch)
+        bodies.parts["under"], bodies.shapes["under"] = "parent", [("capsule", (X_COUPLER, 0.5, 0.2), (X_COUPLER, 0.6, 0.3), 0.08)]
+        halves = [("under", "p", 0.51 * m.lc, ram.link_r), ("under", "c", 0.51 * m.lc, ram.link_r)]
+        wire["parts"]["under"] = "parent"
+        for k, zone in enumerate(halves):
+            given = {**touch, "coupler": touch["coupler"] + halves[k:]}
+            wrote = {**wire, "touch": {**wire["touch"], "coupler": wire["touch"]["coupler"] + [dict(zip(R.ZONE, zone))]}}
+            hinge, seat = {"pivot": O, "axis": X, "lo": -125, "hi": 0}, {name: [getattr(m, name)] for name in ("a", "rocker", "c")}
+            for read in (lambda: dressed(m, bodies, given), lambda: R.from_record(wrote),
+                         lambda: R.search("bell_crank", hinge, ram, {**seat, "link": (m.lr, m.lr, 1), "d": (0.24, 0.24, 1)}, world=lambda made: (bodies.parts, given, bodies))):
+                with self.assertRaises(R.RamError) as caught:
+                    read()
+                self.assertEqual((caught.exception.gate, caught.exception.pin), ("record", "coupler under pin"))
+                self.assertIn(f"about {zone[1]} a part of a body the pin joins", str(caught.exception))
+        # the body is refused before the zone is measured: a zone both foreign and wider than its member names the pin
+        with self.assertRaises(R.RamError) as caught:
+            dressed(m, bodies, {"coupler": [("under", "p", 1e9, 0.0)]})
+        self.assertEqual(caught.exception.pin, "coupler under pin")
+
     def test_a_wall_the_axis_crosses_in_a_zone_is_read_whatever_its_thickness(self):
-        # Soul's tunnel: a wall of the thigh across the coupler, midway between two of its samples, inside a zone
-        # about p of depth 0. Every sample stands outside it; the segment between them is what crosses
+        # Soul's tunnel: a wall of the rocker across the coupler, midway between two of its samples, inside a zone
+        # about p of depth 0. Every sample stands outside it; the segment between them is what crosses. The wall is
+        # the rocker's, which p joins, and stands in the rocker's frame, where the coupler's samples at -60 are `samples`
         m, ram = r3("bell_crank", CRANK), R.Ram(BORE)
         at = R.pose(m, -60.0)
         start = at.P[0] - np.array(X) * ((at.P[0] - at.C[0]) @ np.array(X))
         count = int(math.ceil(m.lc / ram.spacing())) + 1
-        samples = start + (at.C[0] - start) * np.linspace(0.0, 1.0, count)[:, None]
+
+        def seen(n, body="rocker"):
+            return R._into(m, at, body, (start + (at.C[0] - start) * np.linspace(0.0, 1.0, n)[:, None])[None])[0]
+        samples = seen(count)
         spot = 0.5 * (samples[2] + samples[3])
-        along = (at.C[0] - start) / m.lc
+        along = (samples[-1] - samples[0]) / m.lc
         k = 1 if abs(along[1]) > abs(along[2]) else 2
 
         def reading(half, shift=0.0):
@@ -684,25 +799,40 @@ class DeepKnee(unittest.TestCase):
             lo[k], hi[k] = spot[k] - half, spot[k] + half
             lo[0], hi[0] = X_COUPLER - 0.05 + shift, X_COUPLER + 0.05 + shift
             bodies = r3_parts(m, ram)
-            bodies.parts["wall"], bodies.shapes["wall"] = "parent", [("box", lo, hi)]
-            self.assertGreater(float(bodies("wall", samples).min()), 0.0)
+            bodies.parts["wall"], bodies.shapes["wall"] = "rocker", [("box", lo, hi)]
+            reading.sampled = float(bodies("wall", samples).min())
+            self.assertGreater(reading.sampled, 0.0)
             return R.clearance(dressed(m, bodies, {"coupler": [("wall", "p", 0.28, 0.0)]}), ram, [-60.0], bodies).pairs[("coupler", "wall")][0]
         for half in (0.01, 0.003, 1e-4, 1e-7, 1e-10):
             self.assertLess(reading(half), 0.0, half)
-        # the same walls beside the axis, 0.02 off along the hinge axis: held outside, and let
+        # the same walls beside the axis, 0.02 off along the hinge axis: held outside, and let. The samples either
+        # side prove the segment, so the reading is the nearer sample's (0.0242: 0.02 across, 0.0137 along), not the
+        # 0.02 a point between them would read
         for half in (0.01, 1e-7):
-            self.assertGreaterEqual(reading(half, 0.07), 0.02)
-        # nearer the axis than the floor of the halving, a part the axis is held outside reads as touched
-        self.assertLess(reading(0.01, 0.05 + 0.2 * ram.spacing() / R.FINE), 0.0)
-        self.assertGreaterEqual(reading(0.01, 0.05 + 1.2 * ram.spacing() / R.FINE), 0.0)
+            self.assertLess(abs(reading(half, 0.07) - reading.sampled), BESIDE, half)
+            self.assertGreater(reading.sampled, 0.024)
+        # nearer the axis than the floor of the halving, a part the axis is held outside reads as touched. The floor is
+        # the spacing over 64, written here as the number: the doc's, and what the gate's cost was measured at
+        self.assertEqual(R.FINE, 64)
+        self.assertLess(reading(0.01, 0.05 + FLOOR_UNDER * ram.spacing() / 64), 0.0)
+        self.assertGreaterEqual(reading(0.01, 0.05 + FLOOR_OVER * ram.spacing() / 64), 0.0)
         # a segment with one end in the zone is proved as well. Sampled 0.3 apart, the sample beyond the zone keeps its
         # 0.186 from a bead on the axis 0.008 past the last sample in the zone; the bead is read all the same
-        wide = start + (at.C[0] - start) * np.linspace(0.0, 1.0, 3)[:, None]
+        wide = seen(3)
         bodies, spot = r3_parts(m, ram), wide[1] + 0.012 * along
-        bodies.parts["bead"], bodies.shapes["bead"] = "parent", [("capsule", spot, spot, 0.004)]
+        bodies.parts["bead"], bodies.shapes["bead"] = "rocker", [("capsule", spot, spot, 0.004)]
         self.assertGreater(float(bodies("bead", wide[:2]).min()), 0.0)
         self.assertGreaterEqual(float(bodies("bead", wide[2:])[0]), near(ram, "coupler", 0.3))
         got = R.clearance(dressed(m, bodies, {"coupler": [("bead", "p", 0.25, 0.0)]}), ram, [-60.0], bodies, spacing=0.3)
+        self.assertLess(got.pairs[("coupler", "bead")][0], 0.0)
+        # and so is the segment whose far end alone is in the zone: a bead of the shin 0.008 short of the first sample
+        # in a zone about c, the sample before it out of the zone and keeping its 0.186
+        wide = seen(3, "child")
+        bodies, spot = r3_parts(m, ram), wide[1] - 0.012 * (wide[2] - wide[0]) / m.lc
+        bodies.parts["bead"], bodies.shapes["bead"] = "child", [("capsule", spot, spot, 0.004)]
+        self.assertGreater(float(bodies("bead", wide[1:]).min()), 0.0)
+        self.assertGreaterEqual(float(bodies("bead", wide[:1])[0]), near(ram, "coupler", 0.3))
+        got = R.clearance(dressed(m, bodies, {"coupler": [("bead", "c", 0.25, 0.0)]}), ram, [-60.0], bodies, spacing=0.3)
         self.assertLess(got.pairs[("coupler", "bead")][0], 0.0)
 
     def test_two_zones_of_one_pair_and_a_sample_at_a_zones_radius(self):
@@ -718,8 +848,11 @@ class DeepKnee(unittest.TestCase):
         self.assertAlmostEqual(reading(deep, beside, far), 0.0, places=12)
         self.assertAlmostEqual(reading(beside, deep, far), 0.0, places=12)
         self.assertAlmostEqual(reading(far, beside, deep), 0.0, places=12)
-        for short in ((beside, beside, far), (deep, beside), (far, deep[:2] + (0.3 * m.lr, ram.link_r))):
-            self.assertLess(reading(*short), -0.9 * ram.link_r, short)
+        # short of that the sample reads what it is: link_r inside its own plate where the zone holds it outside, and
+        # where no zone reaches it link_r inside and all it keeps short
+        own = ram.link_r + near(ram, "rocker")
+        for short, reads in (((beside, beside, far), -ram.link_r), ((deep, beside), -own), ((far, deep[:2] + (0.3 * m.lr, ram.link_r)), -own)):
+            self.assertLess(abs(reading(*short) - reads), ZONED, short)
         at = R.pose(m, [-60.0])
         end = at.P - np.array(X) * ((at.P - m.rocker) @ np.array(X))[:, None]
         count = int(math.ceil(m.lr / ram.spacing())) + 1
@@ -727,7 +860,7 @@ class DeepKnee(unittest.TestCase):
         across = np.linalg.norm(R._flat(pts - m.rocker, np.array(X)), axis=2)[0]
         edge, beyond = float(across[3]), m.lr - 0.5 * float(across[3] + across[4])
         self.assertAlmostEqual(reading(("rocker plates", "rocker", edge, ram.link_r), ("rocker plates", "p", beyond, ram.link_r), degrees=[-60.0]), 0.0, places=12)
-        self.assertLess(reading(("rocker plates", "rocker", float(np.nextafter(edge, 0.0)), ram.link_r), ("rocker plates", "p", beyond, ram.link_r), degrees=[-60.0]), -0.9 * ram.link_r)
+        self.assertLess(abs(reading(("rocker plates", "rocker", float(np.nextafter(edge, 0.0)), ram.link_r), ("rocker plates", "p", beyond, ram.link_r), degrees=[-60.0]) + own), ZONED)
 
     def test_a_pin_stood_inside_what_it_stands_beside_is_refused(self):
         # Soul's moved-x probes: the rocker's x moved from its plate's place (0.3675) into the bracket's 0.13..0.35,
@@ -843,8 +976,13 @@ class OracleRule(unittest.TestCase):
         lugged = two(a=seats.shapes["a"] and ("parent", seats.shapes["a"]), b=("child", seats.shapes["b"]), **{"b.lug": ("child", seats.shapes["b"])})
         got = R.clearance(dressed(m, lugged, zones), ram, 0.0, lugged)
         self.assertEqual({pair: round(reading[0], 9) for pair, reading in got.pairs.items() if reading[0] < 0.0}, {("rod[0]", "b.lug"): round(-0.03 - near(ram, "rod"), 9)})
-        for crossed in ({"barrel": [("b", "b", 0.2, 0.03)], "rod": [("a", "a", 0.2, 0.03)]}, {"barrel": [("a", "b", 0.2, 0.03)], "rod": [("b", "a", 0.2, 0.03)]}):
-            self.assertLess(float(R.clearance(dressed(m, seats, crossed), ram, 0.0, seats).margin[0]), 0.0)
+        crossed = {"barrel": [("b", "b", 0.2, 0.03)], "rod": [("a", "a", 0.2, 0.03)]}
+        self.assertLess(float(R.clearance(dressed(m, seats, crossed), ram, 0.0, seats).margin[0]), 0.0)
+        # and a part zoned about the pin at the member's other end, which does not join its body, is no zone at all
+        for crossed, pin in (({"barrel": [("a", "b", 0.2, 0.03)]}, "barrel a pin"), ({"rod": [("b", "a", 0.2, 0.03)]}, "rod b pin")):
+            with self.assertRaises(R.RamError) as caught:
+                dressed(m, seats, crossed)
+            self.assertEqual((caught.exception.gate, caught.exception.pin), ("record", pin))
 
     def test_every_body_owns_a_part(self):
         ball = Bodies({"ball": ("parent", [("capsule", (0, 0, 0), (0, 0, 0), 0.1)])})
@@ -942,19 +1080,20 @@ class SearchBestFirst(unittest.TestCase):
                                  ((ball.parts, {}, None), "search", "world(m) returns"), ((ball.parts, {"rod": ["parent"]}, ball), "record", "zone is (part, pin, radius, depth)"),
                                  ((ball.parts, {"rod": [("parent", "c", 1.0, 0.0)]}, ball), "record", "a pin it rides (a, b)"),
                                  ((ball.parts, {"rod": [("thigh", "b", 1.0, 0.0)]}, ball), "record", "no part of the record"),
-                                 ((ball.parts, {"rod": [("parent", "b", 1e308, 0.0)]}, ball), "record", "rod is at most"),
-                                 ((ball.parts, {"rod": [("parent", "b", 0.5, 1e308)]}, ball), "record", "rod is at most"),
-                                 ((ball.parts, {"rod": [("parent", "b", 1e9, 1e9)]}, ball), "record", "rod is at most"),
-                                 ((ball.parts, {"rod": [("parent", "b", float("inf"), 0.0)]}, ball), "record", "a finite number"),
-                                 ((ball.parts, {"rod": [("parent", "b", 0.5, float("nan"))]}, ball), "record", "a finite number"),
-                                 ((ball.parts, {"rod": [("parent", "b", 0.5, 1.2 * ram.e_b)]}, ball), "record", "rod's on b is 0.0850"),
+                                 ((ball.parts, {"rod": [("child", "b", 1e308, 0.0)]}, ball), "record", "rod is at most"),
+                                 ((ball.parts, {"rod": [("parent", "b", 0.5, 0.0)]}, ball), "record", "a body the pin joins (child); 'parent' turns with parent"),
+                                 ((ball.parts, {"rod": [("child", "b", 0.5, 1e308)]}, ball), "record", "rod is at most"),
+                                 ((ball.parts, {"rod": [("child", "b", 1e9, 1e9)]}, ball), "record", "rod is at most"),
+                                 ((ball.parts, {"rod": [("child", "b", float("inf"), 0.0)]}, ball), "record", "a finite number"),
+                                 ((ball.parts, {"rod": [("child", "b", 0.5, float("nan"))]}, ball), "record", "a finite number"),
+                                 ((ball.parts, {"rod": [("child", "b", 0.5, 1.2 * ram.e_b)]}, ball), "record", "rod's on b is 0.0850"),
                                  (({"ball": "rocker"}, {}, ball), "record", "turns with 'rocker'"), (({"ball": "parent"}, {}, ball), "record", "no part turns with body child")):
             with self.assertRaises(R.RamError) as caught:
                 R.search("direct", self.HINGE, ram, seats, world=lambda m: made)
             self.assertEqual(caught.exception.gate, gate, said)
             self.assertIn(said, str(caught.exception))
         self.assertTrue(R.search("direct", self.HINGE, ram, seats, world=lambda m: (ball.parts, {}, ball)).found)
-        self.assertTrue(R.search("direct", self.HINGE, ram, seats, world=lambda m: (ball.parts, {"rod": [("parent", "b", 0.5, ram.e_b)]}, ball)).found)
+        self.assertTrue(R.search("direct", self.HINGE, ram, seats, world=lambda m: (ball.parts, {"rod": [("child", "b", 0.5, ram.e_b)]}, ball)).found)
 
     def test_the_limit_is_refused_naming_the_count(self):
         seats = {"a": grid((0, -0.5, 0.4), (0, -0.2, 1.2), (1, 3, 5)), "b": grid((0, -0.5, -1.2), (0, -0.2, -0.4), (1, 3, 5))}
@@ -1021,8 +1160,8 @@ class RecordDrives(unittest.TestCase):
             data = R.record(m, ram)
             wire = json.loads(json.dumps(data))
             self.assertEqual(wire, data)
-            self.assertEqual(sorted(data), ["compliance", "hinge", "kind", "offsets", "parts", "pins", "ram", "schema", "touch", "version"])
-            self.assertEqual((data["schema"], data["version"], data["compliance"]), ("brokkr.ram", 1, None))
+            self.assertEqual(sorted(data), ["hinge", "kind", "offsets", "parts", "pins", "ram", "schema", "touch", "version"])
+            self.assertEqual((data["schema"], data["version"]), ("brokkr.ram", 2))
             again, ram2 = R.from_record(wire)
             self.assertEqual(R.record(again, ram2), data)
             self.assertEqual((again.parts, again.touch), (m.parts, m.touch))
@@ -1053,18 +1192,18 @@ class RecordDrives(unittest.TestCase):
     def test_a_record_this_version_cannot_read_is_refused_whole(self):
         data = R.record(R.Mechanism("direct", O, X, -62, 0, a=(0.05, -0.3, 0.8), b=(0.05, -0.3, -0.6)), R.Ram(BORE))
         settle = {"stiffness": 2.0e6, "damping": 4.0e3, "travel": 0.02}
-        self.assertEqual(tuple(settle), R.COMPLIANCE)
         ram = dict(data["ram"], stiffness=2.0e6)
         short = {k: v for k, v in data.items() if k != "touch"}
-        for change, said in (({"version": 2}, "version 2"), ({"version": 2, "compliance": settle}, "version 2"), ({"compliance": settle}, "compliance block"),
+        for change, said in (({"version": 1}, "reads brokkr.ram version 2; the record is brokkr.ram version 1"), ({"version": 3}, "version 3"), ({"version": 1, "settle": settle}, "version 1"),
                              ({"schema": "brokkr.kit"}, "brokkr.kit"), ({"settle": settle}, "unknown ['settle']"), ({"ram": ram}, "unknown ['stiffness']"),
                              ({"hinge": dict(data["hinge"], rate=1.0)}, "unknown ['rate']"),
-                             # a block that is falsy is a block (S23); the version is the integer 1
-                             ({"compliance": {}}, "compliance block"), ({"compliance": 0}, "compliance block"), ({"compliance": False}, "compliance block"),
-                             ({"version": 1.0}, "version 1.0"), ({"version": True}, "version True"), ({"version": "1"}, "version '1'"),
+                             # a key the record does not know is refused whatever it holds, null and falsy included (S23): a ram
+                             # record carries no settle. The version is the integer 2
+                             ({"settle": None}, "unknown ['settle']"), ({"settle": {}}, "unknown ['settle']"), ({"settle": False}, "unknown ['settle']"),
+                             ({"version": 2.0}, "version 2.0"), ({"version": True}, "version True"), ({"version": "2"}, "version '2'"),
                              ({"kind": "scissor"}, "kind is one of"),
                              # a pin this kind has not, or a key that is no pin, is refused by name; so is one missing
-                             ({"pins": dict(data["pins"], q=[0.0, 0.0, 0.0])}, "the pins's keys are not version 1's: unknown ['q']"),
+                             ({"pins": dict(data["pins"], q=[0.0, 0.0, 0.0])}, "the pins's keys are not version 2's: unknown ['q']"),
                              ({"pins": dict(data["pins"], parts={})}, "unknown ['parts']"), ({"pins": {"a": data["pins"]["a"]}}, "missing ['b']"),
                              ({"pins": [1, 2]}, "(pin pins): an object, got list"), ({"ram": None}, "(pin ram): an object, got NoneType"),
                              # every number is a finite number, the bore over 0; three of them make a point
@@ -1082,7 +1221,8 @@ class RecordDrives(unittest.TestCase):
                              ({"parts": {"knee": "parent"}, "touch": {"rod": "knee"}}, "rod's zones are a list"),
                              ({"parts": {"knee": "parent"}, "touch": {"rod": [{"part": "knee", "pin": "b", "radius": 0.1}]}}, "missing ['depth']"),
                              ({"parts": {"knee": "parent"}, "touch": {"rod": [{"part": "knee", "pin": "b", "radius": 0.1, "depth": 0.0, "whole": True}]}}, "unknown ['whole']"),
-                             ({"parts": {"knee": "parent"}, "touch": {"rod": [{"part": "knee", "pin": "b", "radius": None, "depth": 0.0}]}}, "(pin rod knee radius)")):
+                             ({"parts": {"knee": "parent"}, "touch": {"rod": [{"part": "knee", "pin": "b", "radius": None, "depth": 0.0}]}}, "(pin rod knee radius)"),
+                             ({"parts": {"knee": "parent"}, "touch": {"rod": [{"part": "knee", "pin": "b", "radius": 0.1, "depth": 0.0}]}}, "(pin rod knee pin): rod may touch about b a part of a body the pin joins (child)")):
             with self.assertRaises(R.RamError) as caught:
                 R.from_record({**data, **change})
             self.assertEqual(caught.exception.gate, "record", change)
@@ -1090,7 +1230,7 @@ class RecordDrives(unittest.TestCase):
         with self.assertRaises(R.RamError) as caught:
             R.from_record([data])
         self.assertIn("a record is an object, got list", str(caught.exception))
-        zoned = R.from_record({**data, "parts": {"knee": "parent"}, "touch": {"rod": [{"part": "knee", "pin": "b", "radius": 0.1, "depth": 0}]}})[0]
+        zoned = R.from_record({**data, "parts": {"knee": "child"}, "touch": {"rod": [{"part": "knee", "pin": "b", "radius": 0.1, "depth": 0}]}})[0]
         self.assertEqual(zoned.touch, {"rod": (("knee", "b", 0.1, 0.0),)})
         # a ram refuses the same numbers when built by hand
         for bad in ({"bore": -0.05}, {"bore": 0.0}, {"bore": None}, {"bore": True}, {"bore": 0.05, "gap": float("nan")}, {"bore": 0.05, "tail": float("inf")}, {"bore": 0.05, "rod": "0.02"}):
@@ -1144,6 +1284,8 @@ class Refusals(unittest.TestCase):
         self.refused("record", "rod knee radius", **knee, touch={"rod": [("knee", "d", "0.1", 0.0)]})
         self.refused("record", "rod knee depth", **knee, touch={"rod": [("knee", "d", 0.1, -0.01)]})
         self.refused("record", "rod knee depth", **knee, touch={"rod": [("knee", "d", 0.1, float("nan"))]})
+        self.assertIn("a body the pin joins (rocker); 'knee' turns with parent", str(self.refused("record", "rod knee pin", **knee, touch={"rod": [("knee", "d", 0.1, 0.0)]})))
+        self.assertEqual(R.Mechanism("four_bar", O, X, -125, 0, **{name: yz(DEEP[name]) for name in DEEP}, **knee, touch={"rod": [("knee", "a", 0.1, 0.0)]}).touch["rod"], (("knee", "a", 0.1, 0.0),))
         self.refused("record", "a", a=(0, 1))
         self.refused("record", "c", c=(0, float("nan"), 1))
         self.refused("record", "b", b=(0, 0, -1))                           # a four-bar has no b
@@ -1167,6 +1309,239 @@ class Refusals(unittest.TestCase):
         self.assertEqual((caught.exception.gate, caught.exception.pin), ("arm", "b"))
         self.assertIn(f"arm at {caught.exception.angle:g} deg (pin b)", str(caught.exception))
 
+    def test_overlapping_solids_wind_by_their_count(self):
+        # two boxes that cut through one another in one mesh, each with its own vertices, then sharing the one index
+        # at the corner they have in common (all a merge by distance welds): the winding number is the count of
+        # boxes about the point, 2 in the overlap, where crossing parity read outside
+        big, small = block((0, 0, 0), (1, 1, 1)), block((0, 0, 0), (2, 0.5, 0.5))
+        pts = np.random.default_rng(1).uniform(-0.2, 2.2, (6000, 3))
+        count = sum(((pts >= lo) & (pts <= hi)).all(axis=1).astype(int) for lo, hi in (((0, 0, 0), (1, 1, 1)), ((0, 0, 0), (2, 0.5, 0.5))))
+        self.assertGreater(int((count == 2).sum()), 50)
+        for weld in (False, True):
+            verts, tris = joined(big, small, weld)
+            self.assertEqual(len(verts), 15 if weld else 16)
+            self.assertLess(float(np.abs(R.winding(verts, tris, pts) - count).max()), WHOLE, weld)
+
+    def test_the_plates_overlapping_bars_wind_by_their_count(self):
+        # the jointlib rocker plates: four closed bars in one mesh, a side's two overlapping. Every inside point of
+        # the fixture winds 1, or 2 where two bars overlap
+        fixture = json.loads((SURFACE / "tests" / "fixtures" / "ram_plates.json").read_text(encoding="utf-8"))
+        w = R.winding(fixture["verts"], fixture["faces"], fixture["inside"])
+        self.assertLess(float(np.abs(w - np.round(w)).max()), WHOLE)
+        self.assertEqual((int((np.round(w) == 1).sum()), int((np.round(w) == 2).sum())), (16, 13))
+
+    def test_a_staircase_winds_whole(self):
+        # a nonconvex prism of three steps, which a line crosses up to six times: 1 inside, 0 outside
+        verts, tris = staircase()
+        g = np.arange(-0.375, 3.5, 0.25)
+        pts = np.array([(x, y, z) for x in g for y in (-0.25, 0.125, 0.5, 0.875, 1.25) for z in g])
+        truth = (pts[:, 1] > 0) & (pts[:, 1] < 1) & (pts[:, 0] > 0) & (pts[:, 0] < 3) & (pts[:, 2] > 0) & (pts[:, 2] < np.ceil(pts[:, 0]))
+        self.assertGreater(min(int(truth.sum()), int((~truth).sum())), 200)
+        self.assertLess(float(np.abs(R.winding(verts, tris, pts) - truth).max()), WHOLE)
+
+    def test_an_open_cube_winds_by_what_its_hole_takes(self):
+        # a unit cube less its top face: about a point on the hole's axis the winding number is 1 less the hole's
+        # share of the sphere inside, and that share outside, 4 asin(a^2 / (a^2 + h^2)) of 4 pi for a square of half
+        # side a seen from h off its centre. So it is over 0.5 everywhere inside and under 0.5 over the hole, and
+        # passes through 0.5 on the hole's plane, where no face is. Less one triangle of the top it is the same
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        top = [k for k, t in enumerate(tris) if (verts[t][:, 2] == 1.0).all()]
+        self.assertEqual(len(top), 2)
+        z = np.array((0.5, 0.9, 0.999, 1.001, 1.1, 1.5))
+        share = np.arcsin(0.25 / (0.25 + (1.0 - z) ** 2)) / math.pi
+        w = R.winding(verts, np.delete(tris, top, axis=0), np.stack([np.full(6, 0.5), np.full(6, 0.5), z], axis=1))
+        self.assertLess(float(np.abs(w - np.where(z < 1, 1.0 - share, share)).max()), WHOLE)
+        self.assertTrue((w[:3] > 0.5).all() and (w[3:] < 0.5).all(), w.tolist())                # 0.001 under the plane 0.5009, 0.001 over it 0.4991
+        # no point inside either open cube, down to 0.001 from its faces and its hole, winds under 0.5: a count
+        inner = np.random.default_rng(3).uniform(0.001, 0.999, (4000, 3))
+        for gone in (top, top[:1]):
+            self.assertEqual(int((R.winding(verts, np.delete(tris, gone, axis=0), inner) < 0.5).sum()), 0)
+
+    def test_inside_is_half_a_winding_or_more(self):
+        # the bound, on a mesh only a test may read: a unit cube less its top winds 0.527 on the hole's axis 0.03
+        # under the hole's plane and 0.473 as far over it (1 less, and plainly, asin(0.25 / 0.2509) / pi). A bound
+        # of 0.45 reads the point over the hole inside and one of 0.55 the point under it outside: 0.473 and 0.527
+        # stand at the geometric means of 0.5 and those two, 1.06 from each, all the room there is between them
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        opened = np.delete(tris, [k for k, t in enumerate(tris) if (verts[t][:, 2] == 1.0).all()], axis=0)
+        pts = np.array([(0.5, 0.5, 0.97), (0.5, 0.5, 1.03)])
+        w = R.winding(verts, opened, pts)
+        self.assertLess(float(np.abs(w - (0.5270, 0.4730)).max()), 1e-4)
+        self.assertEqual(R.inside(verts, opened, pts).tolist(), [True, False])
+        # about closed solids the number is whole, so there the bound reads as any over 0 and up to 1 would
+        cloud = np.random.default_rng(5).uniform(-0.2, 1.2, (500, 3))
+        self.assertEqual(R.inside(verts, tris, cloud).tolist(), ((cloud > 0) & (cloud < 1)).all(axis=1).tolist())
+
+    def test_solids_are_the_closed_pieces_of_a_part(self):
+        # the jointlib rocker plates are four closed bars, each wound outward: none is refused. Two boxes that cut
+        # through one another are two solids, sharing a corner's index or not
+        fixture = json.loads((SURFACE / "tests" / "fixtures" / "ram_plates.json").read_text(encoding="utf-8"))
+        self.assertEqual(np.bincount(R.solids("plates", fixture["verts"], fixture["faces"])).tolist(), [84, 84, 84, 84])
+        for weld in (False, True):
+            verts, tris = joined(block((0, 0, 0), (1, 1, 1)), block((0, 0, 0), (2, 0.5, 0.5)), weld)
+            self.assertEqual(R.solids("boxes", verts, tris).tolist(), [0] * 12 + [1] * 12)
+        self.assertEqual(R.solids("stairs", *staircase()).tolist(), [0] * 28)
+
+    def test_an_open_part_is_refused_by_its_edge_count(self):
+        # a cube less a triangle has 3 edges no face runs back along, less its top 4, less two adjacent faces 6
+        # (the edge between them is gone with both); one triangle turned over leaves its 3 edges run twice one way
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        top = [k for k, t in enumerate(tris) if (verts[t][:, 2] == 1.0).all()]
+        side = [k for k, t in enumerate(tris) if (verts[t][:, 1] == 1.0).all()]
+        turned_over = tris.copy()
+        turned_over[0] = tris[0][::-1]
+        less = lambda gone: (verts, np.delete(tris, gone, axis=0))
+        for name, mesh, count, solid in (("a triangle off", less(top[:1]), 3, "solid 0 of 1"), ("the top off", less(top), 4, "solid 0 of 1"), ("two faces off", less(top + side), 6, "solid 0 of 1"),
+                                         ("a triangle turned over", (verts, turned_over), 3, "solid 0 of 1"), ("the second of two open", joined(block((2, 0, 0), (3, 1, 1)), less(top), False), 4, "solid 1 of 2")):
+            with self.assertRaises(R.RamError, msg=name) as caught:
+                R.solids("cube", *mesh)
+            self.assertEqual(caught.exception.gate, "signed", name)
+            self.assertIn(f"part 'cube' is open: {solid} has {count} edges no face runs the other way", str(caught.exception), name)
+
+    def test_a_seam_of_coincident_vertices_is_no_hole(self):
+        # a cube whose every triangle has its own three vertices is closed to the eye and to the winding number, and
+        # is one solid. Its top stood off by a third of WELD of the extent is a seam and closes; by 3.4 times WELD
+        # it is a hole of 4 edges on the box and 4 on the lid
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        soup = verts[tris].reshape(-1, 3)
+        self.assertEqual(R.solids("soup", soup, np.arange(36).reshape(-1, 3)).tolist(), [0] * 12)
+        top = np.flatnonzero((verts[tris][:, :, 2] == 1.0).all(axis=1))
+        for gap, closes in ((R.WELD / 3.0, True), (R.WELD * 3.4, False)):
+            lifted = soup.copy()
+            lifted[(3 * top[:, None] + np.arange(3)).ravel(), 2] += gap * math.sqrt(3.0)
+            if closes:
+                self.assertEqual(R.solids("lid", lifted, np.arange(36).reshape(-1, 3)).tolist(), [0] * 12)
+            else:
+                with self.assertRaises(R.RamError) as caught:
+                    R.solids("lid", lifted, np.arange(36).reshape(-1, 3))
+                self.assertIn("part 'lid' is open: solid 0 of 2 has 4 edges no face runs the other way", str(caught.exception))
+        # weld alone: the nearest are one, a chain is one, and nothing is joined at no tolerance
+        row = np.array([(0, 0, 0), (0.5, 0, 0), (9, 0, 0), (9, 0.9, 0), (9, 1.8, 0), (20, 0, 0)], float) * 1e-3
+        self.assertEqual(R.weld(row, 1e-3).tolist(), [0, 0, 2, 2, 2, 5])
+        self.assertEqual(R.weld(row, 0.0).tolist(), [0, 1, 2, 3, 4, 5])
+
+    def test_weld_joins_within_the_tolerance_and_no_farther_wherever_it_stands(self):
+        # a pair 0.99 of the tolerance apart is one vertex and a pair 1.01 apart is two, at 100 places beside a
+        # vertex that stands still (so the pair falls anywhere in a cell), along each axis and along all three: the
+        # tolerance is along every axis, and a pair 0.99 apart on all three (1.71 in all) is one
+        tolerance, still = 1e-3, (-7.0, -7.0, -7.0)
+        places = np.random.default_rng(11).uniform(-5.0, 5.0, (100, 3))
+        for step in ((1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1), (-1, 1, -1)):
+            for at in places:
+                for share, reads in ((0.99, [0, 1, 1]), (1.01, [0, 1, 2])):
+                    self.assertEqual(R.weld([still, at, at + share * tolerance * np.array(step)], tolerance).tolist(), reads, (step, at.tolist(), share))
+        # one axis past the tolerance parts a pair the other two hold together
+        for at in places:
+            self.assertEqual(R.weld([still, at, at + tolerance * np.array((0.99, 1.01, 0.99))], tolerance).tolist(), [0, 1, 2])
+
+    def test_an_inside_out_solid_is_refused_by_its_volume(self):
+        # a cube with every face turned over, or mirrored with its winding kept, holds a negative volume (-1 of an
+        # extent cubed of 3 sqrt 3) and winds -1 inside: every face stands before that region
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        for name, v, t in (("turned over", verts, tris[:, ::-1]), ("mirrored", verts * (-1, 1, 1), tris)):
+            with self.assertRaises(R.RamError, msg=name) as caught:
+                R.solids("cube", v, t)
+            self.assertEqual(caught.exception.gate, "signed", name)
+            self.assertIn("part 'cube' is wound inside out: solid 0 of 1 has a volume of -0.192 of the part's extent cubed, and 12 of its faces, from face 0, stand before a region that winds -1", str(caught.exception), name)
+        # a bar turned over beside the cube is a solid of its own, of negative volume, and the same bar wound outward
+        # passes
+        bar = block((2, 0, 0), (3, 1, 0.5))
+        with self.assertRaises(R.RamError) as caught:
+            R.solids("pair", *joined((verts, tris), (bar[0], bar[1][:, ::-1]), False))
+        self.assertIn("part 'pair' is wound inside out: solid 1 of 2 has a volume of -0.0137 of the part's extent cubed, and 12 of its faces, from face 12, stand before a region that winds -1", str(caught.exception))
+        self.assertEqual(len(R.solids("pair", *joined((verts, tris), bar, False))), 24)
+
+    def test_the_least_turned_solid_is_refused(self):
+        # the bound on a turned solid's volume is zero (verdict cut-kit-ram-lows.s4, thin-hides-small-inversions): a
+        # cube of side 0.2 turned over beside a whole bar 6 by 0.3 by 0.3 holds 2.1e-5 of the extent cubed, a plate 1
+        # by 1 by 1e-5 turned over holds 3.5e-6, and a cube of side 0.01 by the bar 2.9e-9: each is under THIN and
+        # each is wound inside out. The same wound outward pass
+        bar = block((0, 0, 0), (6, 0.3, 0.3))
+        over = lambda mesh: (mesh[0], mesh[1][:, ::-1])
+        for name, whole, turned, said, first in (("a cube by a bar", joined(bar, block((7, 0, 0), (7.2, 0.2, 0.2)), False), joined(bar, over(block((7, 0, 0), (7.2, 0.2, 0.2))), False), "solid 1 of 2 has a volume of -2.13e-05", 12),
+                                          ("a plate", block((0, 0, 0), (1, 1, 1e-5)), over(block((0, 0, 0), (1, 1, 1e-5))), "solid 0 of 1 has a volume of -3.54e-06", 0),
+                                          ("a speck by a bar", joined(bar, block((7, 0, 0), (7.01, 0.01, 0.01)), False), joined(bar, over(block((7, 0, 0), (7.01, 0.01, 0.01))), False), "solid 1 of 2 has a volume of -2.89e-09", 12)):
+            self.assertEqual(len(R.solids("least", *whole)), len(whole[1]), name)
+            with self.assertRaises(R.RamError, msg=name) as caught:
+                R.solids("least", *turned)
+            self.assertIn(f"part 'least' is wound inside out: {said} of the part's extent cubed, and 12 of its faces, from face {first}, stand before a region that winds -1", str(caught.exception), name)
+
+    def test_a_part_that_crosses_itself_is_refused_by_its_region_and_where(self):
+        # a bar turned over and welded to the cube along an edge or on a face is one solid with it, of positive
+        # volume (0.96 and 0.8): no solid is inside out, and the faces before the region that winds -1 are named as
+        # the part crossing itself, with the region's centre and reach. On the face the cube's own face lies on the
+        # bar's and stands before the bar with it: 14 faces, the cube's two first. The same bars wound outward pass
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        for name, bar, said, about in (("on an edge", block((1, 0, -0.2), (1.2, 1, 0)), "12 faces, from face 12 of solid 0 of 1", (1.1, 0.5, -0.1)), ("on a face", block((1, 0, 0), (1.2, 1, 1)), "14 faces, from face 2 of solid 0 of 1", None)):
+            with self.assertRaises(R.RamError, msg=name) as caught:
+                R.solids("pair", *joined((verts, tris), (bar[0], bar[1][:, ::-1]), True))
+            self.assertEqual(caught.exception.gate, "signed", name)
+            self.assertIn(f"part 'pair' crosses itself: {said}, stand before a region that winds -1 and holds ", str(caught.exception), name)
+            self.assertIn("and no solid there has a negative volume", str(caught.exception), name)
+            self.assertNotIn("inside out", str(caught.exception), name)
+            centre = [float(x) for x in str(caught.exception).split("about (")[1].split(")")[0].split(", ")]
+            reach = float(str(caught.exception).split("and within ")[1].split(" of it")[0])
+            inside_bar = all(lo - 1e-9 <= x <= hi + 1e-9 for x, lo, hi in zip(centre, bar[0].min(axis=0), bar[0].max(axis=0)))
+            self.assertTrue(inside_bar and 0.5 <= reach <= 0.55, (name, centre, reach))             # the bar is 1 long: its end faces' centres are 0.5 from the middle
+            if about:
+                self.assertLess(max(abs(a - b) for a, b in zip(centre, about)), 1e-3, name)
+            self.assertEqual(len(R.solids("pair", *joined((verts, tris), bar, True))), 24, name)
+
+    def test_a_cavity_and_a_sliver_are_not_turned_over(self):
+        # a cube of half side 1 with a cube of half side 0.5 turned over in it is a hollow mass: the winding number
+        # is 0 in the cavity, 1 in the wall and 0 outside, before every face of the inner shell is the cavity, and
+        # the part passes as two solids
+        hollow = joined(block((-1, -1, -1), (1, 1, 1)), (lambda v, t: (v, t[:, ::-1]))(*block((-0.5, -0.5, -0.5), (0.5, 0.5, 0.5))), False)
+        self.assertEqual(R.solids("hollow", *hollow).tolist(), [0] * 12 + [1] * 12)
+        self.assertLess(float(np.abs(R.winding(*hollow, [(0, 0, 0), (0.75, 0, 0), (0, 0.75, 0.75), (1.5, 0, 0)]) - (0, 1, 1, 0)).max()), WHOLE)
+        # the inner shell's volume is negative and none of its faces is turned. With a crossing the part is let (a bar
+        # of side SMALL[0] turned over and welded along the outer cube's edge) it is a cavity still, and passes
+        bar = block((1, -1, -1 - SMALL[0]), (1 + SMALL[0], 1, -1))
+        self.assertEqual(R.solids("hollow", *joined(hollow, (bar[0], bar[1][:, ::-1]), True)).tolist(), [0] * 12 + [1] * 12 + [0] * 12)
+        # a sliver is two sheets back to back, a closed solid of no volume: before either sheet is the outside, and
+        # it passes alone, beside a cube and sharing a corner of one
+        sheet = np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0)], float), np.array([(0, 1, 2), (0, 2, 1)])
+        self.assertEqual(R.solids("sliver", *sheet).tolist(), [0, 0])
+        self.assertEqual(R.solids("beside", *joined(block((2, 0, 0), (3, 1, 1)), sheet, False)).tolist(), [0] * 12 + [1] * 2)
+        self.assertEqual(R.solids("welded", *joined(block((-1, -1, -1), (0, 0, 0)), sheet, True)).tolist(), [0] * 12 + [1] * 2)
+
+    def test_a_crossing_is_read_by_what_its_region_holds(self):
+        # THIN, by a bar of side s and length 1 turned over and welded along a unit cube's edge (one solid of positive
+        # volume, extent about 1.74): its faces stand before a region measured by the rungs their normals reach. Side
+        # 0.009 holds 6.75e-5 and passes; side 0.015 holds 1.93e-4 and is refused. So a bound of 6.75e-5 or of
+        # 1.93e-4 is seen, as near THIN as the mech parts either side of it
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        small = lambda s: joined((verts, tris), (lambda v, t: (v, t[:, ::-1]))(*block((1, 0, -s), (1 + s, 1, 0))), True)
+        self.assertEqual(len(R.solids("small", *small(SMALL[0]))), 24)
+        with self.assertRaises(R.RamError) as caught:
+            R.solids("small", *small(SMALL[1]))
+        self.assertIn("part 'small' crosses itself: 12 faces, from face 12 of solid 0 of 1, stand before a region that winds -1 and holds ", str(caught.exception))
+        held = float(str(caught.exception).split("holds ")[1].split(" of")[0])
+        self.assertTrue(1.83e-4 < held < 2.03e-4, held)
+        # the nudge, from below: a cube turned over and turned 0.3, 0.5 and 0.7 radians about x, y and z has no face
+        # along an axis. Its sides are held at 1e-6 of the extent and to 1e-8; at 1e-9 they are not and it would pass
+        (ca, sa), (cb, sb), (cc, sc) = ((math.cos(t), math.sin(t)) for t in (0.3, 0.5, 0.7))
+        spin = np.array([[1, 0, 0], [0, ca, -sa], [0, sa, ca]]) @ np.array([[cb, 0, sb], [0, 1, 0], [-sb, 0, cb]]) @ np.array([[cc, -sc, 0], [sc, cc, 0], [0, 0, 1]])
+        with self.assertRaises(R.RamError):
+            R.solids("spun", (verts - 0.5) @ spin.T, tris[:, ::-1])
+
+    def test_a_mirrored_mesh_is_placed_turned_back(self):
+        # a part mirrored by a negative scale is wound as its own mesh is: placed by its matrix the faces are turned
+        # back and it passes; carried with its winding kept it is the mirrored cube above. A matrix that does not
+        # mirror keeps every face, and the vertices are carried either way
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        faces = [tuple(int(i) for i in t) for t in tris]
+        mirror, shift = np.diag((-1.0, 1.0, 1.0, 1.0)), np.eye(4)
+        mirror[:3, 3] = shift[:3, 3] = (3.0, 0.0, 0.5)
+        v, f = R.placed(verts, faces, mirror)
+        self.assertEqual(np.abs(v - (verts * (-1, 1, 1) + (3.0, 0.0, 0.5))).max(), 0.0)
+        self.assertEqual(f, [face[::-1] for face in faces])
+        self.assertEqual(R.solids("left", v, f).tolist(), [0] * 12)
+        with self.assertRaises(R.RamError):
+            R.solids("left", v, faces)
+        v, f = R.placed(verts, faces, shift)
+        self.assertEqual((np.abs(v - (verts + (3.0, 0.0, 0.5))).max(), f), (0.0, faces))
+
     def test_no_blender(self):
         source = (SURFACE / "brokkr_kitbash" / "ram.py").read_text(encoding="utf-8")
         for word in ("bpy", "np.gradient"):
@@ -1174,6 +1549,117 @@ class Refusals(unittest.TestCase):
         # the mesh oracle asks for mathutils when one is made: nothing above it does, and this file loaded without it
         self.assertNotIn("mathutils", source.split("\nclass Signed:")[0])
         self.assertEqual(source.count("\nclass Signed:"), 1)
+
+
+class Tree:
+    """Blender's BVHTree as Signed makes it, keeping only the faces it was given."""
+    made = []
+
+    @classmethod
+    def FromPolygons(cls, verts, faces, epsilon=0.0):
+        cls.made.append([tuple(face) for face in faces])
+        return cls()
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class Exposed(unittest.TestCase):
+    """What Signed hands its trees, under a stand-in mathutils that records the polygons: the faces of all, then the
+    exposed ones (verdict cut-kit-ram-lows.s4, survivors-killable-by-stub). The distances are the live suite's."""
+
+    def setUp(self):
+        mathutils, bvhtree = types.ModuleType("mathutils"), types.ModuleType("mathutils.bvhtree")
+        mathutils.Vector, bvhtree.BVHTree, Tree.made = tuple, Tree, []
+        self.kept = {name: sys.modules.get(name) for name in ("mathutils", "mathutils.bvhtree")}
+        sys.modules.update({"mathutils": mathutils, "mathutils.bvhtree": bvhtree})
+
+    def tearDown(self):
+        for name, module in self.kept.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+
+    # two triangles of no area on one line, wound both ways: closed, and with no side to be read on
+    LINE = [(5.0, 0.0, 0.0), (6.0, 0.0, 0.0), (7.0, 0.0, 0.0)], [(0, 1, 2), (0, 2, 1)]
+
+    def test_a_part_with_no_exposed_face_is_refused(self):
+        with self.assertRaises(R.RamError) as caught:
+            R.Signed({"line": [self.LINE]})
+        self.assertEqual((caught.exception.gate, str(caught.exception)), ("signed", "mesh ram: signed: part 'line' has no exposed face"))
+        self.assertEqual(Tree.made, [])
+
+    def test_a_face_of_no_area_is_not_exposed(self):
+        verts, tris = block((0, 0, 0), (1, 1, 1))
+        cube = [tuple(int(i) for i in t) for t in tris]
+        R.Signed({"p": [(verts, cube), self.LINE]})
+        every, exposed = Tree.made
+        self.assertEqual((len(every), exposed), (14, cube))             # the cube's twelve are its surface; the two of no area are not
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class Corpus(unittest.TestCase):
+    """The refusals against meshes nobody made for them: every part the kits build, and a sample of the 1,832 mesh
+    objects the mech experiments make (r3, mcr3, seraph, spectre, walker, chimera, paladin, kestrel, as Blender
+    evaluates them, each in its own frame with its world matrix). Of the 1,832, solids refuses 42: 21 open (marks,
+    recesses, plates with a hole), 17 wound inside out (lathe and ball bodies, each with a solid of negative volume,
+    -1.4e-3 of the extent cubed at the least) and 4 that cross themselves, every solid of positive volume: walker's
+    two guns, a box whose bore and cross slots were cut and never joined, and seraph's two Torso.LowerIn plates,
+    folded at a corner by a bevel over a boolean. The sample is those 21, three open, the passing parts nearest
+    each bound, three mirrored parts, and ten passing parts of each mech drawn by a seeded generator from those of
+    400 faces or fewer: 89 pass, so a change that refuses one passing part in twenty fails here 99 times in 100.
+
+        WELD 3e-4   seams close up to 3.7e-5 of the extent (seraph Torso.SideBlockR; r3 Prow.Upper 2.3e-6, chimera
+                    Pauldron.Band 4.1e-7); the least hole closes at 2.2e-3 (seraph PauldronR.Outer): 8 and 7 apart
+        THIN 1.1e-4 the least crossing refused holds 1.88e-4 (seraph Torso.LowerInL; by 60,000 sampled points 2.4e-4
+                    of its extent cubed winds -1, as 2.7e-4 of walker's gun does); the greatest let be holds 6.7e-5
+                    (chimera CannonBody.gunmetal, 178 faces at a bevel's crossings, 1.2e-5 sampled): 1.68 each side"""
+
+    def test_every_kit_part_is_accepted(self):
+        # every part of every kit, at its defaults, all params at min, all at max, and each param at min and at max
+        spec = importlib.util.spec_from_file_location("brokkr_kitbash_core_ram", SURFACE / "brokkr_kitbash" / "core.py")
+        core = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = core
+        spec.loader.exec_module(core)
+        built, refused = 0, []
+        for name in core.kit_names():
+            for part_name, part in core.load_kit(name)["parts"].items():
+                params = part["params"]
+                variants = {"default": {}, "min": {p["name"]: p["min"] for p in params}, "max": {p["name"]: p["max"] for p in params}}
+                for p in params:
+                    variants.update({p["name"] + " min": {p["name"]: p["min"]}, p["name"] + " max": {p["name"]: p["max"]}})
+                for variant, given in variants.items():
+                    try:
+                        made = core.build(part, given)
+                    except core.KitError:
+                        continue                                                        # a corner of the params the kit itself refuses
+                    ends = np.cumsum(made.counts)
+                    built += 1
+                    try:
+                        R.solids(f"{name}.{part_name}", made.V, [tuple(int(i) for i in made.faces[a:b]) for a, b in zip(ends - made.counts, ends)])
+                    except R.RamError as error:
+                        refused.append((name, part_name, variant, str(error)))
+        self.assertEqual(refused, [])
+        self.assertEqual(built, KIT_VARIANTS)
+
+    def test_the_mech_sample_reads_as_recorded(self):
+        # each mesh in its own frame, and placed by its world matrix: the twelve mirrored ones read the same both
+        # ways, pass or inside out (r3's Hand.palm)
+        sample = np.load(SURFACE / "tests" / "fixtures" / "ram_meshes.npz")
+        rows = json.loads(str(sample["rows"]))
+        got = {}
+        for n, row in enumerate(rows):
+            ends = np.cumsum(sample[f"counts{n}"])
+            faces = [tuple(int(i) for i in sample[f"loops{n}"][a:b]) for a, b in zip(ends - sample[f"counts{n}"], ends)]
+            for frame, mesh in (("own", (sample[f"v{n}"], faces)), ("placed", R.placed(sample[f"v{n}"], faces, sample[f"matrix{n}"]))):
+                try:
+                    R.solids(row["name"], *mesh)
+                    got[row["name"], frame] = "pass"
+                except R.RamError as error:
+                    got[row["name"], frame] = "open" if " is open: " in str(error) else "inside out" if " is wound inside out: " in str(error) else "crossing" if " crosses itself: " in str(error) else str(error)
+        self.assertEqual(got, {(row["name"], frame): row["reads"] for row in rows for frame in ("own", "placed")})
+        reads = [row["reads"] for row in rows]
+        self.assertEqual(tuple(reads.count(kind) for kind in ("inside out", "crossing", "open", "pass")) + (sum(row["mirrored"] for row in rows),), MECH_SAMPLE)
+        self.assertEqual(sorted(row["name"] for row in rows if row["reads"] == "crossing"), ["seraph:Torso.LowerInL", "seraph:Torso.LowerInR", "walker:GunL.gunmetal", "walker:GunR.gunmetal"])
 
 
 if __name__ == "__main__":
