@@ -48,6 +48,7 @@ TIE = 1e-9           # areas (m2) and lengths (m) closer than this are equal: th
 OUTER = 0.97         # clad facets "outer": the facet's normal on the face's normal is over this
 SHARE = (0.36, 0.64)  # where a split panel's cut falls along the facet's longest edge
 MITER = 0.3          # an inset corner moves at most c / MITER
+REFLEX = 1e-6        # an outline corner turning right by more than this (the sine) makes the outline not convex
 PANEL_MIN = (0.25, 0.02)  # a panel under this share of its facet, or under this many m2, is not made
 SINK, CHAMFER = 0.02, 0.02  # a panel starts this far under its facet; its far rim is chamfered this much
 BOLT = 0.028
@@ -57,6 +58,10 @@ KINDS = ("mark", "hose_port")
 
 class PlateError(ValueError):
     """The plate table breaks a rule of the format, or a row bounds no solid; the message names the path."""
+
+
+class NotConvex(PlateError):
+    """inset2d met an edge running backwards on an outline that is not convex: half-planes do not bound that one."""
 
 
 # --- reading the table ----------------------------------------------------------------------------------------------
@@ -339,35 +344,37 @@ def plane_basis(normal, up=(0.0, 0.0, 1.0), right=None, path: str = "plane"):
 
 
 def inset2d(ring, c: float) -> np.ndarray:
-    """A convex counter-clockwise outline moved in by c on every edge; a sharp corner moves at most c / MITER. An
-    edge the move leaves running backwards (or no longer than TIE) is dropped, the shortest first, and its two
-    neighbours meet where their own lines moved in by c cross. Empty, shape (0, 2), when nothing is left: under
-    three edges, or two neighbours that never meet."""
+    """A counter-clockwise outline moved in by c on every edge, and it stands inside the outline. Each corner moves
+    along its miter to where its two edges' lines, moved in by c, cross. Where every edge still runs forwards
+    (longer than TIE) those corners are the answer, a sharp one held to c / MITER from where it was unless that
+    turns the ring the other way at some corner. Otherwise a convex outline gives what its edges' half-planes, each
+    moved in by c, leave of it, sharp corners and all: empty, shape (0, 2), when that is nothing. An outline that is
+    not convex is refused there: NotConvex, naming the first point whose edge ran backwards; a slab's row adds its
+    path."""
     ring = np.asarray(ring, dtype=np.float64)
     count = len(ring)
     ways = [(ring[(k + 1) % count] - ring[k]) / np.linalg.norm(ring[(k + 1) % count] - ring[k]) for k in range(count)]
     lefts = [np.array([-e[1], e[0]]) for e in ways]
-    out = np.empty_like(ring)
+    turn = lambda into, away: float(into[0] * away[1] - into[1] * away[0])   # noqa: E731
+    met, out = np.empty_like(ring), np.empty_like(ring)
     for i in range(count):
         n0 = lefts[i - 1]
         miter = n0 + lefts[i]
         length = np.linalg.norm(miter)
         miter = miter / length if length > 0 else n0
+        met[i] = ring[i] + miter * (c / max(float(miter @ n0), 1e-12))
         out[i] = ring[i] + miter * (c / max(float(miter @ n0), MITER))
-    live, pts = list(range(count)), list(out)                 # pts[i] starts edge live[i]
-    while True:
-        m = len(live)
-        runs = [float((pts[(i + 1) % m] - pts[i]) @ ways[live[i]]) for i in range(m)]
-        i = min(range(m), key=runs.__getitem__)
-        if runs[i] > TIE:
-            return out if m == count else np.array(pts)
-        a, b = live[i - 1], live[(i + 1) % m]
-        cross = ways[a][0] * ways[b][1] - ways[a][1] * ways[b][0]
-        if m <= 3 or abs(cross) < 1e-12:
-            return np.zeros((0, 2))
-        start = ring[b] + lefts[b] * c - ring[a] - lefts[a] * c
-        pts[(i + 1) % m] = ring[a] + lefts[a] * c + ways[a] * ((start[0] * ways[b][1] - start[1] * ways[b][0]) / cross)
-        del pts[i], live[i]
+    back = [k for k in range(count) if float((met[(k + 1) % count] - met[k]) @ ways[k]) <= TIE]
+    if not back and (np.array_equal(met, out) or all(
+            turn(out[k] - out[k - 1], out[(k + 1) % count] - out[k]) * turn(ways[k - 1], ways[k]) >= 0 for k in range(count))):
+        return out
+    if any(turn(ways[k - 1], ways[k]) < -REFLEX for k in range(count)):
+        raise NotConvex(f"the outline is not convex and, moved in {c}, " + (f"its edge from point {back[0]} runs backwards" if back else "a sharp corner turns it the other way"))
+    left = list(ring)
+    for k in range(count):
+        left = clip(left, ring[k] + lefts[k] * c, -lefts[k])
+    left = [p for k, p in enumerate(left) if np.linalg.norm(p - left[k - 1]) > TIE]
+    return np.array(left) if len(left) > 2 else np.zeros((0, 2))
 
 
 def slab_points(origin, a, b, n, outline, thick: float, taper: float, back: float, gap: float) -> np.ndarray:
@@ -461,13 +468,17 @@ def _row_points(row: dict, path: str):
             origin = np.array(slab["at"])
             a, b, n = plane_basis(slab["normal"], slab["up"], slab.get("right"), f"{at}.normal")
             ring = np.array(outline_points(slab["outline"]), dtype=np.float64)
-        _check_ring(ring, f"{at}.{'corners' if 'corners' in slab else 'outline'}")
-        drawn = inset2d(ring if _area2(ring) > 0 else ring[::-1], slab["gap"]) if slab["gap"] else ring
-        if slab["gap"] and _area2(drawn) <= 0:
-            raise PlateError(f"{at}.gap: {slab['gap']} leaves nothing of the outline")
-        if slab["taper"] and 2 * slab["taper"] >= _width(drawn):
-            raise PlateError(f"{at}.taper: {slab['taper']} is half the outline's least width ({_width(drawn):.4f}) or more")
-        points = slab_points(origin, a, b, n, ring, slab["thick"], slab["taper"], slab["back"], slab["gap"])
+        key = f"{at}.{'corners' if 'corners' in slab else 'outline'}"
+        _check_ring(ring, key)
+        try:
+            drawn = inset2d(ring if _area2(ring) > 0 else ring[::-1], slab["gap"]) if slab["gap"] else ring
+            if slab["gap"] and _area2(drawn) <= 0:
+                raise PlateError(f"{at}.gap: {slab['gap']} leaves nothing of the outline")
+            if slab["taper"] and 2 * slab["taper"] >= _width(drawn):
+                raise PlateError(f"{at}.taper: {slab['taper']} is half the outline's least width ({_width(drawn):.4f}) or more")
+            points = slab_points(origin, a, b, n, ring, slab["thick"], slab["taper"], slab["back"], slab["gap"])
+        except NotConvex as error:
+            raise PlateError(f"{key}: {error}") from None
         face = (origin, a, b, n)
     elif "sections" in row:
         points = section_points(row["sections"])

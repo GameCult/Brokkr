@@ -1055,11 +1055,16 @@ that ring has no bolts, and bolts whose centres would stand under 2 `bolt_r` apa
 (neighbours in ring order, the first such pair first, until none is left).
 
 One inset, `inset2d`, makes every such ring: a slab's `gap` and `taper`, a panel's outline, its rim and its bolt
-ring. It moves each corner along its miter (a sharp corner at most the distance / 0.3). An edge that move leaves
-running backwards, its two ends passed over each other, is dropped, the shortest first, and its two neighbours
-meet where their own lines moved in cross; under three edges, or two neighbours that never meet, nothing is left
-and the ring is empty. For a convex outline with no corner at the 0.3 limit that is exactly what stands the
-distance inside every edge. A ring no edge of which runs backwards is the corner move alone, to the byte.
+ring. What it returns stands inside the outline. It moves each corner along its miter to where its two edges'
+lines, moved in, cross. Where every edge then still runs forwards, those corners are the ring, a sharp one held to
+the distance / 0.3 from where it was (unless that would turn the ring the other way at some corner): the corner
+move alone, to the byte. Where an edge runs backwards, its two ends passed over each other, a convex outline
+gives what its edges' half-planes, each moved in, leave of it: the edges with no room are gone, the sharp corners
+stand where the lines cross, and where nothing is left the ring is empty. So a sharp corner jumps inward, from
+the 0.3 limit to the crossing, at the distance where the ring first loses an edge. A slab's outline need not be
+convex: with every edge running forwards it is moved corner by corner; with one running backwards `check` refuses
+the row at `slab.outline` (or `slab.corners`), naming the first point whose edge did, because half-planes do not
+bound such an outline.
 
 ### Anchors
 
@@ -1116,9 +1121,12 @@ The branches' inset has no edge event, so 31 of the 126 are held to another bolt
 others lose one to four to a ring with no room, a dropped edge or heads that would overlap. Two of them, bastion's `Hull.Cheek.R`
 and paladin's `Thigh.Outer`, have a panel whose outline dropped a corner, and that panel's vertices are held to
 no truth. What holds every ring instead: every `inset2d` call the three fixtures make at both sides (812) stands
-inside its outline, and the 782 with no corner at the miter limit equal, within 1e-12 m, the outline's half-planes
-moved in and clipped (37 of them an edge or more short, 22 empty); and no panel ring or bolt ring of any plate at
-either side turns right or crosses, and no two bolt heads of a panel overlap.
+inside its outline. The 6 on a slab outline that is not convex are the corner move, every corner the distance
+clear of every edge; 24 hold a sharp corner at the 0.3 limit with every edge running forwards; the other 782
+equal, within 1e-12 m, the outline's half-planes moved in and clipped (37 of them an edge or more short, 22
+empty). 3,000 drawn convex rings are held the same way, and every bolt of 104 blade plates (tips of 14 to 32
+degrees) stands whole on its plate. No panel ring or bolt ring of any plate at either side turns right or
+crosses, and no two bolt heads of a panel overlap.
 
 The same test builds the three fixtures to one sha256 of every coordinate rounded to 1e-9 m and every face,
 pinned from Starfire (Windows 11, numpy 2.5.4) and Yggdrasil (Debian 13, numpy 2.2.4 on the system LAPACK). The
