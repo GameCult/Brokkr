@@ -116,6 +116,12 @@ def pose(tag):
     M.update()
 
 
+if os.environ.get("MECH_LINEUP"):          # the lineup card (lineup.py): the hero view's pose, the hull nodded and the torso turned
+    import lineup
+    pose("hero")
+    feet = {s: [o for o in scene.objects if o.type == "MESH" and not o.hide_render and o.name.startswith(f"Foot{s}")] for s in ("L", "R")}
+    lineup.run("Kestrel", "light", feet, feet["L"], preset="kestrel", paint_args={"legibility": 1.5}, fit_card=True)
+    raise SystemExit(0)
 WIDTH = {"hero": 1050 if QUICK else 1600, "side": 900, "front": 900, "rear": 900}
 VIEWS = [v for v in os.environ.get("KESTREL_VIEWS", "side,front,rear,hero").split(",") if v]
 for tag in VIEWS:
