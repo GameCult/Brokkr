@@ -136,7 +136,7 @@
     },
     {
       "name": "brokkr_reference.fit_shell",
-      "doc": "Fit a kitbash shell's sheet (a loft or a free cage) to traces of its hard crease and rim runs, each seen through a scene camera: the traced runs' cage points move until the runs as built draw on the traces. Returns the fitted sheet for brokkr_kitbash.shell only where nine tenths of every trace, 5% left out at each end, lies within tol px of its built run; otherwise it is refused naming the trace, its reading and the span. A very unsteady hand and a 1 to 2% overdraw read alike: each trace's reading (unexplained_px) and worst point (worst_px) are in the report to judge by. Writes nothing. Per moved point: metres of depth across its run per pixel, and the prior's share of that: under 0.2 the traces decide the point, over it the blocking holds it (docs/reference.md).",
+      "doc": "Fit a kitbash shell's sheet (a loft or a free cage) to traces of its hard crease and rim runs, each seen through a scene camera: the traced runs' cage points move until the runs as built draw on the traces. Returns the fitted sheet for brokkr_kitbash.shell only where nine tenths of every trace lies within tol px of its built run; otherwise it is refused naming the trace, its reading and the span. A very unsteady hand and a 1 to 2% overdraw read alike: each trace's reading (unexplained_px) and worst point (worst_px) are in the report to judge by. Writes nothing. Per moved point: its depth sensitivity (metres one pixel of trace error moves it along its sight line, across its run; a sensitivity, not an error bound) and the prior's share of that: under 0.2 the traces decide the point, over it the blocking holds it (docs/reference.md).",
       "changesScene": true,
       "editModeSafe": false,
       "result": "brokkr_mesh_polish_result",
@@ -170,8 +170,8 @@
           "type": "number",
           "minimum": 0.1,
           "maximum": 100,
-          "default": 5,
-          "doc": "pixels: nine tenths of every trace, its ends apart, must lie this near its built run, or the fit is refused"
+          "default": 5.2,
+          "doc": "pixels: nine tenths of every trace must lie this near its built run, or the fit is refused"
         }
       ]
     }

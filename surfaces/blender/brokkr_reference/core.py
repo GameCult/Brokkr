@@ -452,9 +452,8 @@ def along(line, segments, height, near=0.01, turn=20.0, cap=0.05):
 LEVELS = 2  # crease_run applied this many times gives the samples of a built run the fit draws: 4k - 3 for k cage points
 HARD = 1.0 - 1e-9  # a crease weight from here up is hard: the edge stays sharp at every level, which is what crease_run builds
 ROUNDS = 60
-TRIM = 0.05  # of a trace's length, left out at each end where a trace is asked whether its run explains it: a hand trace's tip is where two traces cannot agree
-PART = 90  # the percentile of the rest of the trace's distances from its built run that fit_runs reads against tol
-TOL = 5.0  # pixels. tests/test_reference.py FitTests states the sets TRIM, PART and TOL were read from, and what they do not separate
+PART = 90  # the percentile of a trace's distances from its built run that fit_runs reads against tol: a hand trace's tip is where two traces cannot agree, and a tenth of it may stand off
+TOL = 5.2  # pixels. tests/test_reference.py FitTests states the sets PART and TOL were read from, and what they do not separate
 RESULT_LIMIT = 16000  # characters of a host result Brokkr copies into a receipt before it truncates (brokkr_bridge's HOST_RESULT_LIMIT; this package imports nothing from Brokkr)
 
 
@@ -540,20 +539,21 @@ def fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol=TOL):
     mirror_of  per vertex, the authored vertex it mirrors across x = 0, or itself: a mirrored half is the same
                parameters seen again, x negated
     share      the prior: a move of share x diag from the cage as given costs what one pixel of miss does
-    tol        pixels: of each trace less TRIM of its length at each end, PART in a hundred must lie this near its
-               built run as drawn
+    tol        pixels: PART in a hundred of each trace must lie this near its built run as drawn
 
     The residual per run is the pixel distance from each built point (crease_run LEVELS times, drawn through the
     run's view) to the trace, and the run's two ends against the trace's; no point of the trace is matched to a
     point of the run beyond that. Gauss-Newton with Levenberg-Marquardt damping on the analytic Jacobian. Returns
     (V, report): the cage's vertices as fitted and {"traces": [{"unexplained_px": the reading tol is asked of,
     "worst_px": the whole trace's furthest point from the built run}], "points": [{"vertex", "moved_m", "m_per_px",
-    "prior_share"}], "rounds"}. m_per_px is how far the point slides in depth across its run per pixel of error in
-    the traces: along the part of its sight line that stands across the run's tangent there (the worst of the
-    traces that draw it), sqrt(r' S r) with S the point's block of the inverse of J'J, prior included (Triggs et
-    al. 2000, sections 9 and 10). A point's slide along its own run is left out: the traces do not decide it and it
-    does not move the built run. prior_share is m_per_px over share x diag: near 1 the traces say nothing about
-    the point's depth and it stands where it was blocked.
+    "prior_share"}], "rounds"}. m_per_px is the point's depth sensitivity: how many metres one pixel of error in
+    the traces moves that point along its sight line, taken on the part of the sight line that stands across the
+    run's tangent there (the worst of the traces that draw it), sqrt(r' S r) with S the point's block of the
+    inverse of J'J, prior included (Triggs et al. 2000, sections 9 and 10). A point's slide along its own run is
+    left out: the traces do not decide it and it does not move the built run. It is a sensitivity to one pixel on
+    one point and no bound on the fit's error: of 24 fits to hand traces whose wander holds over 30 px, 13 ended
+    further from the truth than tol x m_per_px, up to 2.45 times. prior_share is m_per_px over share x diag: near
+    1 the traces say nothing about the point's depth and it stands where it was blocked.
 
     Raises ReferenceFitError for a run it cannot model (_hard_runs), and when a trace is not explained: the error
     names the trace, its reading and the span of it that lies further than tol from the built run, and carries the
@@ -632,13 +632,12 @@ def fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol=TOL):
         length = np.linalg.norm(np.diff(line, axis=0), axis=1).sum()
         dense = resampled(line, int(min(max(length, len(line)), 4000)) + 1)  # a point each pixel along it
         off = _off(dense, u)
-        ends = int(TRIM * len(dense))
-        reading = float(np.percentile(off[ends:len(dense) - ends], PART))
+        reading = float(np.percentile(off, PART))
         traces.append({"unexplained_px": round(reading, 3), "worst_px": round(float(off.max()), 3)})
         if reading > tol and refused is None:
-            out = (ends + np.flatnonzero(off[ends:len(dense) - ends] > tol)) * length / (len(dense) - 1)
+            out = np.flatnonzero(off > tol) * length / (len(dense) - 1)
             refused = (f"{name} is not explained: {len(out) * length / (len(dense) - 1):.0f} px of the trace, between {out[0]:.0f} and {out[-1]:.0f} px along it, lie "
-                       f"more than {tol:g} px from the run as built ({reading:.1f} px at the {PART}th of a hundred, {TRIM:.0%} of the trace left out at each end; up to "
+                       f"more than {tol:g} px from the run as built ({reading:.1f} px at the {PART}th of a hundred; up to "
                        f"{off.max():.1f} px). Nothing is returned as a fit. The trace draws something this run does not build (an overdrawn or doubled stroke, another "
                        "edge, a bend the cage has too few points for): redraw it, or give the run more points. A very unsteady hand reads the same as a slight "
                        "overdraw: if the trace is one clean stroke, ask again with tol over this reading")

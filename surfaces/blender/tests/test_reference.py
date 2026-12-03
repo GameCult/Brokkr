@@ -483,18 +483,17 @@ class FitTests(unittest.TestCase):
       G7 a free cage's mirrored half read as the authored   test_a_free_cage_is_fitted_by_its_vertex_chains
       G8 the prior in the Jacobian and not the residual     test_one_trace_alone_reads_as_held_by_the_blocking
 
-    core.TRIM, core.PART and core.TOL were read from 296 fits kept outside the suite (108 hand traces by `hand`,
+    core.PART and core.TOL were read from 296 fits kept outside the suite (108 hand traces by `hand`,
     wander 1, 2 and 4 px; 108 strokes by `overdrawn` 1, 2, 3 and 5% off; the Orchid pair, moved and overdrawn).
-    Read as the PART-th percentile past TRIM at each end, the traces to accept read 3.26 px at most (the 72 hand
-    traces of wander 1 and 2 px; the Orchid pair 0.69) and the least to refuse 7.65 (the Orchid's traces overdrawn
-    2%; the strokes 3% off 7.83): TOL is their geometric mean, separation 1.53 each side. The trace's worst point,
+    Read at the PART-th percentile, the traces to accept read 3.76 px at most (the 72 hand traces of wander 1 and
+    2 px; the Orchid pair 0.80) and the least to refuse 7.27 (the Orchid's traces overdrawn 2%; the strokes 3% off
+    7.70): TOL is their geometric mean, separation 1.39 each side. The trace's worst point,
     which that reading replaces, read 9.20 on the Orchid pair against 9.12 on its least 1% overdraw. What TOL does
-    not separate: 31 of the 36 hand traces of wander 4 px are accepted (they read up to 5.96), 9 of 27 strokes 1%
-    off and 3 of 18 Orchid 1% overdraws are accepted (from 2.63 and 4.27), and the strokes 2% off are refused from
-    5.34 with no margin. A very unsteady hand and a slight overdraw read alike; the report carries the reading.
+    not separate: 31 of the 36 hand traces of wander 4 px are accepted (they read up to 5.84), 9 of 27 strokes 1%
+    off and 2 of 18 Orchid 1% overdraws are accepted (from 2.57 and 4.25), and of the strokes 2% off, which read
+    from 5.10, 2 of 27 are accepted. A very unsteady hand and a slight overdraw read alike; the report carries the reading.
 
-    Unclaimed, with readings: TRIM 0 (the hand traces read 3.76 against 3.26, the Orchid 0.80 against 0.69:
-    separation 1.15); F6, the Jacobian by differences (time only: tests/live/reference_fit.py's header);
+    Unclaimed, with readings: F6, the Jacobian by differences (time only: tests/live/reference_fit.py's header);
     the least, in place of the worst, of the traces that draw a point (the 18 pairs' greatest prior_share reads 0.060
     against 0.080, both under PAIR_FROM_SINGLE; one point's two readings differ up to 4.3 times); the guard on a run
     seen end on (the reading is dropped either way)."""
@@ -561,8 +560,8 @@ class FitTests(unittest.TestCase):
 
     def test_an_overdrawn_stroke_is_refused_naming_its_trace(self):
         """overdraw-refused, F1 and G6: the mirrored half's trace doubled back over part of itself 3% of its extent
-        off. All 27 are refused, naming the trace and the span that no built run draws; the least reads 7.83 px
-        against core.TOL, separation 1.57. F1 returns all 27 as fits, the worst 0.104 m off the truth. Asked with
+        off. All 27 are refused, naming the trace and the span that no built run draws; the least reads 7.70 px
+        against core.TOL, separation 1.48. F1 returns all 27 as fits, the worst 0.104 m off the truth. Asked with
         tol 1.1 times its own reading a stroke is accepted, and with tol that reading over 1.1 refused: tol is what
         the reading is held to (G6 holds it to 1.2 x tol)."""
         truth, document = blocked(0.2, 2.5, 0.05)
@@ -586,11 +585,10 @@ class FitTests(unittest.TestCase):
 
     def test_hand_traces_are_explained_at_the_default(self):
         """G2: both halves traced by `hand` (wander 2 px, tips 6 px off), each of three views. All three are
-        accepted at core.TOL, reading 2.97 px at most (TOL over 1.68), while the worst point of a trace stands 6.94
-        px off its run and, the tips left out, still 5.82 to 6.94: G2, which holds that point to TOL, refuses all
-        three. The fits end 20 to 64 mm off the true crease, up to 1.36 times TOL x the m_per_px they report:
-        m_per_px is what one pixel of error on a single point moves, and a wander that holds over 30 px moves
-        more."""
+        accepted at core.TOL, reading 2.99 px at most (TOL over 1.74), while the worst point of each stands 6.08 to
+        6.94 px off its run: G2, which holds that point to TOL, refuses all three. The fits end 20 to 64 mm off the
+        true crease, up to 1.3 times TOL x the m_per_px they report: m_per_px is a sensitivity, what one pixel of
+        error on a single point moves, and a wander that holds over 30 px moves more."""
         truth, document = blocked(0.2, 2.5, 0.05)
         rng, most = np.random.default_rng(1), 0.0
         for cam in fit_views(truth):
@@ -600,10 +598,10 @@ class FitTests(unittest.TestCase):
             most = max(most, max(row["worst_px"] for row in out["traces"]))
         self.assertGreater(most, core.TOL * 1.2)
 
-    def test_a_clean_fit_is_within_its_own_reported_reach(self):
-        """accepted-bounded, on clean strokes only: strokes doubled back 0.2% off pass as explained, and each
+    def test_a_clean_fit_moves_less_than_its_reported_sensitivity(self):
+        """m_per_px as a sensitivity, on clean strokes only: strokes doubled back 0.2% off pass as explained, and each
         accepted fit stands within core.TOL x the worst m_per_px it reports of the truth: all 27 are accepted, the
-        worst 8.9 mm off, 0.161 of that reach. No mutant claims this bound, and hand traces pass it
+        worst 8.9 mm off, 0.16 of that. It is no error bound: no mutant claims it, and hand traces end past it
         (test_hand_traces_are_explained_at_the_default)."""
         truth, document = blocked(0.2, 2.5, 0.05)
         accepted, most = 0, 0.0
@@ -665,12 +663,12 @@ class FitTests(unittest.TestCase):
 
     def test_orchid_c09_hand_traces(self):
         """orchid-c09: the inboard edges of two petals traced by hand on one concept view, through a camera solved
-        from hand marks (13 px rms). At the default the pair is explained: its traces read 0.69 and 0.64 px (TOL
-        over 7.2), though the left trace's first 10 px stand up to 9.2 px off the built run, because the two
+        from hand marks (13 px rms). At the default the pair is explained: its traces read 0.80 and 0.68 px (TOL
+        over 6.5), though the left trace's first 10 px stand up to 9.2 px off the built run, because the two
         traces' tips are not one point and its mirror image through that camera; the gate on the worst point
         refused the pair for that. Its points read a prior_share of 0.018 at most; either trace alone reads 0.271
         and up on every point: the bound is their geometric mean, separation 3.9 each side. The right trace
-        overdrawn 2% of its extent is refused nine ways of nine, reading 7.65 px and up."""
+        overdrawn 2% of its extent is refused nine ways of nine, reading 7.27 px and up."""
         left, right, side = self.orchid["left"], self.orchid["right"], self.orchid["left_side"]
         pair = self.orchid_fit([(side, left), (-side, right)])
         self.assertLess(max(row["unexplained_px"] for row in pair["traces"]), core.TOL / 1.2)
