@@ -29,7 +29,7 @@
       {"name": "targetObjectName", "type": "string", "required": true, "doc": "the object's name"},
       {"name": "visible", "type": "boolean", "default": true}
     ]},
-    {"name": "setObjectParent", "doc": "Parent an object to another.", "changesScene": true, "editModeSafe": false, "fields": [
+    {"name": "setObjectParent", "doc": "Parent an object to another. Refused, with nothing changed, when an enabled add-on that defines brokkr_parent_refusal(object, parent) answers a reason, which is the message: brokkr_kitbash refuses a parent that would give a loop that follows a second driver, and any parent of a part such a loop hangs from while the loop already has one (both drivers are named; hold the joint, make it follow the driver, or clear the loop first). An object no loop hangs from is not refused.", "changesScene": true, "editModeSafe": false, "fields": [
       {"name": "targetObjectName", "type": "string", "required": true, "doc": "the object's name"},
       {"name": "parentObjectName", "type": "string", "doc": "empty or absent clears the parent"}
     ]},
