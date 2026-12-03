@@ -2550,6 +2550,16 @@ class OwnershipTests(unittest.TestCase):
         # clear, widened limits, a pose, a set_params, a detach and a new parent after the loop is stated are each refused)
         rule = source.split("\ndef one_driver(")[1].split("\n\n\n")[0]
         self.assertEqual((source.count("one_driver("), source.count("depend on more than one driver")), (4, 1))
+        # which joints are a loop's drivers is read in one place, loop_drivers: the rule refuses by it and the reads tell by it (finding
+        # two-driver-loop-reported-nowhere), so a second driver no write made is in a follower's follows row and the joints report's manyDrivers
+        # (live: 'a loop given a second driver by hand reads follows.holds false' and 'the joints report lists a loop with a second driver')
+        self.assertEqual((source.count("loop_drivers("), source.count("it follows nothing and its joint has travel"), rule.count("loop_drivers(closing, parent, joint)")), (4, 1, 1))
+        teller = source.split("\ndef follows_report(")[1].split("\n\n\n")[0]
+        self.assertLess(teller.index("loop_drivers(pair[1])"), teller.index("elif others:"))
+        self.assertLess(teller.index("elif others:"), teller.index('elif not found["holds"]:'))  # a second driver is told before an open closure: 'pose the driver' is not its remedy
+        joints = source.split("class BROKKR_KITBASH_OT_joints(")[1].split("class BROKKR_KITBASH_OT_")[0]
+        self.assertIn('report["manyDrivers"].append({"loop": closing.name, "drivers": [driver.name, *(o.name for o in others)]})', joints)
+        self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|\w+\[[A-Z_]+\]\s*=(?!=)|\bdel ", source.split("\ndef loop_drivers(")[1].split("\n\n\n")[0]))
         asker = source.split("\ndef brokkr_parent_refusal(")[1].split("\n\n\n")[0]
         self.assertIn("one_driver({obj: (parent, kind,", asker)
         self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|\w+\[\w+\]\s*=(?!=)|\bdel ", asker + asked))

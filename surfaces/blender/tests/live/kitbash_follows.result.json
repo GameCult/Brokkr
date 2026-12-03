@@ -322,6 +322,16 @@
    "detail": null
   },
   {
+   "name": "a loop given a second driver by hand reads follows.holds false on both followers, naming both drivers, while its closure holds",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the joints report lists a loop with a second driver in manyDrivers, by its closing part and with both drivers: in a report of the whole mechanism, in one of the second driver's own sub-tree, and not in one of a tree the loop is no part of",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "refused, scene unchanged: set_params of the part a two-driver loop closes on (finding set-params-writes-before-the-guard): the rule is read before the mesh is rebuilt",
    "ok": true,
    "detail": null
@@ -368,6 +378,11 @@
   },
   {
    "name": "with the lug held again the driver is posed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and with one driver again the follower's follows row holds and the joints report lists no loop",
    "ok": true,
    "detail": null
   },

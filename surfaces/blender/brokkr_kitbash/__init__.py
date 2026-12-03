@@ -442,6 +442,45 @@ def followers(driver) -> list:
                   key=lambda o: o.name)
 
 
+def loop_drivers(closing, parent=None, joint=None):
+    """What the two ends of the loop `closing` closes depend on beside its driver: (driver, (the base, the part
+    closed on), {another driver: why}), or None for a loop that is derived by nothing (its driver is gone or states
+    no DOF connection, it closes on nothing, or its parent does not follow with it). Each revolute or prismatic
+    joint between an end and the nearest part both ends hang from (or the root, when they share none) is the
+    driver, follows it, or is held by limits of one value; one that follows another driver, or follows nothing and
+    has travel, is another driver. A joint both ends hang from moves them together and is not counted. The one
+    reading of the rule: one_driver refuses a write by it, reading the scene as the write would leave it (`parent`
+    and `joint` are then its own), and a report reads the scene as it stands (follows_report, the joints
+    report's manyDrivers), so a loop with a second driver that no write made is told by every read of it."""
+    if parent is None:
+        def parent(o):
+            return o.parent
+    if joint is None:
+        def joint(o):
+            kind = connection_kind(o)[0]
+            record = joint_record(o) if kind is not None else None
+            return (kind, record["limits"], record["follows"]) if kind is not None else (None, None, None)
+    follows, upper, to = joint(closing)[2], parent(closing), closure(closing)[1]
+    driver = follows["driver"] if follows is not None and follows["kind"] == "loop" else None
+    if driver is None or to is None or upper is None or parent(upper) is None or joint(driver)[0] is None or joint(upper)[2] != follows:
+        return None
+    ends, chains = (parent(upper), to), [[], []]  # each end and what it hangs from, up to the root
+    for found, o in zip(chains, ends):
+        while o is not None:
+            found.append(o)
+            o = parent(o)
+    others = {}  # {a part whose pose moves one end against the other, and is not the driver: why}
+    for o in (o for found in chains for o in found if not (o in chains[0] and o in chains[1])):
+        kind, limits, its = joint(o)
+        if kind is None or o == driver or its is not None and its["driver"] in (None, driver):
+            continue
+        if its is not None:
+            others.setdefault(its["driver"], f"{o.name!r} follows it")
+        elif limits is None or limits[0] < limits[1]:  # limits of one value hold a joint still
+            others.setdefault(o, "it follows nothing and its joint has travel, so it is posed by hand")
+    return driver, ends, dict(sorted(others.items(), key=lambda item: item[0].name))
+
+
 def one_driver(stating: dict) -> None:
     """The one-driver rule, over each loop a write touches, as it would stand after the write: the driver of a loop
     is the only input its two ends (the parent follower's parent, and the part closed on) depend on. `stating` is
@@ -460,7 +499,8 @@ def one_driver(stating: dict) -> None:
     and set_params before it rebuilds a mesh), detach and parent_refusal (Brokkr's setObjectParent) ask here
     before they write, so no action (attach, detach, clearing a follower, limits widened or cleared, any pose, a
     new follow, set_params, a new parent) gives a loop a second driver, and a loop edited by hand into one is
-    refused the next write that touches it."""
+    refused the next write that touches it. Which joints are drivers is loop_drivers' reading, the one the reports
+    take of the scene as it stands."""
     known, kits, hangs = {}, {}, {}  # each part's joint and each kit file are read once; hangs: {part: whether it, or a part it hangs from, is in stating}
 
     def parent(o):
@@ -488,27 +528,10 @@ def one_driver(stating: dict) -> None:
     for closing in sorted((o for o in bpy.data.objects if CLOSE in o and (FOLLOWS in o or o in stating)), key=lambda o: o.name):
         if not (touched(closing) or touched(closing.get(CLOSE_TO)) or touched(closing.get(FOLLOWS_DRIVER))) or not closing.users_collection:
             continue  # this write changes nothing the loop's ends depend on (the pointers are read as stored: users_collection searches the scene, so it is asked of a touched loop alone)
-        follows, upper, to = joint(closing)[2], parent(closing), closure(closing)[1]
-        driver = follows["driver"] if follows is not None and follows["kind"] == "loop" else None
-        if driver is None or to is None or upper is None or parent(upper) is None or joint(driver)[0] is None or joint(upper)[2] != follows:
-            continue
-        ends, chains = (parent(upper), to), [[], []]  # each end and what it hangs from, up to the root
-        for found, o in zip(chains, ends):
-            while o is not None:
-                found.append(o)
-                o = parent(o)
-        others = {}  # {a part whose pose moves one end against the other, and is not the driver: why}
-        for o in (o for found in chains for o in found if not (o in chains[0] and o in chains[1])):
-            kind, limits, its = joint(o)
-            if kind is None or o == driver or its is not None and its["driver"] in (None, driver):
-                continue
-            if its is not None:
-                others.setdefault(its["driver"], f"{o.name!r} follows it")
-            elif limits is None or limits[0] < limits[1]:  # limits of one value hold a joint still
-                others.setdefault(o, "it follows nothing and its joint has travel, so it is posed by hand")
+        driver, ends, others = loop_drivers(closing, parent, joint) or (None, None, None)
         if others:
             raise Refused(f"the two ends of the loop {closing.name!r} closes, {ends[0].name!r} (the base) and {ends[1].name!r} (closed on), depend on more than one driver: {driver.name!r} and "
-                          f"{', '.join(f'{o.name!r} ({why})' for o, why in sorted(others.items(), key=lambda item: item[0].name))}. A follower takes its value from "
+                          f"{', '.join(f'{o.name!r} ({why})' for o, why in others.items())}. A follower takes its value from "
                           "one driver, and a pose of another would open the loop: every joint between the two ends is the driver, follows it, or is held by "
                           f"limits of one value. Give it that first, or clear the loop (brokkr_kitbash.follow on {closing.name!r} with record null); nothing changed.")
 
@@ -652,8 +675,10 @@ def driven(driver, sockets, stated, roll: float, slide: float, record, stating=N
 
 def follows_report(obj, record: dict, kind, stated) -> dict | None:
     """None for a connection that follows nothing, else {driver, kind, k, offset, holds, reason}. A ratio holds when
-    the value stands within HELD of k x the driver's + offset (a roll: of a turn of it); a loop when the closure its
-    closing part states holds. holds is false with a reason when the driver is gone or states no DOF connection.
+    the value stands within HELD of k x the driver's + offset (a roll: of a turn of it); a loop when its two ends
+    depend on its one driver (loop_drivers) and the closure its closing part states holds: a loop with a second
+    driver (limits widened by hand, a saved file) reads false and names each, whether or not the closure stands
+    closed, since a pose of the other would open it. holds is false with a reason when the driver is gone or states no DOF connection.
     Derived at each report; stored nowhere."""
     follows = record["follows"]
     if follows is None:
@@ -673,8 +698,12 @@ def follows_report(obj, record: dict, kind, stated) -> dict | None:
     else:
         pair = loop_pair(obj)
         found = closure_report(pair[1], *built_part(pair[1])) if pair is not None else None
+        others = (loop_drivers(pair[1]) or (None, None, {}))[2] if pair is not None else {}
         if found is None:
             row["reason"] = "its loop has no partner: a closing part and its parent, both following the driver"
+        elif others:
+            row["reason"] = (f"the loop {pair[1].name!r} closes has more than one driver: {driver.name!r} and {', '.join(f'{o.name!r} ({why})' for o, why in others.items())}. "
+                             "Hold that joint by limits of one value, have it follow the driver, or clear the loop (brokkr_kitbash.follow with record null)")
         elif not found["holds"]:
             row["reason"] = f"the closure {pair[1].name!r} states does not hold ({found['reason']}): pose the driver"
     row["holds"] = row["reason"] is None
@@ -1317,11 +1346,12 @@ class BROKKR_KITBASH_OT_joints(PolishOperator):
 
     @kit_work
     def work(self, context):
-        root, kits, entries = mesh_object(self.object_name), {}, []
+        root, kits, entries, tree = mesh_object(self.object_name), {}, [], set()
         built_part(root, kits)
         todo = [root]
         while todo:  # depth first, children by name: the order core.joint_rows reads a joint's parent joint in
             child = todo.pop()
+            tree.add(child)
             if child != root or link(child) is not None and child.parent is not None and PART in child.parent:  # the root's own joint comes first, parent null
                 part, built = built_part(child, kits)
                 stated = link(child)
@@ -1337,7 +1367,11 @@ class BROKKR_KITBASH_OT_joints(PolishOperator):
         rows, rigid_count = core.joint_rows(np.array(root.matrix_world, dtype=np.float64), entries)
         ids = [row["id"] for row in rows]
         report = {"schema": "brokkr.joints", "version": 2, "root": root.name, "frame": "the root object's: Blender axes (+Z up), metres", "rigid": rigid_count,
-                  "unlimited": [], "next": max(ids, key=lambda name: len(json.dumps(name)), default=None)}
+                  "unlimited": [], "manyDrivers": [], "next": max(ids, key=lambda name: len(json.dumps(name)), default=None)}
+        for closing in sorted((o for o in bpy.data.objects if CLOSE in o and FOLLOWS in o and o.users_collection), key=lambda o: o.name):
+            driver, ends, others = loop_drivers(closing) or (None, None, None)  # of the whole tree, as rigid is: every page carries it
+            if others and tree & {closing, closing.parent, driver, *ends, *others}:
+                report["manyDrivers"].append({"loop": closing.name, "drivers": [driver.name, *(o.name for o in others)]})
         if self.after:
             if self.after not in ids:
                 raise Refused(f"after {self.after!r} is not the id of a joint under {root.name!r}: it is the `next` of the report before, or empty.")

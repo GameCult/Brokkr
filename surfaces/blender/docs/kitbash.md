@@ -267,8 +267,13 @@ every write that touches it (a write of a connection, a `set_params` or a `setOb
 or of a part it hangs from, whether or not that write is the fault) until the joint is held again, follows the
 driver, or the loop is cleared. A write that touches no such loop is made: a camera, an empty or a part of
 another mechanism is posed and given a parent as before, and so is an object parented under a part of the loop. A connection's row in a report carries `follows: {driver, kind, k, offset, holds, reason}`:
-`holds` is false, with a reason, when the value stands off the ratio, the loop's closure does not hold, or the
-driver is gone or states no revolute or prismatic connection. Detaching a driver leaves its followers'
+`holds` is false, with a reason, when the value stands off the ratio, the loop has more than one driver, the loop's
+closure does not hold, or the driver is gone or states no revolute or prismatic connection. A loop with a second
+driver reads `holds: false` on both its followers whether or not its closure stands closed, and the reason names
+the loop, its driver and each other one: the remedy is to hold that joint, have it follow the driver or clear the
+loop, not to pose the driver. The joints report lists the same loops in `manyDrivers`. Both read the scene as it
+stands by the reading the refusals use, so a second driver that no action wrote is told by the next report and
+not first by a refused write. Detaching a driver leaves its followers'
 statements; detaching a loop follower clears its partner's. No Blender driver or constraint is made: a follower's
 pose is its stored value, as every connection's is.
 
@@ -284,7 +289,7 @@ nothing:
 
 ```json
 {"schema": "brokkr.joints", "version": 2, "root": "Tank", "frame": "the root object's: Blender axes (+Z up), metres",
- "rigid": 2, "unlimited": ["Barrel"], "next": null, "joints": [
+ "rigid": 2, "unlimited": ["Barrel"], "manyDrivers": [], "next": null, "joints": [
   {"id": "Strut", "parent": null, "part": "strut", "socket": "Mount:pivot", "kind": "revolute",
    "axis": [0.0, 1.0, 0.0], "origin": [0.436, 0.0, 0.85368], "value": -113.019997, "limits": [-116.02, -40.02],
    "min": -3.000003, "max": 72.999997, "mechanism": "knee", "compliance": null, "held": false, "driven": null},
@@ -311,7 +316,11 @@ alone and is not the free `mechanism` label: a joint labelled `"held"` that has 
 (`by` the driver's id, `kind`, `k`, `offset`): a driven row's value is derived, so the rig generator will make a
 driven bone for it and not a degree of freedom. `unlimited` lists the ids of the rows this report carries that are not driven and
 state no limits, so an exporter that needs limits on every degree of freedom refuses by reading one field of each
-report. A tree whose rows a receipt cannot carry (about 60 rows, 33 with names of 62 characters) is read in pages:
+report. `manyDrivers` lists each loop with more than one driver that has a part in the tree under the root (its
+closing part, that part's parent, the part closed on, the base, or one of its drivers), as
+`{"loop": the closing part, "drivers": [the loop's driver, each other one]}` by the closing part's name: its
+driven rows are not a function of one driver, so a rig generator refuses the tree while the list is not empty. It
+is of the whole tree, as `rigid` is, and every page carries it. A tree whose rows a receipt cannot carry (about 60 rows, 33 with names of 62 characters) is read in pages:
 `jointsOmitted` counts the rows left off, `next` is then the id of the last row carried, and a call with `after`
 set to it carries the rows that follow, with their own `unlimited`. A row and its id in `unlimited` are kept or left
 off together, so a report is never over a receipt and always carries a row.
@@ -1362,7 +1371,7 @@ under such load (five runs), and reading a 336-face part takes 27 to 37 ms.
 | `brokkr_kitbash.reach` | `object_name`, `socket` (one of the part's), `height` (metres, -1000 to 1000), `direction_x`, `direction_y`, `direction_z` (world; default 0, 0, 1) | Solves the roll that brings the socket's origin to `height` along the direction, the nearer of the two, and turns the part to it. Refuses a height out of reach, naming the range. Reports the part, `reached: {roll, residual}` and `closures`. |
 | `brokkr_kitbash.joint` | `object_name`, `record` (a JSON object of any of `limits`: `[lo, hi]` or null; `mechanism`: a label or null; `compliance`: `{hertz, damping_ratio}` or null) | States the joint record of an attached part's connection; a key left out keeps what is stated and null clears it. A follower keeps its derived value, and a driver's followers are derived again. Refuses a rigid connection naming its socket type, limits that do not hold the value the joint has, revolute limits over a turn or past 360, prismatic limits past 10 m, and compliance on a revolute joint or without limits. Reports the part and `closures` as `roll` does |
 | `brokkr_kitbash.slide` | `object_name`, `slide` (metres, -10 to 10) | Slides an attached part along its parent socket's normal on a prismatic connection, where it hangs, and every follower of it with it. Refuses a revolute or rigid connection naming its socket type, a slide outside the joint's limits, and a follower. Reports the part and `closures` as `roll` does |
-| `brokkr_kitbash.joints` | `object_name` (the root, a kit part), `after` (default empty: an id, the `next` of the report before) | Reports the joints of the tree attached under the root as `brokkr.joints` version 2: a row per revolute or prismatic connection, parents first and the root's own first when it states one, with `id`, `parent`, `part`, `socket`, `kind`, `axis`, `origin`, `value`, `limits`, `min`, `max`, `held`, `mechanism`, `compliance` and `driven`, in the root's frame, and `unlimited` and `next` beside them ("Joint records"). With `after`, the rows after that id. Changes nothing and evaluates no modifier. |
+| `brokkr_kitbash.joints` | `object_name` (the root, a kit part), `after` (default empty: an id, the `next` of the report before) | Reports the joints of the tree attached under the root as `brokkr.joints` version 2: a row per revolute or prismatic connection, parents first and the root's own first when it states one, with `id`, `parent`, `part`, `socket`, `kind`, `axis`, `origin`, `value`, `limits`, `min`, `max`, `held`, `mechanism`, `compliance` and `driven`, in the root's frame, and `unlimited`, `manyDrivers` (the loops with more than one driver) and `next` beside them ("Joint records"). With `after`, the rows after that id. Changes nothing and evaluates no modifier. |
 | `brokkr_kitbash.follow` | `object_name` (the follower; for a loop, the part that states the closure), `record` (JSON: `{driver, kind: "ratio", k, offset}`, `{driver, kind: "loop"}` or null) | States that the part's joint follows the driver's, by a ratio or by keeping its closure closed with its parent's joint, and moves it there at once; null clears the statement, and a loop partner's with it ("Followers"). Refuses a rigid connection, a driver that is the follower, below it or itself a follower, a follower that already follows or drives another, a ratio whose driver states no limits, and a loop without a closure that holds, with both ends or neither moving with the driver, whose ends depend on another driver or on a joint posed by hand, that is not planar or that stands at a dead centre. Reports the part, `followers` and `closures`. |
 | `brokkr_kitbash.close` | `object_name` (the closing part), `socket`, `other_name`, `other_socket` | States that the closing part's socket meets the other part's, closing a loop. Accepted only when they already meet; moves nothing. Reports the closing part. |
 | `brokkr_kitbash.boolean` | `object_name` (any mesh), `cutter`, `operation` (`DIFFERENCE`, `UNION` or `INTERSECT`; default `DIFFERENCE`) | Adds the cutter to the collection of the target's one live Exact Boolean for the operation, above the Bevel. Refuses a cutter that is the target, is not a mesh, or already cuts it, and a scaled target. Reports the part (or `object` for a mesh that is not one), `booleans: [{cutter, operation}]` (difference, union, intersect; each in the order added; `booleansOmitted` counts rows a receipt had no room for) and `evaluated`. |
