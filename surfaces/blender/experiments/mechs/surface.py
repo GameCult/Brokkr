@@ -46,6 +46,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 import mechlib as M
+from paint import mirrored
 
 T = Matrix.Translation
 RX = lambda deg: Matrix.Rotation(math.radians(deg), 4, "X")  # noqa: E731
@@ -185,8 +186,10 @@ def _vert_chains(edges):
 
 
 class Skin:
-    """The outer face of a shell made by brokkr_kitbash.shell, in the shell's own frame: its cage under the
-    Subdivision alone. Collects the cutters and the geometry features queue on it; commit() writes them."""
+    """The outer face of a plate, in the plate's own frame: a brokkr_kitbash.shell's cage under its Kit Subsurf
+    alone, or a massing.plate's own mesh (no Kit Subsurf: the mesh is the face, a Kit Solidify walls it inward).
+    Any mesh with a Kit Solidify whose base mesh is its outer face will do. Collects the cutters and the geometry
+    features queue on it; commit() writes them."""
 
     def __init__(self, shell):
         obj = bpy.data.objects[shell] if isinstance(shell, str) else shell
@@ -194,18 +197,21 @@ class Skin:
         self.thickness = obj.modifiers["Kit Solidify"].thickness
         self.stretch = M.STRETCH.get(obj.name, Matrix.Identity(3))
         self.mat = next((key for key, mat in M.MATS.items() if obj.data.materials and mat == obj.data.materials[0]), "khaki")
-        probe = bpy.data.objects.new(obj.name + ".skin", obj.data)
-        bpy.context.scene.collection.objects.link(probe)
-        source, mod = obj.modifiers["Kit Subsurf"], probe.modifiers.new("Subsurf", "SUBSURF")
-        for prop in source.bl_rna.properties:
-            if not prop.is_readonly and prop.identifier not in ("name", "show_viewport", "show_render"):
-                setattr(mod, prop.identifier, getattr(source, prop.identifier))
-        M.update()
-        mesh = bpy.data.meshes.new_from_object(probe.evaluated_get(bpy.context.evaluated_depsgraph_get()))
-        bpy.data.objects.remove(probe, do_unlink=True)
         self.bm = bmesh.new()
-        self.bm.from_mesh(mesh)
-        bpy.data.meshes.remove(mesh)
+        if "Kit Subsurf" in obj.modifiers:
+            probe = bpy.data.objects.new(obj.name + ".skin", obj.data)
+            bpy.context.scene.collection.objects.link(probe)
+            source, mod = obj.modifiers["Kit Subsurf"], probe.modifiers.new("Subsurf", "SUBSURF")
+            for prop in source.bl_rna.properties:
+                if not prop.is_readonly and prop.identifier not in ("name", "show_viewport", "show_render"):
+                    setattr(mod, prop.identifier, getattr(source, prop.identifier))
+            M.update()
+            mesh = bpy.data.meshes.new_from_object(probe.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+            bpy.data.objects.remove(probe, do_unlink=True)
+            self.bm.from_mesh(mesh)
+            bpy.data.meshes.remove(mesh)
+        else:       # a massing.plate: its mesh IS the outer face, walled inward by its Kit Solidify
+            self.bm.from_mesh(obj.data)
         self.bm.normal_update()
         self.bm.faces.ensure_lookup_table()
         self.bvh = BVHTree.FromBMesh(self.bm)
@@ -332,6 +338,17 @@ class Skin:
         self.cuts.append({"name": name, "part": part, "origin": list(frame.translation + z * 0.12), "direction": list(-z), "up": list(frame.col[1].xyz), "axis": list(z),
                           "params": "; ".join(f"{k}={v:.6g}" for k, v in params.items())})
         return name
+
+    def prune(self):
+        """Drop the queued cutters whose ray misses the plate as it stands evaluated (brokkr_kitbash.cut refuses the
+        whole call for one miss): a feature queued off the uncut face where a well or a bore has since taken the
+        plate away. Returns how many were dropped."""
+        M.update()
+        tree = BVHTree.FromObject(self.obj, bpy.context.evaluated_depsgraph_get())
+        kept = [c for c in self.cuts if tree.ray_cast(Vector(c["origin"]), Vector(c["direction"]).normalized())[0] is not None]
+        lost = len(self.cuts) - len(kept)
+        self.cuts = kept
+        return lost
 
     def geo(self, mat=None):
         """The Geo of one material; None is the plate's own paint (its _fit twin where there is one)."""
@@ -768,7 +785,12 @@ FONT = r"C:\Windows\Fonts\bahnschrift.ttf"
 
 def decal(skin, frame, curve, mat="marking", lift=0.0012, grid=0.03):
     """A flat 2D curve (in its own xy, metres, centred) laid on the surface along the frame's -z: filled, cut to a
-    `grid` so it bends over a curve or a crease, each vertex set `lift` off the face. Becomes <shell>.mark.<n>."""
+    `grid` so it bends over a curve or a crease, each vertex set `lift` off the face. Becomes <shell>.mark.<n>.
+    It reads left to right from outside the plate on either side of a mech: where the plate's world matrix and the
+    frame together reverse handedness (paint.mirrored(): a plate instanced at a negative scale, a frame carried
+    through a mirroring to_host or written for the other side), the curve's own x is reversed before it is laid.
+    paint_test.py pins that on a mirrored plate."""
+    reading = -1.0 if mirrored(skin.obj.matrix_world, frame) else 1.0
     holder = bpy.data.objects.new("decal.tmp", curve)
     bpy.context.scene.collection.objects.link(holder)
     M.update()
@@ -787,7 +809,7 @@ def decal(skin, frame, curve, mat="marking", lift=0.0012, grid=0.03):
             bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=normal * (k * grid), plane_no=normal)
             k += 1
     for v in bm.verts:
-        seat = skin.sub(frame, v.co.x - centre.x, v.co.y - centre.y)
+        seat = skin.sub(frame, reading * (v.co.x - centre.x), v.co.y - centre.y)
         v.co = seat.translation + seat.col[2].xyz * lift
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     probe = next(iter(bm.faces))

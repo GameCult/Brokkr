@@ -83,14 +83,21 @@ for side, s in (("L", -1), ("R", 1)):
     put(f"Shin{side}", WP.shin, WP.limb(knee, ankle), L=L["shin"])
     put(f"Foot{side}", WP.foot, T((ankle.x, ankle.y, 0.0)), ankle_z=L["ankle_z"])
 
+import flatmark
 for side, s in (("L", -1), ("R", 1)):
     py0, py1, pz0, pz1 = -0.5, 1.14, 1.88, 2.94
     host = bpy.data.objects.new(f"NumberHost{side}", None)
     bpy.context.scene.collection.objects.link(host)
-    M.stencil_text(f"Number{side}", host, M.frame_at((s * (L["block_hw"] + 0.125), (py0 + py1) / 2, HZ + (pz0 + pz1) / 2), (s, 0, 0), (0, 0, 1)), "03", 0.72)
+    flatmark.numeral(host, M.frame_at((s * (L["block_hw"] + 0.125), (py0 + py1) / 2, HZ + (pz0 + pz1) / 2), (s, 0, 0), (0, 0, 1)), "03", 0.72 * 0.72, "stencil", f"Number{side}")      # through surface.numeral: read left to right on either side
 M.update()
 lo, hi = M.bounds()
 print("HEIGHT", round(hi.z - lo.z, 2), "LOW", round(lo.z, 2), "WIDTH", round(hi.x - lo.x, 2), "LENGTH", round(hi.y - lo.y, 2), "build s", round(time.time() - t0, 1), flush=True)
+
+if os.environ.get("MECH_LINEUP"):          # the lineup card (lineup.py): the one stance of the one painted view
+    import lineup
+    feet = {s: [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.hide_render and o.name.startswith(f"Foot{s}")] for s in ("L", "R")}
+    lineup.run("Walker", "medium", feet, feet["L"], preset="mcr3", paint_args={"legibility": 1.5}, fit_card=True)
+    raise SystemExit(0)
 
 # --- the camera, the views, the edges -----------------------------------------------------------------------------------
 cam_path = OUT / "walker_camera.json"
