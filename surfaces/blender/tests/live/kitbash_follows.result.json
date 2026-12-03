@@ -1,0 +1,346 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "follow loads as a host action after joints, with no errors",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the four-bar stands closed at rest: crank on Ground, rocker on Base, the coupler's end closing on the crank's",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a loop whose two ends both stand still when the driver moves (F7)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a loop follower that states no closure",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a follower on a rigid connection",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a follower that is not attached",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a part that follows itself",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a driver below its follower",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a record that is not one of the three shapes: {\"driver\": \"Crank\", \"kind\": \"ratio\", \"k\": 0, \"offset\": 0}",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a record that is not one of the three shapes: {\"driver\": \"Crank\", \"kind\": \"ratio\", \"k\": 1}",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a record that is not one of the three shapes: {\"driver\": \"Crank\", \"kind\": \"gear\"}",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a record that is not one of the three shapes: {\"driver\": \"Crank\", \"kind\": \"loop\", \"k\": 1}",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a record that is not one of the three shapes: [1, 2]",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a record that is not one of the three shapes: {\"a\"",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: clearing a part that follows nothing",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "follow states the loop on the closing part and its parent, both following the crank, and the report lists them as written",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "rolling the crank a 45 degree turn moves rocker and coupler with it: the closure holds in the scene and the rolls are this file's own stepped solve",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "rolling the crank to 120 past rest moves rocker and coupler with it: the closure holds in the scene and the rolls are this file's own stepped solve",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "rolling the crank and back to rest moves rocker and coupler with it: the closure holds in the scene and the rolls are this file's own stepped solve",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "rolling the crank 30 the other way moves rocker and coupler with it: the closure holds in the scene and the rolls are this file's own stepped solve",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: the crank driven past the loop's dead centre, naming the driver's value and the closing part",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a jump from beside the toggle that one solve from the stated rolls does not survive ends on the stepped answer, the branch the linkage is on (F2)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: roll on the follower Rocker, naming its driver (F4)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: roll on the follower Coupler, naming its driver (F4)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: aim on a follower",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: reach on a follower",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "joint on a follower states limits and a mechanism and keeps its derived value and its statement",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: joint limits on a follower that do not hold its derived value",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a driver that is itself a follower",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a follower that drives another",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a follower that already follows",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a closure stated by a loop's parent follower",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a ratio whose driver states no limits (F3)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a kneecap at k 0.5, a pinion at k -3 and a crosshead's slide at 0.001 m a degree follow the crank at once: each is k x its roll + offset",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "rolling the crank moves ratio followers and the loop in one action: ratios first in the report, the pinion's roll brought inside a turn",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: slide on a follower",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a pose of the driver that takes a follower outside its own limits: the driver is not written either (F5)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: clearing the limits of a driver a ratio follows",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "follow with null clears the statement, and the part is posed by hand again",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a ram on its own ground pin closes on the rocker and follows the crank: the end it closes on follows the driver",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "rolling the crank to 60 solves the four-bar and then the ram that closes on its rocker (F11): both closures hold and the barrel's roll and rod's slide are this file's own",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "rolling the crank to 110 solves the four-bar and then the ram that closes on its rocker (F11): both closures hold and the barrel's roll and rod's slide are this file's own",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "rolling the crank to 45 solves the four-bar and then the ram that closes on its rocker (F11): both closures hold and the barrel's roll and rod's slide are this file's own",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the torque link's rest pose is found: two arms from the barrel's pin to the lug on the rod",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the arms follow the rod's slide as a loop: its base is the barrel, above the driver, and it closes on a part that hangs from the driver",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "sliding the rod to 0.15 folds the arms: the closure holds in the scene and the rolls are this file's own stepped solve",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "sliding the rod to 0 folds the arms: the closure holds in the scene and the rolls are this file's own stepped solve",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "sliding the rod to 0.11 folds the arms: the closure holds in the scene and the rolls are this file's own stepped solve",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a slide outside the driver's limits",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "joints is version 2: a driven row names what drives it (F6), and unlimited lists the rows that are not driven and state no limits",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a loop's two followers are driven rows, kind loop",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a root that states a DOF connection has its own row first, parent null",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "after carries the rows after an id (F12)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: after an id that is no row's",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a tree of 80 joints is two reports: the first counts what it omits and names the last id it carries as next, and after it the second carries the rest",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params of a part whose roll was written by hand outside its limits (F9): the mesh is not rebuilt",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: and of its parent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: set_params of a part with a slide written by hand on a revolute connection",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a compliance written by hand on a revolute joint reads null in the report and the joints report (F10), and the limits beside it still read",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "set_params seats through the one writer: the part is rebuilt, its child seated on the moved socket, and the hand-written compliance is gone",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "detaching a loop's closing follower clears its partner's statement too",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and the partner is posed by hand again",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "detaching a driver leaves its followers' statements, which report that the driver states no DOF connection",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and once the driver is deleted, that it is gone",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "no Blender driver or constraint was made",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "readings": {
+  "closed": 6.4e-07,
+  "jump": 49.0,
+  "ram closed at 110": 2.9e-07,
+  "ram closed at 45": 5.3e-07,
+  "ram closed at 60": 2.8e-07,
+  "ram solved at 110": 5.7e-14,
+  "ram solved at 45": 0.0,
+  "ram solved at 60": 0.0,
+  "ratio": 0.0,
+  "rows in one receipt": 62.0,
+  "slid": 1e-07,
+  "solved": 3.3e-05
+ },
+ "ok": true
+}

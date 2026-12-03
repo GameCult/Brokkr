@@ -66,17 +66,18 @@ COUNT = [0]
 kit = core.load_kit("mechanical")
 # Each mutant's reading below is its least over the cases here that it changes; the shipped reading is the worst.
 # Metres (or a difference of unit vectors) between a loop's closing socket and the socket it closes on, read from the two
-# world matrices after a driver was posed. Shipped worst 1.9e-06 (float32 matrices); least claimed mutant 0.018 (F11, the
-# ram solved before the four-bar its rocker follows, at the smallest turn here); separation 97 each side.
-CLOSED = 1.8e-4
+# world matrices after a driver was posed; a rod's slide against this file's own solve reads against it too. Shipped
+# worst 6.4e-07 (float32 matrices); least claimed mutant 0.041 (F11, the ram solved before the four-bar whose rocker it
+# closes on, at the smallest turn here); separation 250 each side.
+CLOSED = 1.6e-4
 # Degrees between a loop follower's roll and the one this file solves by its own steps of core.close_loop from the rest
-# pose. Shipped worst 2.3e-05 (an action's roll is a float32 field); least claimed mutant 8.9 (F11 again: the barrel
-# aimed at where the rocker was); separation 620 each side.
-SOLVED = 1.4e-2
-# Metres between a ratio follower's slide, or degrees between its roll, and k x the driver's value + offset, read from
-# the stored values. Shipped 0 (the same doubles), taken as one float32 step of the largest value here, 1.5e-05; least
-# claimed mutant 15 (a ratio follower not moved by a 30 degree turn of its driver at k 0.5); separation 1e3 each side.
-RATIO = 1.5e-2
+# pose. Shipped worst 3.3e-05 (an action's roll is a float32 field); least claimed mutant 2.7 (F11 again: the barrel
+# aimed at where the rocker was); separation 290 each side.
+SOLVED = 9.4e-3
+# A ratio follower's roll in degrees or slide in metres against k x the driver's value + offset, read from the stored
+# values. Shipped 0: the same doubles. A rule, a double's rounding at these sizes (6e-14 at 360) with room; mutant R1
+# (the ratio taken from the driver's value before the pose) reads 0.09 on the crosshead's slide and 45 on the kneecap.
+RATIO = 1e-9
 ROT = [0.3, -0.2, 0.5]  # the roots' rotation: no axis of the scene lines up with the world's
 D0, REST = 30.0, (-40.0, 70.0)  # the four-bar at rest: the crank's roll, and the rocker's and coupler's
 RAM_REST = (200.0, 0.1)         # the ram at rest: the barrel's roll and the rod's slide
@@ -248,14 +249,24 @@ try:
             "'Crank' at -5: the loop 'Coupler' closes on 'Crank' ('Rocker' and 'Coupler' follow): the loop is at a dead centre", "nothing changed")
     send("brokkr_kitbash.roll", object_name="Crank", roll=-2.0)  # beside the toggle: 32 back from rest
     seed = stepped(solve_four_bar, seed, 0.0, -2.0, 5.0)
-    receipt, report = send("brokkr_kitbash.roll", object_name="Crank", roll=47.0)
-    seed = stepped(solve_four_bar, seed, -2.0, 47.0, 5.0)
-    direct = stepped(solve_four_bar, REST, D0, 47.0, 5.0)
-    check("a 49 degree jump from beside the toggle ends on the stepped answer, the branch the linkage is on (F2: one solve from the stated value is thrown through the dead centre)",
-          receipt["status"] == "accepted" and reading("solved", turned(rocker["kit_roll"], direct[0])) < SOLVED and reading("solved", turned(coupler["kit_roll"], direct[1])) < SOLVED
-          and reading("closed", apart(coupler, "end_b", crank, "end_b")) < CLOSED, [receipt["message"], rocker["kit_roll"], coupler["kit_roll"], direct, seed])
+    jump = None
+    for roll in range(10, 151):  # the nearest jump from here that one solve from the stated rolls does not survive: refused in the dead centre, or on the other branch
+        direct = stepped(solve_four_bar, seed, -2.0, float(roll), 5.0)
+        try:
+            once, _ = solve_four_bar(float(roll), seed)
+        except core.KitError:
+            once = None
+        if once is None or turned(once[0], direct[0]) > 1.0:
+            jump = float(roll)
+            break
+    R["readings"]["jump"] = jump or 0.0
+    receipt, report = send("brokkr_kitbash.roll", object_name="Crank", roll=jump or 47.0)
+    seed = stepped(solve_four_bar, seed, -2.0, jump or 47.0, 5.0)
+    check("a jump from beside the toggle that one solve from the stated rolls does not survive ends on the stepped answer, the branch the linkage is on (F2)",
+          jump is not None and receipt["status"] == "accepted" and reading("solved", turned(rocker["kit_roll"], seed[0])) < SOLVED and reading("solved", turned(coupler["kit_roll"], seed[1])) < SOLVED
+          and reading("closed", apart(coupler, "end_b", crank, "end_b")) < CLOSED, [jump, receipt["message"], rocker["kit_roll"], coupler["kit_roll"], seed])
     send("brokkr_kitbash.roll", object_name="Crank", roll=D0)
-    seed = stepped(solve_four_bar, seed, 47.0, D0, 5.0)
+    seed = stepped(solve_four_bar, seed, jump or 47.0, D0, 5.0)
 
     # --- followers are derived only ---------------------------------------------------------------------------------------
     for name in ("Rocker", "Coupler"):
@@ -344,6 +355,7 @@ try:
             seed, _ = solve_four_bar(was + (roll - was) * index / count, seed)
             pin = rocker_world(world(base), seed[0]) @ socket(rocker, "end_b_back")["matrix"]
             ram_seed, _ = core.close_loop(world(pad), ram_loop, socket(a_rod, "rod_end"), pin, ram_seed)
+        R["readings"][f"ram closed at {roll:g}"], R["readings"][f"ram solved at {roll:g}"] = apart(a_rod, "rod_end", rocker, "end_b_back"), turned(a_barrel["kit_roll"], ram_seed[0])
         check(f"rolling the crank to {roll:g} solves the four-bar and then the ram that closes on its rocker (F11): both closures hold and the barrel's roll and rod's slide are this file's own",
               receipt["status"] == "accepted" and reading("closed", apart(a_rod, "rod_end", rocker, "end_b_back")) < CLOSED and reading("closed", apart(coupler, "end_b", crank, "end_b")) < CLOSED
               and reading("solved", turned(a_barrel["kit_roll"], ram_seed[0])) < SOLVED and reading("closed", abs(a_rod["kit_slide"] - ram_seed[1])) < CLOSED

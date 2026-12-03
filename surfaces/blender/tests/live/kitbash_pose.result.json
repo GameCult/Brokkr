@@ -457,7 +457,7 @@
    "detail": null
   },
   {
-   "name": "under another root the rows are in its frame and begin below it",
+   "name": "under another root the rows are in its frame and begin with the root's own joint, parent null",
    "ok": true,
    "detail": null
   },
@@ -494,10 +494,16 @@
  },
  "joints": {
   "schema": "brokkr.joints",
-  "version": 1,
+  "version": 2,
   "root": "Tank",
   "frame": "the root object's: Blender axes (+Z up), metres",
   "rigid": 2,
+  "unlimited": [
+   "Barrel",
+   "Toe",
+   "Ram"
+  ],
+  "next": null,
   "joints": [
    {
     "id": "Strut",
@@ -523,7 +529,8 @@
     "min": -3.000003,
     "max": 72.999997,
     "mechanism": "knee",
-    "compliance": null
+    "compliance": null,
+    "driven": null
    },
    {
     "id": "Barrel",
@@ -546,7 +553,8 @@
     "min": null,
     "max": null,
     "mechanism": null,
-    "compliance": null
+    "compliance": null,
+    "driven": null
    },
    {
     "id": "Rod",
@@ -575,7 +583,8 @@
     "compliance": {
      "damping_ratio": 0.7,
      "hertz": 4.0
-    }
+    },
+    "driven": null
    },
    {
     "id": "Hinge",
@@ -601,7 +610,8 @@
     "min": -75.0,
     "max": 35.0,
     "mechanism": "ankle",
-    "compliance": null
+    "compliance": null,
+    "driven": null
    },
    {
     "id": "Toe",
@@ -624,7 +634,8 @@
     "min": null,
     "max": null,
     "mechanism": null,
-    "compliance": null
+    "compliance": null,
+    "driven": null
    },
    {
     "id": "Ram",
@@ -647,7 +658,8 @@
     "min": null,
     "max": null,
     "mechanism": null,
-    "compliance": null
+    "compliance": null,
+    "driven": null
    }
   ]
  },
