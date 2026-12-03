@@ -17,25 +17,26 @@ def side(x, y, z, s=1):
 
 @weapon("Ballistic", "BREAKER, FOREARM CANNON (integrated ballistic weapon)", "24.webp", (515, 580, 790, 755), view=(-36, 4, 0.9),
         sweeps=[("housing=False", {"housing": False}), ("calibres=20", {"calibres": 20}), ("brake=slotted", {"brake": "slotted", "housing": False})])
-def breaker_cannon(b, size="M", housing=True, calibres=14, brake="pepperpot", ports=None):
+def breaker_cannon(b, size="M", housing=True, calibres=14, brake="pepperpot", ports=None, length=1.6):
     """BREAKER, FORERAM CANNON inset and the hero's right arm. A plain turned barrel, three stepped collars at its
     root, a drum muzzle brake fatter than the barrel with one ring of large round ports and a thick bored lip; the
-    root sits in a dark mantlet. With `housing`, weapons_forearm.breaker_housing stands round the breech."""
+    root sits in a dark mantlet. With `housing`, weapons_forearm.breaker_housing stands round the breech, `length`
+    long (the barrel's root and the mantlet move with it)."""
     H.begin(b, size)
     R, d = 0.2, b["gunmetal"]
     L = calibres * R
-    at = Y(1.9)
+    at = Y(0.3 + length)
     H.barrel(d, at, [(-0.5, 2.1 * R), (0.0, 2.1 * R), (0.03, 1.9 * R), (0.3, 1.9 * R), (0.33, 1.55 * R), (0.62, 1.55 * R), (0.65, 1.25 * R), (0.95, 1.25 * R), (1.0, R), (L, 0.92 * R)], 0.6 * R, depth=0.5)
     H.bands(d, at, 1.9 * R, [0.15], 0.07, 0.03)
     H.muzzle_brake(d, at @ T((0, 0, L - 0.04)), 1.36 * R, 2.5 * R, 0.6 * R, brake, ports or pick(size, 6, 8, 10), port=0.26 * R)
     H.ring(d, at @ T((0, 0, L - 0.04 + 2.5 * R)), [(0.6 * R, -0.01), (1.22 * R, -0.01), (1.22 * R, 0.05), (1.1 * R, 0.09), (0.74 * R, 0.09), (0.6 * R, 0.0)], 48)        # the lip
     d.lathe(at @ T((0, 0, L - 0.16)), [(0.9 * R, 0), (1.2 * R, 0.04), (1.2 * R, 0.14), (0.9 * R, 0.14)], 48)                                              # the brake's lock ring
-    d.lathe(Y(1.3), [(0.55, 0), (0.55, 0.42), (0.5, 0.5), (0.44, 0.5), (0.44, 0.62), (0.3, 0.62)], 8)                                                     # the mantlet, eight-sided
-    d.lathe(Y(0.3), [(0.4, 0), (0.4, 1.0), (0.2, 1.0)], 24)                                                                                             # the breech, inside the housing
+    d.lathe(Y(length - 0.3), [(0.55, 0), (0.55, 0.42), (0.5, 0.5), (0.44, 0.5), (0.44, 0.62), (0.3, 0.62)], 8)                                                     # the mantlet, eight-sided
+    d.lathe(Y(0.3), [(0.4, 0), (0.4, length - 0.6), (0.2, length - 0.6)], 24)                                                                                             # the breech, inside the housing
     if housing:
         import weapons_forearm
-        weapons_forearm.breaker_housing(b, size, scaled=True)
-    return H.mount(b, size, REAR, 0.3, muzzle=Y(1.9 + L + 2.5 * R))
+        weapons_forearm.breaker_housing(b, size, scaled=True, length=length)
+    return H.mount(b, size, REAR, 0.3, muzzle=Y(0.3 + length + L + 2.5 * R))
 
 
 @weapon("Ballistic", "MCR-3, RIGHT ARM (AUTOCANNON)", "25.webp", (617, 607, 815, 778), view=(-38, 6, 0.9),

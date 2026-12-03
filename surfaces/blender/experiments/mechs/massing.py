@@ -8,6 +8,8 @@ a wall, so plates conform to the mass by construction and step from their neighb
 Tools here (seraph_body uses each more than once):
 
   solid(name, points, faces, frame, ...)   a closed cage, subdivided: the mass. Its mesh is in its own frame.
+  hull(name, chunks, frame, ...)           a boxy mass: the exact union of convex chunks (each the hull of its points),
+                                            one closed mesh. BREAKER's head and shoulder blocks, its thighs and shins.
   ellipsoid / slab                          cutters (hidden objects) in a mass's frame
   carve(obj, cutters)                       wells: an exact Boolean difference, applied
   plate(name, mass, keep, ...)              the mass's surface lifted `proud`, kept inside the half-spaces `keep`
@@ -57,6 +59,36 @@ def solid(name, points, faces, frame, mat="khaki", levels=1, flat=True):
         mod = obj.modifiers.new("Subdivision", "SUBSURF")
         mod.levels = mod.render_levels = levels
         M.bake(obj)
+    for p in obj.data.polygons:
+        p.use_smooth = not flat
+    return obj
+
+
+def hull(name, chunks, frame, mat="khaki", flat=True):
+    """A boxy mass: each of `chunks` is a list of points whose convex hull is one block; the blocks are joined by an
+    exact Boolean union into one closed mesh, in `frame`. Faceted: nothing is subdivided."""
+    obj = None
+    for k, pts in enumerate(chunks):
+        bm = bmesh.new()
+        got = bmesh.ops.convex_hull(bm, input=[bm.verts.new(p) for p in pts])
+        junk = list({v for v in got["geom_interior"] + got["geom_unused"] if isinstance(v, bmesh.types.BMVert)})
+        if junk:
+            bmesh.ops.delete(bm, geom=junk, context="VERTS")
+        bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(0.5), verts=bm.verts[:], edges=bm.edges[:])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        piece = _object(name if obj is None else f"{name}.chunk{k}", bm, mat, frame)
+        if obj is None:
+            obj = piece
+            continue
+        mod = obj.modifiers.new("Union", "BOOLEAN")
+        mod.operation, mod.solver, mod.object = "UNION", "EXACT", piece
+        M.bake(obj)
+        bpy.data.objects.remove(piece, do_unlink=True)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(0.5), verts=bm.verts[:], edges=bm.edges[:])
+    bm.to_mesh(obj.data)
+    bm.free()
     for p in obj.data.polygons:
         p.use_smooth = not flat
     return obj
@@ -157,18 +189,35 @@ class Curtain:
         return 1.0 if d[k, 0] * off[k, 1] - d[k, 1] * off[k, 0] > 0 else -1.0
 
 
-def plate(name, mass, keep, proud=0.06, wall=0.08, mat="khaki", cutters=(), bevel=0.018, flat=True, curtains=()):
+def plate(name, mass, keep, proud=0.06, wall=0.08, mat="khaki", cutters=(), bevel=0.018, flat=True, curtains=(), even=False):
     """The mass's surface inside `keep`, as a plate of its own: the surface is lifted `proud` first and cut after,
     so a cut stands where it was asked for on the lifted face. `mass` is a solid() as built (before any carve:
     pass the uncarved mesh's object, or a copy). `curtains` are [(Curtain, pixel)]: the plate is what lies on the
     pixel's side of each traced line as the camera sees it. Its wall is a Kit Solidify and its chamfer a Kit Bevel
     (`bevel` wide: 0.04 and up reads as a chamfered edge at figure scale), the names brokkr_kitbash.cut and
-    surface.Skin look for. Returns the object, or None where nothing of the surface is kept."""
+    surface.Skin look for. `even` lifts a faceted mass's faces each by `proud` along its own normal and keeps them
+    flat (a vertex goes to where its faces' lifted planes meet); without it a vertex goes `proud` along its own
+    normal, which is right for a rounded mass and warps a box's faces. Returns the object, or None where nothing of
+    the surface is kept."""
     bm = bmesh.new()
     bm.from_mesh(mass.data)
     bm.normal_update()
-    for v in bm.verts:
-        v.co += v.normal * proud
+    if even:
+        import numpy as np
+        for v in bm.verts:
+            normals = []
+            for f in v.link_faces:
+                if not any((f.normal - n).length < 1e-3 for n in normals):
+                    normals.append(f.normal.copy())
+            if normals:
+                N = np.array([list(n) for n in normals])
+                move = np.linalg.lstsq(N, np.full(len(N), proud), rcond=1e-6)[0]
+                if np.linalg.norm(move) > 4 * proud:        # a knife edge: its planes meet far off
+                    move *= 4 * proud / np.linalg.norm(move)
+                v.co += Vector(move)
+    else:
+        for v in bm.verts:
+            v.co += v.normal * proud
     for n, d in keep:
         n = Vector(n)
         bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-5, plane_co=n * (d / n.length_squared), plane_no=n, clear_outer=True)

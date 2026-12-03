@@ -33,7 +33,7 @@ def ratios(view):
     image's right; up from the ground line."""
     h = view["ground"] - view["top"]
     j = view["joints"]
-    x0 = (j["hip_l"][0] + j["hip_r"][0]) / 2
+    x0 = (j["hip_l"][0] + j["hip_r"][0]) / 2 if "hip_l" in j else j["waist"][0]   # a view whose hips are covered is centred on its waist
     return {k: ((x - x0) / h, (view["ground"] - y) / h) for k, (x, y) in j.items()}
 
 
