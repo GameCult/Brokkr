@@ -1674,7 +1674,8 @@ def joint_rows(root_world, entries) -> tuple[list, int]:
     parent's 4x4 world, DOF kind or None for rigid, value, joint record, driven: what the report says drives it, or
     None). A row is a revolute or prismatic connection; its parent is the nearest one above it (a rigid connection
     belongs to the joint above it), its axis and origin the parent socket's z and origin in the frame of root_world,
-    and min and max what the limits leave of the value either way."""
+    min and max what the limits leave of the value either way, and held whether the limits are of one value: a
+    joint with no travel, which is no degree of freedom (the one-driver rule's held pin)."""
     frame, nearest, rows, rigid = np.linalg.inv(np.asarray(root_world, dtype=np.float64)), {}, [], 0
     for name, parent, part_name, socket, parent_world, kind, value, record, driven in entries:
         if kind is None:
@@ -1685,6 +1686,7 @@ def joint_rows(root_world, entries) -> tuple[list, int]:
         rows.append({"id": name, "parent": nearest.get(parent), "part": part_name, "socket": f"{parent}:{socket['name']}", "kind": kind,
                      "axis": [round(float(v), 6) for v in at[:3, 2]], "origin": [round(float(v), 6) for v in at[:3, 3]], "value": round(value, 6),
                      "limits": limits, "min": limits and round(record["limits"][0] - value, 6), "max": limits and round(record["limits"][1] - value, 6),
+                     "held": limits is not None and record["limits"][0] == record["limits"][1],
                      "mechanism": record["mechanism"], "compliance": record["compliance"], "driven": driven})
         nearest[name] = name
     return rows, rigid

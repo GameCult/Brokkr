@@ -222,29 +222,33 @@ def dof(parent, parent_socket: dict):
     return core.load_kit(str(parent.get(KIT, "")))["socketTypes"][parent_socket["type"]].get("dof")
 
 
-def connection_kind(obj, kits=None) -> tuple:
+STANDS = object()  # connection_kind's and joint_record's `parent` when it is the one the child has
+
+
+def connection_kind(obj, kits=None, parent=STANDS) -> tuple:
     """(DOF kind, parent socket type) of the connection a child states, from the parent's kit by the socket's name
     alone (a socket's type is the same at every params), or (None, None) when it cannot be read: no parent, a
     parent that is no kit part, a socket the part does not have. `kits` is kit_part_of's: one call's read of each
-    kit file."""
+    kit file. `parent` is the parent the child is about to be given (parent_refusal), read in place of its own."""
     try:
-        name, kits = str(obj.parent.get(KIT, "")), {} if kits is None else kits
+        parent = obj.parent if parent is STANDS else parent
+        name, kits = str(parent.get(KIT, "")), {} if kits is None else kits
         if name not in kits:
             kits[name] = core.load_kit(name)
         kit = kits[name]
-        socket_type = next(s["type"] for s in core.part(kit, str(obj.parent[PART]))["sockets"] if s["name"] == obj.get(PARENT_SOCKET))
+        socket_type = next(s["type"] for s in core.part(kit, str(parent[PART]))["sockets"] if s["name"] == obj.get(PARENT_SOCKET))
         return kit["socketTypes"][socket_type].get("dof"), socket_type
     except (AttributeError, KeyError, StopIteration, core.KitError):
         return None, None
 
 
-def joint_record(obj, kits=None) -> dict:
+def joint_record(obj, kits=None, parent=STANDS) -> dict:
     """The joint record a child's connection states, {limits: (lo, hi) or None, mechanism, compliance, follows}:
     degrees of its roll on a revolute joint, metres of its slide on a prismatic one; follows is None or {driver (the
     object, None once it is gone, as closure's other part), kind 'ratio' | 'loop', k, offset}. Every report, the joints report, the
     poses and hose read it here. A value written by hand that write_connections would not have written reads None:
     one that is not of its shape, and one record_refusal refuses for this connection's DOF kind (a compliance on a
-    revolute joint), so no report emits it and the next write clears it."""
+    revolute joint), so no report emits it and the next write clears it. `parent` is connection_kind's."""
     lo, hi, label, spring, follows = obj.get(LIMIT_MIN), obj.get(LIMIT_MAX), obj.get(MECHANISM), None, None
     with contextlib.suppress(ValueError, TypeError):
         spring = json.loads(obj.get(COMPLIANCE, "null"))
@@ -259,7 +263,7 @@ def joint_record(obj, kits=None) -> dict:
               "follows": {"driver": driver if isinstance(driver, bpy.types.Object) and driver.users_collection else None, "kind": follows["kind"],
                           "k": float(follows["k"]) if ratio else None, "offset": float(follows["offset"]) if ratio else None}
               if ratio or follows == {"kind": "loop"} else None}
-    kind, socket_type = connection_kind(obj, kits)
+    kind, socket_type = connection_kind(obj, kits, parent)
     for field in ("limits", "mechanism", "compliance", "follows"):  # limits first: a compliance is read beside the limits that stand
         alone = {**dict.fromkeys(record), "limits": record["limits"] if field == "compliance" else None, field: record[field]}
         if record[field] is not None and record_refusal(kind, socket_type, alone) is not None:
@@ -390,16 +394,24 @@ def connection_checks(entries) -> list:
     return checked
 
 
+def write_checks(entries) -> list:
+    """Every check a write of `entries` must pass, and what it writes (connection_checks): each entry's own, then
+    the one-driver rule over the scene as the entries would leave it (one_driver). write_connections asks before
+    it writes; set_params asks before it rebuilds a mesh, so each refusal leaves the scene as it stood."""
+    checked = connection_checks(entries)
+    one_driver({child: (parent, kind, record) for child, parent, _, _, _, _, _, kind, record in checked})
+    return checked
+
+
 def write_connections(entries) -> None:
     """State connections and seat them, all or none: each child's parent, its derived matrix_basis, its three
     properties and its joint record, kit_follows and its driver pointer with it. Every entry is checked
-    (connection_checks) before any is written, so one refusal leaves every part as it stood. attach, set_params,
+    (write_checks) before any is written, so one refusal leaves every part as it stood. attach, set_params,
     roll, aim, reach, slide, joint and follow write a connection here and nowhere else, so what a joint record may
-    be, and that a follower's value is written with its driver's, is decided here. So is the one-driver rule: the
-    scene as these entries would leave it is read by one_driver before any is written, whatever the action."""
-    checked = connection_checks(entries)
-    one_driver({child: (parent, kind, record) for child, parent, _, _, _, _, _, kind, record in checked})
-    for child, parent, sockets, socket, parent_socket, roll, slide, kind, record in checked:
+    be, and that a follower's value is written with its driver's, is decided here. So is the one-driver rule:
+    write_checks reads the scene as these entries would leave it (one_driver) before any is written, whatever the
+    action."""
+    for child, parent, sockets, socket, parent_socket, roll, slide, kind, record in write_checks(entries):
         child.parent = parent
         seat(child, core.mate(*sockets, roll, slide))
         child[SOCKET], child[PARENT_SOCKET], child[ROLL] = socket, parent_socket, roll
@@ -441,9 +453,11 @@ def one_driver(stating: dict) -> None:
     follows nothing and has travel, is a second driver: a pose of it would open the loop, so the write is refused
     naming the loop's driver and each other one. A joint both ends hang from moves them together and is not
     counted. A loop whose driver is gone or states no DOF connection is derived by nothing and is not read; it is
-    read again by the attach that gives the driver a connection. write_connections and detach ask here before
-    they write, so no action (attach, detach, clearing a follower, limits widened or cleared, any pose, a new
-    follow) leaves a loop with two drivers, and a scene edited by hand into one is refused its next write."""
+    read again by the attach that gives the driver a connection. write_checks (every write of a connection,
+    and set_params before it rebuilds a mesh), detach and parent_refusal (Brokkr's setObjectParent) ask here
+    before they write, so no action (attach, detach, clearing a follower, limits widened or cleared, any pose, a
+    new follow, set_params, a new parent) leaves a loop with two drivers, and a scene edited by hand into one is
+    refused its next write."""
     known, kits = {}, {}  # each part's joint and each kit file are read once
 
     def parent(o):
@@ -482,6 +496,20 @@ def one_driver(stating: dict) -> None:
                           f"{', '.join(f'{o.name!r} ({why})' for o, why in sorted(others.items(), key=lambda item: item[0].name))}. A follower takes its value from "
                           "one driver, and a pose of another would open the loop: every joint between the two ends is the driver, follows it, or is held by "
                           f"limits of one value. Give it that first, or clear the loop (brokkr_kitbash.follow on {closing.name!r} with record null); nothing changed.")
+
+
+def brokkr_parent_refusal(obj, parent) -> str | None:
+    """Why an object may not be given `parent` (None clears it), or None when it may: the one-driver rule over the
+    scene as it would stand, the object's stated connection read on its new parent. Brokkr's setObjectParent asks
+    every enabled add-on that defines this name before it writes a parent, so a new parent that would give a
+    stated loop a second driver is refused there and then. Nothing else is asked: a parent that only leaves a
+    connection not holding is drift, and reports show it."""
+    kind = connection_kind(obj, None, parent)[0] if SOCKET in obj else None
+    try:
+        one_driver({obj: (parent, kind, joint_record(obj, None, parent) if kind is not None else None)})
+    except (Refused, core.KitError) as error:
+        return str(error)
+    return None
 
 
 def loop_pair(obj, stating=None):
@@ -987,7 +1015,8 @@ class BROKKR_KITBASH_OT_set_params(PolishOperator):
     """Change params of a placed kit part and rebuild its mesh in place: its modifiers and material slots stay,
     each shape keeps its faces' material, the Bevel width follows, and its connection and those of the parts
     attached to it are seated again on the moved sockets, through write_connections (a value outside its joint's
-    limits or a stray slide, written by hand, is refused before anything changes); a closure is never seated and a
+    limits or a stray slide, written by hand, and a scene that holds a loop with a second driver, are refused
+    before anything changes); a closure is never seated and a
     follower never derived again, only reported"""
     bl_idname = "brokkr_kitbash.set_params"
     bl_label = "Set Kit Part Params"
@@ -1015,7 +1044,7 @@ class BROKKR_KITBASH_OT_set_params(PolishOperator):
         for child in attached(obj):
             child_part, child_built = built_part(child)
             entries.append((child, obj, mated(obj, part, built, child, child_part, child_built, link(child)), link(child), None))
-        connection_checks(entries)
+        write_checks(entries)  # every refusal write_connections has, the one-driver rule with them, before the mesh is rebuilt
         try:
             old = core.build(part, stored)
         except core.KitError:  # stored params an edited kit no longer admits: nothing to map faces by

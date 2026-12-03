@@ -47,6 +47,7 @@ HOST_SNAPSHOT_SCHEMA = "brokkr.blender.host_snapshot.v0"
 HOST_ACTIONS_FILE = "brokkr_actions.json"
 HOST_RESULT_LIMIT = 16000  # characters of a host operator's result copied into a receipt
 KIT_RESERVED = "kit_"  # brokkr_kitbash owns every custom property so named: kit_owned is the one test, setObjectCustomProperty refuses them and importGltf drops them
+PARENT_REFUSAL = "brokkr_parent_refusal"  # a function(object, parent or None) -> why not, or None, that an enabled add-on may define: setObjectParent asks each before it writes (brokkr_kitbash: its one-driver rule)
 KIT_FROZEN = "kit_frozen"  # brokkr_kitbash's frozen state (its FROZEN): read here only, to refuse an export that would apply a stack twice
 COMMAND_INTENT_SCHEMA = "brokkr.blender.command_intent.v0"
 COMMAND_RECEIPT_SCHEMA = "brokkr.blender.command_receipt.v0"
@@ -934,6 +935,11 @@ class BrokkrBlenderTarget:
             if ancestor.name == obj.name:
                 raise sa.ActionRefused(f"{obj.name!r} cannot be parented to itself or to one of its own children.")
             ancestor = getattr(ancestor, "parent", None)
+        for module in self.bpy.context.preferences.addons.keys():  # an enabled add-on that owns a rule over parents is asked before the write
+            refusal = getattr(sys.modules.get(module), PARENT_REFUSAL, None)
+            reason = refusal(obj, parent) if callable(refusal) else None
+            if reason:
+                raise sa.ActionRefused(reason)
 
         obj.parent = parent
         return self._receipt(command, "accepted", "Blender object parent updated.", obj.name)

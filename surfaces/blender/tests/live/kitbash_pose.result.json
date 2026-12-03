@@ -528,6 +528,7 @@
     ],
     "min": -3.000003,
     "max": 72.999997,
+    "held": false,
     "mechanism": "knee",
     "compliance": null,
     "driven": null
@@ -552,6 +553,7 @@
     "limits": null,
     "min": null,
     "max": null,
+    "held": false,
     "mechanism": null,
     "compliance": null,
     "driven": null
@@ -579,6 +581,7 @@
     ],
     "min": -0.12,
     "max": 0.18,
+    "held": false,
     "mechanism": "shock",
     "compliance": {
      "damping_ratio": 0.7,
@@ -609,6 +612,7 @@
     ],
     "min": -75.0,
     "max": 35.0,
+    "held": false,
     "mechanism": "ankle",
     "compliance": null,
     "driven": null
@@ -633,6 +637,7 @@
     "limits": null,
     "min": null,
     "max": null,
+    "held": false,
     "mechanism": null,
     "compliance": null,
     "driven": null
@@ -657,6 +662,7 @@
     "limits": null,
     "min": null,
     "max": null,
+    "held": false,
     "mechanism": null,
     "compliance": null,
     "driven": null

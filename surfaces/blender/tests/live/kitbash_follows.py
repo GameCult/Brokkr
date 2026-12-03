@@ -472,13 +472,19 @@ try:
     refused("a pose of the driver after the lug's limits were widened by hand: the writer reads the rule before it writes", "brokkr_kitbash.slide", {"object_name": "T_Rod", "slide": 0.1},
             "depend on more than one driver: 'T_Rod' and 'T_Lug' (it follows nothing and its joint has travel")
     refused("and a pose of the lug itself", "brokkr_kitbash.roll", {"object_name": "T_Lug", "roll": 95.0}, "depend on more than one driver: 'T_Rod' and 'T_Lug'")
+    shape = lambda: {name: np.array([v.co[:] for v in bpy.data.objects[name].data.vertices]).tobytes() for name in ("Idle", "Tip")}  # noqa: E731
+    was, tip_was = shape(), connection("Tip")
+    refused("set_params of an unrelated part in a scene that holds a second driver (finding set-params-writes-before-the-guard): the rule is read before the mesh is rebuilt",
+            "brokkr_kitbash.set_params", {"object_name": "Idle", "params": "length=0.6"},
+            "the two ends of the loop 'T_Lower' closes, 'T_Barrel' (the base) and 'T_Lug' (closed on), depend on more than one driver: 'T_Rod' and 'T_Lug' (it follows nothing and its joint has travel", "nothing changed")
+    check("and nothing moved: the part's vertices and its child's connection read as before the refusal", shape() == was and connection("Tip") == tip_was and tip_was["holds"] is True, [tip_was, connection("Tip")])
     t_lug["kit_min"], t_lug["kit_max"] = 90.0, 90.0
     receipt, report = send("brokkr_kitbash.slide", object_name="T_Rod", slide=0.11)
     check("with the lug held again the driver is posed", receipt["status"] == "accepted" and report["closures"][0]["holds"] is True, receipt["message"])
     receipt, joints = send("brokkr_kitbash.joints", object_name="T_Barrel")
-    check("the torque link has one degree of freedom: the rod's slide is its one row with travel that nothing drives, the lug has none, the arms are driven, and no row is unlimited",
-          receipt["status"] == "accepted" and [(row["id"], row["kind"], row["driven"] and row["driven"]["by"], row["min"], row["max"]) for row in joints["joints"]] == [
-              ("T_Rod", "prismatic", None, -0.11, 0.19), ("T_Lug", "revolute", None, 0.0, 0.0), ("T_Upper", "revolute", "T_Rod", None, None), ("T_Lower", "revolute", "T_Rod", None, None)]
+    check("the torque link has one degree of freedom: the rod's slide is its one row with travel that nothing drives, the lug is its one held row, the arms are driven, and no row is unlimited",
+          receipt["status"] == "accepted" and [(row["id"], row["kind"], row["driven"] and row["driven"]["by"], row["min"], row["max"], row["held"]) for row in joints["joints"]] == [
+              ("T_Rod", "prismatic", None, -0.11, 0.19, False), ("T_Lug", "revolute", None, 0.0, 0.0, True), ("T_Upper", "revolute", "T_Rod", None, None, False), ("T_Lower", "revolute", "T_Rod", None, None, False)]
           and joints["unlimited"] == [] and reading("closed", apart(t_lower, "end_b", t_lug, "end_b")) < CLOSED, [receipt["message"], joints])
     place("T_Mount", "strut", W, far @ far @ far @ far @ turn)
     hinged = attach("T_Barrel", "base", "T_Mount", "end_a", 25.0)
@@ -492,6 +498,18 @@ try:
     refused("detach after the loop is stated: the lug cut from the rod no longer hangs from the barrel, so the barrel's free hinge is a second driver", "brokkr_kitbash.detach",
             {"object_name": "T_Lug"},
             "the two ends of the loop 'T_Lower' closes, 'T_Barrel' (the base) and 'T_Lug' (closed on), depend on more than one driver: 'T_Rod' and 'T_Barrel' (it follows nothing and its joint has travel")
+
+    refused("setObjectParent clearing the lug's parent (finding bridge-reparent-bypasses-the-guard): Brokkr's own row asks the same rule before it writes a parent", "setObjectParent",
+            {"targetObjectName": "T_Lug", "parentObjectName": ""},
+            "the two ends of the loop 'T_Lower' closes, 'T_Barrel' (the base) and 'T_Lug' (closed on), depend on more than one driver: 'T_Rod' and 'T_Barrel' (it follows nothing and its joint has travel", "nothing changed")
+    refused("setObjectParent of a root onto a part on a free pin: with the four-bar's base under Idle, the rocker the ram closes on depends on Idle's roll", "setObjectParent",
+            {"targetObjectName": "Base", "parentObjectName": "Idle"},
+            "the two ends of the loop 'A_Rod' closes, 'Pad' (the base) and 'Rocker' (closed on), depend on more than one driver: 'Crank' and 'Idle' (it follows nothing and its joint has travel", "nothing changed")
+    receipt, _ = send("setObjectParent", targetObjectName="Loose", parentObjectName="Idle")
+    under = bpy.data.objects["Loose"].parent
+    receipt2, _ = send("setObjectParent", targetObjectName="Loose", parentObjectName="")
+    check("setObjectParent of a part no loop depends on is written as before, and cleared again", receipt["status"] == "accepted" and under == bpy.data.objects["Idle"]
+          and receipt2["status"] == "accepted" and bpy.data.objects["Loose"].parent is None, [receipt["message"], receipt2["message"]])
 
     # --- joints, version 2 ----------------------------------------------------------------------------------------------------------
     receipt, joints = send("brokkr_kitbash.joints", object_name="Ground")

@@ -322,12 +322,22 @@
    "detail": null
   },
   {
+   "name": "refused, scene unchanged: set_params of an unrelated part in a scene that holds a second driver (finding set-params-writes-before-the-guard): the rule is read before the mesh is rebuilt",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "and nothing moved: the part's vertices and its child's connection read as before the refusal",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "with the lug held again the driver is posed",
    "ok": true,
    "detail": null
   },
   {
-   "name": "the torque link has one degree of freedom: the rod's slide is its one row with travel that nothing drives, the lug has none, the arms are driven, and no row is unlimited",
+   "name": "the torque link has one degree of freedom: the rod's slide is its one row with travel that nothing drives, the lug is its one held row, the arms are driven, and no row is unlimited",
    "ok": true,
    "detail": null
   },
@@ -338,6 +348,21 @@
   },
   {
    "name": "refused, scene unchanged: detach after the loop is stated: the lug cut from the rod no longer hangs from the barrel, so the barrel's free hinge is a second driver",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: setObjectParent clearing the lug's parent (finding bridge-reparent-bypasses-the-guard): Brokkr's own row asks the same rule before it writes a parent",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: setObjectParent of a root onto a part on a free pin: with the four-bar's base under Idle, the rocker the ram closes on depends on Idle's roll",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "setObjectParent of a part no loop depends on is written as before, and cleared again",
    "ok": true,
    "detail": null
   },
@@ -434,7 +459,7 @@
   "ram solved at 45": 0.0,
   "ram solved at 60": 0.0,
   "ratio": 0.0,
-  "rows in the first receipt": 33.0,
+  "rows in the first receipt": 32.0,
   "slid": 1e-07,
   "solved": 3.3e-05
  },

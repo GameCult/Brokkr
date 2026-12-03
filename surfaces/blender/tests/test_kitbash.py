@@ -1617,6 +1617,9 @@ class JointRecordTests(unittest.TestCase):
                          [("Barrel", None, "revolute", "Root:end_b"), ("Rod", "Barrel", "prismatic", "Plate:bore")])
         self.assertEqual((rows[0]["value"], rows[0]["limits"], rows[0]["min"], rows[0]["max"], rows[0]["mechanism"], rows[0]["driven"]), (30.0, [-20.0, 60.0], -50.0, 30.0, "elbow", None))
         self.assertEqual((rows[1]["value"], rows[1]["limits"], rows[1]["min"], rows[1]["max"], rows[1]["driven"]["by"]), (0.125, None, None, None, "Barrel"))
+        self.assertEqual([row["held"] for row in rows], [False, False])
+        (held,), _ = core.joint_rows(root, [("Lug", "Root", "strut", socket(strut, "end_b"), root, "revolute", 90.0, {**free, "limits": (90.0, 90.0)}, None)])
+        self.assertEqual((held["limits"], held["min"], held["max"], held["held"]), ([90.0, 90.0], 0.0, 0.0, True))  # limits of one value: no travel, and the row says so
         pin = socket(strut, "end_b")["matrix"]
         self.assertEqual((rows[0]["axis"], rows[0]["origin"]), ([round(float(v), 6) for v in pin[:3, 2]], [round(float(v), 6) for v in pin[:3, 3]]))  # in the root's frame: the socket as the part has it
         bore = core.mate(socket(strut, "end_b"), socket(barrel, "base"), 30.0) @ socket(barrel, "bore")["matrix"]
@@ -2530,20 +2533,26 @@ class OwnershipTests(unittest.TestCase):
         self.assertIsNone(re.search(r"seat\(seated|driver_add\(|constraints\.new\(", source))
         self.assertEqual(source.count("seat("), 5)  # its def, write_connections, and a cutter's, a ribs' and a hose's own frames
         body = source.split("class BROKKR_KITBASH_OT_set_params(")[1].split("class BROKKR_KITBASH_OT_")[0]
-        self.assertLess(body.index("connection_checks(entries)"), body.index("clear_geometry()"))
+        self.assertLess(body.index("write_checks(entries)"), body.index("clear_geometry()"))  # the writer's own checks, the one-driver rule with them (live: 'set_params of an unrelated part in a scene that holds a second driver')
+        self.assertLess(body.index("write_checks(entries)"), body.index("obj[PARAMS] ="))
         self.assertLess(body.index("clear_geometry()"), body.index("write_connections(entries)"))
         self.assertEqual(source.count("core.close_loop("), 1)
         self.assertIn("core.close_loop(", source.split("\ndef driven(")[1].split("\n\n\n")[0])
         self.assertEqual(source.count("write_connections(["), 2)  # write_connection, and follow clearing a statement
         # every entry is checked before one is written (mutant J5, a refusal raised after the writes; F5 is its live twin): the writer's loop runs over the
         # checks' whole answer and raises nothing itself, and the checks write nothing
-        self.assertIn("    checked = connection_checks(entries)\n    one_driver({child: (parent, kind, record) for child, parent, _, _, _, _, _, kind, record in checked})\n"
-                      "    for child, parent, sockets, socket, parent_socket, roll, slide, kind, record in checked:\n        child.parent = parent\n", writer)
+        self.assertIn("    for child, parent, sockets, socket, parent_socket, roll, slide, kind, record in write_checks(entries):\n        child.parent = parent\n", writer)
+        asked = source.split("\ndef write_checks(")[1].split("\n\n\n")[0]
+        self.assertIn("    checked = connection_checks(entries)\n    one_driver({child: (parent, kind, record) for child, parent, _, _, _, _, _, kind, record in checked})\n    return checked", asked)
         self.assertNotIn("raise ", writer)
-        # the one-driver rule has one owner, asked by the one writer and by detach before either writes, and it writes nothing: no action states its own
-        # copy (live: an attach, a clear, widened limits, a pose and a detach after the loop is stated are each refused)
+        # the one-driver rule has one owner, asked by write_checks (the one writer, and set_params before its mesh), by detach and by
+        # brokkr_parent_refusal (Brokkr's setObjectParent) before any writes, and it writes nothing: no action states its own copy (live: an attach, a
+        # clear, widened limits, a pose, a set_params, a detach and a new parent after the loop is stated are each refused)
         rule = source.split("\ndef one_driver(")[1].split("\n\n\n")[0]
-        self.assertEqual((source.count("one_driver("), source.count("depend on more than one driver")), (3, 1))
+        self.assertEqual((source.count("one_driver("), source.count("depend on more than one driver")), (4, 1))
+        asker = source.split("\ndef brokkr_parent_refusal(")[1].split("\n\n\n")[0]
+        self.assertIn("one_driver({obj: (parent, kind,", asker)
+        self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|\w+\[\w+\]\s*=(?!=)|\bdel ", asker + asked))
         self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|\w+\[[A-Z_]+\]\s*=(?!=)|\bdel ", rule))
         detach = source.split("class BROKKR_KITBASH_OT_detach(")[1].split("class BROKKR_KITBASH_OT_")[0]
         self.assertLess(detach.index("one_driver("), detach.index("obj.parent = None"))
