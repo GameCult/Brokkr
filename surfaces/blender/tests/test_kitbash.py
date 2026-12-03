@@ -1594,6 +1594,241 @@ class JointRecordTests(unittest.TestCase):
         with self.assertRaisesRegex(core.KitError, "it reaches -1.000000 m to 1.000000 m"):
             core.reach_roll(np.eye(4), ident, ident, (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), 1.5, 0.0, (0.0, 90.0))
 
+    def test_joint_rows_are_the_tree_s_dof_connections_in_the_root_s_frame(self):
+        """core.joint_rows, what brokkr_kitbash.joints reports: a barrel on a strut's pin (revolute), its rod (prismatic)
+        and, on a root turned and moved in the world, a rigid part between two joints. Mutants J7 (a row's parent the
+        part's parent, not the nearest joint above: 'Plate'), J8 (min and max the limits themselves: -20 and 60 for
+        -50 and 30) and J11 (axis and origin in the world's frame: the origin stands 5.4 m off)."""
+        parts = self.kit["parts"]
+        strut, barrel, rod = (core.build(parts[name], {}) for name in ("strut", "ram_barrel", "ram_rod"))
+        socket = lambda built, name: next(s for s in built.sockets if s["name"] == name)  # noqa: E731
+        root = np.eye(4)
+        root[:3, :3] = core._rotation((20.0, -35.0, 50.0))
+        root[:3, 3] = (1.0, -2.0, 5.0)
+        barrel_world = root @ core.mate(socket(strut, "end_b"), socket(barrel, "base"), 30.0)
+        record = {"limits": (-20.0, 60.0), "mechanism": "elbow", "compliance": None}
+        free = {"limits": None, "mechanism": None, "compliance": None}
+        rows, rigid = core.joint_rows(root, [
+            ("Barrel", "Root", "ram_barrel", socket(strut, "end_b"), root, "revolute", 30.0, record, None),
+            ("Plate", "Barrel", "bracket", socket(barrel, "port_cap"), barrel_world, None, 0.0, free, None),
+            ("Rod", "Plate", "ram_rod", socket(barrel, "bore"), barrel_world, "prismatic", 0.125, free, {"by": "Barrel", "kind": "ratio", "k": 0.001, "offset": 0.095})])
+        self.assertEqual(rigid, 1)
+        self.assertEqual([(row["id"], row["parent"], row["kind"], row["socket"]) for row in rows],
+                         [("Barrel", None, "revolute", "Root:end_b"), ("Rod", "Barrel", "prismatic", "Plate:bore")])
+        self.assertEqual((rows[0]["value"], rows[0]["limits"], rows[0]["min"], rows[0]["max"], rows[0]["mechanism"], rows[0]["driven"]), (30.0, [-20.0, 60.0], -50.0, 30.0, "elbow", None))
+        self.assertEqual((rows[1]["value"], rows[1]["limits"], rows[1]["min"], rows[1]["max"], rows[1]["driven"]["by"]), (0.125, None, None, None, "Barrel"))
+        self.assertEqual([row["held"] for row in rows], [False, False])
+        (held,), _ = core.joint_rows(root, [("Lug", "Root", "strut", socket(strut, "end_b"), root, "revolute", 90.0, {**free, "limits": (90.0, 90.0)}, None)])
+        self.assertEqual((held["limits"], held["min"], held["max"], held["held"]), ([90.0, 90.0], 0.0, 0.0, True))  # limits of one value: no travel, and the row says so
+        pin = socket(strut, "end_b")["matrix"]
+        self.assertEqual((rows[0]["axis"], rows[0]["origin"]), ([round(float(v), 6) for v in pin[:3, 2]], [round(float(v), 6) for v in pin[:3, 3]]))  # in the root's frame: the socket as the part has it
+        bore = core.mate(socket(strut, "end_b"), socket(barrel, "base"), 30.0) @ socket(barrel, "bore")["matrix"]
+        self.assertEqual((rows[1]["axis"], rows[1]["origin"]), ([round(float(v), 6) for v in bore[:3, 2]], [round(float(v), 6) for v in bore[:3, 3]]))
+        self.assertGreater(float(np.linalg.norm((root @ pin)[:3, 3] - pin[:3, 3])), 5.0)  # the world's frame is not the root's here
+
+    def test_limit_slack_sits_between_a_typed_end_and_the_least_refused(self):
+        """joint-records-lows. core.LIMIT_SLACK at the midpoint of its readings (2.4e-07), read 1.2 either side: a
+        slack of 1.9e-08 loses float32(-20.1) and the value 2e-07 off; one of 2e-06 or 2.9e-06 (or the 1e-06 there
+        was) takes the value 2.9e-07 off."""
+        typed = float(np.float32(-20.1))
+        self.assertAlmostEqual(abs(typed + 20.1) / 20.1, 1.9e-8, delta=1e-9)
+        for revolute in (False, True):
+            self.assertEqual(core.within(typed, -20.1, 5.0, revolute), -20.1)
+            self.assertEqual(core.within(-20.1 * (1 + 2.0e-7), -20.1, 5.0, revolute), -20.1)
+            self.assertIsNone(core.within(5.0 + 20.1 * 2.9e-7, -20.1, 5.0, revolute))
+        self.assertIsNone(core.within(-20.1 * (1 + 2.9e-7), -20.1, 5.0, False))
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class FollowTests(unittest.TestCase):
+    """core.close_loop: a driven pair of joints solved from the kit's socket frames and one closure. The four-bar is
+    three mechanical struts, crank (the driver, on a ground pin), rocker and coupler, the coupler's end_b closing on the
+    crank's end_b, against ram.pose's analytic four-bar; the ram is a ram_barrel on a ground pin and a ram_rod in its
+    bore, rod_end closing on the crank's end_b_back. Bounds by lodur:ruling:deterministic-bound-margin; T1 is
+    core.FOLLOW_TOLERANCE at core.HELD."""
+    D0, REST, RAM_REST = 30.0, (-40.0, 70.0), (200.0, 0.1)
+    PHI = 2.8e-7     # degrees between the rocker's roll change and ram.pose's phi. shipped 1.9e-10; least mutant 4.0e-4 (T1); separation 1.4e3 each side
+    SLID = 5.6e-10   # metres between the rod's slide and |pin - base| less the closed length. shipped 5.4e-13; least mutant 5.9e-7 (T1); separation 1.0e3 each side
+    BRANCH = 1e-6    # degrees between one solve across a jump and the stepped answer. shipped 4e-12 (both converge to FOLLOW_TOLERANCE); a rule: the other branch stands tens of degrees off
+    CLOSED = 1.0e-10  # metres an accepted solve's closing origin stands from the pin, read from the frames. shipped worst 4.1e-11; a FOLLOW_TOLERANCE of 3e-10 reads 2.5e-10; separation 2.5 each side
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("brokkr_kitbash_ram_reference", SURFACE / "brokkr_kitbash" / "ram.py")
+        cls.ram = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = cls.ram
+        spec.loader.exec_module(cls.ram)
+        kit = core.load_kit("mechanical")
+        sockets = lambda name, **params: {s["name"]: s for s in core.build(core.part(kit, name), params).sockets}  # noqa: E731
+        cls.crank, cls.rocker, cls.coupler = sockets("strut", length=0.5), sockets("strut", length=0.9), sockets("strut", length=0.7)
+        cls.barrel, cls.rod = sockets("ram_barrel"), sockets("ram_rod")
+        cls.ground = cls.pin((0.0, 0.0, 0.0))
+        cls.rocker_pin = cls.pin(cls.crank_pin(cls.D0)[:3, 3] - cls.coupler_end(cls.ground, cls.REST)[:3, 3])  # where the loop closes at rest
+        cls.four_bar = [(cls.rocker_pin, cls.rocker["end_a"], "revolute"), (cls.rocker["end_b"], cls.coupler["end_a"], "revolute")]
+        cls.barrel_pin = cls.pin(cls.crank_pin(cls.D0, "end_b_back")[:3, 3] - cls.rod_end(cls.ground, cls.RAM_REST)[:3, 3])
+        cls.ram_loop = [(cls.barrel_pin, cls.barrel["base"], "revolute"), (cls.barrel["bore"], cls.rod["piston"], "prismatic")]
+
+    @staticmethod
+    def pin(origin, z=(0.0, 1.0, 0.0), y=(0.0, 0.0, 1.0)):
+        z, y, frame = np.array(z, dtype=np.float64), np.array(y, dtype=np.float64), np.eye(4)
+        frame[:3, 0], frame[:3, 1], frame[:3, 2], frame[:3, 3] = np.cross(y, z), y, z, origin
+        return {"name": "ground", "type": "pivot", "matrix": frame}
+
+    @classmethod
+    def crank_pin(cls, driver, socket="end_b"):
+        return core.mate(cls.ground, cls.crank["end_a"], driver) @ cls.crank[socket]["matrix"]
+
+    @classmethod
+    def coupler_end(cls, pin, values):
+        return core.mate(pin, cls.rocker["end_a"], values[0]) @ core.mate(cls.rocker["end_b"], cls.coupler["end_a"], values[1]) @ cls.coupler["end_b"]["matrix"]
+
+    @classmethod
+    def rod_end(cls, pin, values):
+        return core.mate(pin, cls.barrel["base"], values[0]) @ core.mate(cls.barrel["bore"], cls.rod["piston"], 0.0, values[1]) @ cls.rod["rod_end"]["matrix"]
+
+    def solve(self, driver, seed):
+        return core.close_loop(np.eye(4), self.four_bar, self.coupler["end_b"], self.crank_pin(driver), seed)
+
+    def conditioning(self, values):
+        """The reading core.FOLLOW_SINGULAR bounds, by this file's own route: the two unit Jacobian columns' smaller singular value."""
+        first = core.mate(self.rocker_pin, self.rocker["end_a"], values[0])
+        q, columns = self.coupler_end(self.rocker_pin, values)[:3, 3], []
+        for at in (self.rocker_pin["matrix"], first @ self.rocker["end_b"]["matrix"]):
+            column = np.cross(at[:3, 2], q - at[:3, 3])
+            columns.append(column / np.linalg.norm(column))
+        return float(np.linalg.svd(np.stack(columns, axis=1), compute_uv=False)[-1])
+
+    def stepped(self, deltas):
+        seed, worst = self.REST, {"phi": 0.0, "iterations": 0, "conditioning": math.inf, "closed": 0.0}
+        rest = (core.mate(self.rocker_pin, self.rocker["end_a"], self.REST[0]) @ self.rocker["end_b"]["matrix"])[:3, 3]
+        four_bar = self.ram.Mechanism("four_bar", pivot=self.ground["matrix"][:3, 3], axis=self.ground["matrix"][:3, 2], lo=-90, hi=130, a=np.array([0.3, 0.0, -0.4]),
+                                      rocker=self.rocker_pin["matrix"][:3, 3], p=rest, c=self.crank_pin(self.D0)[:3, 3], d=rest)
+        for delta in deltas:
+            seed, iterations = self.solve(self.D0 + delta, seed)
+            worst["phi"] = max(worst["phi"], abs(seed[0] - self.REST[0] - math.degrees(self.ram.pose(four_bar, delta).phi[0])))
+            worst["iterations"], worst["conditioning"] = max(worst["iterations"], iterations), min(worst["conditioning"], self.conditioning(seed))
+            worst["closed"] = max(worst["closed"], float(np.linalg.norm(self.crank_pin(self.D0 + delta)[:3, 3] - self.coupler_end(self.rocker_pin, seed)[:3, 3])))
+        return seed, worst
+
+    def test_a_four_bar_loop_matches_ram_pose(self):
+        """loop-matches-ram-pose. 56 driver steps of 5 degrees, +120 and back to -30. Mutant F1 (a revolute Jacobian
+        column's sign flipped: no solve converges). The readings here are the shipped side of core's three bounds:
+        conditioning least 0.184 (at -30), iterations at most 4 (the step to -30), and the closing origin 4.1e-11 m
+        from the pin at worst: a FOLLOW_TOLERANCE of 3e-10 stops one step short on 2.5e-10. FOLLOW_ITERATIONS is its
+        rule, four times the worst."""
+        _, worst = self.stepped([*np.arange(0.0, 121.0, 5.0), *np.arange(120.0, -31.0, -5.0)])
+        self.assertLess(worst["phi"], self.PHI)
+        self.assertEqual(worst["iterations"], 4)
+        self.assertEqual(core.FOLLOW_ITERATIONS, 4 * worst["iterations"])
+        self.assertLess(worst["closed"], self.CLOSED)
+        self.assertLess(worst["closed"], core.FOLLOW_TOLERANCE)
+        self.assertAlmostEqual(worst["conditioning"], 0.184, delta=0.001)
+        self.assertGreater(worst["conditioning"], 1.2 * core.FOLLOW_SINGULAR)
+
+    def test_a_ram_loop_slides_to_the_pin(self):
+        """loop-matches-ram-pose, a revolute and a prismatic unknown: the slide is the distance from the barrel's base
+        pin to the pin the rod closes on, less that distance closed."""
+        seed, base, worst = self.RAM_REST, self.barrel_pin["matrix"][:3, 3], 0.0
+        closed = float(np.linalg.norm(self.rod_end(self.barrel_pin, (self.RAM_REST[0], 0.0))[:3, 3] - base))
+        for delta in np.arange(0.0, 121.0, 5.0):
+            target = self.crank_pin(self.D0 + delta, "end_b_back")
+            seed, iterations = core.close_loop(np.eye(4), self.ram_loop, self.rod["rod_end"], target, seed)
+            worst = max(worst, abs(seed[1] - (float(np.linalg.norm(target[:3, 3] - base)) - closed)))
+            self.assertLessEqual(iterations, 3)
+        self.assertLess(worst, self.SLID)
+        self.assertGreater(seed[1] - self.RAM_REST[1], 0.2)  # the rod moved
+
+    def test_a_ram_s_dead_centre_is_its_rod_end_on_the_barrel_pin(self):
+        """A ram's conditioning is its lever over its lever closed, and its dead centre the rod's end on the barrel's
+        pin: drawn in along its own line the ram is accepted at 0.184 of the closed lever and refused at 0.047, the two
+        readings core.FOLLOW_SINGULAR sits between; and one solve to a pin on the far side of the barrel's, which
+        Newton answers in one step with the rod's end through the pin, is refused as past the dead centre and not
+        answered. Mutants C1 (the ram's revolute column scaled to unit length as a four-bar's: it reads 1 at 0.047)
+        and C2 (the side not read: the far pin is answered at a slide of -1.2 closed levers)."""
+        base, rest = self.barrel_pin["matrix"][:3, 3], self.crank_pin(self.D0, "end_b_back")
+        closed = float(np.linalg.norm(self.rod_end(self.barrel_pin, (self.RAM_REST[0], 0.0))[:3, 3] - base))
+        along = (rest[:3, 3] - base) / np.linalg.norm(rest[:3, 3] - base)
+
+        def pin(lever):
+            target = rest.copy()
+            target[:3, 3] = base + along * lever * closed
+            return target
+
+        seed = self.RAM_REST
+        for lever in (1.0, 0.8, 0.6, 0.4, 0.3, 0.184):
+            seed, _ = core.close_loop(np.eye(4), self.ram_loop, self.rod["rod_end"], pin(lever), seed)
+            self.assertAlmostEqual(seed[1], (lever - 1.0) * closed, delta=self.SLID)
+            self.assertAlmostEqual(seed[0], self.RAM_REST[0], delta=self.BRANCH)
+        self.assertGreater(0.184, 1.2 * core.FOLLOW_SINGULAR)
+        self.assertLess(0.047, core.FOLLOW_SINGULAR / 1.2)
+        with self.assertRaisesRegex(core.KitError, r"^the loop is at a dead centre \(its two joints move closing socket 'rod_end' along one line: conditioning 0\.047, under 0\.093\)$"):
+            core.close_loop(np.eye(4), self.ram_loop, self.rod["rod_end"], pin(0.047), seed)
+        with self.assertRaisesRegex(core.KitError, r"^the loop is past a dead centre \(the step takes the two joints that move closing socket 'rod_end' to their other assembly: "
+                                                   r"conditioning 0\.184 on that side\)$"):
+            core.close_loop(np.eye(4), self.ram_loop, self.rod["rod_end"], pin(-0.184), seed)
+
+    def test_a_dead_centre_is_refused(self):
+        """loop-refusals. Stepping the crank back, rocker and coupler straighten: the step to -35 stands 6.7 degrees
+        from straight, conditioning 0.047, the refused side of core.FOLLOW_SINGULAR; past it no pose closes the loop,
+        and at -60 Newton's first step bends the pair the other way, which is refused as past the dead centre."""
+        seed, _ = self.stepped(np.arange(0.0, -31.0, -5.0))
+        self.assertLess(0.047, core.FOLLOW_SINGULAR / 1.2)
+        for delta in (-35.0, -40.0):
+            with self.assertRaisesRegex(core.KitError, r"^the loop is at a dead centre \(its two joints move closing socket 'end_b' along one line"):
+                self.solve(self.D0 + delta, seed)
+        with self.assertRaisesRegex(core.KitError, r"^the loop is past a dead centre \(the step takes the two joints that move closing socket 'end_b' to their other assembly"):
+            self.solve(self.D0 - 60.0, seed)
+        near, _ = self.stepped(np.arange(0.0, -34.0, -1.0))  # by single degrees it is accepted to -33, and -34 reads 0.092
+        self.assertAlmostEqual(self.conditioning(near), 0.1212, delta=0.001)
+        with self.assertRaisesRegex(core.KitError, r"conditioning 0\.0919, under 0\.093\)$"):
+            self.solve(self.D0 - 34.0, near)
+
+    def test_a_loop_that_is_not_planar_is_refused(self):
+        """loop-refusals. Mutant F8 (the parallel check dropped). A pin a degree off the closure's, a slide a degree out
+        of the plane, a closing socket facing the wrong way, and a loop that closes in the plane and misses along the pin."""
+        tilted = self.pin(self.rocker_pin["matrix"][:3, 3], z=(math.sin(math.radians(1.0)), math.cos(math.radians(1.0)), 0.0))
+        with self.assertRaisesRegex(core.KitError, r"^the loop is not planar: the revolute joint on socket 'ground' turns about a pin that is not parallel to the pin it closes on \(off by 0\.0174"):
+            core.close_loop(np.eye(4), [(tilted, self.rocker["end_a"], "revolute"), self.four_bar[1]], self.coupler["end_b"], self.crank_pin(self.D0), self.REST)
+        lean = np.eye(4)
+        lean[:3, :3] = core._rotation((1.0, 0.0, 0.0))
+        bore = {**self.barrel["bore"], "matrix": self.barrel["bore"]["matrix"] @ lean}
+        with self.assertRaisesRegex(core.KitError, r"the prismatic joint on socket 'bore' slides along a line that is not across the pin it closes on"):
+            core.close_loop(np.eye(4), [self.ram_loop[0], (bore, self.rod["piston"], "prismatic")], self.rod["rod_end"], self.crank_pin(self.D0, "end_b_back"), self.RAM_REST)
+        with self.assertRaisesRegex(core.KitError, r"closing socket 'end_b_back' does not face the pin it closes on"):
+            core.close_loop(np.eye(4), self.four_bar, self.coupler["end_b_back"], self.crank_pin(self.D0), self.REST)
+        missed = self.crank_pin(self.D0)
+        missed[:3, 3] += 0.001 * missed[:3, 2]
+        with self.assertRaisesRegex(core.KitError, r"^the loop closes in its plane and closing socket 'end_b' misses along the pin by 0\.001 m$"):
+            core.close_loop(np.eye(4), self.four_bar, self.coupler["end_b"], missed, self.REST)
+        self.assertEqual(self.solve(self.D0, self.REST), (self.REST, 0))  # at rest it holds: no step is taken
+
+    def test_a_loop_that_does_not_converge_is_refused(self):
+        """loop-refusals. A pin 3.9 m out of the reach of a 0.9 and a 0.7 strut, where Newton from rest neither
+        straightens the pair nor bends it the other way in FOLLOW_ITERATIONS steps: refused by its own name, with
+        how far off it stands."""
+        target = self.crank_pin(self.D0)
+        target[:3, 3] += (-1.2, 0.0, 3.8)
+        with self.assertRaisesRegex(core.KitError, r"^the loop did not close in 16 steps \(closing socket 'end_b' stands 3\.94584 m off in the plane\)$"):
+            core.close_loop(np.eye(4), self.four_bar, self.coupler["end_b"], target, self.REST)
+
+    def test_stepping_keeps_the_assembly_branch(self):
+        """branch-kept. One solve across a 40 degree jump lands on the stepped answer; one solve from near the toggle
+        (-32) across 49 degrees does not: Newton's first step throws the pair through the dead centre, where it is
+        refused instead of landing on the other branch, and the same jump stepped by 5 arrives. Mutant F2 is the
+        add-on's (pose solving once from the stated value): tests/live/kitbash_follows.py kills it."""
+        stepped, _ = self.stepped(np.arange(0.0, 41.0, 5.0))
+        jumped, iterations = self.solve(self.D0 + 40.0, self.REST)
+        self.assertLess(max(abs(a - b) for a, b in zip(stepped, jumped)), self.BRANCH)
+        self.assertEqual(iterations, 4)
+        toggle, _ = self.stepped(np.arange(0.0, -33.0, -1.0))
+        with self.assertRaisesRegex(core.KitError, "dead centre"):
+            self.solve(self.D0 + 17.0, toggle)
+        seed = toggle
+        for delta in (-27.0, -22.0, -17.0, -12.0, -7.0, -2.0, 3.0, 8.0, 13.0, 17.0):
+            seed, _ = self.solve(self.D0 + delta, seed)
+        direct, _ = self.stepped([17.0])
+        self.assertLess(max(abs(a - b) for a, b in zip(seed, direct)), self.BRANCH)
+
 
 @unittest.skipIf(np is None, "numpy is not installed")
 class StructureTests(unittest.TestCase):
@@ -1998,7 +2233,7 @@ class SheetTests(unittest.TestCase):
 
 ROWS = ["brokkr_kitbash.place_part", "brokkr_kitbash.set_params", "brokkr_kitbash.describe", "brokkr_kitbash.report",
         "brokkr_kitbash.attach", "brokkr_kitbash.detach", "brokkr_kitbash.roll", "brokkr_kitbash.aim", "brokkr_kitbash.reach",
-        "brokkr_kitbash.joint", "brokkr_kitbash.slide", "brokkr_kitbash.joints", "brokkr_kitbash.close",
+        "brokkr_kitbash.joint", "brokkr_kitbash.slide", "brokkr_kitbash.joints", "brokkr_kitbash.follow", "brokkr_kitbash.close",
         "brokkr_kitbash.boolean", "brokkr_kitbash.cut", "brokkr_kitbash.cut_many", "brokkr_kitbash.freeze", "brokkr_kitbash.thaw", "brokkr_kitbash.ribs",
         "brokkr_kitbash.shell", "brokkr_kitbash.hose", "brokkr_kitbash.plates"]
 
@@ -2294,6 +2529,66 @@ class OwnershipTests(unittest.TestCase):
         for path in schemas:
             self.assertIsNone(re.search(self.SCHEMAS, path.read_text(encoding="utf-8", errors="replace")), path.name)
 
+    def test_a_follower_has_one_writer_and_one_place_it_is_derived(self):
+        """The negative patterns of cut kit-follows-2: kit_follows and its driver pointer are written only inside
+        write_connections; set_params seats through it, its checks before the mesh is rebuilt; no linkage record is
+        stored and no Blender driver or constraint is made; close_loop is called from driven alone."""
+        source = self.sources()["__init__.py"]
+        writer = source.split("\ndef write_connections(")[1].split("\n\n\n")[0]
+        writes = r"\[FOLLOWS(?:_DRIVER)?\] ="
+        self.assertEqual(re.findall(writes, source), re.findall(writes, writer))
+        self.assertEqual(len(re.findall(writes, writer)), 2)
+        for name, text in self.sources().items():
+            self.assertIsNone(re.search("kit_" "drive" r"\b", text), name)
+        self.assertIsNone(re.search(r"seat\(seated|driver_add\(|constraints\.new\(", source))
+        self.assertEqual(source.count("seat("), 6)  # its def, write_connections, and a cutter's, a ribs' and a hose's own frames, and a plate's own frame
+        body = source.split("class BROKKR_KITBASH_OT_set_params(")[1].split("class BROKKR_KITBASH_OT_")[0]
+        self.assertLess(body.index("write_checks(entries)"), body.index("clear_geometry()"))  # the writer's own checks, the one-driver rule with them (live: 'set_params of the part a two-driver loop closes on')
+        self.assertLess(body.index("write_checks(entries)"), body.index("obj[PARAMS] ="))
+        self.assertLess(body.index("clear_geometry()"), body.index("write_connections(entries)"))
+        self.assertEqual(source.count("core.close_loop("), 1)
+        self.assertIn("core.close_loop(", source.split("\ndef driven(")[1].split("\n\n\n")[0])
+        self.assertEqual(source.count("write_connections(["), 2)  # write_connection, and follow clearing a statement
+        # every entry is checked before one is written (mutant J5, a refusal raised after the writes; F5 is its live twin): the writer's loop runs over the
+        # checks' whole answer and raises nothing itself, and the checks write nothing
+        self.assertIn("    for child, parent, sockets, socket, parent_socket, roll, slide, kind, record in write_checks(entries):\n        child.parent = parent\n", writer)
+        asked = source.split("\ndef write_checks(")[1].split("\n\n\n")[0]
+        self.assertIn("    checked = connection_checks(entries)\n    one_driver({child: (parent, kind, record) for child, parent, _, _, _, _, _, kind, record in checked})\n    return checked", asked)
+        self.assertNotIn("raise ", writer)
+        # the one-driver rule has one owner, asked by write_checks (the one writer, and set_params before its mesh), by detach and by
+        # brokkr_parent_refusal (Brokkr's setObjectParent) before any writes, and it writes nothing: no action states its own copy (live: an attach, a
+        # clear, widened limits, a pose, a set_params, a detach and a new parent after the loop is stated are each refused)
+        rule = source.split("\ndef one_driver(")[1].split("\n\n\n")[0]
+        self.assertEqual((source.count("one_driver("), source.count("depend on more than one driver")), (4, 1))
+        # which joints are a loop's drivers is read in one place, loop_drivers: the rule refuses by it and the reads tell by it (finding
+        # two-driver-loop-reported-nowhere), so a second driver no write made is in a follower's follows row and the joints report's manyDrivers
+        # (live: 'a loop given a second driver by hand reads follows.holds false' and 'the joints report lists a loop with a second driver')
+        self.assertEqual((source.count("loop_drivers("), source.count("it follows nothing and its joint has travel"), rule.count("loop_drivers(closing, parent, joint)")), (4, 1, 1))
+        teller = source.split("\ndef follows_report(")[1].split("\n\n\n")[0]
+        self.assertLess(teller.index("loop_drivers(pair[1])"), teller.index("elif others:"))
+        self.assertLess(teller.index("elif others:"), teller.index('elif not found["holds"]:'))  # a second driver is told before an open closure: 'pose the driver' is not its remedy
+        joints = source.split("class BROKKR_KITBASH_OT_joints(")[1].split("class BROKKR_KITBASH_OT_")[0]
+        self.assertIn('report["manyDrivers"].append({"loop": closing.name, "drivers": [driver.name, *(o.name for o in others)]})', joints)
+        self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|\w+\[[A-Z_]+\]\s*=(?!=)|\bdel ", source.split("\ndef loop_drivers(")[1].split("\n\n\n")[0]))
+        asker = source.split("\ndef brokkr_parent_refusal(")[1].split("\n\n\n")[0]
+        self.assertIn("one_driver({obj: (parent, kind,", asker)
+        self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|\w+\[\w+\]\s*=(?!=)|\bdel ", asker + asked))
+        self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|\w+\[[A-Z_]+\]\s*=(?!=)|\bdel ", rule))
+        detach = source.split("class BROKKR_KITBASH_OT_detach(")[1].split("class BROKKR_KITBASH_OT_")[0]
+        self.assertLess(detach.index("one_driver("), detach.index("obj.parent = None"))
+        self.assertLess(detach.index("one_driver("), detach.index("del obj[key]"))
+        checks = source.split("\ndef connection_checks(")[1].split("\n\n\n")[0]
+        self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|\w+\[\w+\]\s*=(?!=)|\bdel ", checks))
+        self.assertEqual(checks.count("raise Refused("), 1)
+        # a hose keeps no roll range of its own (mutant J9, a default range for a pin that states no limits; live it dies in kitbash_hose.py, 'a pin with no limits'): it reads the record's limits and refuses without them
+        hose = source.split("class BROKKR_KITBASH_OT_hose(")[1].split("\n\n\n")[0]
+        self.assertEqual(re.findall(r"[^\n]*\blimits\s*=(?!=)[^\n]*", hose), ['            limits = joint_record(child)["limits"]  # the roll range the hose is proven over is the pin\'s own: its connection\'s limits'])
+        self.assertIn('            if limits is None:\n                raise Refused(f"{child.name!r} on {child.parent.name!r}: the pin the hose crosses states no limits', hose)
+        pose = source.split("\ndef pose(")[1].split("\n\n\n")[0]
+        self.assertLess(pose.index("if follows is not None and not keeps:"), pose.index("= solve(child"))
+        self.assertEqual(source.count("keeps=True"), 1)
+        self.assertIn("keeps=True", source.split("class BROKKR_KITBASH_OT_joint(")[1].split("class BROKKR_KITBASH_OT_")[0])
+
     def test_only_cut_boolean_and_ribs_evaluate_a_modifier_stack(self):
         """An Exact Boolean costs from tenths of a second to seconds: report, attach, detach and set_params read stored
         state only, and cut evaluates its target with the Booleans off."""
@@ -2429,23 +2724,26 @@ class OwnershipTests(unittest.TestCase):
         its own, and no DOF kind is read from a socket type's name."""
         source = self.sources()["__init__.py"]
         writes = re.findall(r'[^\n]*(?:\[ROLL\]|\["kit_roll"\])\s*=(?!=)[^\n]*', source)
-        self.assertEqual(writes, ["    child[SOCKET], child[PARENT_SOCKET], child[ROLL] = socket, parent_socket, roll"])
-        writer = source.split("def write_connection(")[1].split("\n\n\n")[0]
+        self.assertEqual(writes, ["        child[SOCKET], child[PARENT_SOCKET], child[ROLL] = socket, parent_socket, roll"])
+        writer = source.split("def write_connections(")[1].split("\n\n\n")[0]
         self.assertIn(writes[0], writer)
         record = r"SLIDE|LIMIT_MIN|LIMIT_MAX|MECHANISM|COMPLIANCE|RECORD"
         written = rf'\[(?:{record})\](?:, \w+\[\w+\])*\s*=(?!=)|\["kit_(?:slide|min|max|mechanism|compliance)"\]'
         self.assertIsNone(re.search(written, source))
-        self.assertEqual(re.findall(r"[^\n]*\[key\] = [^\n]*", source), ["            child[key] = value"])
-        self.assertIn("            child[key] = value", writer)
+        self.assertEqual(re.findall(r"[^\n]*\[key\] = [^\n]*", source), ["                child[key] = value"])
+        self.assertIn("                child[key] = value", writer)
         named = [body.split("(")[0] for body in re.split(r"\n(?:def|class) ", source)[1:] if re.search(rf"\b(?:{record})\b", body)]
-        self.assertEqual(named, ["link", "joint_record", "mated", "write_connection", "BROKKR_KITBASH_OT_detach"])
+        self.assertEqual(named, ["link", "joint_record", "mated", "write_connections", "BROKKR_KITBASH_OT_detach"])
         for text in ("child[SLIDE] = slide", "obj[LIMIT_MIN], obj[LIMIT_MAX] = limits", 'obj["kit_compliance"] = text'):
             self.assertIsNotNone(re.search(written, text))
         self.assertNotIn('"range"', source)
         self.assertNotIn('"pivot"', source)
         bodies = {body.split("(")[0]: body.split("\n\n\n")[0] for body in source.split("class BROKKR_KITBASH_OT_")[1:]}
         callers = [name for name, body in bodies.items() if "write_connection(" in body]
-        self.assertEqual((callers, source.count("write_connection("), source.split("def pose(")[1].split("\n\n\n")[0].count("write_connection(")), (["attach"], 3, 1))
+        self.assertEqual((callers, source.count("write_connection(")), (["attach"], 2))  # its def, which is write_connections for one, and attach
+        callers = [name for name, body in bodies.items() if "write_connections(" in body]
+        self.assertEqual((callers, source.count("write_connections("), source.split("def pose(")[1].split("\n\n\n")[0].count("write_connections(entries)")),
+                         (["set_params", "follow"], 6, 1))  # its def, write_connection, set_params, pose, and follow stating and clearing
         for name in ("roll", "aim", "reach", "slide", "joint"):
             self.assertEqual((bodies[name].count("pose(context, self.object_name, "), bool(re.search(r"\.parent\s*=(?!=)|\bseat\(|matrix_basis", bodies[name]))), (1, False), name)
         self.assertIsNone(re.search(r"\.parent\s*=(?!=)|\bseat\(|matrix_basis", bodies["attach"]))
@@ -2466,13 +2764,15 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(assigned, ["        obj[CLOSE], obj[CLOSE_TO], obj[CLOSE_TO_SOCKET] = self.socket, other, self.other_socket"])
         self.assertIn(assigned[0], bodies["close"])
         deleted = re.findall(r"[^\n]*\(SOCKET, PARENT_SOCKET, ROLL, \*RECORD, CLOSE, CLOSE_TO, CLOSE_TO_SOCKET\)[^\n]*\n[^\n]*\n\s*del obj\[key\]", source)
-        self.assertEqual((len(deleted), source.count("del obj["), "del obj[key]" in bodies["detach"]), (1, 2, True))  # detach's keys, and hold's kit_frozen
+        self.assertEqual((len(deleted), source.count("del obj["), "del obj[key]" in bodies["detach"]), (1, 2, True))  # detach's keys, and hold's kit_frozen; mutant J10 (detach's keys without kit_min) dies on the first, and live in kitbash_pose.py, 'detach leaves none of the eight connection keys'
+        record = re.search(r"^RECORD = \((.*)\)$", source, re.M).group(1).split(", ")
+        self.assertEqual(record, ["SLIDE", "LIMIT_MIN", "LIMIT_MAX", "MECHANISM", "COMPLIANCE", "FOLLOWS", "FOLLOWS_DRIVER"])  # the whole joint record: what detach clears
         self.assertEqual(source.count("CLOSE_TO]"), 1)  # the one subscript write above; every read goes through .get
         placing = r"matrix_basis|matrix_world\s*=(?!=)|matrix_parent_inverse|\.parent\s*=(?!=)|\bseat\(|\.location|\.rotation"
         self.assertIsNone(re.search(placing, bodies["close"]))
         for text in ("child.matrix_basis = basis", "obj.matrix_world = world", "obj.parent = other", "seat(obj, basis)"):
             self.assertIsNotNone(re.search(placing, text))
-        self.assertIsNotNone(re.search(placing, source.split("def write_connection(")[1].split("\n\n\n")[0]))
+        self.assertIsNotNone(re.search(placing, source.split("def write_connections(")[1].split("\n\n\n")[0]))
 
     def test_the_patterns_bite(self):
         planted = ("value = eval(text)", "from brokkr_bridge import x", 'modifier.solver = "MANIFOLD"', "cutter.hide_render = True", 'obj["kit_parent"] = parent.name',
