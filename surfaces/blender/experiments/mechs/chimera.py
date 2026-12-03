@@ -254,6 +254,13 @@ for tag in VIEWS:
     sk[tag] = {"rms": rms, "projected": {k: [float(c) for c in camsolve.project(cams[tag], [list(Jv[k])])[0]] for k in names}}
     print(f"CAMERA {tag}: {len(names)} marked joints against the build's, rms {rms:.1f} px; worst " + ", ".join(f"{k} {math.hypot(*r):.0f}" for k, r in sorted(zip(names, res), key=lambda q: -math.hypot(*q[1]))[:3]), flush=True)
 (OUT / "chimera_skeleton.json").write_text(json.dumps({"world": {k: list(v) for k, v in J.items()}, "views": sk}, indent=1), encoding="utf-8")
+if os.environ.get("MECH_LINEUP"):          # the lineup card (lineup.py): the hero view's stance, the cannon at the hero's elevation
+    import lineup
+    aim(ELEV["hero"])
+    M.update()
+    feet = {s: [o for o in (leg["foot"], *leg["foot"].children_recursive) if o.type == "MESH" and not o.hide_render] for s, leg in legs.items()}
+    lineup.run("Chimera", "heavy", feet, feet["L"], roots=[pel], preset="paladin", paint_args={"legibility": 1.5}, fit_card=True)
+    raise SystemExit(0)
 if os.environ.get("CHIMERA_NO_RENDER"):
     raise SystemExit(0)
 rig, cam, centre, radius = M.stage_field(8 if QUICK else int(os.environ.get("MECH_SAMPLES", 48)))
