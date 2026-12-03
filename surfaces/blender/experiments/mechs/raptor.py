@@ -89,6 +89,11 @@ if body is not None:
     print(f"SKELETON: the kit chain's joints stand within {miss:.3f} m of digitigrade.world at the side pose", flush=True)
     report["kit_miss_m"] = miss
 (OUT / "raptor_skeleton.json").write_text(json.dumps({"world": {p: {k: list(v) for k, v in RF.joints(p).items()} for p in RF.POSES}, "views": report}, indent=1), encoding="utf-8")
+if os.environ.get("MECH_LINEUP"):          # the lineup card (lineup.py): the sheet's SIDE view's stance, the best solved of the cameras (3 px)
+    import lineup
+    DG.pose(body, RF.POSES["side"])
+    lineup.run("Raptor", "medium", {s: f.objects for s, f in body["feet"].items()}, body["feet"]["L"].objects, paint_args={"legibility": 1.7}, roots=[body["pelvis"]])
+    sys.exit(0)
 if not QUICK:
     import paint
     paint.apply("mcr3", glass="faceted", legibility=1.7)          # the 27 is read at figure scale: the marking lifted out of the grime
