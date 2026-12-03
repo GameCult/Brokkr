@@ -1,0 +1,347 @@
+{
+ "blender": "5.3.0",
+ "checks": [
+  {
+   "name": "plates on the thigh are accepted and none is a rebuild",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "written-is-built: a plate on the thigh, the frame the host's",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "written-is-built: a plate on the shin, under the pin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a plate with a panel and its bolts has two fit children and two anchors, and the panel's child alone a bevel",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "roll-carries: joints lists the same rows with the plates as without",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a plate is no kit part: report lists the two struts",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "plates under a stated frame are accepted at side 1",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "written-is-built: a two-sided row and a bare one under a stated frame, side 1: panels and bolts of one material are one child",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "plates under a stated frame are accepted at side -1",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "written-is-built: a two-sided row and a bare one under a stated frame, side -1: panels and bolts of one material are one child",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "a bare plate has no child and no bevel; a two-sided row is two plates",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "written-is-built: no host and no frame: the table's frame is the world",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "the roll moved the shin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "roll-carries: every plate, fit child and anchor on the shin stands at the roll @ where it stood",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "what stands on the thigh or on nothing stayed",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-between-ports: a hose routes between the two plates' port empties through the pin point, clear across the pin's range",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "hose-between-ports: each end stands on its port, as plate.build places it on the panel's top, and leaves along its z",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "rebuild-in-place: a second call on the same names reports every plate rebuilt",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "written-is-built: the rebuilt plates are the changed table's",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "rebuild-in-place: the plate is the object it was, on the mesh it had, with her child, her modifier after the Kit Bevel and her second material slot",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "rebuild-in-place: a kept anchor is the empty it was, moved to the row's new place",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "written-is-built: a rebuild without clad removes the fit child, and the anchor the row no longer names",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "rebuild-in-place: the dropped child and anchor are gone, her child stays, and no mesh is left behind",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "written-is-built: a rebuild onto another host and frame makes the child and anchor again",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "rebuild-in-place: still the same object",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a table the format refuses, by its path",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a row that bounds no solid",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a table that is not JSON",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a row material the file lacks",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a clad material the file lacks",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a bolt material the file lacks",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a second row's missing material, after a first row that would be written",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a host that is not there",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a host that is scaled",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a frame that is not JSON",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a frame of three rows",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a frame with a number that is not finite",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a frame that scales",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a frame that mirrors",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a frame whose last row is no frame's",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: side 0",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a prefix with a character the names do not take",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a plate's name taken by an object plates did not make",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a fit child's name taken, the plate new",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: an anchor's name taken by an object that is no child of the plate, on a rebuild",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a row whose name is another row's fit child",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a made name over 63 bytes",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a host that is the plate",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a host under the plate",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a report a receipt does not carry",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a plate that shares its mesh",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "refused, scene unchanged: a frozen plate",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "thawed, the plate is rebuilt",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "written-is-built: the thawed plate",
+   "ok": true,
+   "detail": null
+  }
+ ],
+ "hostErrors": [],
+ "readings": {
+  "anchored": 2.2e-07,
+  "carried": 1e-07,
+  "moved": 2.1e-07,
+  "ported": 3.9e-08,
+  "written": 8.5e-08
+ },
+ "reports": {
+  "thigh": {
+   "plates": [
+    {
+     "name": "Thigh.Guard",
+     "rebuilt": false,
+     "corners": 16,
+     "facets": 10,
+     "panels": 1,
+     "bolts": 8,
+     "anchors": [
+      "Thigh.Guard.port.feed",
+      "Thigh.Guard.mark.num"
+     ]
+    }
+   ],
+   "host": "Thigh",
+   "side": 1
+  },
+  "hose": {
+   "object": "Feed",
+   "rebuilt": false,
+   "hoses": 1,
+   "length": 0.834382,
+   "lengthChange": 0.002158,
+   "floor": 0.048,
+   "clearance": 0.042341,
+   "capped": 0.121,
+   "voxels": [
+    42560,
+    36456
+   ],
+   "seed": {
+    "step": 0.02,
+    "offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "refined": false
+   },
+   "sag": [
+    0.007788,
+    0.003557
+   ],
+   "rolls": 9,
+   "worstRoll": -20.0,
+   "worstClearance": 0.043363,
+   "faces": 1078,
+   "volume": 0.000105174,
+   "nonManifoldEdges": 0,
+   "radii": {
+    "least": 0.056641,
+    "corners": [
+     0.071927,
+     1.931459,
+     0.258593,
+     3.432944,
+     0.056641
+    ]
+   }
+  }
+ },
+ "ok": true
+}
