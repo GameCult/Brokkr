@@ -1,18 +1,17 @@
-"""PALADIN's parts (concept sheet images/27.webp), over massing.py, mechlib.Build and the joints and weapons
-libraries. Runs inside Blender. Every armoured part is a faceted solid first (mass(): a convex hull of the form's
-points) and plates after (armour(): massing.plate per plate, each frozen by brokkr_kitbash.freeze once its cuts are
-in, the solid drawn back under them as the dark core).
+"""PALADIN's hull and turret (concept sheet images/27.webp), over massing.py and mechlib.Build. Runs inside Blender.
+The chest, where the character line landed in the first pass, is kept: a faceted solid first (mass(): a convex hull
+of the form's points) and plates cut from it (armour(): massing.plate per plate, frozen, the solid drawn back under
+them as the dark core). The third pass lays detail panels on those plates (paladin_hard.clad_mass over
+torso_specs()). The skeleton, the limbs, the pelvis, the abdomen and the pauldrons are paladin_hard.py's.
 
 Tools here, each used by more than one part:
   mass(name, points, frame)        a faceted closed solid: the convex hull of points, coplanar triangles merged
   armour(prefix, solid, specs)     plates off a solid [(name, keep, proud, wall, bevel)], frozen; the solid becomes the core
-  limb(a, b)                       a frame at a, z up the link from b to a, y forward, x to the mech's right
+  put(name, to, fn) / aim(a, b)    a Build at a world frame; a weapon's frame along a to b
   sided(points, sx)                points written with x outboard, for a side
-  mark(...) / triangle(...)        a stencil seated on whatever a ray hits
+  freeze(obj)                      brokkr_kitbash.freeze, counted
 
-Parts kept from the first pass, where the character line landed: torso_mass, turret_mass, torso_plates,
-turret_plates, visor, hatch, mast, shoulder, exchangers, abdomen, pelvis, hip. The skeleton, the pauldrons and the
-limbs' armour are the second pass's: paladin_limbs.py.
+Parts: torso_mass, turret_mass, torso_plates, turret_plates, visor, hatch, mast, shoulder, exchangers.
 """
 import math
 
@@ -123,16 +122,6 @@ def armour(prefix, solid, specs, cutters=(), inset=0.05, plates=True):
     return made
 
 
-def limb(a, b):
-    a, b = Vector(a), Vector(b)
-    z = (a - b).normalized()
-    x = (Vector((1, 0, 0)) - z * z.x).normalized()
-    y = z.cross(x)
-    m = Matrix((x, y, z)).transposed().to_4x4()
-    m.translation = a
-    return m
-
-
 def put(name, to, fn=None, **kw):
     """A Build at a frame in the world; fn(build, **kw) draws into it, or the caller does and calls done()."""
     b = M.Build(name, None, to)
@@ -140,39 +129,6 @@ def put(name, to, fn=None, **kw):
         return b
     fn(b, **kw)
     return b.done()
-
-
-def mark(name, text, origin, direction, height, up=UP):
-    """A stencil on whatever the ray from origin along direction hits first (the world)."""
-    M.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    d = Vector(direction).normalized()
-    hit, at, normal, _, obj, _ = bpy.context.scene.ray_cast(dg, Vector(origin), d)
-    if not hit:
-        print(f"MARK {name}: the ray hits nothing", flush=True)
-        return None
-    inv = obj.matrix_world.inverted()
-    frame = inv @ F(at + normal * 0.004, normal, up)
-    return M.stencil_text(name, obj, frame, text, height)
-
-
-def triangle(name, origin, direction, size, up=UP):
-    """The sheet's hollow triangle mark, point down, seated like mark()."""
-    M.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    hit, at, normal, _, obj, _ = bpy.context.scene.ray_cast(dg, Vector(origin), Vector(direction).normalized())
-    if not hit:
-        return None
-    g = M.Geo()
-    frame = F(at + normal * 0.004, normal, up)
-    yv = (frame.to_3x3() @ Vector((0, 1, 0)))
-    flip = -1.0 if yv.z > 0 else 1.0                     # point down
-    pts = [(-0.5 * size, -0.45 * size * flip), (0.5 * size, -0.45 * size * flip), (0.0, 0.5 * size * flip)]
-    t = 0.09 * size
-    for i in range(3):
-        a, b = Vector(pts[i]), Vector(pts[(i + 1) % 3])
-        g.box(frame @ T(((a.x + b.x) / 2, (a.y + b.y) / 2, 0.0)) @ Matrix.Rotation(math.atan2(b.y - a.y, b.x - a.x), 4, "Z"), ((b - a).length + t, t, 0.004))
-    return g.to_object(name, "stencil")
 
 
 # --- the character line: torso, turret, pauldrons as solids ----------------------------------------------------------
@@ -214,17 +170,14 @@ def turret_mass(frame, mat=P):
     return mass("Turret.mass", both(pts), frame @ T(t["at"]), mat)
 
 
-def torso_plates(solid, cutters=(), plates=True):
-    """The hull's plates, cut along the hull's own creases (facets): the glacis plates stand furthest proud and end
-    on the belt, the band's plates stand under it, so the knuckle is a step; the stem between the band's halves
-    carries the lamp."""
+def torso_specs():
+    """The hull's plates as armour() takes them: (name, keep, proud, wall, bevel, facets)."""
     cx, cy = PF.BELT[2][0], PF.BELT[2][1]
     specs = [("Stem", band("x", -0.43, 0.43) + band("y", 1.2), 0.14, 0.16, 0.04, BANDF),
              ("GlacisC", band("x", -0.45, 0.45) + band("y", 0.4), 0.10, 0.12, 0.04, GLACIS),
              ("Deck", [], 0.04, 0.08, 0.03, DECK),
              ("GlacisBack", band("x", -1.2, 1.2) + band("y", None, -0.6), 0.10, 0.1, 0.04, GLACIS),
-             ("BandBack", band("x", -1.25, 1.25) + band("y", None, -0.8), 0.05, 0.1, 0.04, BANDF)
-]        # the keel takes no plate: under the band the hull is the dark core, as the hero view has it
+             ("BandBack", band("x", -1.25, 1.25) + band("y", None, -0.8), 0.05, 0.1, 0.04, BANDF)]        # the keel takes no plate: under the band the hull is the dark core, as the hero view has it
     for sx, s in ((1, "R"), (-1, "L")):
         specs += [("Glacis" + s, out(sx, 0.49) + band("y", 0.3), 0.17, 0.14, 0.05, GLACIS),
                   ("GlacisSide" + s, out(sx, 0.49) + band("y", -0.56, 0.26), 0.13, 0.12, 0.04, GLACIS),
@@ -233,7 +186,22 @@ def torso_plates(solid, cutters=(), plates=True):
                   ("Cheek" + s, out(sx, 1.0) + band("y", 0.28, cy - 0.02), 0.11, 0.14, 0.05, BANDF),
                   ("Flank" + s, out(sx, 1.0) + band("y", -0.52, 0.24), 0.05, 0.12, 0.04, BANDF),
                   ("Quarter" + s, out(sx, 1.29) + band("y", None, -0.56), 0.08, 0.12, 0.04, BANDF)]
-    return armour("Torso", solid, specs, cutters, plates=plates)
+    return specs
+
+
+def torso_plates(solid, cutters=(), plates=True):
+    """The hull's plates, cut along the hull's own creases (facets): the glacis plates stand furthest proud and end
+    on the belt, the band's plates stand under it, so the knuckle is a step; the stem between the band's halves
+    carries the lamp."""
+    return armour("Torso", solid, torso_specs(), cutters, plates=plates)
+
+
+def turret_specs():
+    H = PF.TURRET["height"]
+    return [("Crown", band("z", 0.6 * H), 0.10, 0.12, 0.04),
+            ("Brow", band("z", 0.22 * H, 0.6 * H - 0.02) + band("y", 0.2), 0.07, 0.14, 0.04),
+            ("Rear", band("z", 0.22 * H, 0.6 * H - 0.02) + band("y", None, 0.16), 0.04, 0.1, 0.03),
+            ("Jaw", band("z", None, 0.22 * H - 0.02), 0.03, 0.1, 0.03)]
 
 
 def visor_cut(frame):
@@ -242,12 +210,7 @@ def visor_cut(frame):
 
 
 def turret_plates(solid, cutters=(), plates=True):
-    H, h = PF.TURRET["height"], PF.TURRET["half"]
-    specs = [("Crown", band("z", 0.6 * H), 0.10, 0.12, 0.04),
-             ("Brow", band("z", 0.22 * H, 0.6 * H - 0.02) + band("y", 0.2), 0.07, 0.14, 0.04),
-             ("Rear", band("z", 0.22 * H, 0.6 * H - 0.02) + band("y", None, 0.16), 0.04, 0.1, 0.03),
-             ("Jaw", band("z", None, 0.22 * H - 0.02), 0.03, 0.1, 0.03)]
-    return armour("Turret", solid, specs, cutters, plates=plates)
+    return armour("Turret", solid, turret_specs(), cutters, plates=plates)
 
 
 def visor(frame):
@@ -355,57 +318,7 @@ def exchangers(frame):
     return b.done()
 
 
-def abdomen(frame):
-    """Hero view, under the band: a ribbed column down to the waist ring, an armoured pod a side, a hose loop a side."""
-    b = put("Abdomen", frame)
-    g, k = b["gunmetal"], b["khaki"]
-    foot = PF.FOOT_RING[0][2]
-    for i in range(5):
-        z = 0.02 + i * (foot - 0.05) / 5
-        g.box(T((0, 0.25, z + 0.04)), (1.15 - 0.04 * i, 1.5, 0.07))
-        g.box(T((0, 0.25, z + 0.1)), (0.95, 1.35, 0.06))
-    for s in (-1, 1):
-        k.hull([(s * 0.62, 1.0, 0.52), (s * 1.1, 0.85, 0.5), (s * 1.18, 0.5, 0.2), (s * 0.66, 1.08, 0.12), (s * 1.0, 0.95, 0.02), (s * 0.7, 0.6, -0.08), (s * 1.15, 0.45, -0.05), (s * 0.75, 0.55, 0.55), (s * 1.12, 0.4, 0.5)])
-        path = [(s * 1.25, 0.55, foot - 0.05), (s * 1.6, 0.75, 0.2), (s * 1.45, 0.8, -0.35), (s * 0.95, 0.75, -0.5)]
-        for a, c in zip(path, path[1:]):
-            b["rubber"].rod(a, c, 0.06, 8)
-    return b.done()
-
-
-# --- the lower body ----------------------------------------------------------------------------------------------------
-
-def pelvis():
-    """PELVIS & HIP ASSEMBLY inset: the hip beam; in front a long shield (the codpiece) under a centre block, a
-    hexagonal wing plate a side; a seat plate behind."""
-    hz = PF.JOINTS["hip_r"][2]
-    b = put("PelvisArmour", T((0, PF.JOINTS["hip_r"][1] + 0.05, hz)))
-    g, k = b["gunmetal"], b["khaki"]
-    g.hull([(0.95, 0.6, 0.45), (0.95, -0.6, 0.45), (0.95, 0.7, -0.35), (0.95, -0.65, -0.35), (0.6, 0.75, 0.6), (0.6, -0.7, 0.6), (0.55, 0.6, -0.75), (0.55, -0.5, -0.75)], mirror=True)
-    k.hull([(0.5, 0.78, 0.25), (0.42, 0.74, -1.0), (0.28, 0.76, -1.3), (0.4, 1.05, 0.1), (0.34, 1.12, -0.85), (0.22, 1.0, -1.2), (0.3, 0.95, 0.4)], mirror=True)      # the codpiece
-    k.hull([(0.42, 0.75, 0.3), (0.42, 0.75, 0.82), (0.3, 1.0, 0.36), (0.3, 0.98, 0.74), (0.2, 1.06, 0.55)], mirror=True)                                          # the centre block over it
-    g.box(T((0, 1.06, -0.55)), (0.34, 0.1, 0.3))
-    for s in (-1, 1):
-        k.hull(sided([(0.5, 0.74, 0.2), (0.5, 0.74, 0.75), (1.0, 0.7, 0.95), (1.3, 0.62, 0.7), (1.25, 0.62, 0.3), (0.85, 0.7, 0.05),
-                      (0.6, 0.9, 0.3), (0.6, 0.9, 0.7), (1.0, 0.86, 0.82), (1.18, 0.8, 0.66), (1.15, 0.8, 0.36), (0.85, 0.86, 0.18)], s))                           # the wings
-    k.hull([(0.6, -0.68, 0.5), (0.5, -0.68, -0.6), (0.45, -0.95, 0.3), (0.38, -0.92, -0.45), (0.3, -0.75, -0.85)], mirror=True)                                    # the seat plate
-    return b.done()
-
-
-def hip(sx):
-    """PELVIS & HIP ASSEMBLY inset: the black ribbed drum between the hip beam and the thigh, on the hip's axis."""
-    j = PF.JOINTS["hip_r"]
-    b = put(f"Hip{'L' if sx < 0 else 'R'}", F((sx * 0.9, j[1], j[2]), (sx, 0, 0), UP))
-    prof, n, L = [(0.0, 0.0), (0.56, 0.0)], 5, 0.5
-    for i in range(n):
-        a = L * i / n
-        prof += [(0.56, a + 0.02), (0.6, a + 0.05), (0.56, a + 0.08), (0.48, a + 0.1)]
-    prof += [(0.5, L), (0.0, L)]
-    b["rubber"].lathe(Matrix.Identity(4), prof, 32)
-    b["machine"].lathe(T((0, 0, L)), [(0.0, 0.0), (0.4, 0.0), (0.4, 0.25), (0.0, 0.25)], 24)
-    return b.done()
-
-
-# --- the arms ------------------------------------------------------------------------------------------------------------
+# --- weapons' frames -----------------------------------------------------------------------------------------------------
 
 def aim(a, b):
     """A weapon's frame at a: its y along a to b, its z as near up as that leaves."""

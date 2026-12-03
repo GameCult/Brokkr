@@ -464,6 +464,23 @@ parts.append({
                 S("top", "mount", "waist_r", [0, "sy", "sz+0.35*depth"], "+z", "+y")]})
 
 talon = next(p for p in parts if p["name"] == "talon")
+# --- a hand whose every knuckle is a pin (handkit.py): a palm with four finger clevises and a thumb clevis
+parts.append({
+    "name": "palm", "doc": "The palm of a pinned hand (handkit.py), z down the hand: a tongue on the wrist's pin (x) at z=0, a slab to z=drop, +y its back and -y its face; under its end four finger clevises abreast on pins along x (finger_a..finger_d: pivots, the roll is the finger's curl) and on its +x edge a thumb clevis on a pin along y (thumb: a pivot). Fingers are the kit's link and toe parts.",
+    "params": [P("width", 0.08, 2.0, 0.5), P("drop", 0.08, 2.0, 0.4), P("depth", 0.03, 1.0, 0.16), P("pin_r", 0.008, 0.2, 0.04, "the wrist pin"), P("finger_pin_r", 0.006, 0.1, 0.02)],
+    "bevel": "0.03*depth",
+    "shapes": [
+        xtube("1.6*pin_r", "0.6*width", "-0.3*width", 0, 0, 32),
+        box(["0.6*width", "min(depth,3.2*pin_r)", "0.3*drop"], [0, 0, "0.15*drop"]),
+        box(["width", "depth", "0.72*drop-1.9*finger_pin_r"], [0, 0, "0.28*drop+0.5*(0.72*drop-1.9*finger_pin_r)"]),
+        xtube("1.9*finger_pin_r", "width", "-0.5*width", 0, "drop", 16),
+        ytube("1.9*finger_pin_r", "0.8*depth", "0.5*width+1.9*finger_pin_r", "-0.4*depth", "0.5*drop", 16),
+    ],
+    "sockets": [S("tongue", "pivot", "2*pin_r", [0, 0, 0], "+x", "+z")]
+               + [S(f"finger_{k}", "pivot", "2*finger_pin_r", [f"{x}*width", 0, "drop"], "-x", "+z") for k, x in zip("abcd", (-0.375, -0.125, 0.125, 0.375))]
+               + [S("thumb", "pivot", "2*finger_pin_r", ["0.5*width+1.9*finger_pin_r", 0, "0.5*drop"], "-y", "+x"),
+                  S("back", "mount", "0.6*width", [0, "0.5*depth", "0.6*drop"], "+y", "+z"), S("face", "mount", "0.6*width", [0, "-0.5*depth", "0.6*drop"], "-y", "+z")]})
+
 trident = json.loads(json.dumps(talon))
 trident["name"], trident["doc"] = "trident", "A three-toed foot on an ankle pin (x) at z=0: the talon with a middle toe and a short heel."
 trident["shapes"] += [box(["0.26*width", "0.62*length", "0.46*drop"], [0, "0.5*length", "0.77*drop"]), box(["0.2*width", "0.2*length", "0.3*drop"], [0, "0.88*length", "0.85*drop"])]

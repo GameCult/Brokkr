@@ -1,13 +1,13 @@
 """Comparison sheets for PALADIN against concept sheet 27. Plain Python (Pillow, numpy); no Blender.
 usage: python paladin_sheets.py [stage]     (MECH_OUT, MECH_CONCEPTS as compare.py; stage defaults to full)
 Reads MECH_OUT/paladin/ (paladin.py's renders); writes under MECH_OUT/compare/:
-  paladin_camera.png       the three solved cameras: the marks (yellow) against the build's points (cyan)
+  paladin_camera.png       the three solved cameras: the marks (yellow) against the build's points (cyan); the horizon
   paladin_flowlines.png    the lines traced on the hero view (red) | our built edges at the same camera (cyan) | scores
-  paladin_vs_concept.png   hero, rear and side: concept | ours | the two laid over each other; the silhouettes' overlap
+  paladin_vs_concept.png   hero, rear and side: concept | ours | the two laid over each other
   paladin_character.png    the belt, close: concept | ours with the traced belt and our edges | ours
   paladin_components.png   each inset of the sheet beside our part, and the rebuilt plates beside their crops
-  paladin_plates.png       the traced plate edges (red) on the hero and rear views | our edges | each cage's numbers
-  paladin_before_after.png the first pass (MECH_BEFORE/paladin, its own renders) beside this one, view by view
+  paladin_plates.png       the plate edges traced on the hero (red) | the hard plates' built edges | the plates' numbers
+  paladin_before_after.png the first pass (MECH_BEFORE) and the second (MECH_BEFORE2) beside this one, view by view
 Scores go to MECH_OUT/paladin/paladin_scores.json."""
 import json, os, sys
 from pathlib import Path
@@ -102,9 +102,14 @@ for tag, cam in cams.items():
     box, marks, proj = cam["box"], PF.VIEWS[tag]["marks"], report["cameras"][tag]["projected"]
     pts = [(tuple(marks[k]), YELLOW) for k in marks] + [(tuple(proj[k]), CYAN) for k in proj]
     c = fit(sheet.crop(tuple(box)), H)
-    cells.append(label(in_box(c, box, marks=pts), f"{PF.VIEWS[tag]['label']}: marks (yellow), build (cyan); rms {cam['rms']:.1f} px, lens {cam['lens']:.0f} mm, eye {cam['C'][2]:.1f} m"))
-    cells.append(label(in_box(render(f"{stage}_{tag}.png", size=c.size), box, marks=pts), "ours"))
-    scores[f"camera_{tag}"] = {"rms": round(cam["rms"], 2), "left_out": round(cam["left_out"], 2), "lens": round(cam["lens"], 1), "lens_range": [round(v, 1) for v in cam["lens_range"]], "eye": round(cam["C"][2], 2), "model": cam["model"]}
+    hz = cam.get("horizon")
+    share = lambda v: 100.0 * (v - box[1]) / (box[3] - box[1])      # noqa: E731
+    note = f"; horizon: sheet {share(hz[0]):.0f}%, ours {share(hz[1]):.0f}% of the frame" if hz else ""
+    hline = [[(box[0], hz[0]), (box[2], hz[0])]] if hz else []
+    cells.append(label(in_box(c, box, lines=hline, marks=pts, width=2), f"{PF.VIEWS[tag]['label']}: marks (yellow), build (cyan); rms {cam['rms']:.1f} px, lens {cam['lens']:.0f} mm, eye {cam['C'][2]:.1f} m{note}"))
+    cells.append(label(in_box(render(f"{stage}_{tag}.png", size=c.size), box, lines=[[(box[0], hz[1]), (box[2], hz[1])]] if hz else [], marks=pts, width=2), "ours; the red line is the camera's horizon"))
+    scores[f"camera_{tag}"] = {"rms": round(cam["rms"], 2), "left_out": round(cam["left_out"], 2), "lens": round(cam["lens"], 1), "lens_range": [round(v, 1) for v in cam["lens_range"]], "eye": round(cam["C"][2], 2), "model": cam["model"],
+                                "horizon_share": [round(share(v) / 100.0, 3) for v in hz] if hz else None}
 row(cells).save(dst / "paladin_camera.png")
 
 # vs concept
@@ -126,10 +131,10 @@ if edges_path.exists():
     own = {"belt": ("Torso.",), "visor": ("Turret.", "Visor")}
     for name, (view, pts) in PF.TRACES.items():
         if view == "hero":
-            traces[name], own[name] = list(pts) + [pts[0]], (name,)
+            traces[name], own[name] = list(pts) + [pts[0]], (PF.TRACE_OWNER[name],)
     fl = {}
     for k, pts in traces.items():
-        mine = [e["seg"] for e in edges if e["object"].startswith(own[k])]
+        mine = [e["seg"] for e in edges if e["object"].startswith(own[k]) and (k in ("belt", "visor") or e["object"] == own[k][0])]
         fl[k] = {"own": fitshell.along(pts, mine, FIG) if mine else None, "all": fitshell.along(pts, segs, FIG)}
     scores["flow"] = fl
     box = cams["hero"]["box"]
@@ -153,30 +158,25 @@ if edges_path.exists():
     stack([row([label(in_box(crop, cb, lines=lines, width=5), "sheet 27: the belt and the visor's lip (red)"), label(in_box(ours, cb, lines=lines, segs=torso, width=5), "ours, same camera: the traces (red), the hull's, turret's and pauldrons' edges (cyan). " + note)]),
            row([label(crop, "sheet 27"), label(ours, "ours")])]).save(dst / "paladin_character.png")
 
-# the plates: traces, edges, cages
+# the plates: the second pass's traces over the hard plates' built edges, and the plates' numbers
 if edges_path.exists() and report.get("plates"):
     box = cams["hero"]["box"]
     c = fit(sheet.crop(tuple(box)), H)
     o = render(f"{stage}_hero.png", size=c.size)
     hero_lines = [list(pts) + [pts[0]] for name, (view, pts) in PF.TRACES.items() if view == "hero"]
-    plate_segs = [e["seg"] for e in edges if e["object"].split(" ")[0] in report["plates"]]
-    cg = report["cages"]
-    body = [f"{cg['plates']} free-cage plates, {cg['cage_verts']} cage vertices ({cg['verts_per_plate']} a plate)", f"creased {cg['creased']} of {cg['edges']} edges: {100 * cg['crease_share']:.0f}%  (Dexter's hull: 19%)",
-            f"poles {cg['poles']} (each a plate's centre)", f"fitted {cg['fitted']}, refused {cg['refused']}; worst reading {cg['worst_unexplained_px']} px (tol 5.2)", "",
-            f"{'traced plate':17s} {'v':>2s} {'cr%':>4s} {'p':>1s} {'unexpl':>6s} {'worst':>5s} {'moved':>6s} {'prior':>9s}"]
-    for name, pl in report["plates"].items():
-        f_ = pl["fit"]
-        if f_ is None:
-            continue
-        if "refused" in f_:
-            body.append(f"{name:17s} {pl['verts']:2d} {100 * pl['crease_share']:4.0f} {pl['poles']:1d}  REFUSED")
-        else:
-            body.append(f"{name:17s} {pl['verts']:2d} {100 * pl['crease_share']:4.0f} {pl['poles']:1d} {f_['unexplained_px']:6.2f} {f_['worst_px']:5.1f} {f_['moved_m']:6.3f} {f_['prior_share'][0]:4.2f}-{f_['prior_share'][1]:4.2f}")
-    body += ["", "v: cage vertices; cr%: creased edges; p: poles", "unexpl: 90th percentile px of the trace from", "its built run; moved: m the fit moved a point", "prior: prior_share (near 1: depth is the", "blocking plane's, one view decides none)",
-             "", f"{sum(1 for p_ in report['plates'].values() if p_['fit'] is None)} more plates are derived from these", "(mirrored, base, block, lame) or authored"]
-    row([label(in_box(c, box, lines=hero_lines, width=3), "sheet 27, hero: the traced plate edges (red)"), label(in_box(o, box, lines=hero_lines, segs=plate_segs, width=3), "ours: the traces (red), the plates' built edges (cyan)"),
+    plate_segs = [e["seg"] for e in edges if e["object"] in report["plates"]]
+    hd, dt = report["hard"], report["detail"]
+    body = [f"{hd['solids']} hard solids, each authored by its faces", f"({hd['corners']} corners, {hd['facets']} facets); kinds: {hd['kinds']}", f"slab thickness {hd['thinnest']} to {hd['thickest']} m; folded faces {hd['folded']}",
+            f"on them: {dt['panels']} stepped panels, {dt['fits']} fits, {dt['marks']} marks", f"{dt['hoses']} hoses, {dt['rams']} kit rams; {len(dt['failed'])} failed", "",
+            "The numbers are read off the sheet by hand", "(paladin_form). Nothing is fitted. The red", "traces are the second pass's and score the", "plates here; they did not place them.", "",
+            f"{'traced plate':16s} {'built as':16s} {'on':>5s} {'run':>5s} {'off':>5s}"]
+    for name in PF.TRACES:
+        v = fl.get(name, {}).get("own")
+        body.append(f"{name:16s} {PF.TRACE_OWNER[name]:16s} " + (f"{v['on']:5.2f} {v['run']:5.2f} {v['off']:5.2f}" if v else "  (rear view)"))
+    body += ["", "on: share of the trace with one of the plate's", "own built edges within 1% of the figure's", "height, running its way; off: mean distance,", "% of the height"]
+    row([label(in_box(c, box, lines=hero_lines, width=3), "sheet 27, hero: plate edges traced in the second pass (red)"), label(in_box(o, box, lines=hero_lines, segs=plate_segs, width=3), "ours: the traces (red), the hard plates' built edges (cyan)"),
          text_panel(body, 760, H + 34)]).save(dst / "paladin_plates.png")
-    scores["cages"] = cg
+    scores["hard"] = hd
 
 # components
 INSETS = [("cockpit", (0, 512, 262, 712), "COCKPIT & SENSOR ARRAY"), ("battery", (262, 512, 512, 712), "RIGHT SHOULDER - MISSILE BATTERY"), ("ew", (512, 512, 762, 712), "LEFT SHOULDER - SENSOR / EW MODULE"),
@@ -184,7 +184,7 @@ INSETS = [("cockpit", (0, 512, 262, 712), "COCKPIT & SENSOR ARRAY"), ("battery",
           ("pelvis", (392, 742, 633, 930), "PELVIS & HIP ASSEMBLY"), ("knee", (635, 742, 815, 930), "KNEE & LEG DETAIL"), ("foot", (817, 742, 1024, 930), "FOOT & ANKLE"),
           ("pauldron_r", (25, 35, 155, 150), "hero: the right pauldron"), ("pauldron_rear", (385, 20, 515, 150), "rear: the left pauldron"), ("pauldron_side", (690, 60, 885, 190), "side: the pauldron"),
           ("thigh_r", (75, 180, 200, 300), "hero: the right thigh"), ("shin_r", (60, 280, 190, 410), "hero: the right shin"), ("leg_side", (690, 230, 885, 470), "side: the leg"),
-          ("forearm_l", (265, 150, 352, 280), "hero: the left forearm")]
+          ("forearm_l", (265, 150, 352, 280), "hero: the left forearm"), ("abdomen", (140, 125, 270, 215), "hero: the abdomen"), ("leg_rear", (400, 280, 580, 450), "rear: the left shin")]
 cells = []
 for name, box, title in INSETS:
     if (src / f"part_{name}.png").exists():
@@ -195,22 +195,22 @@ if cells:
     cells = [c.crop((0, 0, w, c.height)) if c.width == w else row([c, Image.new("RGB", (w - c.width - 8, c.height), BG)]) for c in cells]
     stack([row(cells[i:i + 3]) for i in range(0, len(cells), 3)]).save(dst / "paladin_components.png")
 
-# before and after: the first pass's own renders beside this pass's
-before = Path(os.environ.get("MECH_BEFORE", ""))
-if os.environ.get("MECH_BEFORE") and (before / "paladin" / "full_hero.png").exists():
-    def old(stem, size):
-        img = Image.open(before / "paladin" / stem).convert("RGBA")
+# before and after: the first and second passes' own renders beside this pass's
+passes = [(Path(os.environ[k]), name) for k, name in (("MECH_BEFORE", "first pass (87fd442)"), ("MECH_BEFORE2", "second pass (e688951)")) if os.environ.get(k) and (Path(os.environ[k]) / "paladin" / "full_hero.png").exists()]
+if passes:
+    def old(root, stem, size):
+        img = Image.open(root / "paladin" / stem).convert("RGBA")
         return Image.alpha_composite(Image.new("RGBA", img.size, (150, 156, 164, 255)), img).convert("RGB").resize(size, Image.LANCZOS)
     rows = []
     for tag, cam in cams.items():
         box = cam["box"]
         c = fit(sheet.crop(tuple(box)), 900)
-        rows.append([label(c, f"sheet 27, {PF.VIEWS[tag]['label']}"), label(old(f"full_{tag}.png", c.size), "first pass (87fd442), its own solved camera"), label(render(f"{stage}_{tag}.png", size=c.size), "second pass, its solved camera")])
-    turns = []
+        rows.append(row([label(c, f"sheet 27, {PF.VIEWS[tag]['label']}")] + [label(old(root, f"full_{tag}.png", c.size), f"{name}, its own camera") for root, name in passes] + [label(render(f"{stage}_{tag}.png", size=c.size), "third pass, horizon held")]))
     for az in ("035", "090", "180"):
-        if (before / "paladin" / f"full_turn_{az}.png").exists() and (src / f"{stage}_turn_{az}.png").exists():
-            turns.append(row([label(old(f"full_turn_{az}.png", (760, 760)), f"first pass, turned {int(az)}"), label(render(f"{stage}_turn_{az}.png", size=(760, 760)), f"second pass, turned {int(az)}")], gap=2))
-    stack([row(rows[0] + rows[2]), row(rows[1]), row(turns)] if turns else [row(rows[0] + rows[2]), row(rows[1])]).save(dst / "paladin_before_after.png")
+        if (src / f"{stage}_turn_{az}.png").exists():
+            rows.append(row([label(old(root, f"full_turn_{az}.png", (760, 760)), f"{name}, turned {int(az)}") for root, name in passes if (root / "paladin" / f"full_turn_{az}.png").exists()]
+                            + [label(render(f"{stage}_turn_{az}.png", size=(760, 760)), f"third pass, turned {int(az)}")], gap=2))
+    stack(rows).save(dst / "paladin_before_after.png")
 
 for tag, cam in cams.items():
     box = cam["box"]

@@ -46,6 +46,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 import mechlib as M
+from paint import mirrored
 
 T = Matrix.Translation
 RX = lambda deg: Matrix.Rotation(math.radians(deg), 4, "X")  # noqa: E731
@@ -784,7 +785,12 @@ FONT = r"C:\Windows\Fonts\bahnschrift.ttf"
 
 def decal(skin, frame, curve, mat="marking", lift=0.0012, grid=0.03):
     """A flat 2D curve (in its own xy, metres, centred) laid on the surface along the frame's -z: filled, cut to a
-    `grid` so it bends over a curve or a crease, each vertex set `lift` off the face. Becomes <shell>.mark.<n>."""
+    `grid` so it bends over a curve or a crease, each vertex set `lift` off the face. Becomes <shell>.mark.<n>.
+    It reads left to right from outside the plate on either side of a mech: where the plate's world matrix and the
+    frame together reverse handedness (paint.mirrored(): a plate instanced at a negative scale, a frame carried
+    through a mirroring to_host or written for the other side), the curve's own x is reversed before it is laid.
+    paint_test.py pins that on a mirrored plate."""
+    reading = -1.0 if mirrored(skin.obj.matrix_world, frame) else 1.0
     holder = bpy.data.objects.new("decal.tmp", curve)
     bpy.context.scene.collection.objects.link(holder)
     M.update()
@@ -803,7 +809,7 @@ def decal(skin, frame, curve, mat="marking", lift=0.0012, grid=0.03):
             bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=normal * (k * grid), plane_no=normal)
             k += 1
     for v in bm.verts:
-        seat = skin.sub(frame, v.co.x - centre.x, v.co.y - centre.y)
+        seat = skin.sub(frame, reading * (v.co.x - centre.x), v.co.y - centre.y)
         v.co = seat.translation + seat.col[2].xyz * lift
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     probe = next(iter(bm.faces))
@@ -848,7 +854,7 @@ def numeral(skin, frame, text="03", height=0.2, mat="marking", font=FONT, spacin
 
 
 def emblem(skin, frame, kind="wings", height=0.3, mat="marking"):
-    """UNIT MARK (SERAPH, 30.webp: "wings", the Union Defense Systems blade between swept wings from the sheet's
+    """UNIT MARK (PALADIN, 27.webp: "triangle", the hollow triangle, point down; SERAPH, 30.webp: "wings", the Union Defense Systems blade between swept wings from the sheet's
     margin; "roundel", the ringed swoosh on the pauldron's front shield; BREAKER, 24.webp and R-3: "shield", an
     emblem shield with a chevron). Painted, bent with the plate."""
     s = height
@@ -863,6 +869,9 @@ def emblem(skin, frame, kind="wings", height=0.3, mat="marking"):
         inner = [(0.43 * math.cos(2 * math.pi * k / 40), 0.43 * math.sin(2 * math.pi * k / 40)) for k in range(40)][::-1]
         swoosh = [(-0.3, -0.16), (-0.1, -0.3), (0.14, -0.26), (0.3, -0.08), (0.34, 0.16), (0.22, 0.02), (0.06, -0.08), (-0.1, -0.08), (-0.2, 0.02), (-0.24, 0.2), (-0.1, 0.32), (-0.3, 0.26), (-0.36, 0.06)]
         loops = [outer, inner, swoosh]
+    elif kind == "triangle":          # PALADIN, 27.webp: the hollow triangle, point down, on the thigh's shield and the calf block
+        outer = [(-0.5, 0.42), (0.5, 0.42), (0.0, -0.5)]
+        loops = [outer, [(0.72 * x, 0.72 * (y - 0.11) + 0.11) for x, y in outer][::-1]]
     else:
         heater = [(-0.4, 0.5), (0.4, 0.5), (0.4, 0.05), (0.26, -0.28), (0, -0.5), (-0.26, -0.28), (-0.4, 0.05)]
         loops = [heater, [(0.86 * x, 0.86 * y + 0.01) for x, y in heater][::-1], [(-0.24, 0.2), (0, -0.02), (0.24, 0.2), (0.24, 0.02), (0, -0.2), (-0.24, 0.02)]]
