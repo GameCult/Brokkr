@@ -748,9 +748,9 @@ def fit_sheet(document, cage, frame, traces, cams, share=0.1, tol=TOL):
 FAIR = 0.2  # a side's second differences of this share of its chord cost what one pixel of miss does (0.02 held a bowed side straight; docs/reference.md)
 K_MAX = 6  # points a side grows to before its trace is refused as fit_runs refuses it
 SQUARE = 0.4  # the cosine between a plane's normal and a sight line under which a trace is not lifted onto it: past 66 degrees the lift stretches over 2.5 times
-PARALLAX = 9.7  # degrees between a corner's widest pair of sight lines under which the views do not start it: the geometric mean of 19, where a plate blocks from its views, and 5, where its corners land 0.25 to 1.5 m off (tests/test_reference.py BlockTests)
+START = 1.0  # a corner's views start it where one pixel moves their meeting point less than this x share x the plate's extent, the prior's own scale: past it the views alone hold the corner looser than the plane would (tests/test_reference.py BlockTests reads 0.50 at 19 degrees and 1.90 at 5, Paladin's lens and range)
 VIEWS = 0.2  # a prior_share under this: the views decide the point (fit_shell's line)
-FLARE, DROP, DOME = 0.06, 0.07, 0.02  # metres: a plate's skirt out from and back of its crown, and its centre's rise
+FLARE, DROP, DOME = 0.05, 0.06, 0.017  # of the crown's extent (its two furthest points): a plate's skirt out from and back of its crown, and its centre's rise. A template's proportions, not readings: the crown is what is solved
 TRACE_KEYS = ("camera", "box", "frame", "from", "to", "side", "line")
 
 
@@ -810,7 +810,9 @@ def triangulate(obs, seam=False):
 def plate_sheet(crown, corners, flare=FLARE, drop=DROP, dome=DOME, mirror=False, seam=(), facing=None):
     """The free-cage document of a plate whose raised outline is `crown`, a closed ring of points in the plate's
     frame: the crown ring (vertices 0 to n - 1, in the ring's order), a skirt ring `flare` out from it and `drop`
-    back of it (the chamfered wall), and one centre vertex `dome` proud of the ring's middle. Every crown side is
+    back of it (the chamfered wall), and one centre vertex `dome` proud of the ring's middle; the three are shares
+    of the crown's extent, the distance between its two furthest points, so a plate of any size has the same
+    proportions. Every crown side is
     creased 1; `corners` (ring indices) are pinned 1 on crown and skirt, so the crown between two corners is one
     hard run, and the points between them are free to round it. The centre is the cage's pole unless the ring has
     four points. `facing` is a direction the outer face looks along; the ring is taken as wound that way, or the
@@ -822,6 +824,8 @@ def plate_sheet(crown, corners, flare=FLARE, drop=DROP, dome=DOME, mirror=False,
     face of three points of x = 0 is its own reflection and the cage's parser refuses it."""
     P = np.asarray(crown, float)
     n, seam = len(P), set(seam) if mirror else set()
+    extent = float(np.linalg.norm(P[:, None] - P[None], axis=2).max())
+    flare, drop, dome = flare * extent, drop * extent, dome * extent
     Q = np.roll(P, -1, axis=0)
     normal = _unit(np.cross(P, Q).sum(0))  # Newell's: the ring's own facing, counter-clockwise seen from where it points
     flip = facing is not None and float(normal @ np.asarray(facing, float)) < 0
@@ -940,21 +944,32 @@ def block_plate(views, plate, traces, parse, plane=None, share=0.1, tol=TOL):
         if not per_side[i]:
             raise ReferenceFitError(f"the side from {name!r} to {names[(i + 1) % N]!r} is traced in no view: every side of the outline is traced, or the plate is given fewer corners")
     lines = sum(len(json.dumps(trace.get("line"), separators=(",", ":"))) for trace in traces)
-    size = 44 * (2 * N * (K_MAX - 1) + 1) + 34 * N * (K_MAX - 1) + lines + 90 * len(traces) + 150 * N + 400
+    size = 44 * (2 * N * (K_MAX - 1) + 1) + 34 * N * (K_MAX - 1) + 62 * N * (K_MAX - 2) + lines + 90 * len(traces) + 190 * N + 400
     if size > RESULT_LIMIT:
         raise ReferenceFitError(f"traces: the sheet and its report could be about {size} characters, over the {RESULT_LIMIT} a receipt carries: nothing was solved. "
                                 "Trace with fewer points, or block the plate as two")
 
-    start, parallax, decided = np.zeros((N, 3)), np.zeros(N), np.zeros(N, bool)
+    start, parallax, decided, loose = np.zeros((N, 3)), np.zeros(N), np.zeros(N, bool), np.full(N, np.inf)
     obs = [[(cam, F, 1, np.mean(pixels, axis=0)) for cam, F, pixels, _ in seen_by[i].values()] for i in range(N)]
     for i in range(N):
-        if i in held or len(obs[i]) >= 2:
-            start[i], parallax[i], _, _ = triangulate(obs[i], seam=i in held)
-            decided[i] = i in held or parallax[i] >= PARALLAX
+        if len(obs[i]) >= 2:
+            start[i], parallax[i], _, loose[i] = triangulate(obs[i], seam=i in held)
+    met = np.isfinite(loose)
+    if met.any():  # the plate's extent as its views draw it: the corners' pixels at the range of where the sight lines meet, which a depth error hardly moves
+        middle, drawn = start[met].mean(0), {}
+        for i in range(N):
+            for view, (cam, F, pixels, _) in seen_by[i].items():
+                drawn.setdefault(view, (cam, F, []))[2].append(np.mean(pixels, axis=0))
+        extent = max(float(np.linalg.norm(np.ptp(pixels, axis=0))) * float(np.linalg.norm(_sight(cam, F, cam["c"])[0] - middle)) / cam["f"] for cam, F, pixels in drawn.values())
+        decided = loose < START * share * extent
+    for i in held:  # x = 0 meets a sight line that crosses it; one that runs along it within what SQUARE allows a plane is no meeting
+        if not decided[i] and max(abs(float(_sight(cam, F, np.mean(pixels, axis=0))[1][0])) for cam, F, pixels, _ in seen_by[i].values()) >= SQUARE:
+            start[i], decided[i] = triangulate(obs[i], seam=True)[0], True
     if plane is None:
         if decided.sum() < 3:
-            raise ReferenceFitError(f"plane: none was given, and {', '.join(repr(names[i]) for i in np.flatnonzero(~decided))} are seen by one view only (or by views under "
-                                    f"{PARALLAX:g} degrees apart): three corners the views or the seam decide make the plane. Give plane, or trace those corners in another view")
+            raise ReferenceFitError(f"plane: none was given, and {', '.join(repr(names[i]) for i in np.flatnonzero(~decided))} are decided by no view (seen by one only, by views so close that a pixel "
+                                    f"moves where they meet over {START * share:g} of the plate's extent, or on the seam by a view that runs along x = 0): three corners the views or the seam "
+                                    "decide make the plane. Give plane, or trace those corners in another view")
         point = start[decided].mean(0)
         _, spread, axes = np.linalg.svd(start[decided] - point)
         if spread[1] < 1e-6 * max(spread[0], 1e-12):
@@ -979,6 +994,8 @@ def block_plate(views, plate, traces, parse, plane=None, share=0.1, tol=TOL):
                                         f"only depth this corner has. A trace lifted onto it stretches past {1 / SQUARE:g} times: turn plane to the face the view shows, or trace the corner in another view")
             lifted.append(o + d * (((point - o) @ normal) / (d @ normal)))
         start[i] = np.mean(lifted, axis=0)
+        if i in held:
+            start[i, 0] = 0.0
     free_ = [i for i in range(N) if i not in held]
 
     def crossed(corners_, what):
@@ -1058,12 +1075,22 @@ def block_plate(views, plate, traces, parse, plane=None, share=0.1, tol=TOL):
     document = build(crown)
     parsed(document)
     by_vertex = {row_["vertex"]: row_ for row_ in report["points"]}
+
+    def decided_at(v):
+        """What decided a crown point's depth, by its prior share: the prior (the plane, and a side's fairness) from VIEWS up, whatever the point is."""
+        row_ = by_vertex[v]
+        return {"decided_by": "plane" if row_["prior_share"] >= VIEWS else "mirror" if v in on_seam else "views", "m_per_px": round(row_["m_per_px"], 4), "prior_share": round(row_["prior_share"], 3)}
+
     corners = []
     for i, name in enumerate(names):
-        row_ = by_vertex[int(first[i])]
-        corners.append({"name": name, "decided_by": "mirror" if i in held else "views" if row_["prior_share"] < VIEWS else "plane", "parallax_deg": round(float(parallax[i]), 1),
-                        "m_per_px": round(row_["m_per_px"], 4), "prior_share": round(row_["prior_share"], 3)})
-    sides = [{"from": names[i], "to": names[(i + 1) % N], "points": count[i], "traces": [report["traces"][k] for k in per_side[i]]} for i in range(N)]
+        said = decided_at(int(first[i]))
+        corners.append({"name": name, "decided_by": said["decided_by"], "parallax_deg": round(float(parallax[i]), 1), "m_per_px": said["m_per_px"], "prior_share": said["prior_share"]})
+    sides = []
+    for i in range(N):
+        inner = [decided_at(v) for v in chains[i][1:-1]]
+        sides.append({"from": names[i], "to": names[(i + 1) % N], "points": count[i], "inner": inner,
+                      "decided_by": "corners" if not inner else "plane" if any(point["decided_by"] == "plane" for point in inner) else inner[0]["decided_by"],
+                      "traces": [report["traces"][k] for k in per_side[i]]})
     fit_traces, left_out = [], []
     for k, (trace, (i, forward)) in enumerate(zip(traces, runs_of)):
         if (trace.get("side", 1) == -1 and not mirror) or trace.get("frame") is not None:
