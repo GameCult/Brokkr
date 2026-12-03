@@ -13,7 +13,6 @@
     "brokkr_mesh_polish.cut_parts",
     "brokkr_mesh_polish.pick",
     "brokkr_reference.solve_camera",
-    "brokkr_reference.lift_pair",
     "brokkr_reference.flow_score"
    ]
   },
@@ -21,68 +20,6 @@
    "name": "crease_run stands where Blender builds the creased column, within 1e-4 m",
    "ok": true,
    "detail": 4.76837158203125e-07
-  },
-  {
-   "name": "lift_pair: accepted, 24 points on the crease within 1 mm, on the frame's -x side, none ambiguous, skipped or unmatched, no object made",
-   "ok": true,
-   "detail": [
-    "Operator brokkr_reference.lift_pair finished.",
-    9.701819854982612e-06
-   ]
-  },
-  {
-   "name": "the cage column's built crease passes through the lifted crease, and draws within 1 px of both lines",
-   "ok": true,
-   "detail": [
-    8.333333333387927e-06,
-    {
-     "line_a": 0.004,
-     "line_b": 0.001
-    }
-   ]
-  },
-  {
-   "name": "lift_pair through a box, with curve_name: 12 points on the +x side, a poly curve parented to the frame that the camera draws on line A",
-   "ok": true,
-   "detail": [
-    "Operator brokkr_reference.lift_pair finished.",
-    0.000585166962680123
-   ]
-  },
-  {
-   "name": "a second run updates the one curve: 24 points, one spline",
-   "ok": true,
-   "detail": "Operator brokkr_reference.lift_pair finished."
-  },
-  {
-   "name": "lift_pair refuses frame_name: failed, saying 'no object is named'",
-   "ok": true,
-   "detail": "Error: no object is named 'Nobody'."
-  },
-  {
-   "name": "lift_pair refuses camera_name: failed, saying 'not a camera'",
-   "ok": true,
-   "detail": "Error: 'Hull' is not a camera object."
-  },
-  {
-   "name": "lift_pair refuses line_a: failed, saying 'no length'",
-   "ok": true,
-   "detail": "Error: line_a is 1 points of no length; a traced line is two or more, 'u,v u,v ...'"
-  },
-  {
-   "name": "lift_pair refuses curve_name: failed, saying 'not a curve'",
-   "ok": true,
-   "detail": "Error: 'Truth' is an object that is not a curve."
-  },
-  {
-   "name": "lift_pair refuses line_b: failed, saying 'no mirror'",
-   "ok": true,
-   "detail": "Error: 24 of 24 points of line A have no mirror on line B: the lines are not a mirrored pair in this frame through this camera."
-  },
-  {
-   "name": "lift_pair refuses line_b: failed, saying 'repeats its first point'",
-   "ok": true,
-   "detail": "Error: a line to run on past its ends repeats its first point, so that end has no direction (line b of a pair is run on): drop the repeated point"
   },
   {
    "name": "fixture: both of the sheet's faces look away from the camera, and their fold is 90 degrees or so",
@@ -361,7 +298,6 @@
   "brokkr_mesh_polish.cut_parts",
   "brokkr_mesh_polish.pick",
   "brokkr_reference.solve_camera",
-  "brokkr_reference.lift_pair",
   "brokkr_reference.flow_score"
  ],
  "BUILT": [
@@ -411,14 +347,6 @@
    4.0
   ]
  ],
- "lift": {
-  "off": 9.701819854982612e-06,
-  "through": 8.333333333387927e-06,
-  "miss": {
-   "line_a": 0.004,
-   "line_b": 0.001
-  }
- },
  "flow": {
   "lines": {
    "front": {
