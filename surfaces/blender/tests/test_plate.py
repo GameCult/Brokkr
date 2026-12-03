@@ -5,7 +5,7 @@ Run: python3 -m unittest discover -s surfaces/blender/tests -v     (needs numpy;
 
 The truth is float32 (mathutils and Blender meshes) and plate.py is float64; KNOWN lists every fixture plate where
 that, a corner the branch's builder lost, or a tie Blender's mesh order decided keeps the two apart, with what it
-is held to instead.
+is held to instead, and EVENT every one whose bolts or panel corners the inset's edge event changes.
 """
 from __future__ import annotations
 
@@ -15,10 +15,13 @@ import importlib
 import inspect
 import json
 import math
+import random
 import sys
 import types
 import unittest
+import warnings
 from pathlib import Path
+from unittest import mock
 
 SURFACE = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -87,6 +90,273 @@ def rings(panels):
         low = min(faces[at])
         yield [np.column_stack((V[low + k * n:low + (k + 1) * n] @ x, V[low + k * n:low + (k + 1) * n] @ y)) for k in range(3)]
         at += 2 + 2 * n
+
+
+def corner_move(ring, c):
+    """(ring, clamped): every corner moved along its miter by c, at most c / MITER, and whether any met that limit:
+    the inset before any edge is dropped."""
+    ring = np.asarray(ring, dtype=np.float64)
+    out, clamped = np.empty_like(ring), False
+    for i in range(len(ring)):
+        p0, p1, p2 = ring[i - 1], ring[i], ring[(i + 1) % len(ring)]
+        e0, e1 = (p1 - p0) / np.linalg.norm(p1 - p0), (p2 - p1) / np.linalg.norm(p2 - p1)
+        n0, n1 = np.array([-e0[1], e0[0]]), np.array([-e1[1], e1[0]])
+        miter = (n0 + n1) / np.linalg.norm(n0 + n1)
+        clamped = clamped or float(miter @ n0) < plate.MITER
+        out[i] = p1 + miter * (c / max(float(miter @ n0), plate.MITER))
+    return out, clamped
+
+
+def depths(points, ring):
+    """How far each point stands inside each edge's line of a counter-clockwise ring: (points, edges)."""
+    ring = np.asarray(ring, dtype=np.float64)
+    edges = np.roll(ring, -1, axis=0) - ring
+    lefts = np.column_stack((-edges[:, 1], edges[:, 0])) / np.linalg.norm(edges, axis=1)[:, None]
+    return np.einsum("pek,ek->pe", np.asarray(points, dtype=np.float64)[:, None, :] - ring[None, :, :], lefts)
+
+
+def half_planes(ring, c):
+    """What is left of a convex counter-clockwise ring c inside every edge's line: a square around the ring clipped
+    by each edge's half-plane moved in by c. Empty, shape (0, 2), where nothing is."""
+    ring = np.asarray(ring, dtype=np.float64)
+    (x0, y0), (x1, y1) = ring.min(axis=0) - 1, ring.max(axis=0) + 1
+    poly = [np.array(p) for p in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+    for k in range(len(ring)):
+        edge = ring[(k + 1) % len(ring)] - ring[k]
+        left = np.array([-edge[1], edge[0]]) / np.linalg.norm(edge)
+        deep = [float((p - ring[k]) @ left) - c for p in poly]
+        kept = []
+        for i, p in enumerate(poly):
+            j = (i + 1) % len(poly)
+            if deep[i] >= 0:
+                kept.append(p)
+            if (deep[i] > 0) != (deep[j] > 0) and deep[i] != deep[j]:
+                kept.append(p + (poly[j] - p) * (deep[i] / (deep[i] - deep[j])))
+        poly = kept
+        if len(poly) < 3:
+            return np.zeros((0, 2))
+    return np.array(poly)
+
+
+def clear(points, ring):
+    """How far the nearest edge of a ring (the segment, not its line) stands from each point."""
+    ring, points = np.asarray(ring, dtype=np.float64), np.asarray(points, dtype=np.float64)
+    a, edge = ring[None, :, :], (np.roll(ring, -1, axis=0) - ring)[None, :, :]
+    along = np.clip(((points[:, None, :] - a) * edge).sum(axis=2) / (edge * edge).sum(axis=2), 0, 1)
+    return np.linalg.norm(points[:, None, :] - a - edge * along[:, :, None], axis=2).min(axis=1)
+
+
+def within(point, ring):
+    """Whether a point stands inside a ring, convex or not: a ray to +x crosses its edges an odd number of times."""
+    a, b = np.asarray(ring, dtype=np.float64), np.roll(np.asarray(ring, dtype=np.float64), -1, axis=0)
+    over = (a[:, 1] > point[1]) != (b[:, 1] > point[1])
+    return bool(np.sum(a[over, 0] + (point[1] - a[over, 1]) * (b[over, 0] - a[over, 0]) / (b[over, 1] - a[over, 1]) > point[0]) % 2)
+
+
+def blade_top(tip, length, rear):
+    """A blade's outline: its tip at the origin `tip` degrees wide, widest at 0.7 of its length, `rear` across its far end."""
+    half = math.tan(math.radians(tip / 2)) * 0.7 * length
+    return [(0, 0), (0.7 * length, -half), (length, -rear / 2), (length, rear / 2), (0.7 * length, half)]
+
+
+def blade(tip, length, rear, inset=0.11, bolt_r=0.03):
+    """A blade plate 0.4 thick on blade_top, clad on top."""
+    clad = {"mat": "c", "facets": [{"n": [0, 0, 1], "cos": 0.6}], "min_area": 0.01, "lifts": [0.045, 0.075], "inset": inset, "gap": 0.05, "split": 99, "seed": 1, "bolt_r": bolt_r}
+    return doc(row("Fin", clad=clad, points=[[x, y, z] for z in (0, 0.4) for x, y in blade_top(tip, length, rear)]))
+
+
+def followed(made, ring, c):
+    """Whether a ring is its outline moved in by c, edges dropped or not: it stands inside the outline and does not
+    cross, c clear of every edge of it, and each of its edges runs along one of the outline's, c inside that edge's
+    line, in the outline's order."""
+    made, ring = np.asarray(made, dtype=np.float64), np.asarray(ring, dtype=np.float64)
+    if not all(within(p, ring) for p in made) or plate._crosses(made) or float(clear(made, ring).min()) < c - 1e-9:
+        return False
+    ways = [(np.roll(r, -1, axis=0) - r) / np.linalg.norm(np.roll(r, -1, axis=0) - r, axis=1)[:, None] for r in (made, ring)]
+    along = [[j for j in range(len(ring)) if ways[0][i] @ ways[1][j] > 1 - 1e-9 and abs(float((made[i] - ring[j]) @ (-ways[1][j][1], ways[1][j][0])) - c) < 1e-9]
+             for i in range(len(made))]
+    took = []
+    for found in along:                                           # of two outline edges on one line, the next one round
+        if not found:
+            return False
+        took.append(next((j for j in found if took and j > took[-1]), found[0]))
+    return sum(took[i] < took[i - 1] for i in range(len(took))) == 1
+
+
+def sheet(top, inset=0.11, bolt_r=0.03):
+    """A sheet 0.3 thick under `top`, its top facets clad: points that stand a little off one plane make top facets
+    within MERGE of each other, which the hull makes one facet that need not be convex."""
+    clad = {"mat": "c", "facets": [{"n": [0, 0, 1], "cos": 0.6}], "min_area": 0.01, "lifts": [0.045, 0.075], "inset": inset, "gap": 0.05, "split": 99, "seed": 1, "bolt_r": bolt_r}
+    return doc(row("Fin", clad=clad, points=[list(p) for p in top] + [[x, y, z - 0.3] for x, y, z in top]))
+
+
+def turns(ring):
+    """Each corner's turn (the cross product of the unit edges into and out of it): over 0 is a left turn."""
+    ring = np.asarray(ring, dtype=np.float64)
+    edges = np.roll(ring, -1, axis=0) - ring
+    edges = edges / np.linalg.norm(edges, axis=1)[:, None]
+    before = np.roll(edges, 1, axis=0)
+    return before[:, 0] * edges[:, 1] - before[:, 1] * edges[:, 0]
+
+
+def apart2(a, b):
+    """apart, for rings in a plane; an empty ring stands nowhere near one that is not."""
+    return apart(np.column_stack((a, np.zeros(len(a)))), np.column_stack((b, np.zeros(len(b)))))
+
+
+def sides(mech):
+    """Every row of a fixture as a one-sided row alone, at each side, with the seed build draws that side from:
+    (side, row name, table of that one row)."""
+    for one in fixture(mech)["table"]["plates"]:
+        for side in (1, -1):
+            alone = dict(one, sides="one")
+            if one.get("clad") and isinstance(one["clad"]["seed"], list):
+                alone["clad"] = dict(one["clad"], seed=one["clad"]["seed"][0 if side > 0 else 1])
+            yield side, one["name"], {"schema": "brokkr.plates.v0", "plates": [alone]}
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class InsetTests(unittest.TestCase):
+    """plate.inset2d, the one inset of every ring. Kills: the half-planes left out (the corner move returned whatever
+    its edges do); the forwards test read off the corners held at MITER and not off where the lines cross; the turn
+    test of the held corners removed; a ring that is not convex given to the half-planes; a right turn of a rounding
+    read as not convex; a half-plane left out; the ring of under three corners or of corners TIE apart returned."""
+
+    def test_a_short_edge_is_dropped_and_its_neighbours_meet(self):
+        ring = [[0, 0], [4, 0], [4, 3], [2.1, 4], [1.9, 4]]            # the top edge is 0.2 long
+        made = plate.inset2d(ring, 0.5)
+        self.assertEqual(len(made), 4)
+        self.assertLess(apart2(made, half_planes(ring, 0.5)), 1e-12)
+        self.assertGreater(float(depths(made, ring).min()), 0.5 - 1e-12)
+        self.assertEqual(len(plate.inset2d(ring, 0.05)), 5)
+
+    def test_nothing_left_is_an_empty_ring(self):
+        cases = (([[0, 0], [3, 0], [3, 1], [0, 1]], 0.5), ([[0, 0], [3, 0], [3, 1], [0, 1]], 0.6), ([[0, 0], [4, 0], [0, 3]], 1.01), ([[0, 0], [1, 0], [1, 1], [0, 1]], 0.7),
+                 ([[2, 0], [0, 1], [0, 0]], 0.5))                       # its sharp corner is clamped: two edges are left that run forwards
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")                             # the long sides of the rectangle never meet
+            for ring, c in cases:
+                self.assertEqual(plate.inset2d(ring, c).shape, (0, 2))
+                self.assertEqual(half_planes(ring, c + 1e-9).shape, (0, 2))
+        self.assertEqual(len(plate.inset2d([[0, 0], [4, 0], [0, 3]], 0.99)), 3)             # the triangle's inradius is 1
+
+    def test_a_ring_with_room_is_the_corner_move_to_the_byte(self):
+        hexagon = [[math.cos(k * math.pi / 3), math.sin(k * math.pi / 3)] for k in range(6)]
+        for ring, c in ((hexagon, 0.2), ([[0, 0], [4, 0], [4, 3], [2.1, 4], [1.9, 4]], 0.05), ([[0, 0], [5, 0], [0, 1]], 0.1)):
+            self.assertEqual(plate.inset2d(ring, c).tobytes(), corner_move(ring, c)[0].tobytes())
+        self.assertTrue(corner_move([[0, 0], [5, 0], [0, 1]], 0.1)[1])                        # its sharp corner is clamped
+
+    def test_a_sharp_corner_held_back_is_no_way_out_of_the_outline(self):
+        sliver = [[11, 1], [12, 1], [6, 3], [4, 3], [6, 2]]            # two corners sharp: an edge goes at 0.3, all of it at 0.5
+        kite = [[4, 1], [7, 0], [3, 2], [0, 3]]                        # held at MITER every edge runs forwards, and two corners stand outside
+        wedge = [[0, 1], [6, 1], [7, 3], [3, 2]]                       # every edge runs forwards where the lines cross; held, the ring turns right
+        for ring, c, corners in ((sliver, 0.3, 4), (sliver, 0.5, 0), (kite, 0.5, 0), (wedge, 0.5, 4)):
+            made = plate.inset2d(ring, c)
+            self.assertEqual(len(made), corners)
+            self.assertLess(apart2(made, half_planes(ring, c)), 1e-12)
+        self.assertLess(float(depths(corner_move(kite, 0.5)[0], kite).min()), -0.05)
+        self.assertLess(float(turns(corner_move(wedge, 0.5)[0]).min()), 0)
+
+    def test_every_inset_of_a_convex_ring_stands_inside_it(self):
+        draw, rings_, held, dropped, empty = random.Random(7), 0, 0, 0, 0
+        while rings_ < 3000:
+            at = sorted(draw.uniform(0, 2 * math.pi) for _ in range(draw.choice((3, 4, 5, 6, 7))))
+            wide, tall = draw.uniform(0.15, 2.0), draw.uniform(0.02, 0.5)
+            ring = np.array([[wide * math.cos(u), tall * math.sin(u)] for u in at])
+            if float(np.linalg.norm(np.roll(ring, -1, axis=0) - ring, axis=1).min()) < 0.005 or float(turns(ring).min()) < 1e-4:
+                continue
+            c, rings_ = draw.choice((0.01, 0.03, 0.1, 0.25)), rings_ + 1
+            made, (moved, clamped) = plate.inset2d(ring, c), corner_move(ring, c)
+            if made.tobytes() == moved.tobytes():
+                held += clamped
+                self.assertGreater(float(depths(made, ring).min()), 0)
+                self.assertGreater(float(turns(made).min()), 0)
+                self.assertLess(apart2(made, half_planes(ring, c)), 1e-12 if not clamped else math.inf)
+            else:
+                dropped, empty = dropped + (len(made) > 0), empty + (not len(made))
+                self.assertLess(apart2(made, half_planes(ring, c)), 1e-12)
+        self.assertEqual((held, dropped, empty), HELD)
+
+    def test_an_outline_that_is_not_convex_is_followed_in(self):
+        tab = [[0, 0], [4, 0], [4, 2], [2.2, 2], [2.2, 2.8], [1.8, 2.8], [1.8, 2], [0, 2]]   # a tab 0.4 wide on a 4 by 2 body
+        for c in (0.05, 0.15, 0.1999):
+            made = plate.inset2d(tab, c)
+            self.assertEqual(made.tobytes(), corner_move(tab, c)[0].tobytes())
+            self.assertTrue(followed(made, tab, c))
+        arm = [[0, 0], [4, 0], [4, 2], [0.4, 2], [0.4, 5], [0, 5]]                           # an arm 0.4 wide up the body's left side
+        self.assertEqual(len(plate.inset2d(arm, 0.1999)), 6)
+        for outline in (tab, arm):                              # the tab's end runs out at 0.2: its sides face each other and go, the body's top is one edge again
+            for c in (0.2001, 0.25, 0.9):
+                made = plate.inset2d(outline, c)
+                self.assertLess(apart2(made, [[c, c], [4 - c, c], [4 - c, 2 - c], [c, 2 - c]]), 1e-12)
+                self.assertTrue(len(made) == 4 and followed(made, outline, c))
+            self.assertEqual(plate.inset2d(outline, 1.0001).shape, (0, 2))
+        barb = [[0, 0], [6, 0], [2, 0.5], [0, 2]]              # a sharp tip whose upper edge ends at a corner turning right
+        self.assertEqual(plate.inset2d(barb, 0.2).tobytes(), corner_move(barb, 0.2)[0].tobytes())
+        made = plate.inset2d(barb, 0.3)                         # that edge has run out: its two neighbours bound a triangle
+        self.assertLess(apart2(made, half_planes([[0, 0], [8 / 3, 0], [0, 2]], 0.3)), 1e-12)
+        self.assertTrue(len(made) == 3 and followed(made, barb, 0.3))
+        straight = [[0, 0], [3 * 0.3, 3 * 0.3 * 0.3], [3, 3 * 0.3], [3, 3 * 0.3 + 0.2], [0, 1]]   # its second point is on a straight run
+        self.assertTrue(-1e-12 < float(turns(straight)[1]) < 0)                 # and turns right by a rounding: no corner that can reach an edge
+        made = plate.inset2d(straight, 0.15)                    # its short edge runs out; the point on the run stays a point on the run
+        self.assertTrue(len(made) == 4 and followed(made, straight, 0.15))
+        self.assertLess(apart2(made[[0, 2, 3]], half_planes(straight, 0.15)), 1e-12)
+
+    def test_an_outline_that_would_meet_itself_is_refused_at_half_its_neck(self):
+        neck = [[0, 0], [2, 0], [2, 0.9], [4, 0.9], [4, 0], [6, 0], [6, 2], [4, 2], [4, 1.1], [2, 1.1], [2, 2], [0, 2]]   # two lobes, a neck 0.2 wide
+        for c in (0.05, 0.0999):
+            made = plate.inset2d(neck, c)
+            self.assertEqual(made.tobytes(), corner_move(neck, c)[0].tobytes())
+            self.assertTrue(followed(made, neck, c))
+        for c in (0.1001, 0.15, 0.3):
+            with self.assertRaises(plate.NotSimple) as caught:
+                plate.inset2d(neck, c)
+            self.assertEqual(str(caught.exception), f"moved in {c}, the outline meets itself: the corner of the edges from points 1 and 2 reaches the edge from point 8")
+        hook = [[0, -2], [3, -2], [3, 5], [0, 5], [0, 2.2], [2, 1.5], [0, 0.8]]             # a corner turning right, 1 from the far side
+        reach = 1 / (1 + math.hypot(2, 0.7) / 0.7)                                         # it moves in 3.03 for the far side's 1: they meet at 0.2483
+        self.assertTrue(followed(plate.inset2d(hook, reach - 1e-4), hook, reach - 1e-4))
+        self.assertRaises(plate.NotSimple, plate.inset2d, hook, reach + 1e-4)
+
+    def test_a_held_corner_steps_to_the_crossing_where_the_ring_first_loses_an_edge(self):
+        """The step kitbash.md states: c / MITER from the outline's corner while every edge has length, c over the sine
+        of half the corner from there on, and never out of the outline."""
+        top, sine = blade_top(10.5, 2.43, 0.2), math.sin(math.radians(10.5 / 2))
+        for c, corners, tip in ((0.05, 5, 0.05 / plate.MITER), (0.108, 5, 0.108 / plate.MITER), (0.109, 4, 0.109 / sine), (0.15, 4, 0.15 / sine)):
+            made = plate.inset2d(top, c)
+            self.assertEqual(len(made), corners)
+            self.assertLess(abs(float(np.linalg.norm(made, axis=1).min()) - tip), 1e-12)
+            self.assertGreater(float(depths(made, top).min()), 0)
+
+    def test_every_inset_of_the_fixtures_is_what_the_half_planes_leave(self):
+        inset, calls = plate.inset2d, []
+
+        def spy(ring, c):
+            calls.append((np.array(ring, dtype=np.float64), c, inset(ring, c)))
+            return calls[-1][2]
+        with mock.patch.object(plate, "inset2d", spy):
+            for mech in ("bastion", "paladin", "raptor"):
+                for side in (1, -1):
+                    plate.build(fixture(mech)["table"], side)
+        reflex = held = dropped = empty = 0
+        for ring, c, made in calls:
+            moved, clamped = corner_move(ring, c)
+            if float(turns(ring).min()) <= 0:                         # a slab's outline need not be convex: every corner moved, c clear of every edge
+                reflex += 1
+                self.assertEqual(made.tobytes(), moved.tobytes())
+                self.assertFalse(clamped)
+                self.assertGreater(float(clear(made, ring).min()), c - 1e-12)
+                self.assertTrue(all(within(p, ring) for p in made) and not plate._crosses(made))
+                self.assertGreater(float((turns(made) * turns(ring)).min()), 0)
+                continue
+            if len(made):
+                self.assertGreater(float(depths(made, ring).min()), 0)          # it stands inside its outline
+                self.assertGreater(float(turns(made).min()), 0)
+            if clamped and made.tobytes() == moved.tobytes():
+                held += 1                                                       # a sharp corner held at MITER: inside, turning left, not the half-planes
+                continue
+            self.assertLess(apart2(made, half_planes(ring, c)), 1e-12)
+            dropped, empty = dropped + (0 < len(made) < len(ring)), empty + (not len(made))
+        self.assertEqual((len(calls), reflex, held, dropped, empty), (812, 6, 24, 37, 22))
 
 
 @unittest.skipIf(np is None, "numpy is not installed")
@@ -160,6 +430,21 @@ class CheckTests(unittest.TestCase):
     def test_outline_of_zero_area(self):
         self.refused(doc(row(slab=dict(SLAB, outline=[[0, 0], [1, 0], [2, 0]]))), "plates[0].slab.outline: the outline has zero area")
 
+    def test_an_outline_not_convex_is_refused_where_the_gap_or_the_taper_makes_it_meet_itself(self):
+        tab = [[0, 0], [4, 0], [4, 2], [2.2, 2], [2.2, 2.8], [1.8, 2.8], [1.8, 2], [0, 2]]
+        neck = [[0, 0], [2, 0], [2, 0.9], [4, 0.9], [4, 0], [6, 0], [6, 2], [4, 2], [4, 1.1], [2, 1.1], [2, 2], [0, 2]]
+        meets = "the outline meets itself: the corner of the edges from points 1 and 2 reaches the edge from point 8"
+        for document, message in ((doc(row(slab=dict(SLAB, outline=neck, gap=0.15))), f"plates[0].slab.outline: moved in 0.15, {meets}"),
+                                  (doc(row(slab=dict(SLAB, outline=neck, gap=0.05, taper=0.06))), f"plates[0].slab.outline: moved in 0.06, {meets}")):
+            self.refused(document, message)
+            with self.assertRaises(plate.PlateError) as caught:                 # build refuses what check does, in the same words
+                plate.build(document)
+            self.assertEqual(str(caught.exception), message)
+        plate.check(doc(row(slab=dict(SLAB, outline=neck, gap=0.0999, taper=0.0))))
+        for gap in (0.15, 0.25):                                # the tab is gone at 0.2: the slab is the body's
+            (entry,) = plate.build(plate.check(doc(row(slab=dict(SLAB, outline=tab, gap=gap, taper=0.0)))))
+            self.assertEqual(entry["report"]["corners"], 12 if gap < 0.2 else 8)
+
     def test_slab_ranges(self):
         for key, low, high in (("thick", 0.0005, 2.5), ("taper", -0.01, 0.6), ("back", 0.05, 1.6), ("gap", -0.01, 0.6)):
             for value in (low, high):
@@ -186,6 +471,9 @@ class CheckTests(unittest.TestCase):
     def test_seed_pair_on_a_one_sided_row(self):
         self.refused(doc(row(slab=SLAB, clad=dict(CLAD, seed=[1, 2]))), "plates[0].clad.seed")
         plate.check(doc(row(slab=SLAB, sides="both", clad=dict(CLAD, seed=[1, 2]))))
+
+    def test_an_equal_seed_pair(self):
+        self.refused(doc(row(slab=SLAB, sides="both", clad=dict(CLAD, seed=[5, 5]))), "plates[0].clad.seed: an equal pair")
 
     def test_no_default_seed(self):
         self.refused(doc(row(slab=SLAB, clad={k: v for k, v in CLAD.items() if k != "seed"})), "plates[0].clad.seed")
@@ -376,10 +664,161 @@ class CladTests(unittest.TestCase):
             self.assertEqual(back[0]["panels"][0].tobytes(), left["panels"][0].tobytes())
             self.assertEqual(back[1]["panels"][0].tobytes(), right["panels"][0].tobytes())
 
-    def test_a_pair_of_seeds_draws_each_side_on_its_own_solid(self):
-        pair = plate.build(doc(row(sides="both", clad=dict(CLAD, facets="all", seed=[5, 5]))))
-        self.assertGreater(apart(across(pair[0]["panels"])[0], pair[1]["panels"][0]), 0.1)
-        self.assertEqual(pair[1]["panels"][0].tobytes(), plate.build(doc(row(clad=dict(CLAD, facets="all"))), -1)[0]["panels"][0].tobytes())
+    def test_every_fixture_pair_row_on_one_seed_is_a_mirrored_pair(self):
+        pairs = mirrored = 0
+        for mech in ("bastion", "paladin", "raptor"):
+            table = fixture(mech)["table"]
+            for one in table["plates"]:
+                if one.get("clad") and isinstance(one["clad"]["seed"], list):
+                    one["clad"]["seed"] = one["clad"]["seed"][0]
+                    pairs += 1
+            built = plate.build(table)
+            for right, left in zip(built, built[1:]):
+                if right["name"].endswith(".R") and right["row"] == left["row"]:
+                    mirrored += 1
+                    with self.subTest(plate=right["name"]):
+                        self.assertEqual(left["report"], right["report"])
+                        for key in ("solid", "panels", "bolts"):
+                            self.assertTrue(np.array_equal(across(right[key])[0], left[key][0]))
+                            self.assertEqual(across(right[key])[1], left[key][1])
+        self.assertEqual((pairs, mirrored), (23, 38))                     # every two-sided row of the three, 23 of them rewritten
+
+    def test_bolt_heads_too_close_are_one_at_their_middle(self):
+        strip = [np.array(p, dtype=float) for p in ([-0.5, -0.1, 0], [0.5, -0.1, 0], [0.5, 0.1, 0], [-0.5, 0.1, 0])]
+        panels, bolts = plate._Mesh(), plate._Mesh()
+        self.assertTrue(plate.panel(panels, bolts, strip, np.array([0.0, 0.0, 1.0]), 0.04, 0.0, 0.028))
+        heads = bolts.done()[0].reshape(-1, 12, 3).mean(axis=1)                # the bolt ring is 0.8208 by 0.0208: its ends are 0.0208 apart
+        self.assertLess(apart(heads, [[-0.4104, 0, 0.0484], [0.4104, 0, 0.0484]]), 1e-12)
+        self.assertEqual(len(heads), 2)
+        wide = [p * (1, 1.5, 1) for p in strip]                                 # 0.1208 apart: four bolts
+        bolts = plate._Mesh()
+        plate.panel(plate._Mesh(), bolts, wide, np.array([0.0, 0.0, 1.0]), 0.04, 0.0, 0.028)
+        self.assertEqual(len(bolts.done()[0]) // 12, 4)
+        thin = [p * (1, 0.85, 1) for p in strip]                                # 0.17 wide: no bolt ring, a bare panel
+        panels, bolts = plate._Mesh(), plate._Mesh()
+        self.assertTrue(plate.panel(panels, bolts, thin, np.array([0.0, 0.0, 1.0]), 0.04, 0.0, 0.028))
+        self.assertEqual((len(panels.done()[0]), len(bolts.done()[0])), (12, 0))
+
+    def test_three_near_heads_across_the_ring_start_are_one(self):
+        """Kills: the merge going on from the pair before in place of the first pair (it leaves two heads 1.9 r apart)."""
+        r = 0.03
+        heads = np.array([[1.9, 0.9], [1.5, 40], [-18, 40], [-18, 9], [0, 0], [1.9, -0.9]]) * r    # the last and the first 1.8 r apart, their middle 1.9 r from the one before
+        outline = corner_move(heads, -(0.05 + 3.2 * r))[0]
+        self.assertLess(apart2(plate.inset2d(plate.inset2d(outline, 0.05), 3.2 * r), heads), 1e-12)
+        bolts = plate._Mesh()
+        self.assertTrue(plate.panel(plate._Mesh(), bolts, [np.array([x, y, 0.0]) for x, y in outline], np.array([0.0, 0.0, 1.0]), 0.04, 0.05, r))
+        made = bolts.done()[0].reshape(-1, 12, 3).mean(axis=1)[:, :2]
+        self.assertLess(apart2(made, np.array([[1.5, 40], [-18, 40], [-18, 9], [0.95, 0]]) * r), 1e-12)
+
+    def test_two_near_heads_that_are_not_neighbours_are_one(self):
+        """Kills: the merge reading neighbours in ring order only (it leaves the second and the fourth 1.8 r apart)."""
+        r = 0.06
+        heads = np.array([[2.2, 0], [0, 0.9], [-2.2, 0], [0, -0.9]]) * r        # neighbours 2.38 r apart, the second and the fourth 1.8 r
+        outline = corner_move(heads, -(0.05 + 3.2 * r))[0]
+        self.assertLess(apart2(plate.inset2d(plate.inset2d(outline, 0.05), 3.2 * r), heads), 1e-12)
+        bolts = plate._Mesh()
+        self.assertTrue(plate.panel(plate._Mesh(), bolts, [np.array([x, y, 0.0]) for x, y in outline], np.array([0.0, 0.0, 1.0]), 0.04, 0.05, r))
+        made = bolts.done()[0].reshape(-1, 12, 3).mean(axis=1)[:, :2]
+        self.assertLess(apart2(made, np.array([[2.2, 0], [0, 0], [-2.2, 0]]) * r), 1e-12)
+        self.assertLess(float(np.abs(made[1]).max()), 1e-12)                   # the one made of two stands where the first of them stood in the ring
+
+    def test_every_bolt_of_a_blade_plate_stands_on_it(self):
+        """Kills: the half-planes left out (10 of these blades then put a bolt off the plate, the worst 3.3 m)."""
+        entry = plate.build(blade(20, 1.5, 0.3), 1)[0]                          # its bolt ring is narrower than the bolts stand in: no ring, no bolts
+        self.assertEqual((entry["report"]["panels"], entry["report"]["bolts"]), (1, 0))
+        bolted, least = 0, math.inf
+        for tip in (14, 16, 18, 20, 22, 25, 28, 32):
+            for length in (0.8, 1.2, 1.5, 2.0, 3.0):
+                for rear in (0.1, 0.2, 0.3, 0.4, 0.6):
+                    entry = plate.build(blade(tip, length, rear), 1)[0]
+                    V, faces = entry["solid"]
+                    (top,) = [face for face in faces if all(V[k][2] > 0.3 for k in face)]
+                    if entry["report"]["bolts"]:
+                        bolted += 1
+                        least = min(least, float(depths(entry["bolts"][0].reshape(-1, 12, 3).mean(axis=1)[:, :2], V[top][:, :2]).min()))
+        self.assertEqual(bolted, 104)
+        self.assertGreater(least, 0.03)                                          # a head's corners reach bolt_r: every head whole on its facet
+
+    def test_no_two_bolt_heads_of_a_blade_plate_overlap(self):
+        """3,591 blades, tips of 8 to 44 degrees. Kills: the merge reading neighbours in ring order only (50 of them
+        then keep two heads under 2 bolt_r apart, the nearest 0.27)."""
+        bolted, heads, nearest = 0, 0, math.inf
+        for tip in range(8, 46, 2):
+            for length in (0.5, 0.8, 1.0, 1.5, 2.0, 3.0, 4.0):
+                for rear in (0.03, 0.06, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8):
+                    for inset in (0.05, 0.11, 0.2):
+                        at = plate.build(blade(tip, length, rear, inset), 1)[0]["bolts"][0].reshape(-1, 12, 3).mean(axis=1)
+                        bolted, heads = bolted + (len(at) > 0), heads + len(at)
+                        if len(at) > 1:
+                            nearest = min(nearest, float((np.linalg.norm(at[:, None] - at[None], axis=2) + 9 * np.eye(len(at))).min()))
+        self.assertEqual((bolted, heads), (1857, 7446))
+        self.assertGreaterEqual(nearest, 2 * 0.03)
+
+    def test_a_facet_that_is_not_convex_is_built_as_check_says(self):
+        """Top facets within MERGE of each other are one facet, and that one need not be convex. Soul's table, then
+        1,500 drawn like it. Kills: an inset that refuses such a facet (build then raises on 77 sheets check passed);
+        panel taking that refusal for the table's (the 3 rings that would meet themselves raise)."""
+        soul = [[0.46231115288947655, -0.7464122608740515, 0.005076090953713479], [0.48625943944459826, -0.5771679834143375, 0.006610213759068515],
+                [0.7933326463565815, 0.3201403232773634, 0.009341146944706617], [-0.06168868858561849, 0.6415607593647952, 0.006680572413020032],
+                [-0.5231073349097417, 0.9203597671588255, 0.00622360127002797], [0.8223018952005992, -0.9577282429612575, 0.0028711637754610976],
+                [0.7686109712617415, -0.6216304824437804, 0.007801596935861264]]
+        (entry,) = plate.build(plate.check(sheet(soul)), 1)
+        self.assertEqual(entry["report"], {"corners": 9, "facets": 8, "panels": 1, "bolts": 3})
+        inset, calls = plate.inset2d, []
+
+        def spy(ring, c):
+            calls.append([np.array(ring, dtype=np.float64), c, None])
+            calls[-1][2] = inset(ring, c)
+            return calls[-1][2]
+        draw, tally = random.Random(5), {"reflex": 0, "short": 0, "met": 0, "panels": 0, "bolts": 0}
+        with mock.patch.object(plate, "inset2d", spy):
+            for _ in range(1500):
+                top = [[draw.uniform(-1, 1), draw.uniform(-1, 1), draw.uniform(0, 0.012)] for _ in range(draw.randint(5, 9))]
+                del calls[:]
+                (entry,) = plate.build(plate.check(sheet(top, draw.choice((0.05, 0.11, 0.2)))), 1)
+                tally["panels"], tally["bolts"] = tally["panels"] + entry["report"]["panels"], tally["bolts"] + entry["report"]["bolts"]
+                at = entry["bolts"][0].reshape(-1, 12, 3).mean(axis=1)
+                self.assertTrue(len(at) < 2 or float((np.linalg.norm(at[:, None] - at[None], axis=2) + 9 * np.eye(len(at))).min()) >= 2 * 0.03)
+                for ring, c, made in calls:
+                    if float(turns(ring).min()) < -plate.REFLEX:
+                        tally["reflex"], tally["met"] = tally["reflex"] + 1, tally["met"] + (made is None)
+                        if made is not None and len(made) != len(ring):
+                            tally["short"] += 1
+                            self.assertTrue(not len(made) or followed(made, ring, c))
+        self.assertEqual(tally, {"reflex": 519, "short": 84, "met": 2, "panels": 1991, "bolts": 5946})
+
+    def test_a_ring_that_would_meet_itself_is_left_out_and_not_refused(self):
+        """Kills: panel or prism letting NotSimple through (build would refuse what check passed)."""
+        neck = [[0, 0], [2, 0], [2, 0.9], [4, 0.9], [4, 0], [6, 0], [6, 2], [4, 2], [4, 1.1], [2, 1.1], [2, 2], [0, 2]]   # two lobes, a neck 0.2 wide
+        facet, up = [np.array([x, y, 0.0]) for x, y in neck], np.array([0.0, 0.0, 1.0])
+        self.assertRaises(plate.NotSimple, plate.inset2d, neck, 0.15)
+        panels, bolts = plate._Mesh(), plate._Mesh()
+        self.assertFalse(plate.panel(panels, bolts, facet, up, 0.04, 0.15, 0.03))            # the panel's outline would: no panel
+        self.assertEqual((len(panels.verts), len(bolts.verts)), (0, 0))
+        self.assertTrue(plate.panel(panels, bolts, facet, up, 0.04, 0.05, 0.03))             # its neck is 0.1 wide and the bolts stand 0.096 in: a bare panel
+        self.assertEqual((len(panels.verts), len(bolts.verts)), (36, 0))
+        self.assertTrue(plate.panel(plate._Mesh(), bolts, facet, up, 0.04, 0.001, 0.03))     # a neck 0.198 wide: the bolts' ring keeps 0.006 of it,
+        self.assertEqual(len(bolts.verts), 12 * 10)                                          # and its heads across each end of the neck are one: 10 of 12
+        thin = np.array([[x, y if y in (0, 2) else 1 + (y - 1) * 0.15] for x, y in neck])   # a neck 0.03 wide: the rim, 0.02 in, would
+        mesh = plate._Mesh()
+        plate.prism(mesh, np.zeros(3), *np.eye(3), thin, 0.1, 0.02)
+        V = mesh.done()[0]
+        self.assertTrue(np.array_equal(V[24:, :2], thin) and np.array_equal(V[12:24, :2], thin))
+
+    def test_a_rim_the_chamfer_leaves_fewer_corners_is_the_outline(self):
+        mesh, axes = plate._Mesh(), np.eye(3)
+        plate.prism(mesh, np.zeros(3), *axes, np.array([[0, 0], [1, 0], [1, 1], [0.502, 1.2], [0.498, 1.2], [0, 1]], dtype=float), 0.1, 0.02)
+        V = mesh.done()[0]
+        self.assertEqual(len(V), 18)
+        self.assertTrue(np.array_equal(V[12:, :2], V[:6, :2]))                 # the edge 0.004 long has no room for a chamfer of 0.02
+        plate.prism(mesh, np.zeros(3), *axes, np.array([[0, 0], [1, 0], [1, 1], [0, 1]], dtype=float), 0.1, 0.02)
+        self.assertTrue(np.allclose(mesh.done()[0][26:, :2], [[0.02, 0.02], [0.98, 0.02], [0.98, 0.98], [0.02, 0.98]], atol=1e-12))
+
+    def test_no_panel_where_the_inset_leaves_nothing(self):
+        strip = [np.array(p, dtype=float) for p in ([-0.5, -0.1, 0], [0.5, -0.1, 0], [0.5, 0.1, 0], [-0.5, 0.1, 0])]
+        panels, bolts = plate._Mesh(), plate._Mesh()
+        self.assertFalse(plate.panel(panels, bolts, strip, np.array([0.0, 0.0, 1.0]), 0.04, 0.1, 0.028))
+        self.assertEqual((len(panels.verts), len(bolts.verts)), (0, 0))
 
     def test_a_split_facet_takes_two_panels_and_a_whole_one_a_panel(self):
         made = plate.build(doc(row(clad=dict(CLAD, facets=[{"n": [0, 0, 1], "cos": 0.9}], split=2.2))))[0]
@@ -507,55 +946,73 @@ KNOWN = {("bastion", "Hull.Cheek.R"): "float32", ("bastion", "Hull.Cheek.L"): "f
          ("raptor", "Torso.Belt3.R"): "float32", ("raptor", "Torso.Belt3.L"): "float32"}
 SOLID, PANELS = 1e-6, 1e-5                  # the cut's tolerances, metres
 FLOAT32 = (4e-6, 4e-5)                      # for a KNOWN plate: a few float32 steps at 8 m, and the same through an inset
-# Panels whose outline crosses itself: the inset passes the two ends of a short edge over each other, as the branches' own inset does.
-# Blender fills such a cap by where its loop starts, and a facet's loop starts at plate.py's least vertex but at Blender's own in a
-# branch's mesh: that is the whole of Hull.Cheek.R's difference in a render (109 pixels at 1024 from above, vertices 2e-6 m apart).
-CROSSED = {("bastion", 1, "Hull.Cheek.R", 4), ("paladin", 1, "Thigh.Outer", 0)}        # (mech, side, plate, panel)
+# Fixture plates the inset's edge event changes from the branch's truth, which has no such event: (mech, side, plate) to (bolts,
+# panel corners dropped). A bolt ring with no room is no bolts, an edge of it that ran backwards is one bolt less, and heads under two
+# radii apart are one. Each is held to this bolt count in place of the truth's; one whose panel outline dropped a corner (three
+# vertices, one in each ring of the prism) is held to that vertex count and to no panel vertex of the truth. A plate may be KNOWN too.
+EVENT = {("bastion", 1, "Hull.Cheek.R"): (32, 1), ("bastion", 1, "Hull.Cheek.L"): (32, 0), ("bastion", 1, "Hull.Quarter.R"): (29, 0),
+         ("bastion", 1, "Hull.BellySide.R"): (10, 0), ("bastion", 1, "Hull.BellySide.L"): (10, 0),
+         ("paladin", 1, "Thigh.Outer"): (11, 1), ("paladin", 1, "Thigh.Inner"): (9, 0), ("paladin", 1, "Shin.Greave"): (11, 0),
+         ("paladin", 1, "Shin.Ankle"): (4, 0), ("paladin", 1, "Pelvis.Wing.R"): (3, 0), ("paladin", 1, "Pelvis.Wing.L"): (3, 0),
+         ("paladin", 1, "Pelvis.Tail"): (0, 0), ("paladin", -1, "Thigh.Outer"): (11, 0), ("paladin", -1, "Thigh.Inner"): (8, 0),
+         ("raptor", 1, "Torso.Jaw2.R"): (2, 0), ("raptor", 1, "Torso.Jaw2.L"): (2, 0), ("raptor", 1, "Torso.Jaw3.R"): (2, 0),
+         ("raptor", 1, "Torso.Jaw3.L"): (2, 0), ("raptor", 1, "Torso.JawLip2.R"): (0, 0), ("raptor", 1, "Torso.JawLip2.L"): (0, 0),
+         ("raptor", 1, "Torso.ShoulderDeck.R"): (3, 0), ("raptor", 1, "Torso.ShoulderDeck.L"): (3, 0), ("raptor", 1, "Torso.Belt1.R"): (0, 0),
+         ("raptor", 1, "Torso.Belt1.L"): (0, 0), ("raptor", 1, "Torso.Belt2.R"): (0, 0), ("raptor", 1, "Torso.Belt2.L"): (0, 0),
+         ("raptor", 1, "Torso.Lip2.R"): (0, 0), ("raptor", 1, "Torso.Lip2.L"): (0, 0), ("raptor", 1, "Torso.Hood1D.R"): (0, 0),
+         ("raptor", 1, "Torso.Hood1D.L"): (0, 0), ("raptor", 1, "Torso.Hood1F.R"): (7, 0)}
 # The three fixtures' builds as one sha256, of coordinates rounded to QUANTUM metres and of every face. Starfire (Windows 11, numpy
-# 2.5.4) and Yggdrasil (Debian 13, numpy 2.2.4 on the system LAPACK) give this hash; their coordinates differ in 3,221 of 34,359 by up
-# to 2.7e-15 m and in no face. QUANTUM is TIE: 3.7e5 times that, and 1e3 under the least difference KNOWN holds (1.06e-6 m).
+# 2.5.4) and Yggdrasil (Debian 13, numpy 2.2.4 on the system LAPACK) give this hash; their numbers (every coordinate and anchor matrix
+# entry) differ in 2,821 of 30,909 by up to 2.7e-15 m and in no face. QUANTUM is TIE: 3.7e5 times that, and 1e3 under the least difference KNOWN holds (1.06e-6 m).
 QUANTUM = 1e-9
-HASH = "ff870b40db0baac928dd6462260e92e8c4e1ebb77f80adc15e1aff551fe41f0e"
+HELD = (816, 585, 1022)         # of 3,000 drawn convex rings: sharp corners held at MITER, rings that lost an edge, rings left empty
+HASH = "ee58f30a9492f1a7b0809b92bf46aa5fd01d1e06a6fa40edde15b2842f4afa1e"
 
 
 @unittest.skipIf(np is None, "numpy is not installed")
 class ParityTests(unittest.TestCase):
     """plate.build against each branch's own builder: solid vertices as a set, facet count, panel vertices as a set,
-    bolt count. Kills: the miter clamp 0.3 -> 0.5; the cut's share (0.36, 0.64) -> (0.3, 0.7); the lift-order coin
+    bolt count; a plate of EVENT to its bolt count there. Kills: an EVENT bolt count one off; the miter clamp 0.3 -> 0.5; the cut's share (0.36, 0.64) -> (0.3, 0.7); the lift-order coin
     removed; a slab's gap ignored (raptor); the clad of Hull.Quarter left out; Hull.BellySide.R's panels moved
     0.5 m. The outer test 0.97 -> 0.9 is CladTests' (no fixture facet stands between the two)."""
 
-    def held(self, made, truth, solid, panels):
+    def held(self, made, truth, solid, panels, event=None):
+        bolts, dropped = event or (truth["bolts"], 0)
         self.assertEqual(made["report"]["facets"], truth["facets"])
-        self.assertEqual(made["report"]["bolts"], truth["bolts"])
-        self.assertEqual(len(made["panels"][0]), len(truth["panels"]))
+        self.assertEqual(made["report"]["bolts"], bolts)
+        self.assertEqual(len(made["panels"][0]), len(truth["panels"]) - 3 * dropped)
         self.assertEqual(len(made["solid"][0]), len(truth["solid"]))
         self.assertLessEqual(apart(made["solid"][0], truth["solid"]), solid)
-        self.assertLessEqual(apart(made["panels"][0], truth["panels"]), panels)
+        if not dropped:
+            self.assertLessEqual(apart(made["panels"][0], truth["panels"]), panels)
 
     def parity(self, mech, plates):
         table, cases, repaired = fixture(mech)["table"], fixture(mech)["cases"], fixture(mech).get("repaired", {"truth": {}})["truth"]
-        seen = 0
+        seen, events = 0, set()
         self.assertEqual(set(repaired), {name for (m, name), kind in KNOWN.items() if m == mech and kind != "float32"})
         for case in cases:
             built = {e["name"]: e for e in plate.build(table, case["side"])}
             for name, truth in case["truth"].items():
-                made, known = built[name], KNOWN.get((mech, name))
+                made, known, event = built[name], KNOWN.get((mech, name)), EVENT.get((mech, case["side"], name))
                 seen += 1
+                branch = repaired[name] if known == "corner" else truth
+                if made["report"]["bolts"] != branch["bolts"] or len(made["panels"][0]) != len(branch["panels"]):
+                    events.add((mech, case["side"], name))
                 with self.subTest(plate=name, side=case["side"]):
                     if known == "corner":
                         V, T = made["solid"][0], np.array(truth["solid"])
                         d = np.linalg.norm(V[:, None, :] - T[None, :, :], axis=2)
                         self.assertLess(float(d.min(axis=0).max()), FLOAT32[0])           # every corner of the branch's is one of these
                         self.assertEqual(int((d.min(axis=1) > 1e-3).sum()), 1)               # and one more, which the faces do bound
-                        self.held(made, repaired[name], *FLOAT32)
+                        self.held(made, repaired[name], *FLOAT32, event)
                     elif known == "tie":
                         self.assertGreater(apart(made["panels"][0], truth["panels"]), 0.1)   # the branch cut from the other edge
-                        self.held(made, dict(truth, panels=repaired[name]["panels"]), *FLOAT32)
+                        self.held(made, dict(truth, panels=repaired[name]["panels"]), *FLOAT32, event)
                         self.assertEqual({key: repaired[name][key] for key in ("solid", "facets", "bolts")}, {key: truth[key] for key in ("solid", "facets", "bolts")})
                     else:
-                        self.held(made, truth, *(FLOAT32 if known == "float32" else (SOLID, PANELS)))
+                        self.held(made, truth, *(FLOAT32 if known == "float32" else (SOLID, PANELS)), event)
         self.assertEqual(seen, plates)
+        self.assertEqual(events, {key for key in EVENT if key[0] == mech})
 
     def test_bastion(self):
         self.parity("bastion", 23)
@@ -575,14 +1032,40 @@ class ParityTests(unittest.TestCase):
         self.assertTrue((slack < 1e-9).all())                        # every corner is inside every face
         self.assertTrue(((np.abs(slack) < 1e-9).sum(axis=1) >= 3).all())    # and on three of them
 
-    def test_the_panels_whose_outline_crosses_itself(self):
-        crossed = set()
-        for mech in ("bastion", "paladin", "raptor"):
-            for case in fixture(mech)["cases"]:
-                for entry in plate.build(fixture(mech)["table"], case["side"]):
-                    if entry["name"] in case["truth"]:
-                        crossed |= {(mech, case["side"], entry["name"], k) for k, three in enumerate(rings(entry["panels"])) if any(plate._crosses(ring) for ring in three)}
-        self.assertEqual(crossed, CROSSED)
+    def test_no_ring_runs_backwards(self):
+        """Every panel of every fixture plate, at both sides: its three rings and its bolts' ring turn left at every
+        corner and do not cross, the rim's edges run the way the outline's do, and no two of its bolts' heads overlap.
+        Kills: the edge event removed (bastion's Hull.Cheek first); the merge of near heads removed."""
+        prism, bolt, heads, panels = plate.prism, plate.hex_bolt, [], 0
+
+        def spy_prism(*args):
+            heads.append([])
+            return prism(*args)
+
+        def spy_bolt(mesh, origin, x, y, z, r, depth):
+            heads[-1].append((float(origin @ x), float(origin @ y), r))
+            return bolt(mesh, origin, x, y, z, r, depth)
+        with mock.patch.object(plate, "prism", spy_prism), mock.patch.object(plate, "hex_bolt", spy_bolt):
+            for mech in ("bastion", "paladin", "raptor"):
+                for side, name, table in sides(mech):
+                    del heads[:]
+                    drawn = list(rings(plate.build(table, side)[0]["panels"]))
+                    self.assertEqual(len(drawn), len(heads))
+                    for k, (three, ring) in enumerate(zip(drawn, heads)):
+                        panels += 1
+                        with self.subTest(mech=mech, side=side, plate=name, panel=k):
+                            for one in three:
+                                self.assertGreater(float(turns(one).min()), 0)
+                                self.assertFalse(plate._crosses(one))
+                            self.assertGreater(float(((np.roll(three[2], -1, axis=0) - three[2]) * (np.roll(three[0], -1, axis=0) - three[0])).sum(axis=1).min()), 0)
+                            at = np.array([h[:2] for h in ring]).reshape(-1, 2)
+                            if len(at) > 2:
+                                self.assertGreater(float(turns(at).min()), 0)
+                                self.assertFalse(plate._crosses(at))
+                            for i in range(len(at)):
+                                for j in range(i):
+                                    self.assertGreaterEqual(float(np.linalg.norm(at[i] - at[j])), 2 * ring[0][2])
+        self.assertEqual(panels, 128)
 
 
 if __name__ == "__main__":

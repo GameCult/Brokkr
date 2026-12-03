@@ -1039,7 +1039,7 @@ first.
 | `inset` | how far a panel stands in from its facet's edges |
 | `gap` | the seam between the two panels of a split facet |
 | `split` | a facet over this area is cut in two |
-| `seed` | an integer, or `[right, left]` on a row with `sides: "both"`. There is no default. One integer on a two-sided row makes a mirrored pair; a pair of seeds draws each side on its own solid, also where the two are equal. |
+| `seed` | an integer, or `[right, left]` on a row with `sides: "both"`. There is no default. One integer on a two-sided row makes a mirrored pair; a pair of seeds draws each side on its own solid, and an equal pair is refused: it would draw two different layouts, and one seed is how a row asks for the same on both sides. |
 | `bolt_r` | a bolt's corner radius (default 0.028) |
 | `bolt_mat` | the bolts' material, 1 to 63 characters (default `gunmetal`). Carried: `build` draws nothing from it; `brokkr_kitbash.plates` reads it |
 | `bevel` | the width of the panels' Bevel, 0 to 0.05 (default 0.012). Carried, as the row's `bevel` is |
@@ -1047,16 +1047,42 @@ first.
 One `random.Random(seed)` draws, in facet order. A chosen facet over `split` is cut across its longest edge at a
 share drawn from 0.36 to 0.64 of that edge, the two parts `gap` apart; edges within 1e-9 m of the longest tie and
 go to the edge whose middle is greater by x, y, z. Then every chosen facet draws once: under 0.5 the parts take
-`l0, l1`, otherwise `l1, l0`. A panel is its part moved in by `inset` (a sharp corner moves at most inset / 0.3),
-refused under a quarter of the part's area or under 0.02 m2; it is a prism from 0.02 below the facet to its lift
-above, its far rim chamfered 0.02. A hexagonal bolt of radius `bolt_r` stands inside each panel corner, 3.2
-`bolt_r` in.
+`l0, l1`, otherwise `l1, l0`. A panel is its part moved in by `inset`, not made where that leaves nothing, under a
+quarter of the part's area or under 0.02 m2; it is a prism from 0.02 below the facet to its lift above, its far
+rim chamfered 0.02 (not chamfered where the chamfer would cost the rim a corner). A hexagonal bolt of radius
+`bolt_r` stands inside each panel corner, on the panel's outline moved in 3.2 `bolt_r`: a panel with no room for
+that ring has no bolts, and any two bolts whose centres would stand under 2 `bolt_r` apart are one bolt at their
+middle, in the first one's place in the ring. Neighbours in ring order are read first, from the first corner, then
+pairs one corner further apart round the ring, and after each joining the reading starts again; so no two bolt
+heads of a panel overlap, neighbours or not.
 
-The inset moves each corner along its own miter and does not look at its neighbours, so where it passes the two
-ends of a short edge over each other the panel's outline crosses itself. `build` makes that panel as it stands;
-Blender fills a face that crosses itself by where its loop starts, so the same vertices can render differently
-from another builder's mesh. Two of the 104 fixture panels do it (bastion's `Hull.Cheek.R` and paladin's
-`Thigh.Outer`), and the test names them.
+One inset, `inset2d`, makes every such ring: a slab's `gap` and `taper`, a panel's outline, its rim and its bolt
+ring. What it returns stands inside the outline. It moves each corner along its miter, where its two edges'
+lines, moved in, cross. Where no edge runs out of length on the way, those corners are the ring, a sharp one held
+to the distance / 0.3 from where it was (unless that would turn the ring the other way at some corner): the
+corner move alone, to the byte. Otherwise the ring is followed in, as a straight skeleton's front is: the edge
+that runs out first is dropped where it does and its two neighbours meet there, then the next, and the sharp
+corners stand where the lines cross. Two edges left facing each other on one line (a tab's sides when its end has
+run out) take the shorter away, both when they are equal, and two left on one line are one edge. Where nothing is
+left the ring is empty. For a convex outline that is what its edges' half-planes, each moved in, leave of it.
+
+A held corner steps. While no edge has run out, a corner sharper than 35 degrees (the sine of its half angle
+under 0.3) stands distance / 0.3 along its miter; from the distance where the ring first loses an edge it stands
+where its lines cross, distance / that sine along the same miter. The step is their difference and no more: on a
+10.5 degree tip that loses its first edge at 0.109, from 0.36 to 1.19 m from the outline's corner. It is the
+skeleton's own corner the step lands on, and it is inside the outline before and after; a facet near that
+distance changes its panel by the step for a small change of `inset`.
+
+An outline need not be convex: a slab's may be drawn so, and facets within 0.5 degrees of each other are one
+facet whose outline can turn right. Its corners that turn right move in too, faster the sharper they are (the
+distance / the sine of half the corner), and such a corner can reach an edge that is not its own: a neck between
+two parallel edges closes at half its width. From there the ring would meet itself and be two rings or none, and
+`inset2d` refuses it (`NotSimple`, a `PlateError`), naming the corner's two edges and the edge it reaches. For a
+slab's `gap` or `taper` that is the row's refusal at `slab.outline` (or `slab.corners`), from `check` and from
+`build` in the same words, since both make the slab's points the same way. A facet is no row's drawing: where
+the inset of a facet or of a facet's part would meet itself, that part takes no panel; where the bolt ring of a
+panel would, the panel takes no bolts; where the rim would, the rim is the outline. So `build` refuses nothing
+that `check` passed.
 
 ### Anchors
 
@@ -1088,8 +1114,10 @@ Every refusal is a `PlateError` (a `ValueError`) that names the path, as `plates
 `plates[0].clad.seed`: a schema that is not `brokkr.plates.v0`; an unknown key anywhere; a row with no solid form
 or two; a name built twice; a number that is not finite; an outline under 3 points or over 64, one that crosses
 itself, repeats a point or has zero area; `thick`, `taper`, `back` or `gap` outside 0.001 to 2, 0 to 0.5, 0.1 to
-1.5 and 0 to 0.5; a `taper` of half the outline's least width or more; corners that are not a plate; faces that
-bound nothing; points in one plane; a pair of seeds on a one-sided row, or no seed; an `up` along the normal; a
+1.5 and 0 to 0.5; a `taper` of half the outline's least width or more; a `gap` or `taper` at which an outline
+that is not convex would meet itself; corners that are not a plate; faces that
+bound nothing; points in one plane; a pair of seeds on a one-sided row, an equal pair, or no seed; an `up` along
+the normal; a
 fit on a row with no face; an unknown fit kind; two anchors of one name in a row.
 
 ### Against the mech tracks' builders
@@ -1104,7 +1132,28 @@ eight stand 1 to 2 micrometres (solid) or 29 micrometres (panels) from the float
 so the branch's solid is smaller than the table's and its panels are another solid's; and one of bastion's two
 belly-side plates splits its panel from the other of two equally long edges. Those three are held, solid, facets,
 panels and bolts, to `repaired` in `plates_bastion.json`: the branch's own builder run in Blender 5.3 with the
-inside test at 1e-5 m, and with its clad cutting from the other tied edge.
+inside test at 1e-5 m, and with its clad cutting from the other tied edge; `repaired.how` quotes both edits as
+code.
+
+The branches' inset has no edge event, so 31 of the 126 are held to another bolt count, each named in the test's
+`EVENT`: eleven stand bare (raptor's thin trims and paladin's tail have no room for a bolt ring), and the
+others lose one to four to a ring with no room, a dropped edge or heads that would overlap. Two of them, bastion's `Hull.Cheek.R`
+and paladin's `Thigh.Outer`, have a panel whose outline dropped a corner, and that panel's vertices are held to
+no truth. What holds every ring instead: every `inset2d` call the three fixtures make at both sides (812) stands
+inside its outline. The 6 on a slab outline that is not convex are the corner move, every corner the distance
+clear of every edge; 24 hold a sharp corner at the 0.3 limit with every edge running forwards; the other 782
+equal, within 1e-12 m, the outline's half-planes moved in and clipped by the test's own clipper (37 of them an
+edge or more short, 22 empty). 3,000 drawn convex rings are held the same way, and every bolt of 104 blade plates
+(tips of 14 to 32 degrees) stands whole on its plate. No panel ring or bolt ring of any plate at either side turns
+right or crosses, and no two bolt heads of a panel overlap; nor do any two on 3,591 blade plates (tips of 8 to 44
+degrees), 50 of which kept such a pair while only neighbours were joined.
+
+No fixture facet turns right, so 1,500 drawn sheets hold that case: 5 to 9 points up to 12 mm off one plane, whose
+top facets the hull makes one. Each passes `check` and builds. Of their 519 rings that turn right, 84 lose an
+edge, and each of those stands inside its outline without crossing, the distance clear of every edge, each of its
+edges along one of the outline's in the outline's order; 2, both bolt rings, would meet themselves, and their
+panels stand bare. A two-lobed facet with a neck holds the rest: no panel at an inset over half the neck, a bare
+panel under it, and a prism whose rim would meet itself keeps its outline for a rim.
 
 The same test builds the three fixtures to one sha256 of every coordinate rounded to 1e-9 m and every face,
 pinned from Starfire (Windows 11, numpy 2.5.4) and Yggdrasil (Debian 13, numpy 2.2.4 on the system LAPACK). The
