@@ -1285,13 +1285,12 @@ class BROKKR_KITBASH_OT_follow(PolishOperator):
             context.view_layer.update()
             return {**part_report(obj, part, built), "cleared": [o.name for o in cleared]}
         driver = mesh_object(given["driver"])
-        pair = (obj,) if ratio else (obj.parent, obj)
-        if not ratio:
-            connection(obj.parent, "the follower's parent: a loop's two unknowns are the closing part's joint and its parent's")
-        closing = closure(obj)
+        pair, closing = (obj,) if ratio else (obj.parent, obj), closure(obj)
         if not ratio and (closing is None or closing[1] is None or not closure_report(obj, part, built)["holds"]):
             raise Refused(f"{obj.name!r} states no closure that holds: a loop follower is the part that states the closure (brokkr_kitbash.close, where the "
                           "two sockets meet), and its joint and its parent's are solved to keep it; nothing changed.")
+        if not ratio:
+            connection(obj.parent, "the follower's parent: a loop's two unknowns are the closing part's joint and its parent's")
         if not ratio and CLOSE in obj.parent:
             raise Refused(f"{obj.parent.name!r}, the parent of {obj.name!r}, states a closure itself: a loop's parent follower states none; nothing changed.")
         driver_sockets, driver_stated, _ = connection(driver, "the driver")
@@ -1307,9 +1306,6 @@ class BROKKR_KITBASH_OT_follow(PolishOperator):
                 raise Refused(f"{o.name!r} already follows: clear it first (brokkr_kitbash.follow with record null); nothing changed.")
             if followers(o):
                 raise Refused(f"{o.name!r} drives {followers(o)[0].name!r}: a driver is never a follower (one joint, one driver); nothing changed.")
-        if ratio and joint_record(driver)["limits"] is None:
-            raise Refused(f"{driver.name!r} states no limits: a ratio's driver states them (its value is then one number, not one of many a turn apart); "
-                          "brokkr_kitbash.joint gives it limits; nothing changed.")
         if not ratio:
             moving = {driver, *followers(driver)}  # what moves when the driver is posed: it, what follows it, and what hangs from either
 
