@@ -1,126 +1,135 @@
 {
- "_doc": "Housing centres in the array's frame (origin the pylon's root, x outboard, y forward, z up), lifted from the hero view's marks: each the point on its hero ray nearest its rear-elevation ray, left and right averaged. miss: metres between the two rays (the views' disagreement); lr: metres between the left's and the right's lifted points (the hero draws the two arrays unlike). The ir housing has no rear mark: its depth is the lidar's, our plane, not a fit.",
- "hero": {
-  "rms": 22.279605546189625,
-  "lens": 80.93022939754738,
-  "marks": [
-   "shoulder_r",
-   "elbow_r",
-   "wrist_r",
-   "shoulder_l",
-   "elbow_l",
-   "wrist_l",
-   "waist",
-   "hip_r",
-   "hip_l",
-   "knee_r",
-   "knee_l",
-   "hock_r",
-   "hock_l",
-   "ankle_r",
-   "ankle_l",
-   "brow.r",
-   "brow.l",
-   "sole.r",
-   "sole.l"
+ "_doc": "Pass 3: the arrays measured off the hero view through the posed hero camera (stag_hero.py arrays): points in the array's frame (origin the marked root, where the trunk leaves the breast's crown, x outboard, y forward, z up), the two sides averaged; lr: metres between the sides' lifts (the hero draws the two arrays unlike); spars: length (m) and rise above the horizontal (degrees) from where a spar leaves its parent to the housing's base. Depth: the frontal plane through the roots, ours.",
+ "points": {
+  "root": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "node": [
+   0.348,
+   0.0,
+   0.775
+  ],
+  "optical.from": [
+   0.441,
+   0.0,
+   0.804
+  ],
+  "optical.base": [
+   1.423,
+   0.0,
+   1.374
+  ],
+  "optical.centre": [
+   1.69,
+   0.0,
+   1.656
+  ],
+  "comms.from": [
+   0.805,
+   0.0,
+   0.847
+  ],
+  "comms.base": [
+   1.128,
+   0.0,
+   0.918
+  ],
+  "comms.centre": [
+   1.344,
+   0.0,
+   1.025
+  ],
+  "radar.from": [
+   0.392,
+   0.0,
+   0.841
+  ],
+  "radar.base": [
+   0.542,
+   0.0,
+   1.761
+  ],
+  "radar.centre": [
+   0.636,
+   0.0,
+   2.093
+  ],
+  "lidar.from": [
+   0.271,
+   0.0,
+   0.921
+  ],
+  "lidar.base": [
+   0.28,
+   0.0,
+   1.511
+  ],
+  "lidar.centre": [
+   0.29,
+   0.0,
+   1.716
+  ],
+  "ir.from": [
+   0.085,
+   0.0,
+   0.589
+  ],
+  "ir.base": [
+   -0.078,
+   0.0,
+   1.237
+  ],
+  "ir.centre": [
+   -0.125,
+   0.0,
+   1.517
   ]
- },
- "housings": {
-  "optical": [
-   1.243,
-   1.556,
-   1.178
-  ],
-  "comms": [
-   1.054,
-   1.462,
-   0.623
-  ],
-  "radar": [
-   0.385,
-   1.621,
-   1.422
-  ],
-  "lidar": [
-   0.122,
-   1.562,
-   1.147
-  ],
-  "ir": [
-   -0.188,
-   1.562,
-   0.976
-  ]
- },
- "miss": {
-  "r.optical": 0.525,
-  "r.comms": 0.613,
-  "r.radar": 0.353,
-  "r.lidar": 0.386,
-  "r.ir": null,
-  "l.optical": 0.079,
-  "l.comms": 0.027,
-  "l.radar": 0.448,
-  "l.lidar": 0.15,
-  "l.ir": null
  },
  "lr": {
-  "optical": 0.916,
-  "comms": 0.963,
-  "radar": 0.895,
-  "lidar": 0.814,
-  "ir": 0.906
+  "root": 0.0,
+  "node": 0.03,
+  "optical.from": 0.156,
+  "optical.base": 0.31,
+  "optical.centre": 0.392,
+  "comms.from": 0.486,
+  "comms.base": 0.171,
+  "comms.centre": 0.199,
+  "radar.from": 0.14,
+  "radar.base": 0.342,
+  "radar.centre": 0.466,
+  "lidar.from": 0.149,
+  "lidar.base": 0.356,
+  "lidar.centre": 0.456,
+  "ir.from": 0.859,
+  "ir.base": 0.723,
+  "ir.centre": 0.747
  },
- "world": {
-  "r.optical": [
-   2.59,
-   1.749,
-   8.075
-  ],
-  "r.comms": [
-   2.458,
-   1.615,
-   7.522
-  ],
-  "r.radar": [
-   1.829,
-   1.549,
-   8.383
-  ],
-  "r.lidar": [
-   1.507,
-   1.61,
-   8.127
-  ],
-  "r.ir": [
-   1.134,
-   1.61,
-   7.702
-  ],
-  "l.optical": [
-   -1.897,
-   1.202,
-   8.318
-  ],
-  "l.comms": [
-   -1.649,
-   1.149,
-   7.76
-  ],
-  "l.radar": [
-   -0.941,
-   1.533,
-   8.495
-  ],
-  "l.lidar": [
-   -0.737,
-   1.354,
-   8.202
-  ],
-  "l.ir": [
-   -0.49,
-   1.354,
-   8.286
-  ]
+ "spars": {
+  "optical": {
+   "length": 1.136,
+   "rise": 30.142
+  },
+  "comms": {
+   "length": 0.331,
+   "rise": 12.417
+  },
+  "radar": {
+   "length": 0.933,
+   "rise": 80.742
+  },
+  "lidar": {
+   "length": 0.59,
+   "rise": 89.173
+  },
+  "ir": {
+   "length": 0.668,
+   "rise": 75.869
+  },
+  "trunk": {
+   "length": 0.85,
+   "rise": 65.797
+  }
  }
 }

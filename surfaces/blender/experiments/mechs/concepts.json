@@ -3774,7 +3774,7 @@
    }
   },
   "marks": {
-   "_doc": "Pass 2: marks past the joints, for the hero and rear three-quarter cameras and the arrays' two-view lift. brow.r/l: the brow's lip, its outer front corners; sole.r/l: the middle of each foot's footprint on the ground; battery.r/l: the middle of each battery's cell face; housings in the rear elevation: the centre of each housing's blob (the rear shows no ir housing: it hides behind the lidar's). The rear three-quarter's soles are left unmarked: its feet stand in shadow and ground clutter.",
+   "_doc": "Pass 2: marks past the joints, for the hero and rear three-quarter cameras and the arrays' two-view lift. brow.r/l: the brow's lip, its outer front corners; sole.r/l: the middle of each foot's footprint on the ground; battery.r/l: the middle of each battery's cell face; housings in the rear elevation: the centre of each housing's blob (the rear shows no ir housing: it hides behind the lidar's). The rear three-quarter's soles are left unmarked: its feet stand in shadow and ground clutter. Pass 3: rear3q battery marks re-marked on the cell faces' centres (pass 2's battery.l at 612,183 sat on the dorsal module's crown between the two batteries, which is the 96 to 102 px miss of follow-up stag-rear3q-batteries); hero_horizon: the far ground's edge behind the legs (the vehicles' and treeline's feet), v 660. n37.r/l (hero): the centre of the 37 on each breast shell: the torso's turn, which the shoulder pins under the shells do not give.",
    "hero": {
     "brow.r": [
      214,
@@ -3791,16 +3791,24 @@
     "sole.l": [
      322,
      745
+    ],
+    "n37.r": [
+     215,
+     197
+    ],
+    "n37.l": [
+     350,
+     200
     ]
    },
    "rear3q": {
     "battery.l": [
-     612,
-     183
+     547,
+     197
     ],
     "battery.r": [
-     675,
-     192
+     708,
+     208
     ]
    },
    "rear_housings": {
@@ -3844,6 +3852,170 @@
      226.0,
      829.0
     ]
+   },
+   "hero_horizon": 660
+  },
+  "array_hero": {
+   "_doc": "Pass 3: the two arrays' trees in the hero view, marked on a 5x grid: root (the pylon's foot on the breast), node (the trunk's top, where the spars part); a spar a housing: from (where it leaves the trunk, the node or its parent spar), base (where it enters the housing's underside), centre (the housing's face). stag_hero.py arrays lifts them through the posed hero camera onto the arrays' frontal plane.",
+   "r": {
+    "root": [
+     172,
+     158
+    ],
+    "node": [
+     142,
+     106
+    ],
+    "optical": {
+     "from": [
+      140,
+      105
+     ],
+     "base": [
+      65,
+      68
+     ],
+     "centre": [
+      45,
+      50
+     ]
+    },
+    "comms": {
+     "from": [
+      125,
+      103
+     ],
+     "base": [
+      85,
+      97
+     ],
+     "centre": [
+      65,
+      90
+     ]
+    },
+    "radar": {
+     "from": [
+      140,
+      105
+     ],
+     "base": [
+      128,
+      50
+     ],
+     "centre": [
+      125,
+      30
+     ]
+    },
+    "lidar": {
+     "from": [
+      150,
+      100
+     ],
+     "base": [
+      155,
+      62
+     ],
+     "centre": [
+      157,
+      47
+     ]
+    },
+    "ir": {
+     "from": [
+      178,
+      145
+     ],
+     "base": [
+      190,
+      95
+     ],
+     "centre": [
+      192,
+      78
+     ]
+    }
+   },
+   "l": {
+    "root": [
+     325,
+     160
+    ],
+    "node": [
+     342,
+     112
+    ],
+    "optical": {
+     "from": [
+      352,
+      110
+     ],
+     "base": [
+      410,
+      75
+     ],
+     "centre": [
+      425,
+      58
+     ]
+    },
+    "comms": {
+     "from": [
+      385,
+      108
+     ],
+     "base": [
+      392,
+      103
+     ],
+     "centre": [
+      402,
+      96
+     ]
+    },
+    "radar": {
+     "from": [
+      345,
+      105
+     ],
+     "base": [
+      350,
+      45
+     ],
+     "centre": [
+      358,
+      25
+     ]
+    },
+    "lidar": {
+     "from": [
+      338,
+      100
+     ],
+     "base": [
+      342,
+      65
+     ],
+     "centre": [
+      345,
+      55
+     ]
+    },
+    "ir": {
+     "from": [
+      335,
+      100
+     ],
+     "base": [
+      325,
+      68
+     ],
+     "centre": [
+      320,
+      50
+     ]
+    }
    }
   }
  }

@@ -9,8 +9,11 @@ numpy; brokkr_reference.core for the flow score.
     stag_character.png     the character: the concept's arrays beside ours at the hero camera, whole and alone
     stag_sensor_arrays.png the SENSOR ARRAY DETAIL inset beside our left array at the inset's solved camera
     stag_components.png    the turns, the free cages over their shells, the feet and arms cropped from the turns
-    stag_vs_pass1.png      pass 1 (PASS1, default F:/aeth-wt/fable-stag/out/stag) beside pass 2 and the concept:
-                           hero, rear three-quarter, the arrays alone, the rear elevation
+    stag_torso.png         the hero's torso: the concept's crop beside ours at the posed hero camera
+    stag_vs_passes.png     passes 1 and 2 (PASS1, PASS2: their out/stag) beside pass 3 and the concept: hero,
+                           rear three-quarter, the arrays alone, the rear elevation
+The hero renders are the posed build's (STAG_POSE=hero: stag_points_hero.json, stag_skeleton_hero.json); the rest
+are the stance build's.
 """
 import importlib.util
 import json
@@ -102,20 +105,26 @@ def text_panel(lines, w, h):
     return im
 
 
+def built_points(tag):
+    suffix = "_hero" if tag == "hero" else ""
+    built = json.loads((R / f"stag_skeleton{suffix}.json").read_text(encoding="utf-8"))["built"]
+    built.update(json.loads((R / f"stag_points{suffix}.json").read_text(encoding="utf-8")))
+    if tag == "hero":       # the posed points the build does not write (n37, soles' middles) from the solve's own
+        built.update({k: v for k, v in CAMS["hero"]["solved"]["joints"].items() if k not in built})
+    return built
+
+
 def camera_sheet():
-    built = json.loads((R / "stag_skeleton.json").read_text(encoding="utf-8"))["built"]
-    built.update(json.loads((R / "stag_points.json").read_text(encoding="utf-8")))
     rows, lines = [], []
     for tag in ("hero", "rear3q", "rear", "side"):
+        built = built_points(tag)
         cam = CAMS[tag]
         box = cam["box"]
         z = 700 / (box[3] - box[1])
         im = fit(concept(box), 700).copy()
         d = ImageDraw.Draw(im)
         marks = dict(C["skeleton"]["views"][tag]["joints"])
-        marks.update(C["marks"].get(tag, {}))
-        if tag == "hero":
-            marks.update(C["housings"]["hero"])
+        marks.update({k: v for k, v in C["marks"].get(tag, {}).items() if not k.startswith("_")})
         names = [k for k in marks if k in built]
         proj = core.project(cam, [built[k] for k in names])
         res = []
@@ -130,9 +139,10 @@ def camera_sheet():
         rms = float(np.sqrt(np.mean(np.square(res)))) if res else 0.0
         lines.append(f"{tag}: model {cam['model']}, lens {cam['lens']:.0f} mm, solve rms {cam['rms']:.1f} px, built joints rms {rms:.1f} px ({len(res)})")
         rows.append(label(im, f"{tag}: rms {rms:.1f} px"))
-    hb = CAMS.get("hero_body")
-    if hb:
-        lines.append(f"hero on the body's marks alone (joints, brow, soles): lens {hb['lens']:.0f} mm, rms {hb['rms']:.1f} px")
+    h = CAMS["hero"]
+    lines.append(f"hero solved with the pose (stag_hero.py): {', '.join(f'{k} {v:.1f}' for k, v in h['solved']['pose'].items())}")
+    lines.append(f"hero eye {h['C'][2]:.2f} m, {h['distance']:.1f} m off, azimuth {h['azimuth']:.0f} (held; the marks leave it open), horizon v {h['horizon']:.0f} (marked {C['marks']['hero_horizon']}); "
+                 f"the stance unposed: {h['solved']['stance_rms']:.1f} px")
     sheet = stack([row(rows, 700), text_panel(lines, 1400, 130)])
     sheet.save(CMP / "stag_camera.png")
     return lines
@@ -182,6 +192,10 @@ def vs_sheet():
         if ours is None:
             continue
         rows.append(row([label(concept(box).resize(ours.size, Image.LANCZOS), f"concept, {title}"), label(ours, f"ours at the solved camera ({CAMS[tag]['model']}, {CAMS[tag]['lens']:.0f} mm)")], 1000))
+        if tag == "hero":
+            wide = render(f"{STAGE}_hero_wide")
+            if wide is not None:
+                rows[-1] = row([rows[-1], label(wide, "ours, the hero camera framed wider")], 1000)
     small = [render(f"{STAGE}_{t}") for t in ("rear", "side")]
     small = [label(i, t) for i, t in zip(small, ("rear elevation", "left elevation")) if i is not None]
     orth = [label(concept(CAMS[t]["box"]).resize((300, round(300 * (CAMS[t]["box"][3] - CAMS[t]["box"][1]) / (CAMS[t]["box"][2] - CAMS[t]["box"][0]))), Image.LANCZOS), t) for t in ("rear", "side")]
@@ -230,11 +244,19 @@ def components_sheet():
     return lines
 
 
-def pass1_sheet():
-    p1 = Path(os.environ.get("PASS1", "F:/aeth-wt/fable-stag/out/stag"))
+def torso_sheet():
+    box = [120, 90, 400, 330]
+    ours = render(f"{STAGE}_hero_torso")
+    if ours is None:
+        return
+    row([label(concept(box), "concept, hero: the torso"), label(ours, "ours at the posed hero camera")], 700).save(CMP / "stag_torso.png")
 
-    def old(stem):
-        q = p1 / f"{stem}.png"
+
+def passes_sheet():
+    olds = [("pass 1", Path(os.environ.get("PASS1", "F:/aeth-wt/fable-stag/out/stag"))), ("pass 2", Path(os.environ.get("PASS2", "F:/aeth-wt/fable-stag-2/out/stag")))]
+
+    def old(root, stem):
+        q = root / f"{stem}.png"
         if not q.exists():
             return None
         im = Image.open(q)
@@ -245,17 +267,19 @@ def pass1_sheet():
         return im.convert("RGB")
     rows = []
     for stem, box, title, h in (("hero", CAMS["hero"]["box"], "hero", 900), ("rear3q", CAMS["rear3q"]["box"], "rear three-quarter", 900),
-                                ("arrays_hero", [0, 0, 470, 180], "the arrays alone, hero camera", 380), ("rear", CAMS["rear"]["box"], "rear elevation", 700)):
-        a, b = old(f"full_{stem}"), render(f"{STAGE}_{stem}")
+                                ("arrays_hero", [0, 0, 470, 180], "the arrays alone, hero camera", 300), ("rear", CAMS["rear"]["box"], "rear elevation", 700)):
         ims = [label(concept(box), f"concept, {title}")]
-        ims += [label(a, "pass 1")] if a is not None else []
-        ims += [label(b, "pass 2")] if b is not None else []
+        for name, root in olds:
+            a = old(root, f"full_{stem}")
+            ims += [label(a, name)] if a is not None else []
+        b = render(f"{STAGE}_{stem}")
+        ims += [label(b, "pass 3")] if b is not None else []
         rows.append(row(ims, h))
-    stack(rows).save(CMP / "stag_vs_pass1.png")
+    stack(rows).save(CMP / "stag_vs_passes.png")
 
 
 if __name__ == "__main__":
-    for fn in (camera_sheet, flow_sheet, vs_sheet, character_sheet, sensor_sheet, components_sheet, pass1_sheet):
+    for fn in (camera_sheet, flow_sheet, vs_sheet, character_sheet, sensor_sheet, components_sheet, torso_sheet, passes_sheet):
         try:
             got = fn()
             for line in got or []:

@@ -4,11 +4,11 @@ it stands on (the torso's host, an empty at the waist pin: every part is authore
 objects. Metres at the sheet's 8.5 m. Numbers in stag_form.
 
 Mass first (mech-pass2-common): torso_mass is one closed solid, the chest's weight read against the hero and rear
-silhouettes before any plate; it stays as the dark core. The armour over it is "elegant interlocking curved
-composite shells" (the prompt): each a free cage (cagekit, brokkr_kitbash.shell) of a few vertices with its creases
-where the form breaks: the breast shells that carry the 37, the centre keel, the brow over the recessed cockpit,
-the lower chest's V, the dorsal module's cover; on the limbs the thigh shields, the shin and metatarsus plates,
-the upper arms' shells.
+silhouettes before any plate; it stays as the dark core. Pass 3: the upper torso's armour is hard plates written by
+their faces (hull(): massing.hard on stag_form.HULL, Bastion pass 2's method), detail panels stepped and bolted on
+their large facets: the 37 shells, the keel and its ridge, the brow over the recessed cockpit, its cap, the chin.
+Free cages (cagekit, brokkr_kitbash.shell) stay where the concept curves: the flanks, the dorsal module's cover, the
+thigh shields, the upper arms' shells; and the hard limb plates with every edge creased.
 """
 import math
 
@@ -89,70 +89,76 @@ def _plate(name, frame, sheet, thickness, inside, levels=2, bevel=0.012):
     return CK.shell(f"{name}.shell", sheet, b, PLATE, thickness=thickness, levels=levels, bevel=bevel, inside=inside)
 
 
-def breast_shell(frame, side):
-    """Hero view, hard: a "37" shell, the big faceted plate over each upper chest corner. Five stations up (the
-    underside's edge, the lower bevel, the front face's top, the crown's front chamfer, the crown's back) and five
-    round it (the inner edge, the inner chamfer, the outer front corner, the outer side, the side's rear): the front
-    face, its chamfers, the outer side and the crown are each one facet, every edge creased."""
-    tag = "R" if side > 0 else "L"
-    rows = [[(0.5, 0.86, 0.64), (0.64, 0.94, 0.6), (1.18, 0.92, 0.6), (1.34, 0.5, 0.62), (1.34, -0.5, 0.66)],
-            [(0.46, 1.02, 0.82), (0.6, 1.1, 0.8), (1.26, 1.08, 0.8), (1.42, 0.54, 0.8), (1.42, -0.56, 0.84)],
-            [(0.48, 1.02, 1.5), (0.62, 1.1, 1.5), (1.28, 1.08, 1.5), (1.44, 0.52, 1.5), (1.44, -0.56, 1.5)],
-            [(0.52, 0.9, 1.66), (0.64, 0.96, 1.68), (1.24, 0.94, 1.66), (1.38, 0.46, 1.66), (1.38, -0.54, 1.64)],
-            [(0.54, -0.36, 1.74), (0.66, -0.4, 1.76), (1.2, -0.44, 1.74), (1.3, -0.48, 1.72), (1.3, -0.62, 1.56)]]
-    sheet = CK.grid(_mirror_rows(rows, side))
-    return [_plate(f"Breast{tag}", frame, sheet, 0.08, (side * 0.9, 0.0, 1.2))]
+HARD = {}       # hull(): each hard plate's corners and facets, for the report
 
 
-def brow(frame):
-    """COCKPIT inset and the hero view, hard: the sculpted armoured brow, a faceted wedge whose front turns down into
-    a lip over the recessed cockpit, its sides a skirt; over it a second, smaller crown plate, layered. Free cages,
-    mirrored, every edge a facet."""
-    bx, by, bz = SF.TORSO["brow_lip"]
-    rows = [[(0.0, by + 0.04, bz - 0.04), (0.3, by + 0.02, bz - 0.04), (bx, by - 0.1, bz - 0.02), (bx + 0.02, by - 0.3, bz - 0.14)],
-            [(0.0, by + 0.08, bz + 0.08), (0.3, by + 0.06, bz + 0.08), (bx + 0.02, by - 0.06, bz + 0.08), (bx + 0.05, by - 0.28, bz - 0.06)],
-            [(0.0, 1.0, 2.06), (0.3, 0.98, 2.04), (0.52, 0.9, 1.96), (0.58, 0.8, 1.78)],
-            [(0.0, 0.2, 2.04), (0.3, 0.2, 2.02), (0.5, 0.2, 1.94), (0.56, 0.2, 1.8)]]
-    out = [_plate("Brow", frame, CK.mirrored(CK.grid(rows)), 0.06, (0.0, 0.7, 1.6))]
-    cap = [[(0.0, 1.22, 2.1), (0.22, 1.18, 2.09), (0.34, 1.08, 2.04)],
-           [(0.0, 0.45, 2.12), (0.24, 0.45, 2.1), (0.36, 0.45, 2.04)]]
-    out.append(_plate("BrowCap", frame, CK.mirrored(hard(CK.grid(cap))), 0.05, (0.0, 0.8, 1.9)))
+def _hard(name, spec, frame, sx=1, mat=PLATE, seed=0):
+    """One hard plate of stag_form.HULL in the torso's frame: massing.hard on its corners (from its faces, or given),
+    then, if the plate asks, detail panels stepped and bolted on its large facets (massing.clad)."""
+    pts = MS.corners([MS.plane(p, n) for p, n in spec["faces"]]) if "faces" in spec else spec["points"]
+    obj = MS.hard(name, pts, frame, mat, mirror=spec.get("mirror", False), bevel=spec.get("bevel", 0.03), sx=sx)
+    out = [obj]
+    if spec.get("clad"):
+        g, bolts = M.Geo(), M.Geo()
+        n = MS.clad(obj, g, min_area=0.12, lifts=(0.03, 0.055), inset=0.06, gap=0.04, split=0.45, seed=seed, bolts=bolts)
+        if n:
+            out.append(bolts.to_object(name + ".bolts", "gunmetal", frame))
+            o = g.to_object(name + ".panels", PLATE, frame, 1.0)
+            mod = o.modifiers.new("Bevel", "BEVEL")
+            mod.width, mod.segments, mod.limit_method, mod.angle_limit = 0.01, 1, "ANGLE", math.radians(20)
+            for poly in o.data.polygons:
+                poly.use_smooth = False
+            out.append(o)
+    HARD[name] = {"kind": "hard", "corners": len(obj.data.vertices), "facets": len(obj.data.polygons), "panels": len(out) > 1}
     return out
+
+
+def hull(frame):
+    """Hero view and COCKPIT inset, pass 3: the upper torso's hard plates (stag_form.HULL, KINDS "hard"), each a
+    faceted solid written by its faces over the dark mass, interlocking: the two 37 shells on the chest's corners, the
+    keel's pentagon between them pointing down with its ridge proud, the head's wide brow wedge forward over both, its
+    cap stepped on it, the chin under the visor. Pass 2 built the shells as two upright boxes either side of a dome;
+    the hero draws the brow and keel standing as far forward as the shells, which is what joins them into one chest."""
+    out = []
+    for s, tag in ((1, "R"), (-1, "L")):
+        out += _hard(f"Breast{tag}", SF.HULL["Breast"], frame, sx=s, seed=1 if s > 0 else 2)
+    for name in ("Brow", "BrowCap", "Chin", "Keel", "Keel.ridge"):
+        out += _hard(name, SF.HULL[name], frame, seed=3)
+    return out
+
+
+def numerals(frame):
+    """The 37 on each breast's front face, through massing.Face (surface.numeral: the decal flips on the mirrored
+    plate)."""
+    import surface as S
+    S.materials()
+    p, n = SF.HULL["Breast"]["faces"][0]
+    for s, tag in ((1, "R"), (-1, "L")):
+        o = bpy.data.objects[f"Breast{tag}"]
+        nn = Vector((s * n[0], n[1], n[2])).normalized()
+        x, y, z = SF.NUMERAL["at"]
+        # onto the front face: the plane through p with normal n, from (x, z)
+        n0 = Vector(n).normalized()
+        y = p[1] + (n0.x * (p[0] - x) + n0.z * (p[2] - z)) / n0.y
+        face = MS.Face(o, PLATE)
+        S.numeral(face, F(Vector((s * x, y, z)) + nn * 0.058, nn), "37", SF.NUMERAL["height"], "marking_fresh")
+        face.done()
 
 
 def cockpit(frame):
     """COCKPIT inset ("RECESSED COCKPIT"): deep under the brow, a dark well between the breast shells, the amber
-    canopy a long slit set back 0.3 m behind the brow's lip in a framed visor; under it the chin plate (hard)."""
+    canopy a long slit set back 0.3 m behind the brow's lip in a framed visor; the chin plate under it is hull()'s."""
     if "amber_canopy" not in M.MATS:
         M.material("amber_canopy", (0.05, 0.025, 0.0), 0.2, 0.12, emission=((1.0, 0.42, 0.0), 1.2), coat=1.0)
-    bx, by, bz = SF.TORSO["brow_lip"]
+    by = 1.5
     b = M.Build("Cockpit", frame, Matrix.Identity(4))
     d = b[CORE]
-    d.hull([(s * x, y, z) for s in (-1, 1) for x, y, z in ((0.5, 0.4, 1.3), (0.5, 0.4, 1.86), (0.46, by - 0.24, 1.36), (0.46, by - 0.2, 1.8))])
+    d.hull([(s * x, y, z) for s in (-1, 1) for x, y, z in ((0.5, 0.4, 1.3), (0.5, 0.4, 1.7), (0.46, by - 0.24, 1.5), (0.46, by - 0.2, 1.68))])
     y = by - 0.3
-    b["amber_canopy"].hull([(s * x, yy, z) for s in (-1, 1) for x, yy, z in ((0.4, y, 1.6), (0.4, y + 0.02, 1.7), (0.36, y + 0.06, 1.65))])
+    b["amber_canopy"].hull([(s * x, yy, z) for s in (-1, 1) for x, yy, z in ((0.44, y, 1.58), (0.44, y + 0.02, 1.665), (0.4, y + 0.06, 1.62))])
     for s in (-1, 1):
-        b[PLATE].box(T((s * 0.22, y + 0.06, 1.65)), (0.03, 0.05, 0.12))                       # the canopy's frame posts
-    b[PLATE].prism(F((0, y + 0.05, 1.575), (0, 1, -0.2), (0, 0, 1)), M.rect(0.86, 0.05, 0.0), 0.05, 0.01)   # its sill
-    out = b.done(bevel=0.01)
-    chin = [[(0.0, by - 0.16, 1.56), (0.24, by - 0.18, 1.56), (0.44, by - 0.26, 1.55)],
-            [(0.0, by - 0.04, 1.42), (0.22, by - 0.06, 1.42), (0.4, by - 0.18, 1.42)],
-            [(0.0, by - 0.18, 1.28), (0.2, by - 0.2, 1.29), (0.36, by - 0.3, 1.3)]]
-    out.append(_plate("Chin", frame, CK.mirrored(CK.grid(chin)), 0.06, (0.0, 0.9, 1.42)))
-    return out
-
-
-def keel(frame):
-    """Hero view, hard: the sternum under the chin, a stepped V narrowing down the chest to a point over the waist,
-    two layers: the wide plate and, proud of it, a narrower one. Free cages, mirrored."""
-    under = [[(0.0, 1.16, 1.26), (0.25, 1.12, 1.26), (0.46, 1.0, 1.24)],
-             [(0.0, 1.2, 0.95), (0.2, 1.14, 0.95), (0.38, 0.98, 0.94)],
-             [(0.0, 0.98, 0.42), (0.1, 0.94, 0.44), (0.18, 0.82, 0.48)]]
-    over = [[(0.0, 1.25, 1.16), (0.15, 1.21, 1.16)],
-            [(0.0, 1.28, 0.95), (0.12, 1.23, 0.95)],
-            [(0.0, 1.08, 0.62), (0.06, 1.05, 0.64)]]
-    return [_plate("Keel", frame, CK.mirrored(CK.grid(under)), 0.07, (0.0, 0.3, 0.9)),
-            _plate("Keel.over", frame, CK.mirrored(CK.grid(over)), 0.05, (0.0, 0.3, 0.9))]
+        b[PLATE].box(T((s * 0.24, y + 0.06, 1.62)), (0.03, 0.05, 0.1))                        # the canopy's frame posts
+    return b.done(bevel=0.01)
 
 
 def lower_chest(frame):
