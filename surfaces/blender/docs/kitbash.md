@@ -491,7 +491,7 @@ column 3, the shoulder line, is creased, so the crown and the steep outer face a
 dips: the plate is concave there, which no convex hull can be.
 
 The object carries the cage, `crease_edge` and `crease_vert`, and the modifiers `Kit Subsurf` (`levels`, creases
-used) then `Kit Solidify` (`thickness`, `offset`, even, rim filled), then any Booleans `cut` adds, then the `Kit
+used) then `Kit Solidify` (`thickness`, `offset`, plain offset, rim filled), then any Booleans `cut` adds, then the `Kit
 Bevel` when `bevel` is over 0. `kit_shell` on it is the request, and it owns the cage as `kit_params` owns a
 part's mesh: an edit of the cage by hand is lost at the next `shell` call. `shell` reports `object`, `rebuilt`,
 `rings`, `points`, `cageFaces`, `creases` (edges with a weight over 0), `folded` (see Thickness at a crease),
@@ -513,29 +513,46 @@ the outline, and the plate left between two bites is a tab.
 it; a rib deeper than the room a tight crease leaves is refused with the size to lower.
 
 **Thickness at a crease.** `shell` takes any `thickness` in its range and does not refuse one the cage cannot
-hold: the limit is a fact of the subdivided mesh, not of the cage. Even thickness moves a vertex on a
-full crease along the crease's bisector, which slides it `thickness` x tan(phi) across each facet, phi being half
-the angle between the two facets' normals; the vertices beside it move straight in. Where that slide is longer than
-the first row of subdivided faces, the wall's far face folds over itself beside the crease: at a wall depth over
-(W / 2^`levels`) / tan(phi), W the width across the crease of the narrower of its two facets. The fold is on the
-crease's concave side: behind a ridge, so under a wall grown inward, and in front of a valley, under a wall grown
-outward; the two read the same. Measured on two flat facets, a crease of 1.0: the fold starts at 1.00 of that
-figure in 23 of 23 readings (W 1 and 0.4; phi 15 to 60; levels 1 to 3; a ridge and a valley), which is 0.217 for W
-1, phi 30, levels 3, and 0.029 for W 0.4, phi 60, levels 3. Facets 1.0 and 0.3 wide at phi 45, levels 2, fold at
-0.075, the narrow facet's figure, not the wide one's 0.25. A crease of 0.5 folds at 1.02 to 1.32 of it, and an
-uncreased edge folds too, at 1.17 to 4.2 of it. The fold is inside the wall and one subdivided row wide: the
-designed surface is unchanged and the mesh has no open or non-manifold edge, but the solid passes through itself
-there, and a cut through that place is untested.
+hold: the limit is a fact of the subdivided mesh, not of the cage. `Kit Solidify` is a plain offset (Even Thickness
+off): each vertex of the wall's far face stands `thickness` from its vertex of the designed surface, along that
+vertex's normal. On a full crease that normal is the crease's bisector, so the wall there is `thickness` x cos(phi)
+thick square to a facet, phi being half the angle between the two facets' normals: 0.71 of it at a right-angled
+crease, and the rim strip at a creased corner is narrower by the same factor. A wall of 0.06 reads 0.0539 behind
+the pauldron's shoulder crease above. The crease vertex slides `thickness` x sin(phi) across each facet; the
+vertices beside it move straight in. Where that slide is longer than the first row of subdivided faces, the wall's
+far face folds over itself beside the crease: at a wall depth over (W / 2^`levels`) / sin(phi), W the width across
+the crease of the narrower of its two facets. The fold is on the crease's concave side: behind a ridge, so under a
+wall grown inward, and in front of a valley, under a wall grown outward; the two read the same. Measured on two
+flat facets, a crease of 1.0: the fold starts at 1.00 of that figure in 31 of 31 readings (W 1 and 0.4; phi 15 to
+60; levels 1 to 3; a ridge, and a valley at levels 2), which is 0.25 for W 1, phi 30, levels 3, and 0.058 for W
+0.4, phi 60, levels 3. Facets 1.0 and 0.3 wide at phi 45, levels 2, fold at 0.106, the narrow facet's figure, not
+the wide one's 0.354. A crease of 0.5 folds at 0.72 to 1.14 of it, and an uncreased edge folds too, at 1.21 to 3.3
+of it (three readings each). The fold is inside the wall and one subdivided row wide: the designed surface is
+unchanged and the mesh has no open or non-manifold edge, but the solid passes through itself there, and a cut
+through that place is untested.
 
-No figure read from the cage bounds this. The flat-facet figure above, taken over every cage edge, is neither a
-floor nor a ceiling on a real plate: on seeded lofts of planar trapezoid facets with partial crease runs the
-evaluated wall first folded at 0.44 of it with the wall grown inward, at 0.03 of it at `offset` 0 and at 0.08 of it
-grown outward, and on the Seraph's plates a first face normal turned at 0.74 to 2.6 of it (`tests/fixtures/fold_lofts.json` holds three of
-those lofts; 2026-12-02). So `shell` counts instead of estimating: with `count_folds` it evaluates the wall alone,
+Even Thickness would hold the wall at `thickness` square to both facets by moving the crease vertex `thickness` /
+cos(phi) along the bisector. That slides it `thickness` x tan(phi) across each facet, so the wall folds sooner, at
+(W / 2^`levels`) / tan(phi) (1.00 of it in the same 31 readings), and where creases meet at a pinned corner of a
+narrow plate the factor runs away and the wall throws a needle. A plate of a crown ring, a flared skirt and a
+domed centre, 0.13 m wide and 1.2 m long, with a wall of 0.04, stood 3.28 thicknesses beyond its cage's bounds
+with Even Thickness and stands 0.95 with the plain offset (0.372 m against 0.076 m at a wall of 0.08). A hexagon of
+the same make 1.2 m across folded 20 of its 168 inner faces at 0.015, 28 at 0.03 and 44 at 0.07; with the plain
+offset it folds 0, 2 and 20. `tests/live/kitbash_cage.py` holds the two plates. Solidify's thickness clamp with
+its angle clamp changed no fold count and no bound in either mode, and its complex mode threw a vertex 2.07 m
+beyond a 1.0 m plate's cage at a wall of 0.08 (2026-12-03).
+
+No figure read from the cage bounds this. Of three seeded lofts of planar trapezoid facets with partial crease
+runs (`tests/fixtures/fold_lofts.json`), the evaluated wall first folds at 0.042 with the wall grown inward and
+at 0.023 grown outward, and at `offset` 0 it folds at the least thickness `shell` takes (2026-12-03). The lofts
+were drawn against Even Thickness, where the flat-facet figure of that mode, taken over every cage edge, was
+neither a floor nor a ceiling: the wall first folded at 0.44 of it grown inward, at 0.03 of it at `offset` 0 and at
+0.08 of it grown outward, and on the Seraph's plates a first face normal turned at 0.74 to 2.6 of it (2026-12-02).
+So `shell` counts instead of estimating: with `count_folds` it evaluates the wall alone,
 `Kit Subsurf` and `Kit Solidify` with every other modifier hidden for the reading and shown again, and reports
 `folded`, the number of the wall's inner faces that fold. An inner face folds when the turn at any of its corners
 runs with its outer twin's normal: the corner has passed over its neighbour. That is sooner than the face's own
-normal turning: on the Seraph's cap a corner turned at 0.033 and no face normal had at 0.0416. Without `count_folds`, `folded` is null
+normal turning: on the Seraph's cap, with Even Thickness, a corner turned at 0.033 and no face normal had at 0.0416. Without `count_folds`, `folded` is null
 and nothing is evaluated. The count cost 3.9 ms on a new plate of 1600 subdivided faces (a call of 7.7 ms against
 3.8 ms), and nothing measurable on a rebuild under six cutters (0.94 s against 0.92 s, the call's own Boolean),
 medians of three interleaved calls in the live suite (Blender 5.3 on Starfire). On a shell whose `Kit Subsurf` or
@@ -543,7 +560,7 @@ medians of three interleaved calls in the live suite (Blender 5.3 on Starfire). 
 
 `folded` 0 is not yet a wall an Exact Boolean takes cleanly. Short of the fold the inner quads at a tight rim corner
 are twisted, and the Boolean, which cuts quads into triangles, can read the wall as passing through itself and
-leave edges with four faces. On the Seraph's cap that began at 0.91 of the thickness at which the first face
+leave edges with four faces. On the Seraph's cap, read with Even Thickness, that began at 0.91 of the thickness at which the first face
 folds (0.0301 against 0.033), on the left cap and not on its mirror, the right; on its breast plate at 0.91 as
 well (0.032 against 0.035). Read `nonManifoldEdges` after cutting (`boolean`, `freeze`, or a count on the evaluated
 mesh), and keep `thickness` clear of the first folding one with a thinner wall, fewer `levels` or wider facets at
@@ -1043,7 +1060,10 @@ body whose rest frame it turns with), and `touch`: for each member (`barrel`, `r
 bell crank's `rocker arm`), zones `(part, pin, radius, depth)`. Every member meets every part. A zone changes what
 the member's samples keep from one part, and only within `radius` of the axis of `pin`, measured across the hinge
 axis; the pin is one the member rides (the ram `a` and its eye, the rocker its pivot and `p`, the coupler `p` and
-`c`, the arm the pivot and `d`). Inside the zone a sample may come as near the part as `-depth`; beyond it the
+`c`, the arm the pivot and `d`), and the part is one of a body that pin joins: `a` the parent; the rocker's pivot
+the parent and the rocker; `p` the rocker and the coupler; `c` the coupler and the child; a direct ram's `b` the
+child; `d` the rocker (`JOINS`). A zone naming a part of any other body is refused by the record, whatever its
+radius and depth. Inside the zone a sample may come as near the part as `-depth`; beyond it the
 pair is checked like any other. Nothing is exempt by a name, by a length cut from a member's end, or by the
 member's own body: the barrel runs from its back end, the rod to the eye, a bar from pin to pin. Every body of the
 kind owns at least one part, or the gate refuses the record.
@@ -1063,7 +1083,9 @@ to pin: a bar's length between its pins, and for the barrel and the rod the base
 the centre the eye turns about, added. A `Mechanism` refuses a zone past that from its pins alone. Its depth is
 also no more than the member's eye on that pin (`Ram.eye`: `e_a` at the base, `e_b` at the rod's eye, `link_r` on
 a bar), which `from_record` and the gate refuse, so a world's answer is held to it as well. The record holds no
-plate widths, so the radius has no tighter bound than the length.
+plate widths, so the radius has no tighter bound than the length, and two zones of half a member's length about
+its two pins cover it whole. What the record does hold is which body a part turns with: a member is let near only
+what is pinned where it is pinned.
 
 Between two samples of which either is in a zone the gate does not rely on the spacing. A distance changes by no
 more than the way between two points, so along a segment it is at least (g(a) + g(b) - length) / 2. Where that
@@ -1074,7 +1096,12 @@ samples' readings stand, so a burial is read to spacing / 128. This asks of the 
 than the true distance.
 
 What it gives up: inside a zone the gate holds only the member's axis `depth` from the part, not its surface a
-gap from it, so a link may graze the plate it scissors with anywhere within the stated radius. The members are
+gap from it, so a link may graze the plate it scissors with anywhere within the stated radius. Among the parts of
+the bodies a pin joins the gate still cannot tell a member's own plate from another: a zone over the whole member
+lets its axis `depth` into any of them. A part of a third body is never zoned, so a plate stacked on a pin from a
+body the pin does not join is refused where it stands; it is stated as a part of a body the pin joins. A four-bar's
+eye rides `d`, which joins the rocker alone, though it stands on `p`: the ram is let near the coupler's plates
+there by no zone. The members are
 round bars; a plate's flat sides are not modelled, which is why stacked plates need a zone at all. The proof
 between samples costs oracle calls: a depth stated with no slack over the burial (a bar's own plates at `link_r`)
 is halved to the floor along the whole zone. And it is along the axis at each checked angle; between two angles
@@ -1095,20 +1122,20 @@ about R, and `d` about R for a bell crank, the eye standing at `a`'s place along
 least arm; a miss returns the tally by gate and the nearest miss. Clearance takes `world(m) -> (parts, touch,
 distance)`: a linkage's brackets and links are the candidate's own, so each candidate that reaches the gate is met
 with the parts its own pins place. What `world` returns is read as a record's: anything but the three, a part on
-no body of the kind, a zone that is not a part, a pin the member rides, a radius and a depth, or a zone wider or
-deeper than its member is refused.
+no body of the kind, a zone that is not a part, a pin the member rides, a radius and a depth, a zone of a body
+its pin does not join, or a zone wider or deeper than its member is refused.
 `swept` gives the ram's swept surface in any body's frame, for a recess.
 
 ### The record
 
-`record` and `from_record` carry a mechanism as JSON: `schema` (`brokkr.ram`), `version` (1), `kind`, `hinge`,
-`pins`, `offsets`, `ram`, `parts`, `touch` (member -> zones, each `{part, pin, radius, depth}`), and `compliance`.
-It holds what is authored; barrel, closed length and link lengths are derived by the reader. `compliance` is
-reserved for a load-path ram's settle (stiffness, damping, travel); version 1 writes it null and solves none. A
-record of another schema or version (the integer 1: 1.0 and true are not it), with a key version 1 does not know or
-without one it does (at the top, in `ram`, `hinge`, `pins` or a zone), with a compliance block, or with a value
-that is not its field's (a finite number, the bore over 0, three numbers for a point), or with a zone wider or
-deeper than its member is refused whole, as a
+`record` and `from_record` carry a mechanism as JSON: `schema` (`brokkr.ram`), `version` (2), `kind`, `hinge`,
+`pins`, `offsets`, `ram`, `parts` and `touch` (member -> zones, each `{part, pin, radius, depth}`).
+It holds what is authored; barrel, closed length and link lengths are derived by the reader. It holds nothing of
+how a load-path cylinder settles: that is a slide joint's, in the joint's own record. A
+record of another schema or version (the integer 2: 2.0 and true are not it), with a key version 2 does not know or
+without one it does (at the top, in `ram`, `hinge`, `pins` or a zone), or with a value
+that is not its field's (a finite number, the bore over 0, three numbers for a point), or with a zone of a body
+its pin does not join, or wider or deeper than its member, is refused whole, as a
 `RamError` that names the field: a reader never reads past what it cannot solve. A `Ram` built by hand refuses the
 same numbers.
 
@@ -1119,11 +1146,88 @@ Bore 0.042, range 0..-125. The kinematic rows are tests/test_ram.py's. The clear
 test generates (thigh with its front plate, shin with caps and armour, the bracket that carries R, the horn that
 carries `c`, twin link plates stacked 5 mm apart at x 0.31..0.345 and 0.35..0.385, pins through the knee's width,
 collars at the eye and a base clevis whose foot runs 0.01 into the thigh; 12 parts) and the package's signed BVH
-oracle, `ram.Signed(shells, cap)`: the nearest face for the depth, the crossing parity of three rays, by majority,
-for the side. One ray that runs through an edge or a vertex miscounts and signs a sample inside a plate it stands
-clear of. `tests/fixtures/ram_rays.json` holds the ray count: the rocker plates as the joint library builds them
-and 24 points between the plates, each on the first ray short of an edge or a vertex. One ray signs all 24
-inside; three sign none. Three rays are not a proof: of 146 such points one ray missigned, two rays missigned 16.
+oracle, `ram.Signed(shells, cap)`: the nearest face for the depth, the generalized winding number for the side
+(Jacobson, Kavan and Sorkine-Hornung 2013). `ram.winding` sums the signed solid angle of every triangle of the part
+about the point, over 4 pi: about a closed mesh the whole number of times the surface wraps the point, 0 outside, 1
+inside, 2 where two solids overlap. A point is inside the part at 0.5 or more. The joint library's plates are one
+mesh of four bars, a side's two overlapping about the pivot (`tests/fixtures/ram_plates.json`, with 29 points
+inside them, 13 inside two bars): each reads inside, as does the overlap of two boxes welded at a corner and a
+staircase prism a line crosses six times.
+
+`Signed` checks what the winding number needs before it answers, and refuses a part by its reason when the oracle is
+made (`ram.solids`, a `RamError` at gate `signed`). Nothing is repaired or guessed. The checks read the mesh as the
+winding number does, by where its faces are and not by how its vertices are numbered.
+
+Open. Vertices no farther apart than `WELD` (3e-4) of the part's extent along every axis are one vertex
+(`ram.weld`), and a chain of such is one, so a seam of coincident vertices is no hole. The tolerance is the same
+wherever the part stands: a pair 0.99 of it apart is joined and a pair 1.01 apart is not. A part's faces fall into
+solids, the faces joined across an edge, and every solid is closed: each edge one face runs is run the other way by
+another. A solid with an edge that is not (a boundary edge, or two faces wound against each other) is refused with
+the count of such edges.
+
+Each face is read `NUDGE` (1e-6) of the extent before its centroid, along its normal. Before a face of a whole solid
+the number is 0, or more where another solid covers it. A face is turned where the number there is under -0.5: it
+stands before a region that winds -1. Two things put a face there, and they are refused under two names.
+
+Inside out. A solid with a turned face whose signed volume is negative (the sum of `a . (b x c) / 6` over its
+triangles, summed exactly) is wound inside out, and is refused with the solid, its volume and its turned faces. The
+bound is zero: a cube of side 0.2 turned over beside a 6 m bar and a turned plate 1e-5 thick are refused as a whole
+part turned over is. A hollow mass, its cavity an inward shell, holds a negative volume there too, but the cavity is
+before those faces and winds 0, and it passes; so does a sliver of two sheets back to back. A solid whose every face
+the weld closes up to a point or a line is a seam's leftover with no volume to read.
+
+Crossing. Turned faces where no solid's volume is negative stand where the part's surfaces cut through one another:
+cutters taken out of one solid and never joined, a bevel folded over a corner, a lathe's profile crossing itself, or
+a turned piece welded into a whole one, which the one solid's volume hides. That region is measured, each turned
+face's area by how far out along its normal the number stays under -0.5, and a part whose region holds `THIN`
+(1.1e-4) of its extent cubed or more is refused as crossing itself: the count of turned faces, the first, its solid,
+the number, the share, and where the region lies (the turned faces' centre by area, in the frame the mesh was given
+in, and how far the farthest stands from it). The message never calls such a part inside out: its winding is right
+and its cut is not. A member cannot be seated against it honestly, so it stays refused until its builder is fixed.
+
+Mirrored. A shell may be `(vertices, faces, matrix)`: the object's own mesh and the 4 by 4 that carries it to the
+body's rest frame. `ram.placed` carries the vertices and turns each face back where the matrix mirrors, so a part
+mirrored by a negative scale reads as its own mesh does. A caller that carries a mirrored mesh itself and keeps the
+winding hands over a part wound inside out.
+
+The bounds stand on real meshes, and the unit suite holds them there (`tests.test_ram.Corpus`). Every part the kits
+build passes at the corners of its params (316 here; 3,224 over the kits of ten other trees). Of the 1,832 mesh objects the
+mech experiments make (r3, mcr3, seraph, spectre, walker, chimera, paladin, kestrel), 42 are refused and 1,790
+pass, the 115 mirrored ones the same in their own frame and placed. 21 are open: marks, recesses and plates with a
+hole. 17 are wound inside out: lathe and ball bodies, the least a solid of -1.4e-3 of the extent cubed (paladin
+Waist.torso). 4 cross themselves with every solid's volume positive: walker's two guns, a box whose bore and cross
+slots were cut and never joined (242 pairs of faces cross), and seraph's two Torso.LowerIn plates, folded at one
+corner by a bevel over a boolean. `tests/fixtures/ram_meshes.npz` holds those 21, three of the open, the parts
+nearest each bound and ten passing parts of each mech drawn at random: 89 that pass, so a change that refuses
+passing parts is seen.
+
+| bound | nearest below | nearest above |
+| --- | --- | --- |
+| `WELD` 3e-4 | a plate's seam closes at 3.7e-5 (seraph Torso.SideBlockR; thirteen more from 7.8e-8 up) | a real hole closes at 2.2e-3 (seraph PauldronR.Outer) |
+| `THIN` 1.1e-4 | 6.7e-5 held and let be (chimera CannonBody.gunmetal, 178 turned faces at a bevel's crossings) | 1.88e-4 held and refused as crossing (seraph Torso.LowerInL) |
+| `NUDGE` 1e-6 | a turned cube's faces are held to 1e-8 and four are lost at 1e-9 | plates 1e-5 apart read as one at 1e-4 |
+
+What it gives up. A part exported open is capped before it is given. Two sheets nearer than `WELD` are one seam to
+the open check, and a hole that narrow is not seen. A crossing whose region holds under `THIN` is let be: 198 of the
+1,790 passing mech parts have one, the crossing of a bevel or of a lathe's profile, and there the part reads outside
+in what its author took for inside (the phalanges' 10 of 82 faces, 3e-6 to 3e-5 held). `THIN` is on crossings alone:
+a turned piece welded into a whole solid is one solid of positive volume, so it is read as a crossing and one under
+`THIN` passes (a turned plate 1e-4 thick welded to a cube along an edge). What a region holds is measured along its
+faces' normals, not counted: by 60,000 sampled points the region is 2.4e-4 of the extent cubed in Torso.LowerInL,
+2.7e-4 in walker's gun (2.2e-3 held) and 1.2e-5 in CannonBody. A solid turned over inside a whole one is a cavity to
+the winding number and reads so, whatever its author meant. The four crossing parts cannot carry a ram's seat until
+their builders join the gun's cutters and unfold the plate's corner.
+
+With every solid closed the number is whole, so `ram.inside` reads the same at any bound over 0 and up to 1; 0.5 is
+pinned in the unit suite on a test-only open cube, where the number is 0.527 under the hole and 0.473 over it.
+
+Outside, the distance is to the nearest face of all. Inside, the depth is to the nearest exposed face: one whose
+centroid, set `NUDGE` of the part's extent off the face along its normal, is not inside the part. A face buried in
+another of the part's solids is left out, so a pin sunk 0.056 into a slab with a thin sheet buried along it reads
+0.056 and is refused by a zone of depth 0.01. A face that crosses another solid is kept or left whole by where its
+centroid is, not split: left out, the depth by it reads greater than it is, which the gate takes as a refusal;
+kept, a point by its buried stretch reads shallower than the union's surface is (a boss through a wall: 0.500 for
+0.502 and 0.539 for 0.583 in the live readings).
 
 | drive | reading |
 | --- | --- |
@@ -1138,8 +1242,15 @@ Cost on Starfire, Python 3.13, 100 repetitions paired and interleaved: one candi
 49 steps took 0.79 ms median on the bell crank; its clearance against the analytic parts (50 pairs) took 42 ms
 (5th to 95th percentile 38 to 57) over 97,875 points, of which 23,520 are the samples and the rest the halving in
 zones (the own plates, stated with no slack, to the floor); the samples alone took 11 ms. A search without a world ran 1.6 to 1.8 ms a candidate over 3,456, so `limit`
-(20,000) is 30 to 40 s. On the meshes the bell crank's 60 pairs at 49 steps took 1.95 to 2.12 s capped (two runs), in a
-Python loop of BVH queries with three rays a sample, and the 13,824-candidate search with its 22 worlds 43 s (one run).
+(20,000) is 30 to 40 s. On the meshes the bell crank's 60 pairs at 49 steps took 0.80 to 1.00 s capped (two runs), the
+winding number as the plain sum over a part's 124 to 408 triangles in numpy (single precision over double offsets,
+blocks of 32,768 pairs) and the depth a Python loop of BVH queries, and the 13,824-candidate search with its 22
+worlds 34.5 and 38.5 s (two runs) on a quiet machine. With the angles in double precision the search took 47.7 to
+47.9 s (three runs). The live result reports the search's seconds as a reading and no check holds it: beside other
+agents' Blenders at full load the same search took 61 to 94 s. With the refusals and
+the exposed faces found as each of its 22 worlds is made it took 66.8 s, run after 59.3 s for the oracle before
+them under that load (one pair). With the vertices welded and every face read before its centroid it took 45 to 81 s
+under such load (five runs), and reading a 336-face part takes 27 to 37 ms.
 
 ## The actions
 

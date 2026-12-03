@@ -42,6 +42,16 @@
    "detail": null
   },
   {
+   "name": "plain-wall-no-needle: a plate 0.13 m wide with a wall of 0.04 stands under 1.77 thicknesses beyond its cage's bounds, and over that at even offset",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "name": "plain-wall-folds: a hexagon plate 1.2 m across with a wall of 0.015 folds no inner face of its 168 (the count + 1 under 4.6), and over that at even offset",
+   "ok": true,
+   "detail": null
+  },
+  {
    "name": "the creased ridge stays an edge under subdivision: over 34.0 degrees, and under it with crease_edge cleared",
    "ok": true,
    "detail": null
@@ -144,6 +154,10 @@
   "costSelf": 0.28,
   "crispDegrees": 71.0,
   "crispDegreesK1": 16.0,
+  "foldedPlusOne": 1.0,
+  "foldedPlusOneW1": 21.0,
+  "needleThicknesses": 0.95,
+  "needleThicknessesW1": 3.3,
   "openRoundTripPct": 1.7e-05,
   "openRoundTripPctB1": 7.7,
   "scoreLiftedHausdorffPct": 3.3,

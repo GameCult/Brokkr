@@ -12,7 +12,7 @@
    "detail": null
   },
   {
-   "name": "the stack is Kit Subsurf, Kit Solidify, Kit Bevel: creases used, corners preserved, an even wall inward with its rim filled",
+   "name": "the stack is Kit Subsurf, Kit Solidify, Kit Bevel: creases used, corners preserved, a wall of plain offset inward with its rim filled",
    "ok": true,
    "detail": null
   },
@@ -47,12 +47,12 @@
    "detail": null
   },
   {
-   "name": "shell-fold: on seeded lofts whose walls fold under any figure of the cage, at offsets -1, 0 and 1, count_folds counts the faces this script counts, and none at a thickness the wall holds",
+   "name": "shell-fold: on seeded lofts, at offsets -1, 0 and 1, count_folds counts the faces this script counts at a thickness the wall folds at, and none at one it holds",
    "ok": true,
    "detail": null
   },
   {
-   "name": "shell-solid: the plate is a closed wall of even thickness behind the designed surface, its rim filled",
+   "name": "shell-solid: the plate is a closed wall behind the designed surface, its thickness off it but for the creased shoulder's cosine, its rim filled",
    "ok": true,
    "detail": null
   },
@@ -176,30 +176,34 @@
  "readings": {
   "corner": 1.8e-07,
   "crisp": 52.0,
-  "even": 0.0001,
   "foldOver": 8.0,
   "foldUnder": 0.0,
   "ribsAcrossTheCrease": 1.0,
   "soft": 5.8,
-  "solid": 0.027
+  "solid": 0.028,
+  "wallOff": 0.0061
  },
  "folds": {
   "seeded": {
    "5185 offset -1": [
-    2,
-    2
+    1,
+    1
    ],
    "5101 offset 0": [
-    13,
-    13
+    9,
+    9
    ],
    "5196 offset 1": [
-    4,
-    4
+    1,
+    1
    ]
   },
   "held": {
    "5185 offset -1": [
+    0,
+    0
+   ],
+   "5196 offset 1": [
     0,
     0
    ]
