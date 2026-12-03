@@ -5,7 +5,9 @@ Reads MECH_OUT/paladin/ (paladin.py's renders); writes under MECH_OUT/compare/:
   paladin_flowlines.png    the lines traced on the hero view (red) | our built edges at the same camera (cyan) | scores
   paladin_vs_concept.png   hero, rear and side: concept | ours | the two laid over each other; the silhouettes' overlap
   paladin_character.png    the belt, close: concept | ours with the traced belt and our edges | ours
-  paladin_components.png   each inset of the sheet beside our part
+  paladin_components.png   each inset of the sheet beside our part, and the rebuilt plates beside their crops
+  paladin_plates.png       the traced plate edges (red) on the hero and rear views | our edges | each cage's numbers
+  paladin_before_after.png the first pass (MECH_BEFORE/paladin, its own renders) beside this one, view by view
 Scores go to MECH_OUT/paladin/paladin_scores.json."""
 import json, os, sys
 from pathlib import Path
@@ -120,8 +122,11 @@ edges_path = src / f"{stage}_edges_hero.json"
 if edges_path.exists():
     edges = json.loads(edges_path.read_text(encoding="utf-8"))
     segs = [e["seg"] for e in edges]
-    traces = {"belt": PF.BELT_TRACE, "visor": PF.VISOR_TRACE, "pauldron_r": PF.PAULDRON_TRACE["r"], "pauldron_l": PF.PAULDRON_TRACE["l"], "thigh_r": PF.THIGH_TRACE["r"] + PF.THIGH_TRACE["r"][:1]}
-    own = {"belt": ("Torso.",), "visor": ("Turret.", "Visor"), "pauldron_r": ("PauldronR.",), "pauldron_l": ("PauldronL.",), "thigh_r": ("ThighR.",)}
+    traces = {"belt": PF.BELT_TRACE, "visor": PF.VISOR_TRACE}
+    own = {"belt": ("Torso.",), "visor": ("Turret.", "Visor")}
+    for name, (view, pts) in PF.TRACES.items():
+        if view == "hero":
+            traces[name], own[name] = list(pts) + [pts[0]], (name,)
     fl = {}
     for k, pts in traces.items():
         mine = [e["seg"] for e in edges if e["object"].startswith(own[k])]
@@ -131,11 +136,11 @@ if edges_path.exists():
     c = fit(sheet.crop(tuple(box)), H)
     o = render(f"{stage}_hero.png", size=c.size)
     body = ["traced lines against our built edges at the", "solved hero camera (fitshell.along):", "on:  share of the line with a built edge", "     within 1% of the figure's height,", "     running its way", "run: longest unbroken share",
-            "off: mean distance, % of the height", "own: the part's own edges; all: any edge", "", f"{'line':11s} {'':4s} {'on':>5s} {'run':>5s} {'off':>5s}"]
+            "off: mean distance, % of the height", "own: the part's own edges; all: any edge", "", f"{'line':16s} {'':4s} {'on':>5s} {'run':>5s} {'off':>5s}"]
     for k, v in fl.items():
         for which in ("own", "all"):
             if v[which]:
-                body.append(f"{k:11s} {which:4s} {v[which]['on']:5.2f} {v[which]['run']:5.2f} {v[which]['off']:5.2f}")
+                body.append(f"{k:16s} {which:4s} {v[which]['on']:5.2f} {v[which]['run']:5.2f} {v[which]['off']:5.2f}")
     row([label(in_box(c, box, lines=traces.values(), width=4), "sheet 27, hero: the traced lines (red); the belt is the character line"),
          label(in_box(o, box, lines=traces.values(), segs=segs, width=4), "ours at the solved hero camera: the traces (red), our built edges (cyan)"), text_panel(body, 560, H + 34)]).save(dst / "paladin_flowlines.png")
     cb = [20, 0, 352, 200]
@@ -148,10 +153,38 @@ if edges_path.exists():
     stack([row([label(in_box(crop, cb, lines=lines, width=5), "sheet 27: the belt and the visor's lip (red)"), label(in_box(ours, cb, lines=lines, segs=torso, width=5), "ours, same camera: the traces (red), the hull's, turret's and pauldrons' edges (cyan). " + note)]),
            row([label(crop, "sheet 27"), label(ours, "ours")])]).save(dst / "paladin_character.png")
 
+# the plates: traces, edges, cages
+if edges_path.exists() and report.get("plates"):
+    box = cams["hero"]["box"]
+    c = fit(sheet.crop(tuple(box)), H)
+    o = render(f"{stage}_hero.png", size=c.size)
+    hero_lines = [list(pts) + [pts[0]] for name, (view, pts) in PF.TRACES.items() if view == "hero"]
+    plate_segs = [e["seg"] for e in edges if e["object"].split(" ")[0] in report["plates"]]
+    cg = report["cages"]
+    body = [f"{cg['plates']} free-cage plates, {cg['cage_verts']} cage vertices ({cg['verts_per_plate']} a plate)", f"creased {cg['creased']} of {cg['edges']} edges: {100 * cg['crease_share']:.0f}%  (Dexter's hull: 19%)",
+            f"poles {cg['poles']} (each a plate's centre)", f"fitted {cg['fitted']}, refused {cg['refused']}; worst reading {cg['worst_unexplained_px']} px (tol 5.2)", "",
+            f"{'traced plate':17s} {'v':>2s} {'cr%':>4s} {'p':>1s} {'unexpl':>6s} {'worst':>5s} {'moved':>6s} {'prior':>9s}"]
+    for name, pl in report["plates"].items():
+        f_ = pl["fit"]
+        if f_ is None:
+            continue
+        if "refused" in f_:
+            body.append(f"{name:17s} {pl['verts']:2d} {100 * pl['crease_share']:4.0f} {pl['poles']:1d}  REFUSED")
+        else:
+            body.append(f"{name:17s} {pl['verts']:2d} {100 * pl['crease_share']:4.0f} {pl['poles']:1d} {f_['unexplained_px']:6.2f} {f_['worst_px']:5.1f} {f_['moved_m']:6.3f} {f_['prior_share'][0]:4.2f}-{f_['prior_share'][1]:4.2f}")
+    body += ["", "v: cage vertices; cr%: creased edges; p: poles", "unexpl: 90th percentile px of the trace from", "its built run; moved: m the fit moved a point", "prior: prior_share (near 1: depth is the", "blocking plane's, one view decides none)",
+             "", f"{sum(1 for p_ in report['plates'].values() if p_['fit'] is None)} more plates are derived from these", "(mirrored, base, block, lame) or authored"]
+    row([label(in_box(c, box, lines=hero_lines, width=3), "sheet 27, hero: the traced plate edges (red)"), label(in_box(o, box, lines=hero_lines, segs=plate_segs, width=3), "ours: the traces (red), the plates' built edges (cyan)"),
+         text_panel(body, 760, H + 34)]).save(dst / "paladin_plates.png")
+    scores["cages"] = cg
+
 # components
 INSETS = [("cockpit", (0, 512, 262, 712), "COCKPIT & SENSOR ARRAY"), ("battery", (262, 512, 512, 712), "RIGHT SHOULDER - MISSILE BATTERY"), ("ew", (512, 512, 762, 712), "LEFT SHOULDER - SENSOR / EW MODULE"),
           ("exchangers", (762, 512, 1024, 712), "DORSAL SPINE & HEAT EXCHANGERS"), ("gatling", (0, 742, 205, 930), "RIGHT FOREARM - BALLISTIC WEAPON"), ("hand", (207, 742, 390, 930), "LEFT FOREARM - MANIPULATOR & ENERGY"),
-          ("pelvis", (392, 742, 633, 930), "PELVIS & HIP ASSEMBLY"), ("knee", (635, 742, 815, 930), "KNEE & LEG DETAIL"), ("foot", (817, 742, 1024, 930), "FOOT & ANKLE")]
+          ("pelvis", (392, 742, 633, 930), "PELVIS & HIP ASSEMBLY"), ("knee", (635, 742, 815, 930), "KNEE & LEG DETAIL"), ("foot", (817, 742, 1024, 930), "FOOT & ANKLE"),
+          ("pauldron_r", (25, 35, 155, 150), "hero: the right pauldron"), ("pauldron_rear", (385, 20, 515, 150), "rear: the left pauldron"), ("pauldron_side", (690, 60, 885, 190), "side: the pauldron"),
+          ("thigh_r", (75, 180, 200, 300), "hero: the right thigh"), ("shin_r", (60, 280, 190, 410), "hero: the right shin"), ("leg_side", (690, 230, 885, 470), "side: the leg"),
+          ("forearm_l", (265, 150, 352, 280), "hero: the left forearm")]
 cells = []
 for name, box, title in INSETS:
     if (src / f"part_{name}.png").exists():
@@ -161,6 +194,23 @@ if cells:
     w = max(c.width for c in cells)
     cells = [c.crop((0, 0, w, c.height)) if c.width == w else row([c, Image.new("RGB", (w - c.width - 8, c.height), BG)]) for c in cells]
     stack([row(cells[i:i + 3]) for i in range(0, len(cells), 3)]).save(dst / "paladin_components.png")
+
+# before and after: the first pass's own renders beside this pass's
+before = Path(os.environ.get("MECH_BEFORE", ""))
+if os.environ.get("MECH_BEFORE") and (before / "paladin" / "full_hero.png").exists():
+    def old(stem, size):
+        img = Image.open(before / "paladin" / stem).convert("RGBA")
+        return Image.alpha_composite(Image.new("RGBA", img.size, (150, 156, 164, 255)), img).convert("RGB").resize(size, Image.LANCZOS)
+    rows = []
+    for tag, cam in cams.items():
+        box = cam["box"]
+        c = fit(sheet.crop(tuple(box)), 900)
+        rows.append([label(c, f"sheet 27, {PF.VIEWS[tag]['label']}"), label(old(f"full_{tag}.png", c.size), "first pass (87fd442), its own solved camera"), label(render(f"{stage}_{tag}.png", size=c.size), "second pass, its solved camera")])
+    turns = []
+    for az in ("035", "090", "180"):
+        if (before / "paladin" / f"full_turn_{az}.png").exists() and (src / f"{stage}_turn_{az}.png").exists():
+            turns.append(row([label(old(f"full_turn_{az}.png", (760, 760)), f"first pass, turned {int(az)}"), label(render(f"{stage}_turn_{az}.png", size=(760, 760)), f"second pass, turned {int(az)}")], gap=2))
+    stack([row(rows[0] + rows[2]), row(rows[1]), row(turns)] if turns else [row(rows[0] + rows[2]), row(rows[1])]).save(dst / "paladin_before_after.png")
 
 for tag, cam in cams.items():
     box = cam["box"]

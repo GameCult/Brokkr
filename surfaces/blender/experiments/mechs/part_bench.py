@@ -7,6 +7,8 @@ where that component stands in the build (<mech>_frames.json) and seen by the so
 (<mech>_cameras.json; both from the mech's own script, MECH_SKELETON_ONLY is enough), the frame being its crop of the
 sheet: a pixel of the render is that pixel of the crop. Its built edges at that camera go to <name>_edges.json
 (mechlib.built_edges, sheet pixels).
+MECH_CAGE_WIRE: for each free-cage shell of a part (kit_shell with verts), <name>_wire_<shell>.png: that shell alone, as
+built, under its cage (mechlib.cage_wire: cage edges dark, creased edges red, poles yellow), from the set's WIRE view.
 MECH_MASK_ONLY: masks only. MECH_FOLDS: mechlib.shells_sound() on each part (folds and open edges stop the bench)."""
 import importlib, json, math, os, sys, time
 from pathlib import Path
@@ -58,6 +60,19 @@ for name in names:
         M.shot(rig, cam, radius, az, el, out / f"{name}.png", (800, 800), margin=margin, lens=lens, **view)
     if view:
         (out / f"{name}_edges.json").write_text(json.dumps(M.built_edges(hero_cam)), encoding="utf-8")
+    if os.environ.get("MECH_CAGE_WIRE"):
+        shells = [o for o in bpy.data.objects if o.type == "MESH" and "verts" in json.loads(o.get("kit_shell", "{}")).get("sheet", {})]
+        shown = [o for o in bpy.data.objects if o.type in ("MESH", "CURVE", "FONT") and not o.hide_render]
+        for shell in shells:
+            wires = M.cage_wire(shell)
+            for o in shown:
+                o.hide_render = o is not shell and not o.get("stage")
+            waz, wel, wmargin = getattr(lib, "WIRE", {}).get(name, (az, el, margin))
+            M.shot(rig, cam, radius, waz, wel, out / f"{name}_wire_{shell.name.split('.')[-1]}.png", (800, 800), margin=wmargin, lens=lens)
+            for o in wires:
+                bpy.data.objects.remove(o, do_unlink=True)
+            for o in shown:
+                o.hide_render = False
     lines = getattr(lib, "LINES", {}).get(name)
     if lines:                               # the flow lines the part carries, as built, in this view's pixels
         drawn = {line: [M.project(cam, {"p": host.matrix_world @ Vector(p)}, (800, 800))["p"] for p in points] for line, points in lines.items()}
