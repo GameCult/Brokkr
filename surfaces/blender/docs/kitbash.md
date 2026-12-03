@@ -221,11 +221,19 @@ parallel to the pin it closes on and each slide runs across it. Exactly one of i
 and the part closed on) moves with the driver: it is the driver, follows it, or hangs from one that does. And the
 driver is the only input the two ends depend on: every revolute or prismatic joint between an end and the part the
 two ends share (or the root, when they share none) is the driver, follows it, or is held by limits of one value. A
-joint there that follows another driver, or that follows nothing and has travel, would open the loop when it is
-posed, so `follow` refuses the loop and names the driver and each other input; it does not solve a loop for two
-drivers. A torque link is the case: the kit has no rigid lug, and a strut's two pins face one way, so the lower arm
-closes on a strut pinned to the rod's end, and that pin is held by limits of one value (`[90, 90]`) before the
-arms follow the rod's slide. Nothing
+joint there that follows another driver, or that follows nothing and has travel, is a second driver: a pose of it
+would open the loop, and nothing here solves a loop for two drivers. The rule is read over every loop in the scene
+before each write, as the scene would stand after it (`one_driver`, asked by the one writer of connections and by
+`detach`), so it holds after the loop is stated as it does when `follow` states it. Each of these is refused with
+nothing changed, naming the loop's driver and each other one: `attach` of an end's root on a pin or a slide,
+`detach` of a part between an end and the part both ends hang from, `follow` with null on a follower between the
+ends, `joint` widening or clearing limits that held a pin there, and any pose once such a joint was written by
+hand. To change a mechanism between a loop's ends, give the new joint its one driver or its one value first, or
+clear the loop and state it again. A loop whose driver is detached is derived by nothing and is not read; the
+attach that gives the driver a connection again reads it. A torque link is the case for limits of one value: a
+real torque link exists to stop the rod rolling in its barrel, so its lug has no travel, and a strut pinned to
+the rod's end and held by limits `[90, 90]` is that lug (a strut's two pins face one way, so the lower arm cannot
+close on the rod's own pin). The lug is held before the arms follow the rod's slide. Nothing
 stores a pin position or a linkage record: `core.close_loop` solves the pair from the kits' socket frames at the
 parts' stored params each time, by Newton's method on the closing pin's error in the loop's plane with the analytic
 Jacobian. That is the position analysis of the kinematics texts (Nikravesh, *Computer-Aided Analysis of Mechanical
