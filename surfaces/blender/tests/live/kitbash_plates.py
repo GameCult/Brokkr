@@ -1,8 +1,8 @@
 """Live proof, in a background Blender, of brokkr_kitbash.plates through run_intent: a plate table written onto a
 mechanical-kit link under a pin, each plate's mesh, fit children and anchor empties against plate.build's own answer
 under the frame, the Kit Bevels, joints unchanged by the plates, a roll of the pin carrying every plate, a hose between
-two port empties either side of the pin across its range, a rebuild in place, and each refusal leaving the scene as it
-was. Not part of the unittest run: it needs Blender.
+two port empties either side of the pin across its range, a rebuild in place, each refusal leaving the scene as it
+was, and a slab with a fit row of every kind written into a child per material. Not part of the unittest run: it needs Blender.
 
   blender --background --factory-startup --python-exit-code 1 --python surfaces/blender/tests/live/kitbash_plates.py -- <out>
 
@@ -67,7 +67,8 @@ COUNT, SECTION = [0], ["setup"]
 # origin; X4 a plate written with no parent; X5 the host's inverse as the parent inverse; X6 a kept anchor not moved; X7
 # the plate's Kit Bevel at shell's 30 degrees; X8 the panels' at 12; X9 a fit child parented to the host; X10 an
 # anchor's basis under the frame again; X11 stale children kept; X12 no sharp_face written; X13 no material refusal;
-# X14 no refusal of a taken child or anchor name.
+# X14 no refusal of a taken child or anchor name; X15 a row's fittings not written (plan leaves entry["fits"] out); X16 no
+# refusal of a fit's missing material.
 #
 # Metres between a written vertex in the world (the object's matrix_world on its mesh's own coordinates) and the same
 # vertex of plate.build's answer under the frame this script holds, over every plate and fit child of the suite; inf
@@ -183,12 +184,14 @@ def bevel(obj):
 
 
 def fits_of(entry, row):
-    """{material: [meshes]} of what a built entry's fit children hold, panels before bolts."""
+    """{material: [meshes]} of what a built entry's fit children hold: panels, bolts, then the row's fittings."""
     held = {}
     if row["clad"]:
         for material, mesh in ((row["clad"]["mat"], entry["panels"]), (row["clad"]["bolt_mat"], entry["bolts"])):
             if len(mesh[1]):
                 held.setdefault(material, []).append(mesh)
+    for material, mesh in entry["fits"].items():
+        held.setdefault(material, []).append(mesh)
     return held
 
 
@@ -219,7 +222,7 @@ def proven(label, document, side, prefix, host, frame, report):
             if child is None or child.parent != obj:
                 facts[f"fit {material}"] = False
                 continue
-            panels = material == row["clad"]["mat"]
+            panels = bool(row["clad"]) and material == row["clad"]["mat"]
             facts[f"fit {material}"] = (reading("written", written(child, frame, parts)) < WRITTEN and np.array_equal(np.array(child.matrix_basis), np.eye(4))
                                         and np.array_equal(np.array(child.matrix_parent_inverse), np.eye(4)) and [s.material.name for s in child.material_slots] == [material]
                                         and bevel(child) == ((round(row["clad"]["bevel"], 6), 20.0, 1, "ANGLE") if panels and row["clad"]["bevel"] > 0 else None))
@@ -428,6 +431,49 @@ try:
     bpy.context.view_layer.update()
     check("thawed, the plate is rebuilt", receipt["status"] == "accepted" and report["plates"][0]["rebuilt"], [receipt["status"], receipt["message"]])
     proven("the thawed plate", THIGH, 1, "Thigh.", thigh, world(thigh), report)
+
+    section("fittings")
+    for name in ("pit", "machine"):
+        bpy.data.materials.new(name)
+    KIT = slab("Kit", [0.0, -0.3, 0.3], ("feed", [0.0, 0.1]))
+    KIT["sides"] = "both"
+    KIT["fits"] += [{"kind": "bolts", "inset": 0.012, "spacing": 0.08, "params": "r=0.006", "mat": "gunmetal"},
+                    {"kind": "part", "part": "slot", "at": [0.0, 0.18], "params": "w=0.08; h=0.02", "mat": "khaki"},
+                    {"kind": "part", "part": "pit", "at": [0.0, 0.18], "params": "w=0.08; h=0.02", "mat": "pit"},
+                    {"kind": "part", "part": "vents", "at": [-0.06, 0.03], "params": "w=0.06; h=0.012; count=3", "mat": "khaki"},
+                    {"kind": "part", "part": "pit", "at": [-0.06, 0.03], "params": "w=0.06; h=0.012; depth=0.01; count=3; pitch=0.0324", "mat": "pit"},
+                    {"kind": "part", "part": "access_port", "at": [0.07, -0.1], "params": "r=0.03", "mat": "machine"},
+                    {"kind": "part", "part": "port_bolts", "at": [0.07, -0.1], "params": "r=0.03", "mat": "gunmetal"},
+                    {"kind": "part", "part": "handle", "at": [-0.07, -0.1], "roll": 90.0, "params": "length=0.1; lift=0.04; r=0.004", "mat": "gunmetal"},
+                    {"kind": "part", "part": "eye", "at": [0.08, 0.12], "lift": 0.002, "params": "size=0.03", "mat": "gunmetal"},
+                    {"kind": "part", "part": "louvres", "at": [0.0, -0.18], "params": "w=0.1; h=0.1; n=3; depth=0.02; frame=0.02", "mat": "steel"},
+                    {"kind": "step", "outline": [[-0.1, -0.06], [0.1, -0.06], [0.1, 0.06], [-0.1, 0.06]], "at": [0.0, 0.0], "lift": 0.012, "mat": "olive_light", "bolt_mat": "steel"}]
+    FITS = doc(KIT)
+    before = scene_state()
+    refused("a fit whose material is not in the file", call(doc({**KIT, "fits": KIT["fits"] + [{"kind": "part", "part": "bolt", "at": [0, 0], "mat": "brass"}]}), prefix="Fit."), "table.plates[0].fits[13].mat: no material named 'brass'")
+    refused("a step whose bolts' material is not in the file", call(doc({**KIT, "fits": [{**KIT["fits"][-1], "bolt_mat": "brass"}]}), prefix="Fit."), "table.plates[0].fits[0].bolt_mat: no material named 'brass'")
+    refused("a part the fittings kit does not have", call(doc({**KIT, "fits": [{"kind": "part", "part": "rivet", "at": [0, 0], "mat": "steel"}]}), prefix="Fit."), "table: plates[0].fits[0].part: 'rivet' is no part of the fittings kit")
+    check("refused, the fittings call left the scene as it was", scene_state() == before)
+    receipt, report = send("brokkr_kitbash.plates", host="Thigh", prefix="Fit.", table=json.dumps(FITS))
+    bpy.context.view_layer.update()
+    check("a slab with a fit row of every kind is accepted", receipt["status"] == "accepted", [receipt["status"], receipt["message"]])
+    R["reports"]["fittings"] = report
+    _, fit_built = proven("a row of every fit kind, on both sides", FITS, 1, "Fit.", thigh, world(thigh), report)
+    mats = ["gunmetal", "khaki", "machine", "olive_light", "pit", "steel"]
+    for side in "RL":
+        kit_plate = bpy.data.objects.get(f"Fit.Kit.{side}")
+        check(f"fits-written: Kit.{side} has a fit child per material, the fittings beside the panels and their bolts",
+              kit_plate is not None and sorted(c.name for c in kit_plate.children if c.type == "MESH") == [f"Fit.Kit.{side}.fit.{m}" for m in mats]
+              and bevel(bpy.data.objects[f"Fit.Kit.{side}.fit.olive_light"]) == (0.012, 20.0, 1, "ANGLE") and bevel(bpy.data.objects[f"Fit.Kit.{side}.fit.pit"]) is None,
+              kit_plate and sorted(c.name for c in kit_plate.children))
+    check("the report counts what stands: the rim's bolts, nine parts and a step", report is not None and [row["fits"] for row in report["plates"]] == [fit_built[0]["report"]["fits"]] * 2
+          and fit_built[0]["report"]["fits"] > 11, report and [row.get("fits") for row in report["plates"]])
+    BARE = doc({**KIT, "fits": KIT["fits"][:3]})
+    receipt, report = send("brokkr_kitbash.plates", host="Thigh", prefix="Fit.", table=json.dumps(BARE))
+    bpy.context.view_layer.update()
+    proven("rebuilt with the rim's bolts alone", BARE, 1, "Fit.", thigh, world(thigh), report)
+    check("a rebuild removes the fit children it no longer makes", sorted(c.name for c in bpy.data.objects["Fit.Kit.R"].children if c.type == "MESH") == ["Fit.Kit.R.fit.gunmetal", "Fit.Kit.R.fit.olive_light"]
+          and "Fit.Kit.R.fit.pit" not in bpy.data.objects, sorted(c.name for c in bpy.data.objects["Fit.Kit.R"].children))
 except Exception:  # noqa: BLE001  whatever it was, it is a failed check with a name, not a missing result file
     check(f"no uncaught error in section: {SECTION[0]}", False, traceback.format_exc().splitlines()[-6:])
 finally:

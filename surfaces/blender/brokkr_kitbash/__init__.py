@@ -61,8 +61,8 @@ that crosses the same pin (it bends with the pin, so it is measured as an obstac
 follow-up aetheria-release:follow_up:hose-motion-clearance-from-skinning owes that check).
 
 plates writes hard armour plates. plate.py owns the table (brokkr.plates.v0) and every point of a plate, its panels,
-bolts and anchor frames, in the table's frame; this file converts its arrays and nothing else. A plate is a mesh
-object on its host under an identity parent inverse, with a child per material for its panels and bolts
+bolts, fittings and anchor frames, in the table's frame; this file converts its arrays and nothing else. A plate is a mesh
+object on its host under an identity parent inverse, with a child per material for its panels, bolts and fittings
 (<plate>.fit.<material>) and an empty per anchor (<plate>.mark.<id>, <plate>.port.<name>, kit_anchor on each). plates
 is the one writer of those objects, their Kit Bevels, plate_kind and kit_plate. kit_plate is the checked row, kept as
 a record: its presence admits a rebuild in place and nothing reads it to decide geometry. A plate is no kit part:
@@ -2698,7 +2698,9 @@ class BROKKR_KITBASH_OT_plates(PolishOperator):
         rebuild, or None), fits [(name, material, holds panels, meshes)], anchors [(name, record, matrix)], stale (the
         plate's fit children and anchors this call no longer makes)}. `taken` is every name the call has planned."""
         name, path, clad = self.prefix + entry["name"], f"table.plates[{entry['row']}]", row["clad"]
-        for key, material in (("mat", row["mat"]),) + ((("clad.mat", clad["mat"]), ("clad.bolt_mat", clad["bolt_mat"])) if clad else ()):
+        named = [("mat", row["mat"])] + ([("clad.mat", clad["mat"]), ("clad.bolt_mat", clad["bolt_mat"])] if clad else [])
+        named += [(f"fits[{j}].{key}", fit[key]) for j, fit in enumerate(row["fits"]) for key in ("mat", "bolt_mat") if key in fit]
+        for key, material in named:
             if material not in bpy.data.materials:
                 raise Refused(f"{path}.{key}: no material named {material!r}; make it first (createMaterial); nothing changed.")
         obj = bpy.data.objects.get(name)
@@ -2713,6 +2715,8 @@ class BROKKR_KITBASH_OT_plates(PolishOperator):
                 if len(mesh[1]):
                     held = fits.setdefault(f"{name}.fit.{material}", [material, False, []])
                     held[1], held[2] = held[1] or panels, held[2] + [mesh]
+        for material, mesh in entry["fits"].items():
+            fits.setdefault(f"{name}.fit.{material}", [material, False, []])[2].append(mesh)
         anchors = []
         for anchor in entry["anchors"]:
             record = {"kind": anchor["kind"], "id": anchor["name"], "height": anchor["height"]} if anchor["kind"] == "mark" else {"kind": anchor["kind"], "name": anchor["name"]}
