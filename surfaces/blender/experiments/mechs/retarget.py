@@ -434,7 +434,7 @@ def duel_goals(c, fits, models, fps=FPS):
             if isinstance(v, np.ndarray):
                 g[k] = v[:n]
         for sd in "LR":
-            g["feet"][sd] = {k: v[:n] for k, v in g["feet"][sd].items()}
+            g["feet"][sd] = {k: ({kk: vv[:n] for kk, vv in v.items()} if isinstance(v, dict) else v[:n]) for k, v in g["feet"][sd].items()}     # the toes' goals are a table of their own
             g["aims"][sd] = g["aims"][sd][:n]
         p = {k: v[:n].copy() for k, v in g["pelvis"].items()}
         g["n"], g["pelvis"] = n, p
