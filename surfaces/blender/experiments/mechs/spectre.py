@@ -276,6 +276,11 @@ cams = SS.cameras()
 (OUT / "spectre_cameras.json").write_text(json.dumps(cams, indent=1), encoding="utf-8")
 for tag, c in cams.items():
     print(SS.report(tag, c), flush=True)
+if os.environ.get("MECH_LINEUP"):          # the lineup card (lineup.py): the hero view's pose (REST), which the build stands in
+    import lineup
+    feet_ = {s: [o for o in f.objects if o.type == "MESH" and not o.hide_render] for s, f in FEET.items()}
+    lineup.run("Spectre", "medium", feet_, feet_["L"], roots=[pelvis], preset="mcr3", paint_args=dict(SS.PAINT, legibility=1.5), fit_card=True)
+    raise SystemExit(0)
 if not QUICK:
     import paint
     paint.apply("mcr3", **SS.PAINT)
