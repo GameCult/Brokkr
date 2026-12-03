@@ -372,6 +372,19 @@ for tag, cam in cams.items():
     print(f"CAMERA {tag}: {len(bodyn)} body marks rms {rms:.1f} px; {len(wingn)} wing marks rms {wrms:.1f} px: " + ", ".join(f"{key} {math.hypot(*r):.0f}" for key, r in zip(names, res) if key.startswith(("wing_", "lead_", "trail_", "muzzle_"))), flush=True)
 (OUT / f"wyvern_skeleton_{STAGE if POSE == 'spread' else STAGE + '_' + POSE}.json").write_text(json.dumps(skel, indent=1), encoding="utf-8")       # a stowed or mid run must not overwrite the spread pose's marks, which the camera sheet reads
 
+if os.environ.get("MECH_LINEUP"):          # the lineup card (lineup.py): the sheet's stance, the wings spread as the hero draws them
+    import lineup
+    assert POSE == "spread"
+    _tones = {"olive_light": (0.105, 0.1, 0.082), "olive": (0.03, 0.03, 0.024)}          # the hero's three tones of plate, as below
+    _slots = [(slot, slot.material.name) for o in bpy.context.scene.objects if o.type == "MESH" for slot in o.material_slots if slot.material and slot.material.name in _tones]
+
+    def _toned():
+        import paint
+        made = {name: paint.material(f"paint_wyvern_{name}", "armour", "mcr3", ground_z=0.0, base_color=color) for name, color in _tones.items()}
+        for slot, name in _slots:
+            slot.material = made[name]
+    lineup.run("Wyvern", "medium", {s: lineup.named(f"Foot{s}") for s in ("L", "R")}, lineup.named("FootL"), paint_args={"roles": {name: None for name in _tones}}, roots=[body["pelvis"]], after_paint=_toned, fit_card=True)
+    sys.exit(0)
 # --- paint, stage, views -------------------------------------------------------------------------------------------------------
 import paint
 if not QUICK:
