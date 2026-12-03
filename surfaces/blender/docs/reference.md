@@ -274,12 +274,80 @@ fitted; a run's depth with no mirror partner, no second view and no mirror plane
 The acceptance reads nine tenths of a trace: it passes a short doubled stretch and a tip that stands off, and
 reports both as `worst_px`. `m_per_px` is a sensitivity to one pixel, not an error bound.
 
+## block_plate: a plate's first cage from its traces
+
+`fit_shell` refines a cage somebody blocked. `brokkr_reference.block_plate` makes the first one. A plate is a
+closed outline of named corners in order; side i runs from corner i to corner i + 1 and is one hard crease of the
+plate's crown. A trace is one side drawn in one view, `{camera, box, frame, from, to, side, line}`: `from` and `to`
+are two consecutive corners and the line is drawn from the one to the other. That is the only correspondence
+there is: a trace's two ends are its two corners. Every other point of the crown is placed by `fit_shell`'s
+residual, the pixel distance from the side as built to the trace. Nothing matches a point of one trace to a
+point of another.
+
+`frame_object` is the plate's frame. A trace's `frame` is the part's pose in that view where it differs (a limb
+swung, a hull pitched); `side` -1 is a view of the plate's reflection across the frame's x = 0, which is the
+other half of a mirrored plate or the same plate on the partner limb. `plate` is `{corners, mirror, seam}`. On a
+mirrored plate `seam` names the corners on x = 0, two or more next to each other: they are held there, the sides
+between them lie on it, and one view decides them.
+
+Where a corner's depth comes from, in this order:
+
+- **the views**, where two or more see it and its sight lines stand 9.7 degrees or more apart. Under that the
+  triangulation is not used as a start: at 5 degrees corners of a 1.2 m plate landed 0.25 to 1.5 m off.
+- **the mirror plane**, for a seam corner.
+- **a plane**, for the rest: `plane` (`x,y,z; nx,ny,nz`, a point and the normal, in the frame), or with none given
+  the plane through the corners the views and the seam decide, three or more. A corner one view sees is lifted
+  onto it, and refused when the plane stands more than 66 degrees off square-on to that view: the lift stretches
+  past 2.5 times there.
+
+The crown is then solved by the same solver as `fit_shell`, with a different prior: each crown point's distance
+to the plane costs a pixel per `share` x the corners' extent, and each side's second differences a pixel per 0.2
+x its chord. A distance to a plane does not resist a move in the plane, so the views decide wherever they see,
+and a view that sees nothing along its own sight line leaves that to the plane. A side starts as its two
+corners. After each solve a side with a trace not explained (the same nine tenths within `tol`) gains one point
+and the plate is solved again, to six points a side; past that it is refused as `fit_shell` refuses a trace.
+
+The cage is the crown ring, a skirt 0.06 m out and 0.07 m back of it, and one centre vertex: every crown side
+creased 1, the named corners pinned, the centre the declared pole unless the crown has four points. On a
+mirrored plate the seam's sides have no skirt and the seam's two ends are poles too. The skirt and centre are
+rebuilt from the solved crown and never solved. The sheet goes through `brokkr_kitbash`'s parser before it is
+returned, and `brokkr_kitbash.shell` builds it; `block_plate` writes nothing.
+
+The report: `sheet`; `fit_traces`, the traces as `fit_shell` takes them (each side a run of authored vertices),
+and `left_out`, the traces `fit_shell` cannot state (one with its own `frame`, or a partner's side -1 on a plate
+that is not mirrored); per corner `decided_by` (`views` when the prior's share is under 0.2, `mirror` on the seam,
+else `plane`), `parallax_deg`, `m_per_px` and `prior_share`; per side its points and each trace's readings;
+`plane` with `from` `given` or `corners`; `rounds`, the solves it took.
+
+Refused, naming the field: a corner no trace ends at, a side traced in no view, a trace whose corners are not
+consecutive, an unknown camera, a scaled frame, a seam that is not one stretch of the outline, no plane where
+fewer than three corners are decided, the 66 degrees, a mirrored plate's corner that starts or ends across x = 0
+from the others (name it in `seam`, or trace it where the views agree), a side not explained at six points, a
+sheet the cage's parser does not take, and a result that could pass the 16000 characters a receipt carries.
+
+Measured (`tests/test_reference.py` BlockTests, Python 3.13 on Starfire). SPECTRE's roof from no blocking: the
+ridge, traced in the side view alone, 7.3 mm at most from the cage `fit_shell` had fitted from a hand blocking;
+the brow, traced in the hero's mirrored half and the side 62.8 degrees apart, a median of 8.4 mm and 78.6 mm at
+most from it, in four points; 0.05 s. A twisted pentagon 1.2 m across with sides bowed 8% toward the camera,
+17.6 m off at 663 px: 39 and 52 mm from the truth at 60 degrees with traces 0.5 and 1.5 px off, every corner
+decided by the views; 65 and 135 mm at 19 degrees, where the plane already has 0.30 to 0.38 of each corner. At
+that range and lens two views 19 degrees apart do not decide a corner by this report's own line.
+
+What it gives up. One outline loop a plate: a plate that wraps a corner is two plates, and creases inside the
+outline are not blocked. A bend smaller than `tol` is built straight: the bowed pentagon's 56 mm bow reads under
+2 px and stays in the error above. Fairness holds a grown side flatter than its trace while the trace still
+reads as explained: a plate whose sides bow 35% of their length ended 42 mm off its truth from exact traces, and
+`fit_shell` on the returned `fit_traces` moved it 74 mm back. The plane through the decided corners is a guess
+at a twisted plate, and where one view sees a corner the plane is all the depth it has: `decided_by` says so.
+
 ## What it cannot do
 
 It solves one pinhole camera for one view: no lens distortion, no two views solved together, one turned group and
 no other pose. It does not find the points; marking them is the caller's. Points on posed joints fit worse than
 points on rigid features of one body, because the build's pose is not the drawing's. It does not say whether the
 subject is the right size: a build twice too large is the same picture from twice as far.
+
+`block_plate` blocks one outline loop a plate and no crease inside it.
 
 ## From a script
 
@@ -291,6 +359,7 @@ origin, direction = core.ray(cam, (u, v))                   # a pixel's line of 
 point = core.lift(cam, (u, v), plane_point, plane_normal)   # a traced pixel on a plane
 run = core.crease_run(column)                               # the hard crease Blender builds from a cage column
 fit = core.fit_sheet(sheet, cage, frame, traces, cams)      # the fitted sheet and its report; cage is brokkr_kitbash.core.sheet(sheet)
+out = core.block_plate(views, plate, traces, parse)          # a plate's first sheet and what decided each corner; parse is brokkr_kitbash.core.sheet
 score = core.along(line, segments, height)                  # on, off, run against [u0, v0, u1, v1] segments
 params = core.blender(cam, 1000)                            # matrix_world, lens, shifts, resolution
 cam2 = core.camera_of(params, box)                          # and back

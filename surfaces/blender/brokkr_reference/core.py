@@ -37,6 +37,13 @@ only where the built runs explain every trace; docs/reference.md, "fit_shell", s
 
   fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol)   the moved cage and the report
   fit_sheet(document, cage, frame, traces, cams, share, tol)          the same for a sheet's named runs: the fitted sheet
+
+A plate's first cage is blocked from traces of its outline, each naming the two corners it runs between: the crown
+is solved by fit_runs with a plane and fairness for its prior; docs/reference.md, "block_plate".
+
+  triangulate(obs, seam)                                               where sight lines meet, and how far apart they stand
+  plate_sheet(crown, corners, flare, drop, dome, mirror, seam, facing) the crown, skirt and centre free-cage document
+  block_plate(views, plate, traces, parse, plane, share, tol)          the blocked sheet and what decided each corner
 """
 from __future__ import annotations
 
@@ -527,7 +534,7 @@ def _hard_runs(cage, runs):
                                         "more hard edges meet, or on the rim")
 
 
-def fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol=TOL):
+def fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol=TOL, prior_rows=None):
     """Move a cage's points until its hard runs, as built and as cameras draw them, lie on their traces.
 
     views      [(camera record, frame)]: the frame is the 4 x 4 that carries the cage to the world
@@ -538,7 +545,10 @@ def fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol=TOL):
     movable    (vertices, 3) of bool: the coordinates that may move. Only authored vertices move
     mirror_of  per vertex, the authored vertex it mirrors across x = 0, or itself: a mirrored half is the same
                parameters seen again, x negated
-    share      the prior: a move of share x diag from the cage as given costs what one pixel of miss does
+    share      the prior's weight: a prior row that reads share x diag metres costs what one pixel of miss does
+    prior_rows (A, b) in metres over the movable coordinates, in the order of movable's True entries: the prior is
+               the rows A p - b. None is the identity, A = I and b the cage as given: a move from where each
+               point was blocked. block_plate gives distances to a plane and a side's second differences instead
     tol        pixels: PART in a hundred of each trace must lie this near its built run as drawn
 
     The residual per run is the pixel distance from each built point (crease_run LEVELS times, drawn through the
@@ -581,6 +591,9 @@ def fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol=TOL):
         prepared.append((run["name"], views[run["view"]], line, W, source, np.stack([flip[chain], np.ones(len(chain)), np.ones(len(chain))], 1),
                          column.reshape(-1, 3)[source]))  # the parameter column of each chain point's coordinate, -1 where held
     p0 = V0.ravel()[index]
+    A0, b0 = (np.eye(len(p0)), p0) if prior_rows is None else (np.asarray(prior_rows[0], float), np.asarray(prior_rows[1], float))
+    if A0.ndim != 2 or A0.shape != (len(b0), len(p0)):
+        raise ReferenceFitError(f"prior_rows must be (A, b) with a column of A per movable coordinate ({len(p0)}) and a row per entry of b")
 
     def terms(p):
         """(residual, Jacobian, each run's built points as drawn) at parameters p."""
@@ -603,7 +616,7 @@ def fit_runs(views, cage, runs, movable, mirror_of, share, diag, tol=TOL):
             res += [dist, u[0] - line[0], u[-1] - line[-1]]
             rows.append(block)
             drawn.append((u, dist))
-        return np.concatenate(res + [prior * (p - p0)]), np.vstack(rows + [prior * np.eye(len(p))]), drawn
+        return np.concatenate(res + [prior * (A0 @ p - b0)]), np.vstack(rows + [prior * A0]), drawn
 
     p, lam, rounds = p0.copy(), 1e-3, 0
     r, J, drawn = terms(p)
@@ -728,6 +741,337 @@ def fit_sheet(document, cage, frame, traces, cams, share=0.1, tol=TOL):
             out["verts"][v] = point
         points.append({**place, "moved_m": round(row["moved_m"], 4), "m_per_px": round(row["m_per_px"], 4), "prior_share": round(row["prior_share"], 3)})
     return {"sheet": out, "traces": report["traces"], "points": points}
+
+
+# --- a plate's first cage from its traces ------------------------------------------------------------------------------
+
+FAIR = 0.2  # a side's second differences of this share of its chord cost what one pixel of miss does (0.02 held a bowed side straight; docs/reference.md)
+K_MAX = 6  # points a side grows to before its trace is refused as fit_runs refuses it
+SQUARE = 0.4  # the cosine between a plane's normal and a sight line under which a trace is not lifted onto it: past 66 degrees the lift stretches over 2.5 times
+PARALLAX = 9.7  # degrees between a corner's widest pair of sight lines under which the views do not start it: the geometric mean of 19, where a plate blocks from its views, and 5, where its corners land 0.25 to 1.5 m off (tests/test_reference.py BlockTests)
+VIEWS = 0.2  # a prior_share under this: the views decide the point (fit_shell's line)
+FLARE, DROP, DOME = 0.06, 0.07, 0.02  # metres: a plate's skirt out from and back of its crown, and its centre's rise
+TRACE_KEYS = ("camera", "box", "frame", "from", "to", "side", "line")
+
+
+def _unit(v):
+    v = np.asarray(v, float)
+    return v / max(float(np.linalg.norm(v)), 1e-12)
+
+
+def _partner(frame, side):
+    """The frame a trace's side is seen through: the part's own, or for side -1 its reflection across the frame's
+    x = 0 (the mirrored half of a plate, or the plate's partner on the other limb)."""
+    F = np.array(frame, float)
+    if side == -1:
+        F[:3, 0] = -F[:3, 0]
+    return F
+
+
+def _sight(cam, frame, pixel):
+    """A pixel's line of sight (origin, unit direction) in a frame's own coordinates."""
+    o, d = ray(cam, pixel)
+    inv = np.linalg.inv(np.asarray(frame, float))
+    return inv[:3, :3] @ o + inv[:3, 3], _unit(inv[:3, :3] @ d)
+
+
+def triangulate(obs, seam=False):
+    """Where sight lines meet. `obs` is [(camera record, frame, side, pixel)]: the pixel each view draws one point
+    of the frame at, side -1 a view of the point's reflection across x = 0. The midpoint of the sight lines, then
+    Gauss-Newton on the reprojection; `seam` holds the point on x = 0, which one view then decides. Returns (the
+    point in the frame, parallax_deg: the angle between the widest pair of sight lines, the worst reprojection miss
+    in pixels, m_per_px: the most one pixel of error moves the point). One sight line and no seam is no point."""
+    frames = [_partner(frame, side) for _, frame, side, _ in obs]
+    rays = [_sight(cam, F, pixel) for (cam, _, _, pixel), F in zip(obs, frames)]
+    free = [1, 2] if seam else [0, 1, 2]
+    if len(rays) < 2 and not seam:
+        raise ReferenceFitError("one sight line meets nothing: a point is triangulated from two or more views, or held on the mirror plane")
+    A, b = np.zeros((3, 3)), np.zeros(3)
+    for o, d in rays:
+        P = np.eye(3) - np.outer(d, d)
+        A, b = A + P, b + P @ o
+    X = np.zeros(3)
+    X[free] = np.linalg.lstsq(A[:, free], b, rcond=None)[0]
+
+    def terms(X):
+        drawn = [_drawn(cam, F, X[None]) for (cam, _, _, _), F in zip(obs, frames)]
+        if any(seen_ is None for seen_ in drawn):
+            raise ReferenceFitError("the sight lines meet behind a camera")
+        return np.concatenate([seen_[0][0] - np.asarray(pixel, float) for seen_, (_, _, _, pixel) in zip(drawn, obs)]), np.vstack([seen_[1][0] for seen_ in drawn])[:, free]
+
+    for _ in range(10):
+        r, J = terms(X)
+        X[free] -= np.linalg.lstsq(J, r, rcond=None)[0]
+    r, J = terms(X)
+    parallax = max((math.degrees(math.acos(min(1.0, abs(float(a[1] @ c[1]))))) for a in rays for c in rays), default=0.0)
+    return X, parallax, float(np.abs(r).max()), float(math.sqrt(max(np.linalg.eigvalsh(np.linalg.pinv(J.T @ J)).max(), 0.0)))
+
+
+def plate_sheet(crown, corners, flare=FLARE, drop=DROP, dome=DOME, mirror=False, seam=(), facing=None):
+    """The free-cage document of a plate whose raised outline is `crown`, a closed ring of points in the plate's
+    frame: the crown ring (vertices 0 to n - 1, in the ring's order), a skirt ring `flare` out from it and `drop`
+    back of it (the chamfered wall), and one centre vertex `dome` proud of the ring's middle. Every crown side is
+    creased 1; `corners` (ring indices) are pinned 1 on crown and skirt, so the crown between two corners is one
+    hard run, and the points between them are free to round it. The centre is the cage's pole unless the ring has
+    four points. `facing` is a direction the outer face looks along; the ring is taken as wound that way, or the
+    sheet is flipped.
+
+    mirror: `seam` names the ring's points on x = 0 (one unbroken stretch of it). The crown between them is the
+    crease the two halves meet at: it has no skirt, the skirt of its two ends stands on x = 0, and those ends are
+    poles (six edges meet there once the half is reflected). The centre stands in the half, not on the plane: a
+    face of three points of x = 0 is its own reflection and the cage's parser refuses it."""
+    P = np.asarray(crown, float)
+    n, seam = len(P), set(seam) if mirror else set()
+    Q = np.roll(P, -1, axis=0)
+    normal = _unit(np.cross(P, Q).sum(0))  # Newell's: the ring's own facing, counter-clockwise seen from where it points
+    flip = facing is not None and float(normal @ np.asarray(facing, float)) < 0
+    out_ = -normal if flip else normal
+    middle = P.mean(0)
+    walled = [i for i in range(n) if not (i in seam and (i - 1) % n in seam and (i + 1) % n in seam)]  # a point inside the seam has no skirt
+    skirt = {}
+    for i in walled:
+        away = (P[i] - middle) - out_ * ((P[i] - middle) @ out_)
+        back = out_.copy()
+        if i in seam:
+            away[0], back[0] = 0.0, 0.0
+        point = P[i] + _unit(away) * flare - back * drop
+        if i in seam:
+            point[0] = 0.0
+        skirt[i] = point
+    under = {i: n + m for m, i in enumerate(walled)}
+    centre = n + len(walled)
+    verts = [[round(float(x), 6) + 0.0 for x in p] for p in list(P) + [skirt[i] for i in walled] + [middle + out_ * dome]]
+    faces, creases = [], []
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append([i, j, centre])
+        creases.append([i, j, 1.0])
+        if not (i in seam and j in seam):
+            faces.append([under[i], under[j], j, i])
+    pinned = [[i, 1.0] for i in corners] + [[under[i], 1.0] for i in corners if i in under]
+    poles = ([] if n == 4 else [centre]) + sorted(i for i in seam if i in under)
+    document = {"verts": verts, "faces": faces, "creases": creases, "corners": pinned, "poles": sorted(poles), "rim": 0.0}
+    if mirror:
+        document["mirror"] = True
+    if flip:
+        document["flip"] = True
+    return document
+
+
+def block_plate(views, plate, traces, parse, plane=None, share=0.1, tol=TOL):
+    """A plate's first cage from traces of its outline across solved views; docs/reference.md, "block_plate".
+
+    plate   {"corners": [names, in loop order], "mirror": bool, "seam": [corner names on x = 0]}: side i runs from
+            corner i to corner i + 1 and is one hard crease of the crown
+    traces  [{"from", "to": two consecutive corners, "side": 1, or -1 for the mirrored half or partner, "line":
+            [[u, v], ...] drawn from `from` to `to`}]; "camera", "box" and "frame" are the caller's and are echoed
+    views   per trace, (camera record, the 4 x 4 that carries the plate's coordinates to the world as that view
+            poses the part): the plate's own frame, or the trace's "frame" where it states one
+    parse   brokkr_kitbash.core.sheet, the cage's one parser: every sheet built here goes through it
+    plane   {"point", "normal"} in the plate's coordinates, or None for the plane through the corners the views
+            or the seam decide
+
+    The one correspondence is a trace's two ends to its named corners. The crown's points (the corners and each
+    side's points between them) are solved by fit_runs: its residual on every trace, and for a prior each crown
+    point's distance to the plane (one pixel per share x diag, diag the corners' extent) and each side's second
+    differences (one pixel per FAIR x the side's chord). A distance to a plane does not resist a move in the
+    plane, so the views decide wherever they see. A side starts as its two corners; a side with a trace not
+    explained gains a point and the plate is solved again, to K_MAX points. Skirt and centre are rebuilt from the
+    solved crown (plate_sheet). Returns {"sheet", "fit_traces", "left_out", "corners", "sides", "plane", "rounds"};
+    raises ReferenceFitError naming the field for everything it refuses."""
+    if not isinstance(plate, dict) or set(plate) - {"corners", "mirror", "seam"}:
+        raise ReferenceFitError("plate must be {corners, mirror, seam}")
+    names, mirror, seam_names = plate.get("corners"), plate.get("mirror", False), plate.get("seam", [])
+    if not isinstance(names, list) or len(names) < 3 or not all(isinstance(name, str) and name for name in names) or len(set(names)) != len(names):
+        raise ReferenceFitError("plate.corners must be three or more different names, in the outline's order")
+    if not isinstance(mirror, bool):
+        raise ReferenceFitError(f"plate.mirror must be true or false, not {mirror!r}")
+    N, at = len(names), {name: i for i, name in enumerate(names)}
+    if not isinstance(seam_names, list) or any(name not in at for name in seam_names) or len(set(seam_names)) != len(seam_names):
+        raise ReferenceFitError("plate.seam must name corners of plate.corners, none twice")
+    held = {at[name] for name in seam_names}
+    if mirror != bool(held) or (mirror and (not 2 <= len(held) < N or sum(1 for i in held if (i + 1) % N not in held) != 1)):
+        raise ReferenceFitError("plate.seam must name two or more corners next to each other in the outline, and not all of them, on a mirrored plate, and none otherwise: "
+                                "the halves meet along the sides between them. A plate that only has a partner across x = 0 is not mirrored: trace the partner with side -1")
+    if not isinstance(traces, list) or not traces:
+        raise ReferenceFitError("traces must be an array of one or more {camera, box, frame, from, to, side, line}")
+    if len(views) != len(traces):
+        raise ReferenceFitError(f"views must be one (camera, frame) a trace: {len(views)} for {len(traces)} traces")
+    seen_by, per_side, runs_of, frames = [dict() for _ in names], [[] for _ in names], [], []
+    for k, trace in enumerate(traces):
+        where = f"traces[{k}]"
+        if not isinstance(trace, dict) or set(trace) - set(TRACE_KEYS):
+            raise ReferenceFitError(f"{where} must be {{camera, box, frame, from, to, side, line}}")
+        a, b, side = trace.get("from"), trace.get("to"), trace.get("side", 1)
+        if a not in at or b not in at:
+            raise ReferenceFitError(f"{where}.from and .to must name corners of plate.corners, not {a!r} and {b!r}")
+        step = (at[b] - at[a]) % N
+        if step not in (1, N - 1):
+            raise ReferenceFitError(f"{where}.from {a!r} and .to {b!r} are not consecutive corners: a trace is one side of the outline, drawn from one corner to the next")
+        if side not in (1, -1) or isinstance(side, bool):
+            raise ReferenceFitError(f"{where}.side must be 1, or -1 for the mirrored half or partner, not {side!r}")
+        cam, frame = views[k]
+        if cam is None:
+            raise ReferenceFitError(f"{where}.camera {trace.get('camera')!r} is no camera of this plate")
+        try:
+            F = np.array(frame, float)
+        except (TypeError, ValueError):
+            F = np.zeros(0)
+        if F.shape != (4, 4) or not np.isfinite(F).all() or np.abs(F[:3, :3].T @ F[:3, :3] - np.eye(3)).max() > 1e-6 or np.abs(F[3] - [0, 0, 0, 1]).max() > 1e-9:
+            raise ReferenceFitError(f"{where}.frame must be a 4 x 4 that only turns and moves the part: a scaled or sheared frame is not metres of the plate")
+        try:
+            line = np.array(trace.get("line"), float)
+        except (TypeError, ValueError):
+            line = np.zeros(0)
+        if line.ndim != 2 or line.shape[1] != 2 or len(line) < 2 or not np.isfinite(line).all() or np.linalg.norm(np.diff(line, axis=0), axis=1).sum() < 1e-9:
+            raise ReferenceFitError(f"{where}.line must be two or more [u, v] points, not all in one place")
+        F = _partner(F, side)
+        frames.append(F)
+        i = at[a] if step == 1 else at[b]
+        per_side[i].append(k)
+        runs_of.append((i, step == 1))
+        view = (json.dumps([cam["C"], cam["R"], cam["f"], cam["c"]], default=float), F.tobytes())
+        for corner, pixel in ((at[a], line[0]), (at[b], line[-1])):
+            seen_by[corner].setdefault(view, (cam, F, [], k))[2].append(pixel)
+    for i, name in enumerate(names):
+        if not seen_by[i]:
+            raise ReferenceFitError(f"plate.corners[{i}] {name!r}: no trace ends at it. Every corner is the end of a traced side")
+    for i, name in enumerate(names):
+        if not per_side[i]:
+            raise ReferenceFitError(f"the side from {name!r} to {names[(i + 1) % N]!r} is traced in no view: every side of the outline is traced, or the plate is given fewer corners")
+    lines = sum(len(json.dumps(trace.get("line"), separators=(",", ":"))) for trace in traces)
+    size = 44 * (2 * N * (K_MAX - 1) + 1) + 34 * N * (K_MAX - 1) + lines + 90 * len(traces) + 150 * N + 400
+    if size > RESULT_LIMIT:
+        raise ReferenceFitError(f"traces: the sheet and its report could be about {size} characters, over the {RESULT_LIMIT} a receipt carries: nothing was solved. "
+                                "Trace with fewer points, or block the plate as two")
+
+    start, parallax, decided = np.zeros((N, 3)), np.zeros(N), np.zeros(N, bool)
+    obs = [[(cam, F, 1, np.mean(pixels, axis=0)) for cam, F, pixels, _ in seen_by[i].values()] for i in range(N)]
+    for i in range(N):
+        if i in held or len(obs[i]) >= 2:
+            start[i], parallax[i], _, _ = triangulate(obs[i], seam=i in held)
+            decided[i] = i in held or parallax[i] >= PARALLAX
+    if plane is None:
+        if decided.sum() < 3:
+            raise ReferenceFitError(f"plane: none was given, and {', '.join(repr(names[i]) for i in np.flatnonzero(~decided))} are seen by one view only (or by views under "
+                                    f"{PARALLAX:g} degrees apart): three corners the views or the seam decide make the plane. Give plane, or trace those corners in another view")
+        point = start[decided].mean(0)
+        _, spread, axes = np.linalg.svd(start[decided] - point)
+        if spread[1] < 1e-6 * max(spread[0], 1e-12):
+            raise ReferenceFitError("plane: none was given, and the corners the views decide stand in one line. Give plane")
+        normal, source = axes[2], "corners"
+    else:
+        try:
+            point, normal = np.array(plane["point"], float), np.array(plane["normal"], float)
+            fine = point.shape == (3,) and normal.shape == (3,) and np.isfinite(point).all() and np.isfinite(normal).all() and np.linalg.norm(normal) > 1e-9
+        except (TypeError, ValueError, KeyError):
+            fine = False
+        if not fine:
+            raise ReferenceFitError("plane must be {point: [x, y, z], normal: [x, y, z]} in the plate's frame, the normal not zero")
+        normal, source = _unit(normal), "given"
+    for i in np.flatnonzero(~decided):
+        lifted = []
+        for cam, F, pixels, k in seen_by[i].values():
+            o, d = _sight(cam, F, np.mean(pixels, axis=0))
+            square = abs(float(normal @ d))
+            if square < SQUARE:
+                raise ReferenceFitError(f"plate.corners[{i}] {names[i]!r}: the plane stands {math.degrees(math.acos(square)):.0f} degrees off square-on to the view of traces[{k}], the "
+                                        f"only depth this corner has. A trace lifted onto it stretches past {1 / SQUARE:g} times: turn plane to the face the view shows, or trace the corner in another view")
+            lifted.append(o + d * (((point - o) @ normal) / (d @ normal)))
+        start[i] = np.mean(lifted, axis=0)
+    free_ = [i for i in range(N) if i not in held]
+
+    def crossed(corners_, what):
+        side_ = 1.0 if sum(1 for i in free_ if corners_[i, 0] > 0) * 2 >= len(free_) else -1.0
+        for i in free_:
+            if mirror and corners_[i, 0] * side_ <= 0:
+                raise ReferenceFitError(f"plate.corners[{i}] {names[i]!r} {what} at x = {corners_[i, 0]:.3f}, across the mirror plane from the plate's other corners. A corner on the "
+                                        "plane is named in plate.seam; one off it is traced where the views agree which side it is on")
+
+    crossed(start, "starts")
+    diag = float(np.linalg.norm(np.ptp(start, axis=0)))
+    toward = _sight(views[0][0], frames[0], np.asarray(traces[0]["line"], float)[0])[0] - start.mean(0)
+    count, solves = [2] * N, 0
+    while True:
+        solves += 1
+        first = np.concatenate([[0], np.cumsum([k - 1 for k in count])])  # ring index of each corner; first[N] is the ring's size
+        n = int(first[N])
+        ring = np.concatenate([np.linspace(start[i], start[(i + 1) % N], count[i])[:-1] for i in range(N)])
+        chains = [[int(first[i]) + m for m in range(count[i] - 1)] + [int(first[i + 1]) % n] for i in range(N)]
+        on_seam = {v for i in range(N) if i in held and (i + 1) % N in held for v in chains[i]} | {int(first[i]) for i in held}
+        build = lambda crown: plate_sheet(crown, [int(first[i]) for i in range(N)], mirror=mirror, seam=sorted(on_seam), facing=toward)  # noqa: E731
+
+        def parsed(document):
+            try:
+                return parse(document)
+            except Exception as refusal:  # the parser's own error type is its package's
+                raise ReferenceFitError(f"sheet: the cage's parser does not take the plate as blocked ({refusal})") from None
+
+        cage = parsed(build(ring))
+        movable = np.zeros((len(cage.V), 3), bool)
+        movable[:n] = True
+        movable[sorted(on_seam), 0] = False
+        index = np.flatnonzero(movable.ravel())
+        column = np.full(movable.size, -1)
+        column[index] = np.arange(len(index))
+        column = column.reshape(-1, 3)
+        V0, A, b = np.asarray(cage.V, float), [], []
+
+        def row(parts, weight):
+            """One prior row: weight x the sum of factor x coordinate over `parts`, the held coordinates on its right side."""
+            line_, right = np.zeros(len(index)), 0.0
+            for v, c, factor in parts:
+                if column[v, c] >= 0:
+                    line_[column[v, c]] += weight * factor
+                else:
+                    right -= weight * factor * V0[v, c]
+            A.append(line_)
+            b.append(right)
+
+        for v in range(n):
+            row([(v, c, normal[c]) for c in range(3)], 1.0)
+            b[-1] += float(normal @ point)
+        for i, chain in enumerate(chains):
+            fair = share * diag / (FAIR * max(float(np.linalg.norm(start[(i + 1) % N] - start[i])), 1e-9))
+            for m in range(1, len(chain) - 1):
+                for c in range(3):
+                    row([(chain[m - 1], c, 1.0), (chain[m], c, -2.0), (chain[m + 1], c, 1.0)], fair)
+        runs = [{"name": f"traces[{k}]", "chain": chains[i] if forward else chains[i][::-1], "view": k, "line": trace["line"]} for k, (trace, (i, forward)) in enumerate(zip(traces, runs_of))]
+        try:
+            V, report = fit_runs([(cam, F) for (cam, _), F in zip(views, frames)], cage, runs, movable, cage.mirror_of, share, diag, tol, prior_rows=(np.array(A), np.array(b)))
+        except ReferenceFitError as refusal:
+            rows = getattr(refusal, "traces", None)
+            if rows is None:
+                raise
+            grow = sorted({runs_of[k][0] for k, row_ in enumerate(rows) if row_["unexplained_px"] > tol})
+            full = [i for i in grow if count[i] >= K_MAX]
+            if full:
+                error = ReferenceFitError(f"the side from {names[full[0]]!r} to {names[(full[0] + 1) % N]!r} is not explained at {K_MAX} points, the most a side is given: {refusal}")
+                error.traces = rows
+                raise error from None
+            for i in grow:
+                count[i] += 1
+            continue
+        break
+    crown = V[:n]
+    crossed(crown[first[:N]], "ends")
+    document = build(crown)
+    parsed(document)
+    by_vertex = {row_["vertex"]: row_ for row_ in report["points"]}
+    corners = []
+    for i, name in enumerate(names):
+        row_ = by_vertex[int(first[i])]
+        corners.append({"name": name, "decided_by": "mirror" if i in held else "views" if row_["prior_share"] < VIEWS else "plane", "parallax_deg": round(float(parallax[i]), 1),
+                        "m_per_px": round(row_["m_per_px"], 4), "prior_share": round(row_["prior_share"], 3)})
+    sides = [{"from": names[i], "to": names[(i + 1) % N], "points": count[i], "traces": [report["traces"][k] for k in per_side[i]]} for i in range(N)]
+    fit_traces, left_out = [], []
+    for k, (trace, (i, forward)) in enumerate(zip(traces, runs_of)):
+        if (trace.get("side", 1) == -1 and not mirror) or trace.get("frame") is not None:
+            left_out.append(k)  # fit_shell takes one frame, the shell's own, and side -1 only as a mirrored sheet's other half
+            continue
+        fit_traces.append({**{key: trace[key] for key in ("camera", "box") if key in trace}, "run": {"verts": chains[i] if forward else chains[i][::-1]}, "side": trace.get("side", 1), "line": trace["line"]})
+    return {"sheet": document, "fit_traces": fit_traces, "left_out": left_out, "corners": corners, "sides": sides,
+            "plane": {"point": [round(float(x), 6) for x in point], "normal": [round(float(x), 6) for x in normal], "from": source}, "rounds": solves}
 
 
 # --- fields ----------------------------------------------------------------------------------------------------------

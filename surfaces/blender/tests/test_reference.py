@@ -717,6 +717,241 @@ class FitTests(unittest.TestCase):
                 core.fit_sheet(sheet_, kit.sheet(sheet_), FIT_FRAME, traces, cams)
 
 
+EYE = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+PLATE = [f"c{i}" for i in range(5)]
+ON_Y = {"point": [0, 0, 0], "normal": [0, 1, 0]}
+
+
+def plate_camera(azimuth, distance=17.6, f=663.0):
+    """A camera `distance` off the origin, level, turned `azimuth` degrees from looking along +y: Paladin's hero's
+    lens and range (663 px, 17.6 m)."""
+    a = math.radians(azimuth)
+    C = distance * np.array([math.sin(a), -math.cos(a), 0.0])
+    right = np.cross(-C / distance, [0, 0, 1.0])
+    right /= np.linalg.norm(right)
+    return {"C": C.tolist(), "R": np.stack([right, np.cross(right, -C / distance), C / distance]).tolist(), "f": f, "c": [500.0, 500.0]}
+
+
+def pentagon(bow, lateral=0.0, twist=0.15):
+    """The sides of a pentagon plate 1.2 m across facing -y, as five-point cage chains: its corners `twist` metres
+    off the plane y = 0 (a twisted plate), each side bowed `bow` of its length toward -y, which a view from there
+    sees end on, and `lateral` of it outward in the plate."""
+    angles = [2 * math.pi * i / 5 + 0.3 for i in range(5)]
+    P = np.array([[0.6 * math.cos(t), twist * math.cos(2 * t), 0.6 * math.sin(t)] for t in angles])
+    s, sides = np.linspace(0, 1, 5)[:, None], []
+    for a, b in zip(P, np.roll(P, -1, axis=0)):
+        sides.append(a + s * (b - a) + np.sin(math.pi * s) * np.linalg.norm(b - a) * (bow * np.array([0, -1.0, 0]) + lateral * (a + b) / np.linalg.norm(a + b)))
+    return sides
+
+
+def plate_traces(cams, sides, sigma=0.0, seed=7):
+    """(views, traces) of a plate's sides as built, drawn through each camera in 12 points, `sigma` px of noise."""
+    rng, views, traces = np.random.default_rng(seed), [], []
+    for i, side in enumerate(sides):
+        for k, cam in enumerate(cams):
+            u = core.resampled(core.project(cam, core.crease_run(core.crease_run(side))), 12)
+            traces.append({"camera": f"View{k}", "from": PLATE[i], "to": PLATE[(i + 1) % 5], "side": 1, "line": (u + rng.normal(0, sigma, u.shape)).tolist()})
+            views.append((cam, EYE))
+    return views, traces
+
+
+def crown_chains(out):
+    """Per side of a block_plate report, its crown vertices in the sheet."""
+    n, first, chains = sum(side["points"] - 1 for side in out["sides"]), 0, []
+    for side in out["sides"]:
+        chains.append([(first + m) % n for m in range(side["points"])])
+        first += side["points"] - 1
+    return chains
+
+
+def off_run(out, chain, truth):
+    """The furthest a blocked side as built stands from a true cage chain as built, metres."""
+    built = core.crease_run(core.crease_run(np.array(out["sheet"]["verts"])[chain]))
+    return core._off(built, core.resampled(core.crease_run(core.crease_run(np.asarray(truth, float))), 400))
+
+
+def off_plate(out, sides):
+    return max(float(off_run(out, chain, side).max()) for chain, side in zip(crown_chains(out), sides))
+
+
+def blocked_plate(views, traces, **more):
+    return core.block_plate(views, {"corners": PLATE}, traces, kit.sheet, **more)
+
+
+@unittest.skipIf(np is None, "numpy")
+class BlockTests(unittest.TestCase):
+    """block_plate: a plate's first cage from traces of its outline. Bounds follow
+    lodur:ruling:deterministic-bound-margin; the other numbers are tolerances round a known truth. Mutants, each
+    run once on a copy:
+      M1 no end terms                                       test_spectre_roof_and_cheek
+      M2 a point prior (fit_shell's) for the plane distance test_one_view_and_a_plane_block_a_bowed_plate
+      M3 a seam corner's x free                             test_spectre_roof_and_cheek
+      M5 the 66 degree guard off                            test_a_plane_far_off_square_on_to_its_one_view_is_refused
+      M6 no growth (K_MAX 2)                                test_a_side_grows_until_its_trace_is_explained, test_spectre_roof_and_cheek
+      M4 no fairness                                        test_spectre_roof_and_cheek
+
+    M4 is claimed by one reading, SPECTRE's brow (a median of 8.4 mm with fairness, 19.8 without), against a
+    reference that is itself a fit. Against a known truth it reads the other way: the bowed plate of
+    test_a_side_grows_until_its_trace_is_explained ends 41.6 mm off with fairness and 12.1 without, the one-view
+    bowed plate 85.1 mm with it and 2.7 without, the twisted plate at 19 degrees and 1.5 px 135.1 either way. FAIR
+    0.2 came from five-point chains under noise (research probe-synthetic-sensitivity); a side grown only as far
+    as its trace asks has less for fairness to hold.
+
+    The twisted, bowed plate does not block within 1.35 x noise x m_per_px, the probe's figure for five-point
+    chains: its bow toward the first camera is 56 mm, under 2 px at 60 degrees, the default tol explains it with a
+    straight side, and what is left is the bow (test_a_twisted_bowed_plate_blocks_from_two_views)."""
+
+    def test_a_twisted_bowed_plate_blocks_from_two_views(self):
+        """block-synthetic. Views 60 and 19 degrees apart, traces 0.5 and 1.5 px off: every trace is explained with
+        two points a side, and the crown as built ends 39.3, 52.1 (60 degrees) and 65.0, 135.1 mm (19) from the
+        truth, 1.46 to 4.23 times noise x the worst corner's m_per_px. At 60 degrees every corner is decided by the
+        views (prior_share 0.138 at most, under core.VIEWS by 1.45); at 19 the plane has 0.30 to 0.38 of each."""
+        sides = pentagon(0.08)
+        for apart, sigma, most, by in ((60, 0.5, 0.06, "views"), (60, 1.5, 0.08, "views"), (19, 0.5, 0.1, "plane"), (19, 1.5, 0.2, "plane")):
+            out = blocked_plate(*plate_traces([plate_camera(0), plate_camera(apart)], sides, sigma))
+            self.assertLess(off_plate(out, sides), most, (apart, sigma))
+            self.assertEqual({corner["decided_by"] for corner in out["corners"]}, {by}, (apart, sigma))
+            self.assertLess(max(abs(corner["parallax_deg"] - apart) for corner in out["corners"]), 1.5)
+            self.assertEqual(out["plane"]["from"], "corners")
+            kit.sheet(out["sheet"])
+
+    def test_views_5_degrees_apart_take_their_depth_from_a_plane_or_are_refused(self):
+        """block-low-parallax. At 5 degrees the corners triangulate 0.25 to 1.5 m off (the probe): under
+        core.PARALLAX the views start no corner. With a plane every corner is decided by it (prior_share 0.795 to
+        0.838); with none the plate is refused naming the corners."""
+        views, traces = plate_traces([plate_camera(0), plate_camera(5)], pentagon(0.08), 0.5)
+        out = blocked_plate(views, traces, plane=ON_Y)
+        self.assertEqual([corner["decided_by"] for corner in out["corners"]], ["plane"] * 5)
+        self.assertGreater(min(corner["prior_share"] for corner in out["corners"]), 0.7)
+        self.assertEqual(out["plane"]["from"], "given")
+        with self.assertRaisesRegex(core.ReferenceFitError, r"^plane: none was given, and 'c0', 'c1', 'c2', 'c3', 'c4' are seen by one view only"):
+            blocked_plate(views, traces)
+
+    def test_a_side_grows_until_its_trace_is_explained(self):
+        """block-growth, M6. A straight-sided plate blocks with its corners alone, 1.9 mm from the truth (the plane
+        draws its twisted corners in). Sides bowed 35% of their length in the plate grow to three points and every
+        trace reads under 1 px; M6 refuses the plate, its first side not explained at two points. The grown crown
+        ends 41.6 mm off: fairness holds the bow in while the traces stay explained (M4, in the class's notes)."""
+        cams = [plate_camera(0), plate_camera(60)]
+        out = blocked_plate(*plate_traces(cams, pentagon(0.0)))
+        self.assertEqual(([side["points"] for side in out["sides"]], out["rounds"], len(out["sheet"]["verts"])), ([2] * 5, 1, 11))
+        self.assertLess(off_plate(out, pentagon(0.0)), 0.004)
+        sides = pentagon(0.08, 0.35)
+        out = blocked_plate(*plate_traces(cams, sides))
+        self.assertEqual(([side["points"] for side in out["sides"]], out["rounds"], len(out["sheet"]["verts"])), ([3] * 5, 2, 21))
+        self.assertLess(max(trace["unexplained_px"] for side in out["sides"] for trace in side["traces"]), core.TOL / 1.2)
+        self.assertLess(off_plate(out, sides), 0.06)
+
+    def test_one_view_and_a_plane_block_a_bowed_plate(self):
+        """M2. A flat plate in the plane it is given, its sides bowed 35% in the plate, traced exactly in one view
+        30 degrees off square-on: every corner is decided by the plane, the sides grow to three points and the
+        crown ends 85.1 mm off the truth. M2, which holds each point where it was started instead of to the plane,
+        ends 109.7 mm off: the bound is their geometric mean, separation 1.14 each side (1.29 across), the least
+        the ruling takes."""
+        sides = pentagon(0.0, 0.35, twist=0.0)
+        out = blocked_plate(*plate_traces([plate_camera(30)], sides), plane=ON_Y)
+        self.assertEqual([corner["decided_by"] for corner in out["corners"]], ["plane"] * 5)
+        self.assertEqual([corner["parallax_deg"] for corner in out["corners"]], [0.0] * 5)
+        self.assertEqual([side["points"] for side in out["sides"]], [3] * 5)
+        self.assertLess(off_plate(out, sides), 0.0966)
+
+    def test_a_plane_far_off_square_on_to_its_one_view_is_refused(self):
+        """M5: the guard promoted from the Paladin harness (paladin_limbs.plate, the 8 m pauldron). One view 64
+        degrees off the plane's normal blocks the plate on it; at 68 degrees (cosine 0.375, under core.SQUARE) the
+        plate is refused naming the corner, the trace and the angle. M5 blocks it."""
+        sides = pentagon(0.0, twist=0.0)
+        out = blocked_plate(*plate_traces([plate_camera(64)], sides), plane=ON_Y)
+        self.assertLess(off_plate(out, sides), 1e-4)
+        with self.assertRaisesRegex(core.ReferenceFitError, r"^plate\.corners\[0\] 'c0': the plane stands 67 degrees off square-on to the view of traces\[0\]"):
+            blocked_plate(*plate_traces([plate_camera(68)], sides), plane=ON_Y)
+
+    def spectre(self, name):
+        fixture = json.loads((Path(__file__).resolve().parent / "fixtures" / "spectre_plates.json").read_text(encoding="utf-8"))
+        plate = fixture["plates"][name]
+        traces = [{"camera": trace["view"], **{key: trace[key] for key in ("from", "to", "side", "line")}, **({"frame": fixture["frames"]["hero"]} if trace["view"] == "hero" else {})} for trace in plate["traces"]]
+        return fixture, plate, core.block_plate([(fixture["cameras"][trace["view"]], fixture["frames"][trace["view"]]) for trace in plate["traces"]], plate["plate"], traces, kit.sheet)
+
+    def test_spectre_roof_and_cheek(self):
+        """block-spectre, M1, M3, M6. SPECTRE's roof and cheek from no blocking (tests/fixtures/spectre_plates.json:
+        the brow, ridge and chine are hand traces, the sides nobody traced are edges of the fitted cage). Roof: the
+        brow's free corner is decided by the views (62.8 degrees, prior_share 0.054), the ridge's two by the mirror
+        plane; the ridge, traced in the side view alone, is built 7.3 mm at most from the fitted ridge and the brow
+        a median of 8.4 mm from the fitted brow (78.6 at most), in four points. M1 reads 27.7 and 18.9 (M4 19.8 on the brow): the bounds
+        are the geometric means, separations 1.95 and 1.50 each side. Cheek: the jaw, where the two hand traces
+        disagree by 0.27 m, stays on x = 0. M3 lands the roof's nose at x = -0.049 and the jaw at -0.140 and the
+        cage's parser refuses both; M1 puts the cheek's skirt across the plane and it is refused; M6 refuses both
+        at two points a side."""
+        fixture, plate, out = self.spectre("roof")
+        self.assertEqual([(corner["name"], corner["decided_by"]) for corner in out["corners"]], [("ridge_rear", "mirror"), ("nose", "mirror"), ("brow_rear", "views")])
+        self.assertLess(out["corners"][2]["prior_share"], core.VIEWS / 1.2)
+        self.assertGreater(out["corners"][2]["parallax_deg"], 60)
+        ridge, brow, rear = crown_chains(out)
+        self.assertEqual([side["points"] for side in out["sides"]], [2, 4, 2])
+        self.assertLess(float(off_run(out, ridge, plate["reference"]["ridge"]).max()), 0.0142)
+        self.assertLess(float(np.median(off_run(out, brow, plate["reference"]["brow"]))), 0.0126)
+        verts = np.array(out["sheet"]["verts"])
+        self.assertEqual(float(np.abs(verts[ridge, 0]).max()), 0.0)
+        self.assertEqual(out["left_out"], [1, 3])  # the hero poses the hull 3 degrees down: fit_shell has one frame
+        self.assertEqual([trace["run"] for trace in out["fit_traces"]], [{"verts": ridge}, {"verts": brow[::-1]}, {"verts": rear}])
+        fixture, plate, out = self.spectre("cheek")
+        self.assertEqual([(corner["name"], corner["decided_by"]) for corner in out["corners"]], [("chine_rear", "views"), ("jaw", "mirror"), ("chin", "mirror")])
+        chine, seam, _ = crown_chains(out)
+        self.assertEqual([float(x) for x in np.array(out["sheet"]["verts"])[seam, 0]], [0.0, 0.0])
+        self.assertEqual(out["sheet"]["mirror"], True)
+        self.assertEqual(out["sheet"]["poles"], [seam[0], seam[1], len(out["sheet"]["verts"]) - 1])
+
+    def test_the_blocking_goes_to_the_parser_and_to_fit_shell(self):
+        """block-then-fit without Blender (tests/live/reference_block.py builds it): the sheet is one the cage's
+        parser takes, fit_traces name each side as a run of authored vertices, and fit_sheet takes both. On the
+        straight plate fit_shell's own prior moves no point 5 mm (2.2 at most: the plane had drawn the twisted
+        corners in); on the bowed plate it moves the grown points up to 74 mm, back toward the bow fairness held in."""
+        cams = [plate_camera(0), plate_camera(60)]
+        for sides, most in ((pentagon(0.0), 0.005), (pentagon(0.08, 0.35), 0.09)):
+            views, traces = plate_traces(cams, sides)
+            out = blocked_plate(views, traces)
+            self.assertEqual((len(out["fit_traces"]), out["left_out"]), (10, []))
+            self.assertEqual(set(out["fit_traces"][0]), {"camera", "run", "side", "line"})
+            fit = core.fit_sheet(out["sheet"], kit.sheet(out["sheet"]), EYE, out["fit_traces"], [cam for cam, _ in views])
+            self.assertLess(max(point["moved_m"] for point in fit["points"]), most)
+            self.assertLess(len(json.dumps(out, separators=(",", ":"))), core.RESULT_LIMIT)
+
+    def test_block_refusals_name_their_field(self):
+        """block-refusals."""
+        cams = [plate_camera(0), plate_camera(60)]
+        views, traces = plate_traces(cams, pentagon(0.0))
+
+        def refused(pattern, views_=views, traces_=traces, plate=None, parse=None, **more):
+            with self.assertRaisesRegex(core.ReferenceFitError, pattern):
+                core.block_plate(views_, plate or {"corners": PLATE}, traces_, parse or kit.sheet, **more)
+
+        keep = [k for k, trace in enumerate(traces) if trace["from"] != "c2"]
+        refused(r"^the side from 'c2' to 'c3' is traced in no view", [views[k] for k in keep], [traces[k] for k in keep])
+        keep = [k for k, trace in enumerate(traces) if trace["from"] not in ("c1", "c2")]
+        refused(r"^plate\.corners\[2\] 'c2': no trace ends at it", [views[k] for k in keep], [traces[k] for k in keep])
+        refused(r"^traces\[0\]\.from 'c0' and \.to 'c2' are not consecutive corners", traces_=[{**traces[0], "to": "c2"}] + traces[1:])
+        refused(r"^traces\[0\]\.from and \.to must name corners", traces_=[{**traces[0], "to": "c9"}] + traces[1:])
+        refused(r"^traces\[3\]\.camera 'View1' is no camera of this plate", views[:3] + [(None, EYE)] + views[4:])
+        refused(r"^traces\[1\]\.frame must be a 4 x 4 that only turns and moves", views[:1] + [(cams[1], (2 * np.eye(4)).tolist())] + views[2:])
+        refused(r"^traces\[2\]\.side must be 1, or -1", traces_=traces[:2] + [{**traces[2], "side": 2}] + traces[3:])
+        refused(r"^traces\[2\]\.line must be two or more", traces_=traces[:2] + [{**traces[2], "line": [[1, 2]]}] + traces[3:])
+        refused(r"^traces\[2\] must be \{camera, box, frame, from, to, side, line\}", traces_=traces[:2] + [{**traces[2], "run": {}}] + traces[3:])
+        refused(r"^plate\.corners must be three or more different names", plate={"corners": ["a", "b"]})
+        refused(r"^plate\.seam must name two or more corners next to each other", plate={"corners": PLATE, "mirror": True, "seam": ["c0"]})
+        refused(r"^plate\.seam must name two or more corners next to each other", plate={"corners": PLATE, "seam": ["c0", "c1"]})
+        refused(r"^plane must be \{point: \[x, y, z\], normal: \[x, y, z\]\}", plane={"point": [0, 0, 0], "normal": [0, 0, 0]})
+
+        def no(document):
+            raise kit.KitError("sheet.verts[0] is not to its taste")
+
+        refused(r"^sheet: the cage's parser does not take the plate as blocked \(sheet\.verts\[0\] is not to its taste\)", parse=no)
+        long = [{**trace, "line": core.resampled(np.array(trace["line"]), 160).round(1).tolist()} for trace in traces]
+        refused(r"^traces: the sheet and its report could be about \d+ characters, over the 16000", traces_=long)
+        # a mirrored plate's corner drawn across the mirror plane from the others
+        P, names = np.array([[0, 0, 0.5], [0, 0, -0.5], [0.5, 0.1, -0.4], [-0.05, 0.1, 0.4]]), ["a", "b", "c", "d"]
+        mirrored = [{"from": names[i], "to": names[(i + 1) % 4], "side": 1, "line": core.project(cam, P[[i, (i + 1) % 4]]).tolist()} for i in range(4) for cam in cams]
+        refused(r"^plate\.corners\[3\] 'd' starts at x = -0\.050, across the mirror plane", [(cam, EYE) for _ in range(4) for cam in cams], mirrored, {"corners": names, "mirror": True, "seam": ["a", "b"]})
+
+
 @unittest.skipIf(np is None, "numpy")
 class CameraTests(unittest.TestCase):
     CAM = {"C": [3.0, -7.0, 2.5], "f": 1400.0, "c": [640.0, 395.0], "box": BOX}
@@ -780,8 +1015,8 @@ class HostFileTests(unittest.TestCase):
 
     def test_the_row_names_the_operator_and_properties_the_add_on_defines(self):
         source = (SURFACE / "brokkr_reference" / "__init__.py").read_text(encoding="utf-8")
-        self.assertEqual([row["name"] for row in self.document["actions"]], ["brokkr_reference.solve_camera", "brokkr_reference.flow_score", "brokkr_reference.fit_shell"])
-        self.assertEqual(source.count("bl_idname = "), 3)
+        self.assertEqual([row["name"] for row in self.document["actions"]], ["brokkr_reference.solve_camera", "brokkr_reference.flow_score", "brokkr_reference.fit_shell", "brokkr_reference.block_plate"])
+        self.assertEqual(source.count("bl_idname = "), 4)
         for row in self.document["actions"]:
             self.assertIn(f'bl_idname = "{row["name"]}"', source)
             self.assertEqual(row.get("result"), "brokkr_mesh_polish_result")
@@ -807,6 +1042,11 @@ class HostFileTests(unittest.TestCase):
         for bad in ({"tol": 0}, {"share": 11}, {"traces": ""}, {"object_name": "x" * 64}):
             with self.assertRaises(at.IntentInvalid):
                 at.validate({**fit, **bad}, self.host)
+        block = {**self.envelope, "action": "brokkr_reference.block_plate", "frame_object": "Frame", "plate": "{}", "traces": "[{}]"}
+        self.assertEqual((at.validate(block, self.host)["share"], at.validate(block, self.host)["tol"], at.validate(block, self.host)["plane"]), (0.1, core.TOL, ""))
+        for bad in ({"tol": 0}, {"share": 11}, {"traces": ""}, {"plate": ""}, {"frame_object": "x" * 64}, {"plane": "x" * 201}):
+            with self.assertRaises(at.IntentInvalid):
+                at.validate({**block, **bad}, self.host)
 
 
 class OwnershipTests(unittest.TestCase):
@@ -827,7 +1067,7 @@ class OwnershipTests(unittest.TestCase):
         decided by matching trace points to each other."""
         for path in (SURFACE / "brokkr_reference").glob("*.py"):
             text = path.read_text(encoding="utf-8")
-            self.assertIsNone(re.search(r"def pair|_smoothest|cage_through|on_plane", text), path.name)
+            self.assertIsNone(re.search(r"def pair|_smoothest|cage_through|on_plane|epipolar", text), path.name)
             self.assertIsNone(re.search(r"SHELL\] *=|kit_shell\"\] *=|\.data\.vertices|foreach_set|from_pydata", text), path.name)
 
     def test_no_other_package_names_this_one(self):
