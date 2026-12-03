@@ -664,8 +664,8 @@ class HostFileTests(unittest.TestCase):
 
     def test_the_row_names_the_operator_and_properties_the_add_on_defines(self):
         source = (SURFACE / "brokkr_reference" / "__init__.py").read_text(encoding="utf-8")
-        self.assertEqual([row["name"] for row in self.document["actions"]], ["brokkr_reference.solve_camera", "brokkr_reference.flow_score"])
-        self.assertEqual(source.count("bl_idname = "), 2)
+        self.assertEqual([row["name"] for row in self.document["actions"]], ["brokkr_reference.solve_camera", "brokkr_reference.flow_score", "brokkr_reference.fit_shell"])
+        self.assertEqual(source.count("bl_idname = "), 3)
         for row in self.document["actions"]:
             self.assertIn(f'bl_idname = "{row["name"]}"', source)
             self.assertEqual(row.get("result"), "brokkr_mesh_polish_result")
@@ -686,6 +686,11 @@ class HostFileTests(unittest.TestCase):
         for intent, bad in ((flow, {"angle": 0}), (flow, {"lines": ""}), (flow, {"camera_name": "x" * 64})):
             with self.assertRaises(at.IntentInvalid):
                 at.validate({**intent, **bad}, self.host)
+        fit = {**self.envelope, "action": "brokkr_reference.fit_shell", "object_name": "Plate", "traces": "[{}]"}
+        self.assertEqual((at.validate(fit, self.host)["share"], at.validate(fit, self.host)["tol"]), (0.1, 3))
+        for bad in ({"tol": 0}, {"share": 11}, {"traces": ""}, {"object_name": "x" * 64}):
+            with self.assertRaises(at.IntentInvalid):
+                at.validate({**fit, **bad}, self.host)
 
 
 class OwnershipTests(unittest.TestCase):
@@ -700,6 +705,14 @@ class OwnershipTests(unittest.TestCase):
         for path in (SURFACE / "brokkr_reference").glob("*"):
             if path.is_file():
                 self.assertIsNone(re.search(r"concepts\.json|PIL|Image\.open|centre_plate|silhouette|polygon_mask|knotted", path.read_text(encoding="utf-8")), path.name)
+
+    def test_fit_shell_never_writes_the_request_and_nothing_here_searches_a_correspondence(self):
+        """The cut's negative patterns: brokkr_kitbash.shell is the cage's one writer, and no point's depth is
+        decided by matching trace points to each other."""
+        for path in (SURFACE / "brokkr_reference").glob("*.py"):
+            text = path.read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"def pair|_smoothest|cage_through|on_plane", text), path.name)
+            self.assertIsNone(re.search(r"SHELL\] *=|kit_shell\"\] *=|\.data\.vertices|foreach_set|from_pydata", text), path.name)
 
     def test_no_other_package_names_this_one(self):
         for package in ("brokkr_kitbash", "brokkr_rig", "brokkr_bridge", "brokkr_mesh_polish"):

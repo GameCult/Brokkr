@@ -133,6 +133,47 @@
           "doc": "degrees between two faces' normals past which their edge is a crease"
         }
       ]
+    },
+    {
+      "name": "brokkr_reference.fit_shell",
+      "doc": "Fit a kitbash loft shell's sheet to traces of its hard crease and rim runs, each seen through a scene camera: the traced runs' cage points move until the runs as built draw on the traces. Returns the fitted sheet for brokkr_kitbash.shell only where every point of every trace lies within tol px of its built run; otherwise it is refused naming the trace and the span. Writes nothing. Per moved point: metres per pixel along its sight line and the prior's share of that (docs/reference.md).",
+      "changesScene": true,
+      "editModeSafe": false,
+      "result": "brokkr_mesh_polish_result",
+      "fields": [
+        {
+          "name": "object_name",
+          "type": "string",
+          "required": true,
+          "minLength": 1,
+          "maxLength": 63,
+          "doc": "a loft shell made by brokkr_kitbash.shell, unscaled; its place in the world is the sheet's frame"
+        },
+        {
+          "name": "traces",
+          "type": "string",
+          "required": true,
+          "minLength": 2,
+          "maxLength": 12000,
+          "doc": "a JSON array of {camera, box, run, side, line}: camera a camera object's name; box [u0,v0,u1,v1], its frame on the image, absent for the render's own; run {ring, from, to} or {column, from, to} in authored indices, as the sheet's creases name runs; side 1, or -1 for the mirrored half; line [[u,v],...] drawn from `from` to `to`"
+        },
+        {
+          "name": "share",
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 10,
+          "default": 0.1,
+          "doc": "the prior: a move of this share of the sheet's diagonal from the sheet as it stands costs what one pixel of miss does"
+        },
+        {
+          "name": "tol",
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 100,
+          "default": 3,
+          "doc": "pixels: every point of every trace must lie this near its built run, or the fit is refused"
+        }
+      ]
     }
   ]
 }
