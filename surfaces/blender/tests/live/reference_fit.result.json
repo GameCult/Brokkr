@@ -49,29 +49,29 @@
    }
   },
   {
-   "name": "fit_shell returns a sheet with every trace explained within 3 px, and a row for each of the 12 moved points",
+   "name": "fit_shell returns a sheet with every trace explained within 5 px, and a row for each of the 12 moved points",
    "ok": true,
    "detail": {
     "traces": [
      {
-      "miss_px": 0.004,
-      "unexplained_px": 0.021
+      "unexplained_px": 0.01,
+      "worst_px": 0.021
      },
      {
-      "miss_px": 0.008,
-      "unexplained_px": 0.082
+      "unexplained_px": 0.058,
+      "worst_px": 0.082
      },
      {
-      "miss_px": 0.005,
-      "unexplained_px": 0.071
+      "unexplained_px": 0.053,
+      "worst_px": 0.071
      },
      {
-      "miss_px": 0.003,
-      "unexplained_px": 0.055
+      "unexplained_px": 0.037,
+      "worst_px": 0.055
      }
     ],
-    "seconds": 0.12,
-    "chars": 2059
+    "seconds": 0.138,
+    "chars": 2066
    }
   },
   {
@@ -90,7 +90,7 @@
   {
    "name": "every moved point reports metres per pixel and a prior share from 0 to 1",
    "ok": true,
-   "detail": 0.617
+   "detail": 0.069
   },
   {
    "name": "applied with brokkr_kitbash.shell, flow_score reads the four traced lines on a built edge over 0.747 in the mean: the geometric mean of the fitted build's reading (0.991) and the blocked build's (0.563), separation 1.33 each side; no fitted line reads under 0.9",
@@ -123,7 +123,7 @@
   {
    "name": "a trace doubled back over itself is refused, naming the trace and the span no built run draws",
    "ok": true,
-   "detail": "Error: traces[1] is not explained: 281 px of the trace, between 110 and 466 px along it, lie more than 3 px from the run as built, up to 15.7 px. Nothing is returned as a fit. The trace draws something this run does not build (an overdrawn or doubled stroke, another edge, a bend the cage has too few points for): redraw it, or give the run more points. Nothing changed."
+   "detail": "Error: traces[1] is not explained: 239 px of the trace, between 124 and 461 px along it, lie more than 5 px from the run as built (12.1 px at the 90th of a hundred, 5% of the trace left out at each end; up to 15.7 px). Nothing is returned as a fit. The trace draws something this run does not build (an overdrawn or doubled stroke, another edge, a bend the cage has too few points for): redraw it, or give the run more points. A very unsteady hand reads the same as a slight overdraw: if the trace is one clean stroke, ask again with tol over this reading. Nothing changed."
   },
   {
    "name": "an unknown camera is refused naming the trace",
@@ -144,6 +144,34 @@
    "name": "no refusal changed the shell",
    "ok": true,
    "detail": null
+  },
+  {
+   "name": "a mirrored free cage's crease, traced on both halves and named {verts}, is fitted within 1 mm of the designed run from a blocking over 0.05 m off: a row for each of its six vertices and no other, every trace explained, nothing written",
+   "ok": true,
+   "detail": {
+    "gap": 0.00042547668113367745,
+    "off": 0.055743395392436126,
+    "traces": [
+     {
+      "unexplained_px": 0.013,
+      "worst_px": 0.022
+     },
+     {
+      "unexplained_px": 0.02,
+      "worst_px": 0.032
+     }
+    ],
+    "prior_share": 0.06,
+    "seconds": 0.022
+   }
+  },
+  {
+   "name": "brokkr_kitbash.shell takes the fitted free cage, and at one level Blender builds its crease on both halves where core.crease_run says, within 1e-4 m",
+   "ok": true,
+   "detail": {
+    "1": 1.305964704160048e-07,
+    "-1": 1.305964704160048e-07
+   }
   }
  ],
  "hostErrors": [],
