@@ -43,7 +43,7 @@ is solved by fit_runs with a plane and fairness for its prior; docs/reference.md
 
   triangulate(obs, seam)                                               where sight lines meet, and how far apart they stand
   plate_sheet(crown, corners, flare, drop, dome, mirror, seam, facing) the crown, skirt and centre free-cage document
-  block_plate(views, plate, traces, parse, plane, share, tol)          the blocked sheet and what decided each corner
+  block_plate(views, plate, traces, parse, plane, share, tol)          the blocked sheet and what decided each crown point
 """
 from __future__ import annotations
 
@@ -882,7 +882,15 @@ def block_plate(views, plate, traces, parse, plane=None, share=0.1, tol=TOL):
     plane, so the views decide wherever they see. A side starts as its two corners; a side with a trace not
     explained gains a point and the plate is solved again, to K_MAX points. Skirt and centre are rebuilt from the
     solved crown (plate_sheet). Returns {"sheet", "fit_traces", "left_out", "corners", "sides", "plane", "rounds"};
-    raises ReferenceFitError naming the field for everything it refuses."""
+    raises ReferenceFitError naming the field for everything it refuses.
+
+    A corner starts where its views meet when a pixel moves that point less than START x share x the plate's
+    extent; a seam corner where its sight line crosses x = 0, unless the line runs along the plane (SQUARE); any
+    other on the plane, lifted and guarded by SQUARE. What decided a point is read after the solve from its
+    prior_share, the same for every crown point: "plane" from VIEWS up (the prior holds its depth: the plane, and
+    for a side's inner points its fairness), else "mirror" on the seam, else "views". corners[] and each side's
+    "inner" (its points between corners) carry {"decided_by", "m_per_px", "prior_share"}; a side's own
+    "decided_by" is "corners" with no inner point, "plane" when any inner point is, else its inner points'."""
     if not isinstance(plate, dict) or set(plate) - {"corners", "mirror", "seam"}:
         raise ReferenceFitError("plate must be {corners, mirror, seam}")
     names, mirror, seam_names = plate.get("corners"), plate.get("mirror", False), plate.get("seam", [])
